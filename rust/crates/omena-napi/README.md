@@ -22,20 +22,20 @@ shared IDL expose generated typed inputs and outputs instead:
   conservative target-sensitive passes from a Browserslist query or named
   target profile.
 - `buildStyleSourceForTargetQueryWithOptionsJson(source, path, targetQuery,
-targetOptionsJson)` accepts camelCase target transform options for explicit
+  targetOptionsJson)` accepts camelCase target transform options for explicit
   lowering opt-ins.
 - `buildStyleSourceForTargetQueryWithContextJson(source, path, targetQuery,
-targetOptionsJson, contextJson)` combines target planning with explicit
+  targetOptionsJson, contextJson)` combines target planning with explicit
   evaluator context, including dart-sass-compatible SCSS output.
 - `buildStyleSourcesWithContextJson(targetPath, sourcesJson, passIds,
-contextJson, packageManifestsJson)` derives import/composes context from a
+  contextJson, packageManifestsJson)` derives import/composes context from a
   workspace source array, merges explicit evaluator/provenance context, and
   returns an execution summary plus output CSS.
 - `buildStyleSourcesMinifiedWithContextJson(targetPath, sourcesJson,
-contextJson, packageManifestsJson)` runs the built-in structural minify preset
+  contextJson, packageManifestsJson)` runs the built-in structural minify preset
   over the same workspace source boundary.
 - `buildStyleSourcesForTargetQueryWithContextJson(targetPath, sourcesJson,
-targetQuery, targetOptionsJson, contextJson, packageManifestsJson)` combines
+  targetQuery, targetOptionsJson, contextJson, packageManifestsJson)` combines
   target planning with workspace-derived import/composes context.
 - `readCascadeAtPositionJson(source, path, line, character, inputJson)` reads
   cascade, computed-value, and custom-property LFP information at a `var(...)`

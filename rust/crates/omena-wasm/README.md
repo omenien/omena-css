@@ -20,20 +20,20 @@ The current API is intentionally in-memory:
   conservative target-sensitive passes from a Browserslist query or named
   target profile.
 - `buildStyleSourceForTargetQueryWithOptions(source, path, targetQuery,
-targetOptions)` accepts camelCase target transform options for explicit
+  targetOptions)` accepts camelCase target transform options for explicit
   lowering opt-ins.
 - `buildStyleSourceForTargetQueryWithContext(source, path, targetQuery,
-targetOptions, context)` combines target planning with explicit evaluator
+  targetOptions, context)` combines target planning with explicit evaluator
   context, including dart-sass-compatible SCSS output.
 - `buildStyleSourcesWithContext(targetPath, sources, passIds, context,
-packageManifests)` derives import/composes context from an in-memory workspace
+  packageManifests)` derives import/composes context from an in-memory workspace
   source array, merges explicit evaluator/provenance context, and returns an
   execution summary plus output CSS.
 - `buildStyleSourcesMinifiedWithContext(targetPath, sources, context,
-packageManifests)` runs the built-in structural minify preset over the same
+  packageManifests)` runs the built-in structural minify preset over the same
   workspace source boundary.
 - `buildStyleSourcesForTargetQueryWithContext(targetPath, sources, targetQuery,
-targetOptions, context, packageManifests)` combines target planning with
+  targetOptions, context, packageManifests)` combines target planning with
   workspace-derived import/composes context.
 - `readCascadeAtPosition(source, path, line, character, input)` reads cascade,
   computed-value, and custom-property LFP information at a `var(...)` reference

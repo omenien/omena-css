@@ -14,13 +14,13 @@ diff --git a/dist/esm/staticFunctionMiddleware.js b/dist/esm/staticFunctionMiddl
 +	if (!routerBasePath || routerBasePath === "/") return cachePath;
 +	return `/${routerBasePath.replace(/^\/+|\/+$/g, "")}${cachePath}`;
 +};
-@@ -40 +46 @@
--		const url = await getStaticCacheUrl({
-+		const url = await getStaticCachePath({
+@@ -38 +44 @@
+-	const url = await getStaticCacheUrl({
++	const url = await getStaticCachePath({
 diff --git a/src/staticFunctionMiddleware.ts b/src/staticFunctionMiddleware.ts
 --- a/src/staticFunctionMiddleware.ts
 +++ b/src/staticFunctionMiddleware.ts
-@@ -43,7 +43,18 @@
+@@ -45,7 +45,18 @@
 -const getStaticCacheUrl = async (opts: {
 -  functionId: string
 -  hash: string
@@ -46,6 +46,6 @@ diff --git a/src/staticFunctionMiddleware.ts b/src/staticFunctionMiddleware.ts
 +  const normalizedBasePath = `/${routerBasePath.replace(/^\/+|\/+$/g, '')}`
 +  return `${normalizedBasePath}${cachePath}`
 +}
-@@ -86 +97 @@
--    const url = await getStaticCacheUrl({ functionId, hash })
-+    const url = await getStaticCachePath({ functionId, hash })
+@@ -84 +95 @@
+-  const url = await getStaticCacheUrl({ functionId, hash })
++  const url = await getStaticCachePath({ functionId, hash })

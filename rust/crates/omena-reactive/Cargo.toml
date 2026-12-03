@@ -17,4 +17,3 @@ workspace = true
 
 [dependencies]
 blake3.workspace = true
-

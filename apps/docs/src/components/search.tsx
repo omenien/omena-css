@@ -12,7 +12,7 @@ import {
   SearchDialogOverlay,
   type SearchItemType,
   type SharedProps,
-  useSearchList,
+  useSearch,
 } from "fumadocs-ui/components/dialog/search";
 import { useDocsSearch } from "fumadocs-core/search/client";
 import { oramaStaticClient } from "fumadocs-core/search/client/orama-static";
@@ -87,12 +87,16 @@ function DocumentationSearchResult({
   onClick: () => void;
   onActiveDescendantChange: (id: string) => void;
 }) {
-  const { active } = useSearchList();
+  const { getActive, subscribeActive } = useSearch();
   const id = `documentation-search-${encodeURIComponent(item.id).replaceAll("%", "-")}`;
 
   useEffect(() => {
-    if (active === item.id) onActiveDescendantChange(id);
-  }, [active, id, item.id, onActiveDescendantChange]);
+    const syncActive = () => {
+      if (getActive() === item.id) onActiveDescendantChange(id);
+    };
+    syncActive();
+    return subscribeActive(syncActive);
+  }, [getActive, subscribeActive, id, item.id, onActiveDescendantChange]);
 
   return <SearchDialogListItem id={id} item={item} onClick={onClick} role="option" />;
 }
