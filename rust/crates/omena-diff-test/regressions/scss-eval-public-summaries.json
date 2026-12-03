@@ -7,11 +7,11 @@
       "summaries": [
         {
           "summary": "controlFlowIr",
-          "jsonHash": "8051f9a9a252fc27"
+          "jsonHash": "e7e9d26f3d039ebe"
         },
         {
           "summary": "callReturnIr",
-          "jsonHash": "4a7fef1e489d599b"
+          "jsonHash": "ffc4516181897c1b"
         },
         {
           "summary": "typedValueLatticeWitness",
@@ -32,11 +32,11 @@
       "summaries": [
         {
           "summary": "controlFlowIr",
-          "jsonHash": "2220327ac8bcc6f5"
+          "jsonHash": "10585403c8a28952"
         },
         {
           "summary": "callReturnIr",
-          "jsonHash": "04eab234aed44595"
+          "jsonHash": "5fdae9618862ef47"
         },
         {
           "summary": "typedValueLatticeWitness",
@@ -57,11 +57,11 @@
       "summaries": [
         {
           "summary": "controlFlowIr",
-          "jsonHash": "fc4548888f2bcb3d"
+          "jsonHash": "e13576353bceb567"
         },
         {
           "summary": "callReturnIr",
-          "jsonHash": "e7309cc7b8311797"
+          "jsonHash": "a684ab0a731dab9d"
         },
         {
           "summary": "typedValueLatticeWitness",
@@ -82,7 +82,7 @@
       "summaries": [
         {
           "summary": "controlFlowIr",
-          "jsonHash": "209c74264e967852"
+          "jsonHash": "9d3ae0a3caf09c7c"
         },
         {
           "summary": "callReturnIr",

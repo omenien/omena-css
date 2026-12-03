@@ -5,12 +5,12 @@
     {
       "path": "rust/crates/omena-lsp-server/src/tests/tide_kernel.rs",
       "testCount": 11,
-      "sha256": "9dc9c90c2d9bedc4842cd36782061ef8aa739562382cce50b5748ea53a5c2702"
+      "sha256": "06e748b07a2d07b647a10751552dc35a4bc5252e6b2e37b1ffe2cb75eeeb9ac3"
     },
     {
       "path": "rust/crates/omena-lsp-server/src/tests/tide_republish_executor.rs",
       "testCount": 10,
-      "sha256": "435cd0a6ae3f0379a81fcf1cdc3843adc70e3105210e50b41ba479d159e828fa"
+      "sha256": "bfb48e3e1e264e77c601d8f591a6614b5b15351174ef44c8dca781514901665d"
     }
   ],
   "futureHandoffRequirements": [

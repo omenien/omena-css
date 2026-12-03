@@ -460,9 +460,15 @@ export function runDeclaredRustSemverCheck(
     "--color",
     "never",
   ];
+  // Published 0.5.0 omena-transform-cst carried a 2026-10-01 wall-clock expiry in build.rs;
+  // pin SOURCE_DATE_EPOCH before that date when compiling historical 0.5.0 semver baselines.
+  const semverEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    SOURCE_DATE_EPOCH: process.env.SOURCE_DATE_EPOCH ?? "1790726400",
+  };
   const intent = intents[0];
   if (!intent) {
-    execFileSync("cargo", args, { cwd: options.repoRoot, stdio: "inherit" });
+    execFileSync("cargo", args, { cwd: options.repoRoot, env: semverEnv, stdio: "inherit" });
     return {
       policy: "steady-state-patch",
       declaredFailureCount: 0,
@@ -489,6 +495,7 @@ export function runDeclaredRustSemverCheck(
 
   const patchCheck = spawnSync("cargo", args, {
     cwd: options.repoRoot,
+    env: semverEnv,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });

@@ -91,10 +91,9 @@ Canonical decisions:
   optional with skip-on-absence serialization on Rust.
 - String kind fields are closed IDL enums for the currently emitted values. New
   values require schema and round-trip fixture updates.
-- Source/style document HIR fields remain opaque in the IDL. Narrow Rust
-  projection structs continue to exist as adapters, but generated
-  `EngineInputV2Json` is the cross-language source of truth for wire
-  deserialization.
+- Generated `EngineInputV2Json` is the cross-language source of truth for wire
+  deserialization, with named IDL models for source/style documents, binding
+  graphs, and nested composition references (zero opaque `Value` input fields).
 
 ## Output Decisions
 

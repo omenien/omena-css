@@ -8,7 +8,7 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "html", "lcov"],
-      include: ["shared/src/**", "server/src/**", "client/src/**"],
+      include: ["shared/src/**", "server/*/src/**", "client/src/**"],
       exclude: ["**/dist/**", "**/*.d.ts", "**/node_modules/**", "test/**", "**/*.bench.ts"],
       thresholds: {
         lines: 80,

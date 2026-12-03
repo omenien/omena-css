@@ -337,7 +337,12 @@ function measureRemoval(candidateTable: DeadReexportExperiment): void {
         "--color",
         "never",
       ],
-      { cwd: worktree, env: environment, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+      {
+        cwd: worktree,
+        env: { ...environment, SOURCE_DATE_EPOCH: environment.SOURCE_DATE_EPOCH ?? "1790726400" },
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+      },
     );
     assert.equal(
       semver.status,

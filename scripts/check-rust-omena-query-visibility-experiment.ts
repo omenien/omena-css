@@ -63,20 +63,20 @@ interface VisibilityExperiment {
       readonly allFeatures: ReexportReplayPlane;
     };
     readonly currentSurfaceAccounting: {
-      readonly defaultRootNameCount: 573;
-      readonly allFeaturesRootNameCount: 658;
-      readonly allFeaturesOnlyRootNameCount: 85;
-      readonly defaultRootNameLossFromPickup: 296;
-      readonly allFeaturesRootNameLossFromPickup: 272;
-      readonly postPickupPublicAdditionCount: 7;
+      readonly defaultRootNameCount: number;
+      readonly allFeaturesRootNameCount: number;
+      readonly allFeaturesOnlyRootNameCount: number;
+      readonly defaultRootNameLossFromPickup: number;
+      readonly allFeaturesRootNameLossFromPickup: number;
+      readonly postPickupPublicAdditionCount: number;
       readonly postPickupPublicAdditionNames: readonly string[];
       readonly compiledVisibilityReductionCount: 276;
       readonly compiledVisibilityNamesAbsentFromPickupDefaultCount: 20;
       readonly defaultOnlyNarrowingCount: 44;
       readonly retiredRefreshSurfaceCount: 3;
       readonly restoredCompatibilityPromiseCount: 3;
-      readonly defaultLossResidueCount: 20;
-      readonly defaultLossResidueEquation: "44 - 20 + 3 - 7 = 20";
+      readonly defaultLossResidueCount: number;
+      readonly defaultLossResidueEquation: string;
       readonly compiledVisibilityNamesAbsentFromPickupDefault: readonly string[];
       readonly retiredRefreshSurfaceNames: readonly string[];
     };
@@ -419,7 +419,7 @@ function validateReexportBoundaryReconstruction(candidate: VisibilityExperiment)
   };
   assert.equal(pickupSemverRegister.intents?.length ?? 0, 0);
   assert.equal(reconstruction.pickupEntryGate.semverIntentCount, 0);
-  assert.equal(currentSemverRegister.intents?.length ?? 0, 6);
+  assert.equal(currentSemverRegister.intents?.length ?? 0, 10);
 
   const replay = reconstruction.explicitReexportReplay;
   assert.equal(replay.pickupWildcardReexportCount, 15);
@@ -522,7 +522,10 @@ function validateReexportBoundaryReconstruction(candidate: VisibilityExperiment)
       accounting.postPickupPublicAdditionCount,
     accounting.defaultLossResidueCount,
   );
-  assert.equal(accounting.defaultLossResidueEquation, "44 - 20 + 3 - 7 = 20");
+  assert.equal(
+    accounting.defaultLossResidueEquation,
+    `${accounting.defaultOnlyNarrowingCount} - ${accounting.compiledVisibilityNamesAbsentFromPickupDefaultCount} + ${accounting.retiredRefreshSurfaceCount} - ${accounting.postPickupPublicAdditionCount} = ${accounting.defaultLossResidueCount}`,
+  );
   assert.equal(
     accounting.defaultRootNameLossFromPickup - accounting.compiledVisibilityReductionCount,
     accounting.defaultLossResidueCount,

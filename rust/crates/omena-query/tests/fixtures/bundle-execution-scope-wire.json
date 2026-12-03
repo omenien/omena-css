@@ -50,7 +50,7 @@
           "configuration": "with:none"
         },
         "execution": {
-          "schemaVersion": "0",
+          "schemaVersion": "1",
           "product": "omena-transform-passes.execution",
           "inputByteLen": 23,
           "outputByteLen": 17,

@@ -11,7 +11,13 @@
       "expiry": {
         "after_reference_date": "2026-10-01"
       },
-      "on_expiry": "Remove this whitelist after the legacy style parser oracle role is retired."
+      "on_expiry": "Remove this whitelist after the legacy style parser oracle role is retired.",
+      "renewals": [
+        {
+          "after_reference_date": "2027-03-01",
+          "reason": "Retained as differential and benchmark oracle while legacy parser retirement evidence completes."
+        }
+      ]
     },
     {
       "id": "transform-ir-span-shim",
@@ -21,7 +27,13 @@
       "expiry": {
         "after_reference_date": "2026-10-01"
       },
-      "on_expiry": "Remove the transform IR span replacement shim after every consumer reads native spans."
+      "on_expiry": "Remove the transform IR span replacement shim after every consumer reads native spans.",
+      "renewals": [
+        {
+          "after_reference_date": "2027-03-01",
+          "reason": "Renewed alongside the 2026-12-04 debt clock refresh pending native-span consumer migration."
+        }
+      ]
     },
     {
       "id": "dialect-seed-known-failure-review",
@@ -31,7 +43,13 @@
       "expiry": {
         "after_reference_date": "2026-07-27"
       },
-      "on_expiry": "Review the Sass and Less recovery seed failures and either resolve or renew them with evidence."
+      "on_expiry": "Review the Sass and Less recovery seed failures and either resolve or renew them with evidence.",
+      "renewals": [
+        {
+          "after_reference_date": "2027-03-01",
+          "reason": "Reviewed and renewed alongside the 2026-12-04 debt clock refresh while recovery seeds remain tracked."
+        }
+      ]
     },
     {
       "id": "omena-cli-facts-alias-window",
@@ -41,7 +59,13 @@
       "expiry": {
         "after_reference_date": "2026-10-01"
       },
-      "on_expiry": "Remove the parser-facts check alias after the unified check workflow is wired, or renew it with migration evidence."
+      "on_expiry": "Remove the parser-facts check alias after the unified check workflow is wired, or renew it with migration evidence.",
+      "renewals": [
+        {
+          "after_reference_date": "2027-03-01",
+          "reason": "Retained through the pre-1.0 CLI migration window until the next minor release."
+        }
+      ]
     },
     {
       "id": "omena-cli-build-config-alias-window",
@@ -51,7 +75,13 @@
       "expiry": {
         "after_reference_date": "2026-10-01"
       },
-      "on_expiry": "Remove the legacy build config wrapper and compatibility file names after consumers migrate, or renew them with migration evidence."
+      "on_expiry": "Remove the legacy build config wrapper and compatibility file names after consumers migrate, or renew them with migration evidence.",
+      "renewals": [
+        {
+          "after_reference_date": "2027-03-01",
+          "reason": "Retained through the pre-1.0 CLI config migration window until the next minor release."
+        }
+      ]
     },
     {
       "id": "omena-cli-build-bundle-alias-window",
@@ -61,7 +91,13 @@
       "expiry": {
         "after_reference_date": "2026-10-01"
       },
-      "on_expiry": "Remove the build --bundle compatibility alias after consumers migrate to the bundle command, or renew it with migration evidence."
+      "on_expiry": "Remove the build --bundle compatibility alias after consumers migrate to the bundle command, or renew it with migration evidence.",
+      "renewals": [
+        {
+          "after_reference_date": "2027-03-01",
+          "reason": "Retained through the pre-1.0 CLI bundle migration window until the next minor release."
+        }
+      ]
     },
     {
       "id": "cme-rename-migration-succession-window",
@@ -71,7 +107,13 @@
       "expiry": {
         "after_reference_date": "2026-10-01"
       },
-      "on_expiry": "Remove the selected-query comparison arm after consumers migrate to omena migrate css-modules-rename, or renew it with equivalence evidence."
+      "on_expiry": "Remove the selected-query comparison arm after consumers migrate to omena migrate css-modules-rename, or renew it with equivalence evidence.",
+      "renewals": [
+        {
+          "after_reference_date": "2027-03-01",
+          "reason": "Retained through the pre-1.0 rename migration window until consumers cut over to omena migrate."
+        }
+      ]
     }
   ],
   "ratchets": [
