@@ -1469,7 +1469,7 @@
     {
       "fingerprint": "a48acbc63088f31f0c7e83f3cbeec5b0690fd00aa18d6b70da2057717796bae2",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.ts",
-      "line": 2064,
+      "line": 2090,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "declared-writer-sweep"

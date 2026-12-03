@@ -7,7 +7,7 @@
       "declaredVersionSource": "package.json#devDependencies.lightningcss"
     },
     "sass": {
-      "version": "1.102.0",
+      "version": "1.108.2",
       "declaredVersionSource": "package.json#devDependencies.sass"
     }
   },

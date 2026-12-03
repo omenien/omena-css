@@ -529,7 +529,7 @@
     {
       "crate": "omena-cli",
       "file": "rust/crates/omena-cli/src/workspace_edit_transaction.rs",
-      "line": 902,
+      "line": 1033,
       "function": "crate::workspace_edit_transaction::prepare_rollback_backup",
       "api": "std::fs::rename",
       "effectivePredicate": "windows",

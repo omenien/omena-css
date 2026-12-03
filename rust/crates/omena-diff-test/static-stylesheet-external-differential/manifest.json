@@ -5,9 +5,9 @@
   "lastVerified": "2026-08-21",
   "compilers": {
     "dartSassPackage": "sass",
-    "dartSassVersion": "1.102.0",
+    "dartSassVersion": "1.108.2",
     "lesscPackage": "less",
-    "lesscVersion": "4.9.0"
+    "lesscVersion": "4.9.1"
   },
   "fixtures": [
     {

@@ -64,9 +64,9 @@
     "rust/crates/omena-value-lattice/"
   ],
   "baselineSiteCount": 144,
-  "currentSiteCount": 137,
+  "currentSiteCount": 140,
   "baselineNamedExemptSiteCount": 143,
-  "currentNamedExemptSiteCount": 137,
+  "currentNamedExemptSiteCount": 140,
   "sites": [
     {
       "path": "rust/crates/omena-bridge/src/source_syntax.rs",
@@ -123,8 +123,35 @@
       "reason": "Parser-owned token and CST construction is the syntax authority, not a parallel consumer."
     },
     {
+      "path": "rust/crates/omena-query/src/source_provider_snapshot.rs",
+      "line": 434,
+      "idiom": "brace-contains",
+      "family": "query-surface",
+      "disposition": "named-exempt",
+      "evidence": "return if before_in_interpolation.contains(['}', '`']) {",
+      "reason": "Query-layer source editing and diagnostics are outside the four authority migration families."
+    },
+    {
+      "path": "rust/crates/omena-query/src/source_provider_snapshot.rs",
+      "line": 442,
+      "idiom": "brace-find",
+      "family": "query-surface",
+      "disposition": "named-exempt",
+      "evidence": "let relative_interpolation_end = after_expression.find('}')?;",
+      "reason": "Query-layer source editing and diagnostics are outside the four authority migration families."
+    },
+    {
+      "path": "rust/crates/omena-query/src/source_provider_snapshot.rs",
+      "line": 522,
+      "idiom": "brace-find",
+      "family": "query-surface",
+      "disposition": "named-exempt",
+      "evidence": "let relative_interpolation_end = after_expression.find('}')?;",
+      "reason": "Query-layer source editing and diagnostics are outside the four authority migration families."
+    },
+    {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 1519,
+      "line": 1520,
       "idiom": "brace-list-search",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -133,7 +160,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4505,
+      "line": 4506,
       "idiom": "brace-find",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -142,7 +169,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4561,
+      "line": 4562,
       "idiom": "brace-find",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -151,7 +178,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4647,
+      "line": 4648,
       "idiom": "brace-contains",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -1302,7 +1329,7 @@
       "reason": "Shared transform helpers remain visible until their callers consume typed CST spans."
     }
   ],
-  "siteDigest": "sha256:fe47dabf8bf465559257fb23b5ed8083f8988dda93d42f545e0394ff89ab5601",
+  "siteDigest": "sha256:de4a2121e3e042a710a2726a717bcd0a89d6647cde25cf272e9302d89679974a",
   "classSelectorScanner": {
     "policy": "decrease-only",
     "baselineSiteCount": 3,

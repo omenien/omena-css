@@ -1189,7 +1189,23 @@ const idiomExemptions: readonly ExemptionRule[] = [
     reason: "This reads a serialized field name rather than a class-name map key.",
   },
   {
+    path: "rust/crates/omena-engine-input-producers/src/selector_usage.rs",
+    function: "build_incoming_style_dependencies",
+    operation: "contains",
+    evidence: "if !target_names.contains(class_name) {",
+    reason:
+      "Both operands come from typed selector-usage class-name extraction (typed compose ref follow-up).",
+    disposition: "sanctioned",
+  },
+  {
     path: "rust/crates/omena-lsp-server/src/source_type_facts.rs",
+    function: "take_type_fact_prefix_references",
+    operation: "str-eq",
+    evidence: "&& reference.selector_name.as_deref() == Some(prefix)",
+    reason: "This consumes an exact prefix reference rather than joining complete class names.",
+  },
+  {
+    path: "rust/crates/omena-query/src/source_provider_snapshot.rs",
     function: "take_type_fact_prefix_references",
     operation: "str-eq",
     evidence: "&& reference.selector_name.as_deref() == Some(prefix)",
@@ -1654,6 +1670,16 @@ if (existing && writeMode) {
         "rust/crates/omena-syntax/src/selector.rs",
         "canonical_class_key_for_source_span",
         "contains",
+      ],
+      [
+        "rust/crates/omena-engine-input-producers/src/selector_usage.rs",
+        "build_incoming_style_dependencies",
+        "contains",
+      ],
+      [
+        "rust/crates/omena-query/src/source_provider_snapshot.rs",
+        "take_type_fact_prefix_references",
+        "str-eq",
       ],
     ].map((key) => key.join("\0"));
     const reviewedIdiomAdditionKeySet = new Set(reviewedIdiomAdditionKeys);

@@ -39,6 +39,22 @@
       "reason": "named-fxtf-inclusion"
     },
     {
+      "id": "css-spatial-forward-draft",
+      "origin": "https://drafts.csswg.org",
+      "pathPrefix": "/css-spatial-",
+      "strategy": "fixed",
+      "classification": "forward-tier",
+      "reason": "forward-specification"
+    },
+    {
+      "id": "css-overscroll-2-forward-draft",
+      "origin": "https://drafts.csswg.org",
+      "pathPrefix": "/css-overscroll-2",
+      "strategy": "fixed",
+      "classification": "forward-tier",
+      "reason": "forward-specification"
+    },
+    {
       "id": "csswg-modules",
       "origin": "https://drafts.csswg.org",
       "pathPrefix": "/",

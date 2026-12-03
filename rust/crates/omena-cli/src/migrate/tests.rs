@@ -545,7 +545,7 @@ fn sass_oracle_result(
         compiler: SassMigrationOracleCompilerV0 {
             name: "dart-sass".to_string(),
             package: "sass".to_string(),
-            version: "1.102.0".to_string(),
+            version: "1.108.2".to_string(),
         },
         all_matched: matched,
         results,

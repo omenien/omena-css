@@ -176,24 +176,24 @@ assert.equal(
 assert.equal(staticManifest.mode, "externalDifferential");
 assert.ok(staticManifest.fixtures.length > 0, "external differential corpus must not be empty");
 assert.equal(staticManifest.compilers.dartSassPackage, "sass");
-assert.equal(staticManifest.compilers.dartSassVersion, "1.102.0");
+assert.equal(staticManifest.compilers.dartSassVersion, "1.108.2");
 assert.equal(staticManifest.compilers.lesscPackage, "less");
-assert.equal(staticManifest.compilers.lesscVersion, "4.9.0");
-assert.equal(packageJson.devDependencies?.sass, "1.102.0");
-assert.equal(packageJson.devDependencies?.less, "4.9.0");
+assert.equal(staticManifest.compilers.lesscVersion, "4.9.1");
+assert.equal(packageJson.devDependencies?.sass, "1.108.2");
+assert.equal(packageJson.devDependencies?.less, "4.9.1");
 assert.equal(packageJson.devDependencies?.lightningcss, "1.33.0");
 
 const dartSassVersion = run("pnpm", ["exec", "sass", "--version"]).stdout.trim();
 const lesscVersion = run("pnpm", ["exec", "lessc", "--version"]).stdout.trim();
 assert.match(
   dartSassVersion,
-  /^1\.102\.0\b/u,
-  `dart-sass oracle must resolve to 1.102.0, got ${dartSassVersion}`,
+  /^1\.108\.2\b/u,
+  `dart-sass oracle must resolve to 1.108.2, got ${dartSassVersion}`,
 );
 assert.match(
   lesscVersion,
-  /^lessc 4\.9\.0\b/u,
-  `lessc oracle must resolve to 4.9.0, got ${lesscVersion}`,
+  /^lessc 4\.9\.1\b/u,
+  `lessc oracle must resolve to 4.9.1, got ${lesscVersion}`,
 );
 
 const sassRecords = sassManifest.fixtures.map(evaluateSassCompilabilityFixture);

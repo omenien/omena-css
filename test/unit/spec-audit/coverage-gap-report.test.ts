@@ -82,20 +82,20 @@ describe("coverage gap report", () => {
   });
 
   it("publishes every registry axis and derives value tiers from matcher evidence", () => {
-    expect(report.summary.rowCount).toBe(1718);
+    expect(report.summary.rowCount).toBe(1763);
     expect(report.summary.categoryCounts).toEqual({
-      atrules: 55,
-      functions: 162,
-      properties: 818,
-      selectors: 158,
-      types: 525,
+      atrules: 56,
+      functions: 172,
+      properties: 842,
+      selectors: 162,
+      types: 531,
     });
     expect(report.summary.tierCounts.T2).toBe(3);
     expect(report.summary.tierCounts.T3).toBe(0);
     expect(report.summary.tierCounts.T4).toBe(0);
     expect(report.summary.tierCounts.T1).toBe(1);
     expect(report.summary.categoryTierCounts.properties).toEqual({
-      T0: 814,
+      T0: 838,
       T1: 1,
       T2: 3,
       T3: 0,
@@ -104,13 +104,13 @@ describe("coverage gap report", () => {
     expect(report.summary.categoryUnassignedCounts.properties).toBe(0);
     expect(report.summary.recognizedCounts).toEqual({
       atrules: 47,
-      functions: 162,
-      properties: 818,
-      selectors: 158,
+      functions: 172,
+      properties: 842,
+      selectors: 162,
       types: expect.any(Number),
     });
     expect(report.summary.recognizedCounts.types).toBeGreaterThan(0);
-    expect(report.summary.recognizedCounts.types).toBeLessThan(525);
+    expect(report.summary.recognizedCounts.types).toBeLessThan(531);
     expect(findCoverageGapRows(report, "properties", "color")[0]?.capabilityTier).toBe("T1");
     for (const property of ["border-top", "font-family", "transform"]) {
       const [row] = findCoverageGapRows(report, "properties", property);
@@ -120,7 +120,7 @@ describe("coverage gap report", () => {
     }
     expect(
       Object.values(report.summary.namedReasonCounts).reduce((total, count) => total + count, 0),
-    ).toBe(1718);
+    ).toBe(1763);
     for (const foldedWitness of ["if", "translate", "rgb", "blur", "linear-gradient"]) {
       const rows = findCoverageGapRows(report, "functions", foldedWitness);
       expect(rows.length).toBeGreaterThan(0);

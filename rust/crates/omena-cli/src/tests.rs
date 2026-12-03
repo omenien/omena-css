@@ -4019,6 +4019,11 @@ fn in_process_external_sifs_resolve_bare_package_forward_aliases() -> Result<(),
         style_source: "@use \"@app/theme/index\" as ds;\n.button { color: ds.$does-not-exist; }\n"
             .to_string(),
     };
+    let unknown_resolved = resolve_in_process_external_sifs(
+        std::slice::from_ref(&unknown_entry),
+        &[],
+        &resolution_inputs,
+    );
     let diagnostics =
         omena_query::summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs(
             unknown_entry.style_path.as_str(),
@@ -4027,7 +4032,7 @@ fn in_process_external_sifs_resolve_bare_package_forward_aliases() -> Result<(),
             resolution_inputs.package_manifests.as_slice(),
             None,
             omena_query::OmenaQueryExternalModuleModeV0::Auto,
-            resolved.as_slice(),
+            unknown_resolved.as_slice(),
             &resolution_inputs,
         )
         .ok_or_else(|| "SIF-backed negative control diagnostics should be available".to_string())?;
@@ -7498,7 +7503,9 @@ fn temp_path(name: &str) -> PathBuf {
         Ok(duration) => duration.as_nanos(),
         Err(_) => 0,
     };
-    std::env::temp_dir().join(format!("omena-cli-{nanos}-{name}"))
+    let base = std::env::temp_dir();
+    let base = base.canonicalize().unwrap_or(base);
+    base.join(format!("omena-cli-{nanos}-{name}"))
 }
 
 fn temp_dir(name: &str) -> PathBuf {

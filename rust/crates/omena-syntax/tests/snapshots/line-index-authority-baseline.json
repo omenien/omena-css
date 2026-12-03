@@ -690,6 +690,16 @@
   ],
   "queryConstructorCallSites": [
     {
+      "id": "rust/crates/omena-query/src/source_provider_snapshot.rs:project_provider_targets:OmenaLineIndexV0::new:1",
+      "relativePath": "rust/crates/omena-query/src/source_provider_snapshot.rs",
+      "functionName": "project_provider_targets",
+      "wrapperName": "OmenaLineIndexV0::new",
+      "occurrenceWithinFunction": 1,
+      "loopNested": false,
+      "callerLoopNested": false,
+      "loopNestedCallerCallSiteIds": []
+    },
+    {
       "id": "rust/crates/omena-query/src/style.rs:byte_offset_for_parser_position:omena_query_line_index:1",
       "relativePath": "rust/crates/omena-query/src/style.rs",
       "functionName": "byte_offset_for_parser_position",
@@ -776,6 +786,7 @@
       "loopNested": false,
       "callerLoopNested": true,
       "loopNestedCallerCallSiteIds": [
+        "rust/crates/omena-query/src/source_provider_snapshot.rs:project_provider_targets:summarize_omena_query_style_hover_candidates:1",
         "rust/crates/omena-query/src/style/completion.rs:collect_omena_query_completion_candidates:summarize_omena_query_style_hover_candidates:1",
         "rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_style_selector_definitions:summarize_omena_query_style_hover_candidates:1"
       ]

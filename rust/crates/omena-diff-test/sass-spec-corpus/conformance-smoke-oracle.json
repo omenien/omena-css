@@ -5,7 +5,7 @@
   "compiler": {
     "name": "dart-sass",
     "package": "sass",
-    "version": "1.102.0",
+    "version": "1.108.2",
     "hostMode": "dart-sass-cli"
   },
   "chunkId": "sass-spec-conformance-smoke",

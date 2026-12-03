@@ -325,7 +325,7 @@ export function injected(source: string) { return pattern.test(source); }
   if (process.argv.includes("--inject-import-regex-array-join")) {
     sources.set(
       "__injection__/source-import-regex-array-join.ts",
-      'const source = ["^", "\\\\s*", "import", "\\\\s+(.+?)\\\\s+from\\\\s+[\'\\\"](.+?)[\'\\\"]"].join("");\nconst pattern = new RegExp(source, "gm");\nexport function injected(input: string) { return input.match(pattern); }\n',
+      'const source = ["^", "\\\\s*", "import", "\\\\s+(.+?)\\\\s+from\\\\s+[\'\\"](.+?)[\'\\"]"].join("");\nconst pattern = new RegExp(source, "gm");\nexport function injected(input: string) { return input.match(pattern); }\n',
     );
   }
   if (process.argv.includes("--inject-import-regex-helper-return")) {

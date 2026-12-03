@@ -401,12 +401,10 @@ function pushValueDomainProvenanceLines(lines: string[], explanation: DynamicHov
 function buildRule(selector: SelectorDeclHIR): string {
   const lines: string[] = [];
   // Show composes references as comments at the top.
-  if (selector.composes.length > 0) {
-    for (const ref of selector.composes) {
-      const names = ref.classNames.join(" ");
-      const source = ref.fromGlobal ? "global" : ref.from ? `'${ref.from}'` : "this file";
-      lines.push(`  /* composes: ${names} from ${source} */`);
-    }
+  for (const ref of selector.composes) {
+    const names = ref.classNames.join(" ");
+    const source = ref.fromGlobal ? "global" : ref.from ? `'${ref.from}'` : "this file";
+    lines.push(`  /* composes: ${names} from ${source} */`);
   }
   const decls = selector.declarations.trim();
   if (decls.length === 0 && lines.length === 0) return `.${selector.name} {}`;
