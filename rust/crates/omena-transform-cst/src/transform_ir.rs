@@ -10,8 +10,17 @@ use serde::Serialize;
 use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet},
-    sync::OnceLock,
+    sync::{
+        OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
+
+static NEXT_TRANSFORM_IR_GRAPH_BRAND: AtomicU64 = AtomicU64::new(1);
+
+fn allocate_transform_ir_graph_brand() -> u64 {
+    NEXT_TRANSFORM_IR_GRAPH_BRAND.fetch_add(1, Ordering::Relaxed)
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -183,13 +192,32 @@ fn record_transform_ir_mutation() {
     });
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-#[serde(transparent)]
-pub struct IrNodeIdV0(pub usize);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct IrNodeIdV0 {
+    index: usize,
+    graph_brand: u64,
+}
+
+impl Serialize for IrNodeIdV0 {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        self.index.serialize(serializer)
+    }
+}
 
 impl IrNodeIdV0 {
+    pub(crate) const fn new(index: usize, graph_brand: u64) -> Self {
+        Self { index, graph_brand }
+    }
+
     pub const fn index(self) -> usize {
-        self.0
+        self.index
+    }
+
+    pub const fn graph_brand(self) -> u64 {
+        self.graph_brand
     }
 }
 
@@ -372,8 +400,70 @@ pub struct TransformIrV0 {
     #[serde(skip_serializing)]
     ir_epoch: u64,
     #[serde(skip_serializing)]
+    graph_brand: u64,
+    #[serde(skip_serializing)]
     structural_block_spans: Vec<IrBlockSpanV0>,
     source_text: String,
+}
+
+fn same_node_id_index(left: IrNodeIdV0, right: IrNodeIdV0) -> bool {
+    left.index() == right.index()
+}
+
+fn same_opt_node_id_index(left: Option<IrNodeIdV0>, right: Option<IrNodeIdV0>) -> bool {
+    left.map(IrNodeIdV0::index) == right.map(IrNodeIdV0::index)
+}
+
+fn same_node_id_slice_indices(left: &[IrNodeIdV0], right: &[IrNodeIdV0]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right.iter())
+            .all(|(lhs, rhs)| same_node_id_index(*lhs, *rhs))
+}
+
+fn same_origin_structurally(left: &NodeTextOriginV0, right: &NodeTextOriginV0) -> bool {
+    match (left, right) {
+        (
+            NodeTextOriginV0::Original {
+                source_id: l_id,
+                source_span_start: l_start,
+                source_span_end: l_end,
+            },
+            NodeTextOriginV0::Original {
+                source_id: r_id,
+                source_span_start: r_start,
+                source_span_end: r_end,
+            },
+        ) => l_id == r_id && l_start == r_start && l_end == r_end,
+        (
+            NodeTextOriginV0::Synthesized {
+                pass_id: l_pass,
+                parent_node_ids: l_parents,
+            },
+            NodeTextOriginV0::Synthesized {
+                pass_id: r_pass,
+                parent_node_ids: r_parents,
+            },
+        ) => l_pass == r_pass && same_node_id_slice_indices(l_parents, r_parents),
+        _ => false,
+    }
+}
+
+fn same_node_structurally(left: &IrNodeV0, right: &IrNodeV0) -> bool {
+    same_node_id_index(left.node_id, right.node_id)
+        && left.kind == right.kind
+        && same_opt_node_id_index(left.parent, right.parent)
+        && same_node_id_slice_indices(&left.children, &right.children)
+        && left.source_span_start == right.source_span_start
+        && left.source_span_end == right.source_span_end
+        && left.origin_index == right.origin_index
+        && left.global_order == right.global_order
+        && left.dirty == right.dirty
+        && left.deleted == right.deleted
+        && left.canonical_text == right.canonical_text
+        && left.block_span == right.block_span
+        && left.owner_block_span == right.owner_block_span
 }
 
 impl PartialEq for TransformIrV0 {
@@ -385,9 +475,19 @@ impl PartialEq for TransformIrV0 {
             && self.source_byte_len == other.source_byte_len
             && self.parser_error_count == other.parser_error_count
             && self.parse_error_spans == other.parse_error_spans
-            && self.root_nodes == other.root_nodes
-            && self.nodes == other.nodes
-            && self.origins == other.origins
+            && same_node_id_slice_indices(&self.root_nodes, &other.root_nodes)
+            && self.nodes.len() == other.nodes.len()
+            && self
+                .nodes
+                .iter()
+                .zip(other.nodes.iter())
+                .all(|(lhs, rhs)| same_node_structurally(lhs, rhs))
+            && self.origins.len() == other.origins.len()
+            && self
+                .origins
+                .iter()
+                .zip(other.origins.iter())
+                .all(|(lhs, rhs)| same_origin_structurally(lhs, rhs))
             && self.original_node_count == other.original_node_count
             && self.synthesized_node_count == other.synthesized_node_count
             && self.ir_epoch == other.ir_epoch
@@ -401,6 +501,25 @@ impl Eq for TransformIrV0 {}
 impl TransformIrV0 {
     pub const fn ir_epoch(&self) -> u64 {
         self.ir_epoch
+    }
+
+    pub const fn graph_brand(&self) -> u64 {
+        self.graph_brand
+    }
+
+    pub fn node_id_at(&self, index: usize) -> Option<IrNodeIdV0> {
+        self.nodes.get(index).map(|node| node.node_id)
+    }
+
+    fn validate_node_brand(&self, node_id: IrNodeIdV0) -> Result<(), IrTransactionErrorV0> {
+        if node_id.graph_brand() != self.graph_brand {
+            return Err(IrTransactionErrorV0::CrossGraphNode {
+                node_index: node_id.index(),
+                expected_graph_brand: self.graph_brand,
+                actual_graph_brand: node_id.graph_brand(),
+            });
+        }
+        Ok(())
     }
 
     pub fn indexes(&self) -> &TransformIrIndexesV0 {
@@ -509,6 +628,11 @@ pub enum IrTransactionErrorV0 {
     UnknownNode {
         node_index: usize,
     },
+    CrossGraphNode {
+        node_index: usize,
+        expected_graph_brand: u64,
+        actual_graph_brand: u64,
+    },
     InvalidSourceSpan {
         node_index: usize,
         source_span_start: usize,
@@ -615,11 +739,12 @@ pub fn lower_transform_ir_from_source(
     });
     candidates.dedup();
 
+    let graph_brand = allocate_transform_ir_graph_brand();
     let mut nodes = candidates
         .iter()
         .enumerate()
         .map(|(index, candidate)| IrNodeV0 {
-            node_id: IrNodeIdV0(index),
+            node_id: IrNodeIdV0::new(index, graph_brand),
             kind: candidate.kind,
             parent: None,
             children: Vec::new(),
@@ -644,7 +769,7 @@ pub fn lower_transform_ir_from_source(
         })
         .collect::<Vec<_>>();
 
-    assign_parent_links(&mut nodes);
+    assign_parent_links(&mut nodes, graph_brand);
     let root_nodes = nodes
         .iter()
         .filter(|node| node.parent.is_none())
@@ -674,6 +799,7 @@ pub fn lower_transform_ir_from_source(
         original_node_count,
         synthesized_node_count: 0,
         ir_epoch: 0,
+        graph_brand,
         structural_block_spans: block_spans,
         source_text: source.to_string(),
     }
@@ -997,6 +1123,10 @@ impl<'ir> IrTransactionV0<'ir> {
         self.working.indexes.take();
     }
 
+    pub fn node_id_at(&self, index: usize) -> Option<IrNodeIdV0> {
+        self.working.node_id_at(index)
+    }
+
     pub fn replace_node(
         &mut self,
         node_id: IrNodeIdV0,
@@ -1026,6 +1156,7 @@ impl<'ir> IrTransactionV0<'ir> {
     }
 
     pub fn unwrap_node(&mut self, node_id: IrNodeIdV0) -> Result<(), IrTransactionErrorV0> {
+        self.working.validate_node_brand(node_id)?;
         let Some(node) = self.working.nodes.get(node_id.index()).cloned() else {
             return Err(IrTransactionErrorV0::UnknownNode {
                 node_index: node_id.index(),
@@ -1052,6 +1183,7 @@ impl<'ir> IrTransactionV0<'ir> {
         kind: IrNodeKindV0,
         canonical_text: impl Into<String>,
     ) -> Result<IrNodeIdV0, IrTransactionErrorV0> {
+        self.working.validate_node_brand(anchor_id)?;
         let Some(anchor) = self.working.nodes.get(anchor_id.index()).cloned() else {
             return Err(IrTransactionErrorV0::UnknownNode {
                 node_index: anchor_id.index(),
@@ -1070,7 +1202,7 @@ impl<'ir> IrTransactionV0<'ir> {
             self.working.nodes[shifted_node_id.index()].global_order += 1;
             record_transform_ir_global_order_shift();
         }
-        let node_id = IrNodeIdV0(self.working.nodes.len());
+        let node_id = IrNodeIdV0::new(self.working.nodes.len(), self.working.graph_brand);
         let origin_index = self.push_synthesized_origin([anchor_id]);
         let node = IrNodeV0 {
             node_id,
@@ -1100,6 +1232,7 @@ impl<'ir> IrTransactionV0<'ir> {
         anchor_id: IrNodeIdV0,
         inserted_ir: &TransformIrV0,
     ) -> Result<Vec<IrNodeIdV0>, IrTransactionErrorV0> {
+        self.working.validate_node_brand(anchor_id)?;
         let Some(anchor) = self.working.nodes.get(anchor_id.index()).cloned() else {
             return Err(IrTransactionErrorV0::UnknownNode {
                 node_index: anchor_id.index(),
@@ -1163,6 +1296,7 @@ impl<'ir> IrTransactionV0<'ir> {
         node_id: IrNodeIdV0,
         canonical_text: impl Into<String>,
     ) -> Result<(), IrTransactionErrorV0> {
+        self.working.validate_node_brand(node_id)?;
         let Some(node) = self.working.nodes.get(node_id.index()) else {
             return Err(IrTransactionErrorV0::UnknownNode {
                 node_index: node_id.index(),
@@ -1184,6 +1318,7 @@ impl<'ir> IrTransactionV0<'ir> {
         canonical_text: String,
         deleted: bool,
     ) -> Result<(), IrTransactionErrorV0> {
+        self.working.validate_node_brand(node_id)?;
         if self.working.nodes.get(node_id.index()).is_none() {
             return Err(IrTransactionErrorV0::UnknownNode {
                 node_index: node_id.index(),
@@ -1210,6 +1345,7 @@ impl<'ir> IrTransactionV0<'ir> {
         source_span_start: usize,
         source_span_end: usize,
     ) -> Result<(), IrTransactionErrorV0> {
+        self.working.validate_node_brand(node_id)?;
         let Some(node) = self.working.nodes.get(node_id.index()) else {
             return Err(IrTransactionErrorV0::UnknownNode {
                 node_index: node_id.index(),
@@ -1277,7 +1413,7 @@ impl<'ir> IrTransactionV0<'ir> {
                 })?;
         let anchor_source_span_start =
             self.working.nodes[copy_state.anchor_id.index()].source_span_start;
-        let node_id = IrNodeIdV0(self.working.nodes.len());
+        let node_id = IrNodeIdV0::new(self.working.nodes.len(), self.working.graph_brand);
         let origin_index = self.push_synthesized_origin([copy_state.anchor_id]);
         let global_order = *copy_state.next_global_order;
         *copy_state.next_global_order += 1;
@@ -1583,7 +1719,7 @@ const fn dialect_label(dialect: StyleDialect) -> &'static str {
     }
 }
 
-fn assign_parent_links(nodes: &mut [IrNodeV0]) {
+fn assign_parent_links(nodes: &mut [IrNodeV0], graph_brand: u64) {
     // Lowering sorts candidates by start ascending and end descending. CST
     // ranges are therefore a laminar interval stream, so the nearest strict
     // container is the top open range instead of an all-nodes search. Keep
@@ -1619,11 +1755,13 @@ fn assign_parent_links(nodes: &mut [IrNodeV0]) {
     }
 
     for (index, parent) in parents.into_iter().enumerate() {
-        nodes[index].parent = parent.map(IrNodeIdV0);
+        nodes[index].parent = parent.map(|parent_index| IrNodeIdV0::new(parent_index, graph_brand));
     }
     for index in 0..nodes.len() {
         if let Some(parent) = nodes[index].parent {
-            nodes[parent.index()].children.push(IrNodeIdV0(index));
+            nodes[parent.index()]
+                .children
+                .push(IrNodeIdV0::new(index, graph_brand));
         }
     }
 }
@@ -3693,7 +3831,7 @@ mod tests {
                         && candidate.source_span_len() > node.source_span_len()
                 })
                 .min_by_key(|(_, candidate)| candidate.source_span_len())
-                .map(|(candidate_index, _)| IrNodeIdV0(candidate_index));
+                .map(|(candidate_index, _)| IrNodeIdV0::new(candidate_index, ir.graph_brand()));
             assert_eq!(
                 node.parent, expected,
                 "stack and reference disagree for node {index}: {node:?}"
@@ -4728,7 +4866,10 @@ mod tests {
     fn ir_transaction_rejects_dangling_nodes() -> Result<(), String> {
         let mut ir =
             lower_transform_ir_from_source(".card { color: red; }", StyleDialect::Css, "dangling");
-        ir.nodes[0].children.push(IrNodeIdV0(usize::MAX));
+        let brand = ir.graph_brand();
+        ir.nodes[0]
+            .children
+            .push(IrNodeIdV0::new(usize::MAX, brand));
 
         let err = validate_transaction_commit(&ir, &[], IrEditRegionV0::full(ir.source_byte_len))
             .err()
@@ -5269,6 +5410,47 @@ mod tests {
             .map_err(|error| format!("IR-root insertion should succeed: {error:?}"))?;
 
         assert_transform_ir_indexes_partition_active_nodes(transaction.working);
+        Ok(())
+    }
+
+    #[test]
+    fn ir_transaction_rejects_cross_graph_node_ids() -> Result<(), String> {
+        let ir_a = lower_transform_ir_from_source(
+            ".a { color: red; }",
+            StyleDialect::Css,
+            "cross-graph-a",
+        );
+        let mut ir_b = lower_transform_ir_from_source(
+            ".b { color: blue; }",
+            StyleDialect::Css,
+            "cross-graph-b",
+        );
+        let foreign_node_id = first_node_id(&ir_a, IrNodeKindV0::StyleRule)?;
+        assert_ne!(ir_a.graph_brand(), ir_b.graph_brand());
+        assert_ne!(
+            foreign_node_id,
+            first_node_id(&ir_b, IrNodeKindV0::StyleRule)?
+        );
+
+        let source_byte_len = ir_b.source_byte_len;
+        let expected_brand = ir_b.graph_brand();
+        let mut transaction = IrTransactionV0::new(
+            &mut ir_b,
+            "cross-graph-rejection",
+            IrEditRegionV0::full(source_byte_len),
+        );
+        let err = transaction
+            .replace_node(foreign_node_id, ".forged { color: green; }")
+            .err()
+            .ok_or_else(|| "foreign graph node id must be rejected".to_string())?;
+        assert_eq!(
+            err,
+            IrTransactionErrorV0::CrossGraphNode {
+                node_index: foreign_node_id.index(),
+                expected_graph_brand: expected_brand,
+                actual_graph_brand: ir_a.graph_brand(),
+            }
+        );
         Ok(())
     }
 

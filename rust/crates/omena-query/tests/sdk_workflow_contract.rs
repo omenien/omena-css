@@ -978,3 +978,50 @@ fn exercise_contextual_package_trust(
     }
     Ok(())
 }
+
+#[test]
+fn resident_workspace_clone_shares_memo_cache_and_invalidates_on_revision_bump()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut workspace = OmenaSdkWorkspaceV0::open(
+        OmenaSdkSnapshotRequestV0 {
+            workspace_root: "/workspace".to_string(),
+        },
+        vec![OmenaQueryStyleSourceInputV0 {
+            style_path: "src/Button.module.css".to_string(),
+            style_source: ".button { color: red; }\n".to_string(),
+        }],
+    )?;
+    let snapshot_id = workspace.snapshot_id();
+    let cloned = workspace.clone();
+    assert_eq!(workspace.resident_cache_hit_count(), 0);
+
+    let first = cloned.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id,
+        query_kind: "styleSummary".to_string(),
+        input: Some(serde_json::json!({ "stylePath": "src/Button.module.css" })),
+    })?;
+    assert_eq!(workspace.resident_cache_hit_count(), 0);
+
+    let second = workspace.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id,
+        query_kind: "styleSummary".to_string(),
+        input: Some(serde_json::json!({ "stylePath": "src/Button.module.css" })),
+    })?;
+    assert_eq!(first, second);
+    assert_eq!(workspace.resident_cache_hit_count(), 1);
+    assert_eq!(cloned.resident_cache_hit_count(), 1);
+
+    let next_snapshot = workspace.replace_style_sources(vec![OmenaQueryStyleSourceInputV0 {
+        style_path: "src/Button.module.css".to_string(),
+        style_source: ".button { color: blue; }\n.primary { color: green; }\n".to_string(),
+    }])?;
+    assert_ne!(next_snapshot.snapshot_id, snapshot_id);
+    let after_edit = workspace.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id: next_snapshot.snapshot_id,
+        query_kind: "styleSummary".to_string(),
+        input: Some(serde_json::json!({ "stylePath": "src/Button.module.css" })),
+    })?;
+    assert_ne!(after_edit.payload, first.payload);
+    assert_eq!(workspace.resident_cache_hit_count(), 1);
+    Ok(())
+}

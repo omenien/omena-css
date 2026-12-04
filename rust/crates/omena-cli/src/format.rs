@@ -1,4 +1,7 @@
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use omena_checker::{FixSafetyEvidenceInputV0, compute_fix_safety};
 use omena_query::{
@@ -96,6 +99,15 @@ pub(crate) fn build_format_report(
     mode: Option<FormatMode>,
     check: bool,
 ) -> Result<FormatReportV0, String> {
+    build_format_report_with_cancel(path, mode, check, &|| false)
+}
+
+pub(crate) fn build_format_report_with_cancel(
+    path: Option<PathBuf>,
+    mode: Option<FormatMode>,
+    check: bool,
+    is_cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<FormatReportV0, String> {
     let root = path.unwrap_or_else(|| PathBuf::from("."));
     let absolute_root = fs::canonicalize(&root).map_err(|error| {
         format!(
@@ -111,17 +123,49 @@ pub(crate) fn build_format_report(
         ));
     }
 
-    let mut plans = style_paths
-        .iter()
-        .map(|style_path| build_format_plan(style_path, mode))
-        .collect::<Result<Vec<_>, _>>()?;
-    let non_idempotent_file_count = plans.iter().filter(|plan| !plan.report.idempotent).count();
+    let mut plans = Vec::with_capacity(style_paths.len());
+    for style_path in &style_paths {
+        if is_cancelled() {
+            return Err("format cancelled".to_string());
+        }
+        plans.push(build_format_plan(style_path, mode)?);
+    }
+    let mut non_idempotent_file_count = 0usize;
+    for plan in &plans {
+        if !plan.report.idempotent {
+            non_idempotent_file_count += 1;
+        }
+    }
 
-    if !check && non_idempotent_file_count == 0 {
-        for plan in &mut plans {
-            if !plan.report.changed {
-                continue;
+    if !check && non_idempotent_file_count > 0 {
+        for plan in &plans {
+            if !plan.report.idempotent {
+                let Err(error) = apply_format_write(
+                    plan.path.as_path(),
+                    plan.output.as_str(),
+                    plan.expected_digest.clone(),
+                    plan.mode,
+                    plan.report.line_width,
+                    plan.report.indent_width,
+                    false,
+                ) else {
+                    return Err(
+                        "non-idempotent formatting unexpectedly passed the write gate".to_string(),
+                    );
+                };
+                if !matches!(error, SourceWriteErrorV0::Rejected(_)) {
+                    return Err(error.to_string());
+                }
+                break;
             }
+        }
+    }
+
+    let mut files = Vec::with_capacity(plans.len());
+    let mut changed_file_count = 0usize;
+    let mut written_file_count = 0usize;
+    for mut plan in plans {
+        if !check && non_idempotent_file_count == 0 && plan.report.changed {
             apply_format_write(
                 plan.path.as_path(),
                 plan.output.as_str(),
@@ -134,35 +178,67 @@ pub(crate) fn build_format_report(
             .map_err(|error| error.to_string())?;
             plan.report.written = true;
         }
-    } else if !check && let Some(plan) = plans.iter().find(|plan| !plan.report.idempotent) {
-        let Err(error) = apply_format_write(
-            plan.path.as_path(),
-            plan.output.as_str(),
-            plan.expected_digest.clone(),
-            plan.mode,
-            plan.report.line_width,
-            plan.report.indent_width,
-            false,
-        ) else {
-            return Err("non-idempotent formatting unexpectedly passed the write gate".to_string());
-        };
-        if !matches!(error, SourceWriteErrorV0::Rejected(_)) {
-            return Err(error.to_string());
+        if plan.report.changed {
+            changed_file_count += 1;
         }
+        if plan.report.written {
+            written_file_count += 1;
+        }
+        files.push(plan.report);
     }
-
-    let files = plans
-        .into_iter()
-        .map(|plan| plan.report)
-        .collect::<Vec<_>>();
     Ok(FormatReportV0 {
         schema_version: "0",
         product: "omena-cli.format-report",
         root: path_string(absolute_root.as_path()),
         check,
         file_count: files.len(),
-        changed_file_count: files.iter().filter(|file| file.changed).count(),
-        written_file_count: files.iter().filter(|file| file.written).count(),
+        changed_file_count,
+        written_file_count,
+        non_idempotent_file_count,
+        files,
+    })
+}
+
+pub(crate) fn build_format_report_from_resident_sources(
+    root: &str,
+    style_sources: &[omena_query::OmenaQueryStyleSourceInputV0],
+    mode: Option<FormatMode>,
+    check: bool,
+    is_cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<FormatReportV0, String> {
+    let resolved_root = fs::canonicalize(root)
+        .map(|path| path_string(path.as_path()))
+        .unwrap_or_else(|_| root.to_string());
+    let mut files = Vec::with_capacity(style_sources.len());
+    let mut changed_file_count = 0usize;
+    let mut written_file_count = 0usize;
+    let mut non_idempotent_file_count = 0usize;
+    for entry in style_sources {
+        if is_cancelled() {
+            return Err("format cancelled".to_string());
+        }
+        let raw_path = PathBuf::from(entry.style_path.as_str());
+        let path = fs::canonicalize(&raw_path).unwrap_or(raw_path);
+        let plan = build_format_plan_from_source(&path, entry.style_source.as_str(), mode)?;
+        if !plan.report.idempotent {
+            non_idempotent_file_count += 1;
+        }
+        if plan.report.changed {
+            changed_file_count += 1;
+        }
+        if plan.report.written {
+            written_file_count += 1;
+        }
+        files.push(plan.report);
+    }
+    Ok(FormatReportV0 {
+        schema_version: "0",
+        product: "omena-cli.format-report",
+        root: resolved_root,
+        check,
+        file_count: files.len(),
+        changed_file_count,
+        written_file_count,
         non_idempotent_file_count,
         files,
     })
@@ -171,7 +247,15 @@ pub(crate) fn build_format_report(
 fn build_format_plan(path: &PathBuf, cli_mode: Option<FormatMode>) -> Result<FormatPlanV0, String> {
     let source = fs::read_to_string(path)
         .map_err(|error| format!("failed to read {}: {error}", path_string(path)))?;
-    let loaded_config = find_omena_config_for_path(path.as_path())?;
+    build_format_plan_from_source(path, source.as_str(), cli_mode)
+}
+
+fn build_format_plan_from_source(
+    path: &Path,
+    source: &str,
+    cli_mode: Option<FormatMode>,
+) -> Result<FormatPlanV0, String> {
+    let loaded_config = find_omena_config_for_path(path)?;
     let configured_mode = loaded_config
         .as_ref()
         .and_then(|loaded| loaded.config.format.mode.as_deref());
@@ -195,7 +279,7 @@ fn build_format_plan(path: &PathBuf, cli_mode: Option<FormatMode>) -> Result<For
     let source_path = path_string(path);
     let first = print_omena_query_transform_source_with_pretty_options(
         source_path.as_str(),
-        source.as_str(),
+        source,
         dialect_for_path(path),
         format!("format:{source_path}"),
         &[],
@@ -225,9 +309,9 @@ fn build_format_plan(path: &PathBuf, cli_mode: Option<FormatMode>) -> Result<For
             (report.fallback_node_count, report.fallback_reasons.clone())
         });
     Ok(FormatPlanV0 {
-        path: path.clone(),
+        path: path.to_path_buf(),
         output: first.css.clone(),
-        expected_digest: ExpectedContentDigestV0::from_bytes(path.as_path(), source.as_bytes()),
+        expected_digest: ExpectedContentDigestV0::from_bytes(path, source.as_bytes()),
         mode,
         report: FormatFileReportV0 {
             path: source_path,

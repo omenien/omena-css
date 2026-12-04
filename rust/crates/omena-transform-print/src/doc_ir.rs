@@ -203,7 +203,11 @@ pub(crate) fn render_pretty_css_through_transform_ir(
     let mut transaction =
         IrTransactionV0::new(&mut ir, "pretty-format", IrEditRegionV0::full(source.len()));
     for edit in &edits {
-        let node_id = omena_transform_cst::IrNodeIdV0(edit.root_node_index);
+        let Some(node_id) = transaction.node_id_at(edit.root_node_index) else {
+            report.fallback_node_count = node_count;
+            report.fallback_reasons.push("edit-plan-stable-fallback");
+            return stable_result(source, report);
+        };
         if transaction
             .replace_node_covering_span(
                 node_id,

@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{BufRead, BufReader, ErrorKind, Write},
     net::{TcpListener, TcpStream},
@@ -7,7 +7,7 @@ use std::{
     process::{Child, Command, ExitCode, Stdio},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
     thread,
@@ -33,7 +33,10 @@ use crate::{
     config::find_omena_config_for_path,
     explain::resolve_explain_command,
     facts::facts_report_value,
-    format::build_format_report,
+    format::{
+        build_format_report, build_format_report_from_resident_sources,
+        build_format_report_with_cancel,
+    },
     lint::{discover_style_paths, lint_report},
 };
 
@@ -145,6 +148,8 @@ struct ResidentWorkspaceSession {
 struct OmenadState {
     session: Mutex<Option<ResidentWorkspaceSession>>,
     cancelled_request_ids: Mutex<BTreeSet<String>>,
+    in_flight_tokens: Mutex<BTreeMap<String, Arc<AtomicBool>>>,
+    active_worker_count: Arc<AtomicUsize>,
     last_activity: Mutex<Instant>,
     shutdown: AtomicBool,
 }
@@ -154,6 +159,8 @@ impl OmenadState {
         Self {
             session: Mutex::new(None),
             cancelled_request_ids: Mutex::new(BTreeSet::new()),
+            in_flight_tokens: Mutex::new(BTreeMap::new()),
+            active_worker_count: Arc::new(AtomicUsize::new(0)),
             last_activity: Mutex::new(Instant::now()),
             shutdown: AtomicBool::new(false),
         }
@@ -170,6 +177,88 @@ impl OmenadState {
             .lock()
             .map_or(Duration::ZERO, |last_activity| last_activity.elapsed())
     }
+
+    fn register_in_flight_token(&self, request_id: &str, cancelled: Arc<AtomicBool>) {
+        if let Ok(mut tokens) = self.in_flight_tokens.lock() {
+            tokens.insert(request_id.to_string(), cancelled);
+        }
+    }
+
+    fn clear_in_flight_token(&self, request_id: &str) {
+        if let Ok(mut tokens) = self.in_flight_tokens.lock() {
+            tokens.remove(request_id);
+        }
+    }
+
+    fn signal_in_flight_cancel(&self, request_id: &str) {
+        if let Ok(tokens) = self.in_flight_tokens.lock()
+            && let Some(token) = tokens.get(request_id)
+        {
+            token.store(true, Ordering::Release);
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct OmenadWorkerToken {
+    cancelled: Arc<AtomicBool>,
+    deadline_at: Instant,
+}
+
+impl OmenadWorkerToken {
+    fn new(deadline: Duration) -> Self {
+        Self {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            deadline_at: Instant::now() + deadline,
+        }
+    }
+
+    fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire) || Instant::now() >= self.deadline_at
+    }
+
+    fn check_cancelled(&self) -> Result<(), OmenaError> {
+        if self.cancelled.load(Ordering::Acquire) {
+            return Err(daemon_error(
+                OmenaErrorClassV0::Analysis,
+                "omenad request was cancelled during execution",
+                "daemon.request-cancelled",
+                OmenaErrorRecoverabilityV0::Retry,
+            ));
+        }
+        if Instant::now() >= self.deadline_at {
+            return Err(daemon_error(
+                OmenaErrorClassV0::Analysis,
+                "omenad request exceeded its deadline",
+                "daemon.deadline-exceeded",
+                OmenaErrorRecoverabilityV0::Retry,
+            ));
+        }
+        Ok(())
+    }
+}
+
+struct ActiveWorkerGuard {
+    active_worker_count: Arc<AtomicUsize>,
+}
+
+impl ActiveWorkerGuard {
+    fn enter(active_worker_count: Arc<AtomicUsize>) -> Self {
+        active_worker_count.fetch_add(1, Ordering::AcqRel);
+        Self {
+            active_worker_count,
+        }
+    }
+}
+
+impl Drop for ActiveWorkerGuard {
+    fn drop(&mut self) {
+        self.active_worker_count.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -177,6 +266,8 @@ impl OmenadState {
 struct FormatRequestPayloadV0 {
     path: Option<PathBuf>,
     mode: Option<String>,
+    #[serde(default)]
+    use_resident_snapshot: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1518,11 +1609,12 @@ fn execute_session_request_inner_with_binding(
 
     if request.operation == OmenaWorkspaceSessionOperationV0::Cancel {
         let payload = parse_payload::<CancelRequestPayloadV0>(request, "cancel")?;
-        state
-            .cancelled_request_ids
-            .lock()
-            .map_err(|_| internal_lock_error("cancellation"))?
-            .insert(payload.request_id.clone());
+        if let Ok(mut cancelled) = state.cancelled_request_ids.lock() {
+            cancelled.insert(payload.request_id.clone());
+        } else {
+            return Err(internal_lock_error("cancellation"));
+        }
+        state.signal_in_flight_cancel(payload.request_id.as_str());
         return Ok(omena_workspace_session_success_v0(
             request.request_id.clone(),
             request.snapshot_id,
@@ -1603,22 +1695,35 @@ fn execute_session_request_inner_with_binding(
     let response_snapshot_id = session.workspace.snapshot_id();
     drop(session_guard);
 
+    let deadline = Duration::from_millis(request.limits.deadline_ms);
+    let worker_token = OmenadWorkerToken::new(deadline);
+    state.register_in_flight_token(
+        request.request_id.as_str(),
+        Arc::clone(&worker_token.cancelled),
+    );
+    let active_workers = Arc::clone(&state.active_worker_count);
     let worker_request = request.clone();
+    let worker_token_for_thread = worker_token.clone();
     let (sender, receiver) = mpsc::sync_channel(1);
     thread::spawn(move || {
-        let _ = sender.send(execute_read_operation(workspace, &worker_request));
+        let _guard = ActiveWorkerGuard::enter(active_workers);
+        let _ = sender.send(execute_read_operation(
+            workspace,
+            &worker_request,
+            &worker_token_for_thread,
+        ));
     });
 
-    let deadline = Duration::from_millis(request.limits.deadline_ms);
     let started_at = Instant::now();
-    let payload = loop {
+    let result = loop {
         if state
             .cancelled_request_ids
             .lock()
             .map_err(|_| internal_lock_error("cancellation"))?
             .remove(request.request_id.as_str())
         {
-            return Err(daemon_error(
+            worker_token.cancel();
+            break Err(daemon_error(
                 OmenaErrorClassV0::Analysis,
                 "omenad request was cancelled during execution",
                 "daemon.request-cancelled",
@@ -1628,7 +1733,8 @@ fn execute_session_request_inner_with_binding(
 
         let elapsed = started_at.elapsed();
         if elapsed >= deadline {
-            return Err(daemon_error(
+            worker_token.cancel();
+            break Err(daemon_error(
                 OmenaErrorClassV0::Analysis,
                 "omenad request exceeded its deadline",
                 "daemon.deadline-exceeded",
@@ -1637,10 +1743,11 @@ fn execute_session_request_inner_with_binding(
         }
         let wait = (deadline - elapsed).min(Duration::from_millis(10));
         match receiver.recv_timeout(wait) {
-            Ok(result) => break result?,
+            Ok(result) => break result,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(daemon_error(
+                worker_token.cancel();
+                break Err(daemon_error(
                     OmenaErrorClassV0::Internal,
                     "omenad request worker stopped without a response",
                     "daemon.worker-disconnected",
@@ -1649,6 +1756,8 @@ fn execute_session_request_inner_with_binding(
             }
         }
     };
+    state.clear_in_flight_token(request.request_id.as_str());
+    let payload = result?;
 
     Ok(omena_workspace_session_success_v0(
         request.request_id.clone(),
@@ -1660,28 +1769,31 @@ fn execute_session_request_inner_with_binding(
 fn execute_read_operation(
     workspace: OmenaSdkWorkspaceV0,
     request: &OmenaWorkspaceSessionRequestV0,
+    token: &OmenadWorkerToken,
 ) -> Result<serde_json::Value, OmenaError> {
-    match request.operation {
+    token.check_cancelled()?;
+    let payload = match request.operation {
         OmenaWorkspaceSessionOperationV0::Diagnostics => {
             if request
                 .payload
                 .as_ref()
                 .is_some_and(|payload| payload.get("sourcePath").is_some())
             {
-                return serde_json::to_value(workspace.execute_snapshot_source_diagnostics(
+                serde_json::to_value(workspace.execute_snapshot_source_diagnostics(
                     parse_payload::<omena_query::OmenaSdkSourceDiagnosticsRequestV0>(
                         request,
                         "source diagnostics",
                     )?,
                 )?)
-                .map_err(serialization_error);
+                .map_err(serialization_error)?
+            } else {
+                serde_json::to_value(workspace.execute_diagnostics(parse_payload::<
+                    OmenaSdkDiagnosticsRequestV0,
+                >(
+                    request, "diagnostics"
+                )?)?)
+                .map_err(serialization_error)?
             }
-            serde_json::to_value(workspace.execute_diagnostics(parse_payload::<
-                OmenaSdkDiagnosticsRequestV0,
-            >(
-                request, "diagnostics"
-            )?)?)
-            .map_err(serialization_error)
         }
         OmenaWorkspaceSessionOperationV0::Explain => {
             if request
@@ -1692,24 +1804,58 @@ fn execute_read_operation(
                 let payload = parse_payload::<OmenadCliExplainPayloadV0>(request, "explain")?;
                 let (response, _) = resolve_explain_command(payload.cli_request.into_command())
                     .map_err(operation_error)?;
-                return serde_json::to_value(response).map_err(serialization_error);
+                serde_json::to_value(response).map_err(serialization_error)?
+            } else {
+                serde_json::to_value(workspace.execute_explain(parse_payload::<
+                    OmenaSdkExplainRequestV0,
+                >(
+                    request, "explain"
+                )?)?)
+                .map_err(serialization_error)?
             }
-            serde_json::to_value(workspace.execute_explain(parse_payload::<
-                OmenaSdkExplainRequestV0,
-            >(request, "explain")?)?)
-            .map_err(serialization_error)
         }
         OmenaWorkspaceSessionOperationV0::Check => {
             let payload = parse_payload::<CheckRequestPayloadV0>(request, "check")?;
-            workspace.execute_consumer_check(request.snapshot_id, payload.style_path.as_str())
+            workspace.execute_consumer_check(request.snapshot_id, payload.style_path.as_str())?
         }
         OmenaWorkspaceSessionOperationV0::Format => {
             let payload = parse_payload::<FormatRequestPayloadV0>(request, "format")?;
             let mode = parse_format_mode(payload.mode.as_deref())?;
-            serde_json::to_value(
-                build_format_report(payload.path, mode, true).map_err(operation_error)?,
-            )
-            .map_err(serialization_error)
+            let prefer_resident = payload.use_resident_snapshot.unwrap_or(false)
+                || payload.path.is_none()
+                || payload.path.as_ref().is_some_and(|path| !path.exists());
+            let resident_sources = if prefer_resident {
+                select_resident_format_sources(&workspace, payload.path.as_ref())
+            } else {
+                Vec::new()
+            };
+            let format_result = if !resident_sources.is_empty() {
+                let root_label = payload
+                    .path
+                    .as_ref()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| workspace.snapshot().workspace_root);
+                build_format_report_from_resident_sources(
+                    root_label.as_str(),
+                    resident_sources.as_slice(),
+                    mode,
+                    true,
+                    &|| token.is_cancelled(),
+                )
+            } else {
+                build_format_report_with_cancel(payload.path, mode, true, &|| token.is_cancelled())
+            };
+            let report = format_result.map_err(|error| {
+                if token.is_cancelled() {
+                    token
+                        .check_cancelled()
+                        .err()
+                        .unwrap_or_else(|| operation_error(error))
+                } else {
+                    operation_error(error)
+                }
+            })?;
+            serde_json::to_value(report).map_err(serialization_error)?
         }
         OmenaWorkspaceSessionOperationV0::Lint => {
             let payload = parse_payload::<LintRequestPayloadV0>(request, "lint")?;
@@ -1718,17 +1864,39 @@ fn execute_read_operation(
                 lint_report(payload.root, profile, payload.stylelint_config)
                     .map_err(operation_error)?,
             )
-            .map_err(serialization_error)
+            .map_err(serialization_error)?
         }
         OmenaWorkspaceSessionOperationV0::ReplaceStyleSources
         | OmenaWorkspaceSessionOperationV0::Cancel
-        | OmenaWorkspaceSessionOperationV0::Shutdown => Err(daemon_error(
-            OmenaErrorClassV0::Internal,
-            "mutable omenad operation reached the read-only worker",
-            "daemon.invalid-worker-operation",
-            OmenaErrorRecoverabilityV0::NotRecoverable,
-        )),
-    }
+        | OmenaWorkspaceSessionOperationV0::Shutdown => {
+            return Err(daemon_error(
+                OmenaErrorClassV0::Internal,
+                "mutable omenad operation reached the read-only worker",
+                "daemon.invalid-worker-operation",
+                OmenaErrorRecoverabilityV0::NotRecoverable,
+            ));
+        }
+    };
+    token.check_cancelled()?;
+    Ok(payload)
+}
+
+fn select_resident_format_sources(
+    workspace: &OmenaSdkWorkspaceV0,
+    requested_path: Option<&PathBuf>,
+) -> Vec<OmenaQueryStyleSourceInputV0> {
+    let all_resident = workspace.resident_style_sources();
+    let Some(requested) = requested_path else {
+        return all_resident;
+    };
+    let requested_text = requested.to_string_lossy();
+    all_resident
+        .into_iter()
+        .filter(|entry| {
+            let entry_path = entry.style_path.as_str();
+            entry_path == requested_text.as_ref() || Path::new(entry_path).starts_with(requested)
+        })
+        .collect()
 }
 
 fn parse_payload<T: serde::de::DeserializeOwned>(
@@ -2172,6 +2340,60 @@ mod tests {
         server
             .join()
             .map_err(|_| "TCP server panicked".to_string())??;
+        Ok(())
+    }
+
+    #[test]
+    fn resident_format_reads_snapshot_sources_and_worker_token_cancels_cooperatively()
+    -> Result<(), String> {
+        let workspace = OmenaSdkWorkspaceV0::open(
+            OmenaSdkSnapshotRequestV0 {
+                workspace_root: "/virtual/omena-resident-format".to_string(),
+            },
+            vec![OmenaQueryStyleSourceInputV0 {
+                style_path: "/virtual/omena-resident-format/Button.module.css".to_string(),
+                style_source: ".button   {   color:   red;   background:   blue;   }\n".to_string(),
+            }],
+        )
+        .map_err(|error| error.to_string())?;
+        let snapshot_id = workspace.snapshot_id();
+        let format_request = OmenaWorkspaceSessionRequestV0 {
+            request_id: "resident-format-1".to_string(),
+            protocol_version: OMENA_WORKSPACE_SESSION_PROTOCOL_VERSION_V0.to_string(),
+            snapshot_id,
+            operation: OmenaWorkspaceSessionOperationV0::Format,
+            limits: omena_query::OmenaWorkspaceSessionLimitsV0 {
+                deadline_ms: 5_000,
+                max_response_bytes: 1024 * 1024,
+            },
+            payload: Some(serde_json::json!({
+                "path": "/virtual/omena-resident-format/Button.module.css",
+                "mode": "pretty"
+            })),
+        };
+        let active_token = OmenadWorkerToken::new(Duration::from_secs(5));
+        let formatted = execute_read_operation(workspace.clone(), &format_request, &active_token)
+            .map_err(|error| error.to_string())?;
+        assert_eq!(formatted["fileCount"], 1);
+        assert_eq!(formatted["changedFileCount"], 1);
+
+        let cancelled_token = OmenadWorkerToken::new(Duration::from_secs(5));
+        cancelled_token.cancel();
+        let cancelled = execute_read_operation(workspace, &format_request, &cancelled_token);
+        assert!(
+            cancelled.is_err(),
+            "cancelled worker token must stop execution"
+        );
+        if let Err(error) = cancelled {
+            assert_eq!(error.context.code, "daemon.request-cancelled");
+        }
+
+        let active_count = Arc::new(AtomicUsize::new(0));
+        {
+            let _guard = ActiveWorkerGuard::enter(Arc::clone(&active_count));
+            assert_eq!(active_count.load(Ordering::Acquire), 1);
+        }
+        assert_eq!(active_count.load(Ordering::Acquire), 0);
         Ok(())
     }
 }

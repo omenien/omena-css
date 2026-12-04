@@ -2165,7 +2165,12 @@ mod tests {
     #[test]
     fn typed_payload_projection_memo_distinguishes_same_node_after_source_change() {
         let mut memo = TypedPayloadProjectionMemoV0::default();
-        let node_id = IrNodeIdV0(7);
+        let ir = omena_transform_cst::lower_transform_ir_from_source(
+            ".card { &__icon { color: red; } }",
+            StyleDialect::Scss,
+            "typed-payload-memo",
+        );
+        let node_id = ir.nodes[0].node_id;
         let revision = IncrementalRevisionV0 { value: 1 };
 
         let first = memo.project_style_rule_payload(

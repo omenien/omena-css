@@ -197,7 +197,7 @@
     {
       "fingerprint": "91f39368183ba0a9fd6abf2f5db122763967d031d96ac9174c531eeaf2079eaa",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 826,
+      "line": 832,
       "writeApi": "writeFileSync",
       "writeExpression": "artifactPath",
       "disposition": "declared-writer-sweep"
@@ -205,7 +205,7 @@
     {
       "fingerprint": "2f5020e2a47017b5b4a629679e3e16ffb89a4037fe8e2dc146a2f8a034730752",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 873,
+      "line": 879,
       "writeApi": "appendFileSync",
       "writeExpression": "stepSummaryPath",
       "disposition": "declared-writer-sweep"
@@ -213,7 +213,7 @@
     {
       "fingerprint": "08f64c1fb66d950e9d78e5b464d51185832f81c4ffdb61b0535c9d38378984cc",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 1428,
+      "line": 1434,
       "writeApi": "writeFileSync",
       "writeExpression": "costLedgerPath(rootDir)",
       "disposition": "declared-writer-sweep"
@@ -221,7 +221,7 @@
     {
       "fingerprint": "ba3f5f272f0822487ab1d5e39434a2f26f383a3a5f2692263d8d0c2f8795f736",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 1509,
+      "line": 1515,
       "writeApi": "writeFileSync",
       "writeExpression": "inventoryPath",
       "disposition": "declared-writer-sweep"
@@ -229,7 +229,7 @@
     {
       "fingerprint": "5100bfea9e6848ab6e1d40304f8a835822c9a67f0129e42f59d00434a0897fb3",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 1534,
+      "line": 1540,
       "writeApi": "writeFileSync",
       "writeExpression": "manifestPath",
       "disposition": "declared-writer-sweep"
@@ -237,7 +237,7 @@
     {
       "fingerprint": "be69bbce2a7436cfaaff8828a6d17db0331a3de63870742ee80a1c3ed5ad961c",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 1580,
+      "line": 1586,
       "writeApi": "writeFileSync",
       "writeExpression": "output.path",
       "disposition": "declared-writer-sweep"

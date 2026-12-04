@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 
@@ -26,21 +27,105 @@ use crate::{
     summarize_omena_query_style_document, summarize_omena_query_style_hover_candidates,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct OmenaSdkWorkspaceV0 {
+    snapshot: Arc<OmenaSdkWorkspaceSnapshotData>,
+    bound_owner: Option<crate::OmenaWorkspaceSnapshotPublisherV0>,
+    resident_memo: Arc<Mutex<OmenaSdkResidentMemoV0>>,
+}
+
+impl Clone for OmenaSdkWorkspaceV0 {
+    fn clone(&self) -> Self {
+        Self {
+            snapshot: Arc::clone(&self.snapshot),
+            bound_owner: None,
+            resident_memo: Arc::clone(&self.resident_memo),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct OmenaSdkWorkspaceSnapshotData {
     workspace_root: String,
     style_sources: BTreeMap<String, String>,
     style_resolution_inputs: OmenaQueryStyleResolutionInputsV0,
     revision: IncrementalRevisionV0,
-    bound_snapshot: Option<BoundWorkspaceSnapshot>,
+    bound_snapshot: Option<Arc<BoundWorkspaceSnapshot>>,
 }
 
 #[derive(Debug)]
+struct OmenaSdkResidentMemoV0 {
+    cached_revision: IncrementalRevisionV0,
+    style_summary: BTreeMap<String, serde_json::Value>,
+    hover_candidates: BTreeMap<String, serde_json::Value>,
+    diagnostics: BTreeMap<String, OmenaSdkDiagnosticsResponseV0>,
+    consumer_check: BTreeMap<String, serde_json::Value>,
+    cache_hits: u64,
+    cache_misses: u64,
+}
+
+impl Default for OmenaSdkResidentMemoV0 {
+    fn default() -> Self {
+        Self {
+            cached_revision: IncrementalRevisionV0 { value: 0 },
+            style_summary: BTreeMap::new(),
+            hover_candidates: BTreeMap::new(),
+            diagnostics: BTreeMap::new(),
+            consumer_check: BTreeMap::new(),
+            cache_hits: 0,
+            cache_misses: 0,
+        }
+    }
+}
+
+impl OmenaSdkResidentMemoV0 {
+    fn ensure_revision(&mut self, revision: IncrementalRevisionV0) {
+        if self.cached_revision == revision {
+            return;
+        }
+        let Self {
+            cached_revision,
+            style_summary,
+            hover_candidates,
+            diagnostics,
+            consumer_check,
+            ..
+        } = self;
+        *cached_revision = revision;
+        style_summary.clear();
+        hover_candidates.clear();
+        diagnostics.clear();
+        consumer_check.clear();
+    }
+
+    fn insert_style_summary(&mut self, style_path: String, value: serde_json::Value) {
+        let Self { style_summary, .. } = self;
+        style_summary.insert(style_path, value);
+    }
+
+    fn insert_hover_candidates(&mut self, style_path: String, value: serde_json::Value) {
+        let Self {
+            hover_candidates, ..
+        } = self;
+        hover_candidates.insert(style_path, value);
+    }
+
+    fn insert_diagnostics(&mut self, key: String, value: OmenaSdkDiagnosticsResponseV0) {
+        let Self { diagnostics, .. } = self;
+        diagnostics.insert(key, value);
+    }
+
+    fn insert_consumer_check(&mut self, style_path: String, value: serde_json::Value) {
+        let Self { consumer_check, .. } = self;
+        consumer_check.insert(style_path, value);
+    }
+}
+
+#[derive(Debug, Clone)]
 struct BoundWorkspaceSnapshot {
     binding: crate::OmenaWorkspaceSnapshotBindingV0,
     reader: crate::OmenaWorkspaceSnapshotReaderV0,
-    owner: Option<crate::OmenaWorkspaceSnapshotPublisherV0>,
-    imported_utility: Option<std::sync::Arc<crate::OmenaQueryUtilityClassIntelligenceReportV0>>,
+    imported_utility: Option<Arc<crate::OmenaQueryUtilityClassIntelligenceReportV0>>,
     styles: Vec<OmenaQueryStyleSourceInputV0>,
     sources: Vec<crate::OmenaQuerySourceDocumentInputV0>,
     languages: BTreeMap<String, String>,
@@ -49,25 +134,6 @@ struct BoundWorkspaceSnapshot {
     external_sifs: Vec<crate::OmenaQueryExternalSifInputV0>,
     trust_records: BTreeMap<String, crate::OmenaQueryExternalSifTrustV1>,
     resolution_edges: Vec<crate::OmenaQueryExternalSifResolutionEdgeV0>,
-}
-
-impl Clone for BoundWorkspaceSnapshot {
-    fn clone(&self) -> Self {
-        Self {
-            binding: self.binding.clone(),
-            reader: self.reader.clone(),
-            owner: None,
-            imported_utility: self.imported_utility.clone(),
-            styles: self.styles.clone(),
-            sources: self.sources.clone(),
-            languages: self.languages.clone(),
-            providers: self.providers.clone(),
-            transfer: self.transfer.clone(),
-            external_sifs: self.external_sifs.clone(),
-            trust_records: self.trust_records.clone(),
-            resolution_edges: self.resolution_edges.clone(),
-        }
-    }
 }
 
 impl BoundWorkspaceSnapshot {
@@ -157,11 +223,15 @@ impl OmenaSdkWorkspaceV0 {
             }
         }
         Ok(Self {
-            workspace_root: request.workspace_root,
-            style_sources: sources,
-            style_resolution_inputs,
-            revision: snapshot_id.revision(),
-            bound_snapshot: None,
+            snapshot: Arc::new(OmenaSdkWorkspaceSnapshotData {
+                workspace_root: request.workspace_root,
+                style_sources: sources,
+                style_resolution_inputs,
+                revision: snapshot_id.revision(),
+                bound_snapshot: None,
+            }),
+            bound_owner: None,
+            resident_memo: Arc::new(Mutex::new(OmenaSdkResidentMemoV0::default())),
         })
     }
 
@@ -233,10 +303,19 @@ impl OmenaSdkWorkspaceV0 {
             binding,
             owner.reader(),
         )?;
-        if let Some(bound) = &mut workspace.bound_snapshot {
-            bound.owner = Some(owner);
-            bound.imported_utility = Some(std::sync::Arc::new(utility.clone()));
+        let Self {
+            snapshot,
+            bound_owner,
+            ..
+        } = &mut workspace;
+        *bound_owner = Some(owner);
+        let mut next_snapshot = (**snapshot).clone();
+        if let Some(bound) = next_snapshot.bound_snapshot.as_deref() {
+            let mut updated_bound = bound.clone();
+            updated_bound.imported_utility = Some(Arc::new(utility.clone()));
+            next_snapshot.bound_snapshot = Some(Arc::new(updated_bound));
         }
+        *snapshot = Arc::new(next_snapshot);
         Ok(workspace)
     }
 
@@ -267,7 +346,6 @@ impl OmenaSdkWorkspaceV0 {
         let bound = BoundWorkspaceSnapshot {
             binding,
             reader,
-            owner: None,
             imported_utility: None,
             styles,
             sources,
@@ -291,19 +369,24 @@ impl OmenaSdkWorkspaceV0 {
             trust_records,
             resolution_edges,
         };
-        bound
-            .reader
-            .read_view(&bound.binding, bound.inputs(&workspace.workspace_root))?;
-        workspace.bound_snapshot = Some(bound);
+        bound.reader.read_view(
+            &bound.binding,
+            bound.inputs(&workspace.snapshot.workspace_root),
+        )?;
+        let Self { snapshot, .. } = &mut workspace;
+        Arc::make_mut(snapshot).bound_snapshot = Some(Arc::new(bound));
         Ok(workspace)
     }
 
     pub fn snapshot_binding(&self) -> Option<&crate::OmenaWorkspaceSnapshotBindingV0> {
-        self.bound_snapshot.as_ref().map(|bound| &bound.binding)
+        self.snapshot
+            .bound_snapshot
+            .as_deref()
+            .map(|bound| &bound.binding)
     }
 
     pub fn export_snapshot(&self) -> Result<serde_json::Value, OmenaError> {
-        let bound = self.bound_snapshot.as_ref().ok_or_else(|| {
+        let bound = self.snapshot.bound_snapshot.as_deref().ok_or_else(|| {
             sdk_error(
                 OmenaErrorClassV0::Workspace,
                 "snapshot export requires an admitted owner view",
@@ -319,7 +402,7 @@ impl OmenaSdkWorkspaceV0 {
     pub fn snapshot_read_view(
         &self,
     ) -> Result<crate::OmenaWorkspaceSnapshotReadViewV0<'_>, OmenaError> {
-        let bound = self.bound_snapshot.as_ref().ok_or_else(|| {
+        let bound = self.snapshot.bound_snapshot.as_deref().ok_or_else(|| {
             sdk_error(
                 OmenaErrorClassV0::Workspace,
                 "workspace has no admitted bound snapshot",
@@ -329,14 +412,14 @@ impl OmenaSdkWorkspaceV0 {
         })?;
         bound
             .reader
-            .read_view(&bound.binding, bound.inputs(&self.workspace_root))
+            .read_view(&bound.binding, bound.inputs(&self.snapshot.workspace_root))
     }
 
     pub fn ensure_snapshot_binding(
         &self,
         binding: &crate::OmenaWorkspaceSnapshotBindingV0,
     ) -> Result<(), OmenaError> {
-        let bound = self.bound_snapshot.as_ref().ok_or_else(|| {
+        let bound = self.snapshot.bound_snapshot.as_deref().ok_or_else(|| {
             sdk_error(
                 OmenaErrorClassV0::Workspace,
                 "a bound request requires an imported or owner snapshot",
@@ -357,22 +440,30 @@ impl OmenaSdkWorkspaceV0 {
     }
 
     pub fn snapshot_id(&self) -> OmenaWorkspaceSnapshotIdV0 {
-        OmenaWorkspaceSnapshotIdV0::from_revision(self.revision)
+        OmenaWorkspaceSnapshotIdV0::from_revision(self.snapshot.revision)
     }
 
     pub fn snapshot(&self) -> OmenaSdkSnapshotResponseV0 {
         OmenaSdkSnapshotResponseV0 {
             snapshot_id: self.snapshot_id(),
             partition: OmenaSdkResponsePartitionV0::Public,
-            workspace_root: self.workspace_root.clone(),
+            workspace_root: self.snapshot.workspace_root.clone(),
         }
+    }
+
+    pub fn resident_style_sources(&self) -> Vec<OmenaQueryStyleSourceInputV0> {
+        self.style_source_inputs()
+    }
+
+    pub fn resident_cache_hit_count(&self) -> u64 {
+        self.resident_memo.lock().map_or(0, |memo| memo.cache_hits)
     }
 
     pub fn replace_style_sources(
         &mut self,
         style_sources: impl IntoIterator<Item = OmenaQueryStyleSourceInputV0>,
     ) -> Result<OmenaSdkSnapshotResponseV0, OmenaError> {
-        if let Some(bound) = &self.bound_snapshot {
+        if let Some(bound) = self.snapshot.bound_snapshot.as_deref() {
             bound.reader.with_current_binding(&bound.binding, || ())?;
         }
         let mut replacement = BTreeMap::new();
@@ -390,15 +481,18 @@ impl OmenaSdkWorkspaceV0 {
                 ));
             }
         }
-        if replacement != self.style_sources {
+        if replacement != self.snapshot.style_sources {
             let next = self
+                .snapshot
                 .revision
                 .value
                 .checked_add(1)
                 .ok_or_else(snapshot_revision_exhausted)?;
-            if let Some(bound) = &mut self.bound_snapshot {
-                bound.reader.with_current_binding(&bound.binding, || ())?;
-                if bound.owner.is_none() {
+            if let Some(existing_bound) = self.snapshot.bound_snapshot.as_deref() {
+                existing_bound
+                    .reader
+                    .with_current_binding(&existing_bound.binding, || ())?;
+                if self.bound_owner.is_none() {
                     return Err(sdk_error(
                         OmenaErrorClassV0::Workspace,
                         "a request clone must submit mutations to its existing workspace owner",
@@ -413,7 +507,7 @@ impl OmenaSdkWorkspaceV0 {
                         style_source: source.clone(),
                     })
                     .collect::<Vec<_>>();
-                let utility = bound.imported_utility.as_deref().ok_or_else(|| {
+                let utility = existing_bound.imported_utility.as_deref().ok_or_else(|| {
                     sdk_error(
                         OmenaErrorClassV0::Workspace,
                         "source replacement requires the owner's admitted utility inputs",
@@ -424,18 +518,24 @@ impl OmenaSdkWorkspaceV0 {
                 // Resolve imports and provider projections against the replacement
                 // styles before changing any current owner inputs or publication.
                 let next_sources = crate::reconstruct_omena_workspace_snapshot_sources_v0(
-                    &self.workspace_root,
-                    &bound.transfer.sources,
+                    &self.snapshot.workspace_root,
+                    &existing_bound.transfer.sources,
                     &next_styles,
-                    &bound.transfer.resolution_inputs,
+                    &existing_bound.transfer.resolution_inputs,
                     utility,
                 )?;
                 let (next_sifs, next_trust, next_edges) = admit_snapshot_external_sifs(
-                    &self.workspace_root,
+                    &self.snapshot.workspace_root,
                     &next_styles,
-                    &bound.transfer.resolution_inputs,
+                    &existing_bound.transfer.resolution_inputs,
                 )?;
-                let mut owner = bound.owner.take().ok_or_else(|| {
+                let mut next_bound = existing_bound.clone();
+                let Self {
+                    snapshot,
+                    bound_owner,
+                    ..
+                } = self;
+                let mut owner = bound_owner.take().ok_or_else(|| {
                     sdk_error(
                         OmenaErrorClassV0::Workspace,
                         "a request clone must submit mutations to its existing workspace owner",
@@ -443,28 +543,42 @@ impl OmenaSdkWorkspaceV0 {
                         OmenaErrorRecoverabilityV0::Retry,
                     )
                 })?;
+                let workspace_root = snapshot.workspace_root.clone();
+                let resolution_inputs = snapshot.style_resolution_inputs.clone();
                 let result = (|| {
-                    owner.begin_mutation(&bound.binding)?;
-                    bound.styles = next_styles;
-                    bound.sources = next_sources;
-                    bound.external_sifs = next_sifs;
-                    bound.trust_records = next_trust;
-                    bound.resolution_edges = next_edges;
-                    self.style_sources = replacement;
-                    bound.binding = owner.publish(
-                        bound.inputs(&self.workspace_root),
+                    owner.begin_mutation(&next_bound.binding)?;
+                    next_bound.styles = next_styles;
+                    next_bound.sources = next_sources;
+                    next_bound.external_sifs = next_sifs;
+                    next_bound.trust_records = next_trust;
+                    next_bound.resolution_edges = next_edges;
+                    next_bound.binding = owner.publish(
+                        next_bound.inputs(&workspace_root),
                         OmenaWorkspaceSnapshotIdV0::from_revision(IncrementalRevisionV0 {
                             value: next,
                         }),
                     )?;
-                    self.revision = bound.binding.snapshot_id().revision();
+                    let next_revision = next_bound.binding.snapshot_id().revision();
+                    *snapshot = Arc::new(OmenaSdkWorkspaceSnapshotData {
+                        workspace_root,
+                        style_sources: replacement,
+                        style_resolution_inputs: resolution_inputs,
+                        revision: next_revision,
+                        bound_snapshot: Some(Arc::new(next_bound)),
+                    });
                     Ok(())
                 })();
-                bound.owner = Some(owner);
+                *bound_owner = Some(owner);
                 result?;
             } else {
-                self.style_sources = replacement;
-                self.revision.value = next;
+                let next_data = OmenaSdkWorkspaceSnapshotData {
+                    workspace_root: self.snapshot.workspace_root.clone(),
+                    style_sources: replacement,
+                    style_resolution_inputs: self.snapshot.style_resolution_inputs.clone(),
+                    revision: IncrementalRevisionV0 { value: next },
+                    bound_snapshot: None,
+                };
+                self.snapshot = Arc::new(next_data);
             }
         }
         Ok(self.snapshot())
@@ -474,8 +588,8 @@ impl OmenaSdkWorkspaceV0 {
         &mut self,
         style_resolution_inputs: OmenaQueryStyleResolutionInputsV0,
     ) -> Result<OmenaSdkSnapshotResponseV0, OmenaError> {
-        if style_resolution_inputs != self.style_resolution_inputs {
-            if self.bound_snapshot.is_some() {
+        if style_resolution_inputs != self.snapshot.style_resolution_inputs {
+            if self.snapshot.bound_snapshot.is_some() {
                 return Err(sdk_error(
                     OmenaErrorClassV0::Workspace,
                     "resolver mutation requires replacement of the complete admitted source-fact view",
@@ -484,12 +598,18 @@ impl OmenaSdkWorkspaceV0 {
                 ));
             }
             let next = self
+                .snapshot
                 .revision
                 .value
                 .checked_add(1)
                 .ok_or_else(snapshot_revision_exhausted)?;
-            self.style_resolution_inputs = style_resolution_inputs;
-            self.revision.value = next;
+            self.snapshot = Arc::new(OmenaSdkWorkspaceSnapshotData {
+                workspace_root: self.snapshot.workspace_root.clone(),
+                style_sources: self.snapshot.style_sources.clone(),
+                style_resolution_inputs,
+                revision: IncrementalRevisionV0 { value: next },
+                bound_snapshot: None,
+            });
         }
         Ok(self.snapshot())
     }
@@ -501,6 +621,24 @@ impl OmenaSdkWorkspaceV0 {
         self.ensure_snapshot(request.snapshot_id, "query")?;
         let input = query_input(request.input.as_ref())?;
         let (style_path, style_source) = self.style_source(input.style_path.as_str())?;
+        let revision = self.snapshot.revision;
+        if let Ok(mut memo) = self.resident_memo.lock() {
+            memo.ensure_revision(revision);
+            let cached = match request.query_kind.as_str() {
+                "styleSummary" => memo.style_summary.get(style_path).cloned(),
+                "hoverCandidates" => memo.hover_candidates.get(style_path).cloned(),
+                _ => None,
+            };
+            if let Some(payload) = cached {
+                memo.cache_hits = memo.cache_hits.saturating_add(1);
+                return Ok(OmenaSdkQueryResponseV0 {
+                    snapshot_id: self.snapshot_id(),
+                    partition: OmenaSdkResponsePartitionV0::Public,
+                    payload,
+                });
+            }
+            memo.cache_misses = memo.cache_misses.saturating_add(1);
+        }
         let payload = match request.query_kind.as_str() {
             "styleSummary" => summarize_omena_query_style_document(style_path, style_source)
                 .map(|summary| serde_json::to_value(summary).map_err(serialize_error))
@@ -535,6 +673,18 @@ impl OmenaSdkWorkspaceV0 {
                 ));
             }
         };
+        if let Ok(mut memo) = self.resident_memo.lock() {
+            memo.ensure_revision(revision);
+            match request.query_kind.as_str() {
+                "styleSummary" => {
+                    memo.insert_style_summary(style_path.to_string(), payload.clone())
+                }
+                "hoverCandidates" => {
+                    memo.insert_hover_candidates(style_path.to_string(), payload.clone())
+                }
+                _ => {}
+            }
+        }
         Ok(OmenaSdkQueryResponseV0 {
             snapshot_id: self.snapshot_id(),
             partition: OmenaSdkResponsePartitionV0::Public,
@@ -556,8 +706,22 @@ impl OmenaSdkWorkspaceV0 {
                 OmenaErrorRecoverabilityV0::Retry,
             ));
         }
+        let revision = self.snapshot.revision;
+        if let Ok(mut memo) = self.resident_memo.lock() {
+            memo.ensure_revision(revision);
+            if let Some(cached) = memo.diagnostics.get(style_path).cloned() {
+                memo.cache_hits = memo.cache_hits.saturating_add(1);
+                return Ok(cached);
+            }
+            memo.cache_misses = memo.cache_misses.saturating_add(1);
+        }
         request.style_path = style_path.to_string();
-        execute_omena_sdk_diagnostics_workflow(request, self.snapshot_id())
+        let response = execute_omena_sdk_diagnostics_workflow(request, self.snapshot_id())?;
+        if let Ok(mut memo) = self.resident_memo.lock() {
+            memo.ensure_revision(revision);
+            memo.insert_diagnostics(style_path.to_string(), response.clone());
+        }
+        Ok(response)
     }
 
     pub fn execute_consumer_check(
@@ -567,11 +731,25 @@ impl OmenaSdkWorkspaceV0 {
     ) -> Result<serde_json::Value, OmenaError> {
         self.ensure_snapshot(snapshot_id, "check")?;
         let (style_path, style_source) = self.style_source(style_path)?;
-        serde_json::to_value(summarize_omena_query_consumer_check_style_source(
+        let revision = self.snapshot.revision;
+        if let Ok(mut memo) = self.resident_memo.lock() {
+            memo.ensure_revision(revision);
+            if let Some(cached) = memo.consumer_check.get(style_path).cloned() {
+                memo.cache_hits = memo.cache_hits.saturating_add(1);
+                return Ok(cached);
+            }
+            memo.cache_misses = memo.cache_misses.saturating_add(1);
+        }
+        let response = serde_json::to_value(summarize_omena_query_consumer_check_style_source(
             style_path,
             style_source,
         ))
-        .map_err(serialize_error)
+        .map_err(serialize_error)?;
+        if let Ok(mut memo) = self.resident_memo.lock() {
+            memo.ensure_revision(revision);
+            memo.insert_consumer_check(style_path.to_string(), response.clone());
+        }
+        Ok(response)
     }
 
     pub fn execute_snapshot_source_diagnostics(
@@ -579,7 +757,7 @@ impl OmenaSdkWorkspaceV0 {
         request: OmenaSdkSourceDiagnosticsRequestV0,
     ) -> Result<OmenaQuerySourceDiagnosticsForFileV0, OmenaError> {
         self.ensure_snapshot(request.snapshot_id, "source diagnostics")?;
-        let bound = self.bound_snapshot.as_ref().ok_or_else(|| {
+        let bound = self.snapshot.bound_snapshot.as_deref().ok_or_else(|| {
             sdk_error(
                 OmenaErrorClassV0::Workspace,
                 "source snapshot diagnostics require admitted source facts",
@@ -628,7 +806,7 @@ impl OmenaSdkWorkspaceV0 {
         package_manifests: &[OmenaQueryStylePackageManifestV0],
     ) -> Result<OmenaQuerySourceDiagnosticsForFileV0, OmenaError> {
         self.ensure_snapshot(snapshot_id, "source diagnostics")?;
-        if let Some(bound) = &self.bound_snapshot {
+        if let Some(bound) = self.snapshot.bound_snapshot.as_deref() {
             if !bound.sources.iter().any(|document| {
                 document.source_path == source_path && document.source_source == source
             }) || bound.transfer.package_manifests != package_manifests
@@ -652,7 +830,7 @@ impl OmenaSdkWorkspaceV0 {
                 source,
                 style_sources.as_slice(),
                 package_manifests,
-                &self.style_resolution_inputs,
+                &self.snapshot.style_resolution_inputs,
             ),
         )
     }
@@ -665,8 +843,9 @@ impl OmenaSdkWorkspaceV0 {
     ) -> Result<OmenaBundlerHostResolveModuleResponseV0, OmenaError> {
         self.ensure_snapshot(snapshot_id, "bundler resolve")?;
         if self
+            .snapshot
             .bound_snapshot
-            .as_ref()
+            .as_deref()
             .is_some_and(|bound| bound.transfer.package_manifests != package_manifests)
         {
             return Err(sdk_error(
@@ -679,7 +858,7 @@ impl OmenaSdkWorkspaceV0 {
         Ok(resolve_omena_bundler_host_module_v0(
             OmenaBundlerHostResolveModuleRequestV0 {
                 snapshot_id: self.snapshot_id(),
-                workspace_root: self.workspace_root.clone(),
+                workspace_root: self.snapshot.workspace_root.clone(),
                 style_path,
                 style_sources: self.style_source_inputs(),
                 package_manifests,
@@ -788,7 +967,7 @@ impl OmenaSdkWorkspaceV0 {
         requested: OmenaWorkspaceSnapshotIdV0,
         operation: &str,
     ) -> Result<(), OmenaError> {
-        if let Some(bound) = &self.bound_snapshot {
+        if let Some(bound) = self.snapshot.bound_snapshot.as_deref() {
             bound.reader.with_current_binding(&bound.binding, || ())?;
         }
         if requested == self.snapshot_id() {
@@ -804,7 +983,8 @@ impl OmenaSdkWorkspaceV0 {
 
     fn style_source(&self, style_path: &str) -> Result<(&str, &str), OmenaError> {
         let style_path = normalize_style_path(style_path);
-        self.style_sources
+        self.snapshot
+            .style_sources
             .get_key_value(style_path.as_str())
             .map(|(path, source)| (path.as_str(), source.as_str()))
             .ok_or_else(|| {
@@ -818,7 +998,8 @@ impl OmenaSdkWorkspaceV0 {
     }
 
     fn style_source_inputs(&self) -> Vec<OmenaQueryStyleSourceInputV0> {
-        self.style_sources
+        self.snapshot
+            .style_sources
             .iter()
             .map(|(style_path, style_source)| OmenaQueryStyleSourceInputV0 {
                 style_path: style_path.clone(),

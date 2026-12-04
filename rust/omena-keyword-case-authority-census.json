@@ -1176,7 +1176,7 @@
     },
     {
       "path": "rust/crates/omena-transform-cst/src/transform_ir.rs",
-      "line": 4336,
+      "line": 4474,
       "function": "css_module_fact_spans_follow_syntax_across_delimiter_strings",
       "idiom": "starts-with",
       "keyword": "composes",
@@ -2121,7 +2121,7 @@
       "evidence": ".all(|removal| removal.symbol_kind == \"keyframes\")"
     }
   ],
-  "siteDigest": "sha256:3b254b5644a734f6de9c03bd1577274d6a5393c907b166bb35998d0d8d49c539",
+  "siteDigest": "sha256:ffa63258333b4cd6f49df5b2a2ca04b57bce445b77497e5390646b7695e00183",
   "helperAuthority": {
     "helper": "css_keyword",
     "functionKeys": [

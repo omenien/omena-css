@@ -6,6 +6,7 @@
 #[non_exhaustive] pub struct omena_query::OmenaQueryModuleInterfaceChangeProjectionV0
 #[non_exhaustive] pub struct omena_query::OmenaQueryModuleReachabilityAttributionReportV0
 #[non_exhaustive] pub struct omena_query::OmenaQueryModuleTreeShakeExplanationV0
+impl core::clone::Clone for omena_query::OmenaSdkWorkspaceV0
 impl core::cmp::Eq for omena_query::OmenaQueryCascadeAtPositionV0
 impl core::cmp::Eq for omena_query::OmenaQueryCascadeSiteOutcomeV0
 impl core::cmp::Eq for omena_query::OmenaQueryCustomPropertyAnnotationV0
@@ -156,6 +157,7 @@ pub fn omena_query::OmenaQueryStyleWorkspaceTransactionV0::register_style_paths<
 pub fn omena_query::OmenaQueryStyleWorkspaceTransactionV0::register_style_sources(&mut self, &[omena_query::OmenaQueryStyleSourceInputV0]) -> &mut Self
 pub fn omena_query::OmenaQueryStyleWorkspaceTransactionV0::set_workspace_inputs(&mut self, &[omena_query::OmenaQueryStyleSourceInputV0], &[omena_query::OmenaQuerySourceDocumentInputV0], &[omena_query::OmenaQueryStylePackageManifestV0], &[omena_query::OmenaQueryExternalSifInputV0], &omena_query::OmenaQueryStyleResolutionInputsV0) -> &mut Self
 pub fn omena_query::OmenaQueryTransformCatalogTransformExecuteSummaryV0::transform_catalog_trace(&self) -> &omena_lawvere::TransformCatalogModelTraceV0
+pub fn omena_query::OmenaSdkWorkspaceV0::clone(&self) -> Self
 pub fn omena_query::OmenaSdkWorkspaceV0::ensure_snapshot_binding(&self, &omena_incremental::workspace_snapshot::OmenaWorkspaceSnapshotBindingV0) -> core::result::Result<(), omena_query::OmenaError>
 pub fn omena_query::OmenaSdkWorkspaceV0::execute_build(&self, omena_query::OmenaSdkBuildRequestV0) -> core::result::Result<omena_query::sdk_workflow_contract_idl_generated::OmenaSdkBuildResponseV0, omena_query::OmenaError>
 pub fn omena_query::OmenaSdkWorkspaceV0::execute_bundler_resolve(&self, omena_incremental::OmenaWorkspaceSnapshotIdV0, alloc::string::String, alloc::vec::Vec<omena_query::OmenaQueryStylePackageManifestV0>) -> core::result::Result<omena_query::sdk_workflow_contract_idl_generated::OmenaBundlerHostResolveModuleResponseV0, omena_query::OmenaError>
@@ -174,6 +176,8 @@ pub fn omena_query::OmenaSdkWorkspaceV0::open_owned_snapshot(omena_query::OmenaS
 pub fn omena_query::OmenaSdkWorkspaceV0::open_with_resolution_inputs(omena_query::OmenaSdkSnapshotRequestV0, impl core::iter::traits::collect::IntoIterator<Item = omena_query::OmenaQueryStyleSourceInputV0>, omena_query::OmenaQueryStyleResolutionInputsV0) -> core::result::Result<Self, omena_query::OmenaError>
 pub fn omena_query::OmenaSdkWorkspaceV0::replace_style_resolution_inputs(&mut self, omena_query::OmenaQueryStyleResolutionInputsV0) -> core::result::Result<omena_query::OmenaSdkSnapshotResponseV0, omena_query::OmenaError>
 pub fn omena_query::OmenaSdkWorkspaceV0::replace_style_sources(&mut self, impl core::iter::traits::collect::IntoIterator<Item = omena_query::OmenaQueryStyleSourceInputV0>) -> core::result::Result<omena_query::OmenaSdkSnapshotResponseV0, omena_query::OmenaError>
+pub fn omena_query::OmenaSdkWorkspaceV0::resident_cache_hit_count(&self) -> u64
+pub fn omena_query::OmenaSdkWorkspaceV0::resident_style_sources(&self) -> alloc::vec::Vec<omena_query::OmenaQueryStyleSourceInputV0>
 pub fn omena_query::OmenaSdkWorkspaceV0::snapshot(&self) -> omena_query::OmenaSdkSnapshotResponseV0
 pub fn omena_query::OmenaSdkWorkspaceV0::snapshot_binding(&self) -> core::option::Option<&omena_incremental::workspace_snapshot::OmenaWorkspaceSnapshotBindingV0>
 pub fn omena_query::OmenaSdkWorkspaceV0::snapshot_id(&self) -> omena_incremental::OmenaWorkspaceSnapshotIdV0

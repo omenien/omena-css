@@ -115,8 +115,15 @@ bound request's inner numeric revision must agree with its full envelope.
 The snapshot contract verification probe takes already-built LSP, daemon,
 and CLI binaries. It captures the actual LSP export, independently admits it
 through TCP and CLI, compares complete diagnostics and explain payload bytes,
-and checks input and stale-owner refusals. This contract probe does not establish
-resident parse reuse, worker cancellation, or memory and latency budgets.
+and checks input and stale-owner refusals. Resident `OmenaSdkWorkspaceV0`
+read clones share immutable snapshot inputs via `Arc` and reuse per-revision
+memoized diagnostics, summary, hover, and consumer-check payloads (cleared on
+revision bump). `omenad` read workers carry cooperative cancellation and
+deadline tokens (`Cancel` and deadline expiry signal the active worker
+immediately) and support opt-in resident `Format` (`useResidentSnapshot: true`
+or virtual/snapshot-wide requests) alongside the disk-backed CLI format route.
+The cross-process contract probe itself still focuses on byte-parity and
+freshness refusals rather than memory and latency budgets.
 
 Contextual SIF admission retains the verdict actually returned by the existing
 bridge for that full artifact. Identical package bytes can be admitted under

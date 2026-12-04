@@ -20,7 +20,15 @@ use omena_parser::{
     ParsedSelectorFactKind, ParsedVariableFactKind, collect_style_facts,
 };
 use serde::{Serialize, ser::SerializeStruct};
-use std::{borrow::Cow, collections::BTreeMap, sync::OnceLock};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap},
+    fmt::Formatter,
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 mod observation_equivalence;
 mod pass_descriptor;
@@ -682,6 +690,81 @@ impl StableTransformIrNodeKindV0 {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StableNodeKeyCollisionErrorV0 {
+    pub key: StableNodeKeyU64V0,
+    pub existing_label: String,
+    pub colliding_label: String,
+}
+
+impl std::fmt::Display for StableNodeKeyCollisionErrorV0 {
+    #[allow(elided_lifetimes_in_paths)]
+    fn fmt(&self, formatter: &mut Formatter) -> std::fmt::Result {
+        write!(
+            formatter,
+            "stable node key {} collided between {:?} and {:?}",
+            self.key.as_u64(),
+            self.existing_label,
+            self.colliding_label
+        )
+    }
+}
+
+impl std::error::Error for StableNodeKeyCollisionErrorV0 {}
+
+#[derive(Debug, Default, Clone)]
+pub struct StableNodeKeyCollisionTableV0 {
+    identities_by_key: BTreeMap<u64, String>,
+    collision_count: u64,
+}
+
+impl StableNodeKeyCollisionTableV0 {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn record_key(
+        &mut self,
+        key: StableNodeKeyU64V0,
+        semantic_key: &str,
+        ordinal: usize,
+    ) -> Result<StableNodeKeyU64V0, StableNodeKeyCollisionErrorV0> {
+        let identity = format!("{semantic_key}#{ordinal}");
+        let Self {
+            identities_by_key,
+            collision_count,
+        } = self;
+        if let Some(existing) = identities_by_key.get(&key.0) {
+            if existing.as_str() != identity.as_str() {
+                *collision_count = collision_count.saturating_add(1);
+                return Err(StableNodeKeyCollisionErrorV0 {
+                    key,
+                    existing_label: existing.clone(),
+                    colliding_label: identity,
+                });
+            }
+            return Ok(key);
+        }
+        identities_by_key.insert(key.0, identity);
+        Ok(key)
+    }
+
+    pub const fn collision_count(&self) -> u64 {
+        self.collision_count
+    }
+
+    pub fn occupied_entry_count(&self) -> usize {
+        self.identities_by_key.len()
+    }
+}
+
+static STABLE_NODE_KEY_OBSERVED_TABLE: OnceLock<Mutex<HashMap<u64, String>>> = OnceLock::new();
+static STABLE_NODE_KEY_OBSERVED_COLLISIONS: AtomicU64 = AtomicU64::new(0);
+
+pub fn stable_node_key_collision_count_v0() -> u64 {
+    STABLE_NODE_KEY_OBSERVED_COLLISIONS.load(Ordering::Acquire)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StableNodeKeyU64V0(pub u64);
 
@@ -698,12 +781,53 @@ impl Serialize for StableNodeKeyU64V0 {
 impl StableNodeKeyU64V0 {
     /// Deterministic content identity, distinguished by source-order ordinal.
     pub fn from_semantic_key_and_ordinal(semantic_key: &str, ordinal: usize) -> Self {
+        let key = Self::compute_unrecorded(semantic_key, ordinal);
+        let _ = Self::observe_collision(key, semantic_key, ordinal);
+        key
+    }
+
+    /// Checked deterministic content identity that returns a typed error when
+    /// two distinct `(semantic_key, ordinal)` pairs collide on the same 64-bit hash.
+    pub fn try_from_semantic_key_and_ordinal(
+        semantic_key: &str,
+        ordinal: usize,
+    ) -> Result<Self, StableNodeKeyCollisionErrorV0> {
+        let key = Self::compute_unrecorded(semantic_key, ordinal);
+        Self::observe_collision(key, semantic_key, ordinal)?;
+        Ok(key)
+    }
+
+    fn compute_unrecorded(semantic_key: &str, ordinal: usize) -> Self {
         let mut hash = StableNodeKeyFnv64::new();
         hash.piece("omena-transform-cst.stable-node-key");
         hash.piece(semantic_key);
         hash.piece("#");
         hash.piece(&ordinal.to_string());
         Self(hash.finish())
+    }
+
+    fn observe_collision(
+        key: Self,
+        semantic_key: &str,
+        ordinal: usize,
+    ) -> Result<(), StableNodeKeyCollisionErrorV0> {
+        let identity = format!("{semantic_key}#{ordinal}");
+        let table = STABLE_NODE_KEY_OBSERVED_TABLE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(mut guard) = table.lock() {
+            if let Some(existing) = guard.get(&key.0) {
+                if existing.as_str() != identity.as_str() {
+                    STABLE_NODE_KEY_OBSERVED_COLLISIONS.fetch_add(1, Ordering::AcqRel);
+                    return Err(StableNodeKeyCollisionErrorV0 {
+                        key,
+                        existing_label: existing.clone(),
+                        colliding_label: identity,
+                    });
+                }
+            } else {
+                guard.insert(key.0, identity);
+            }
+        }
+        Ok(())
     }
 
     pub const fn as_u64(self) -> u64 {
@@ -2880,5 +3004,37 @@ mod tests {
                 kind.id()
             );
         }
+    }
+
+    #[test]
+    fn stable_node_key_collision_table_rejects_forced_collision_and_records_zero_on_corpus() {
+        let mut table = super::StableNodeKeyCollisionTableV0::new();
+        let key_a = super::StableNodeKeyU64V0::from_semantic_key_and_ordinal("decl:color:red", 0);
+        assert_eq!(table.record_key(key_a, "decl:color:red", 0), Ok(key_a));
+        assert_eq!(table.record_key(key_a, "decl:color:red", 0), Ok(key_a));
+        assert_eq!(table.collision_count(), 0);
+        assert_eq!(table.occupied_entry_count(), 1);
+
+        let collision = table.record_key(key_a, "decl:background:blue", 0);
+        assert_eq!(
+            collision,
+            Err(super::StableNodeKeyCollisionErrorV0 {
+                key: key_a,
+                existing_label: "decl:color:red#0".to_string(),
+                colliding_label: "decl:background:blue#0".to_string(),
+            })
+        );
+        assert_eq!(table.collision_count(), 1);
+
+        let corpus_before = super::stable_node_key_collision_count_v0();
+        let ir = build_stable_transform_ir_from_source(
+            ".a { color: red; padding: 4px; } .b { background: blue; margin: 8px; }",
+            StyleDialect::Css,
+            "collision-corpus",
+        );
+        for node in &ir.nodes {
+            assert!(node.additive_node_key_u64().is_some());
+        }
+        assert_eq!(super::stable_node_key_collision_count_v0(), corpus_before);
     }
 }
