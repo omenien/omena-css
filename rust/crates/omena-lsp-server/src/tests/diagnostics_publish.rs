@@ -1183,7 +1183,8 @@ fn published_diagnostics_by_scheduled_output(
 // chain. An unrelated open style document must NOT be republished.
 #[test]
 fn refreshes_open_style_importer_after_watched_transitive_dependency_change() -> TestResult {
-    let workspace_path = std::env::temp_dir().join(format!(
+    let canonical_temp_dir = fs::canonicalize(std::env::temp_dir())?;
+    let workspace_path = canonical_temp_dir.join(format!(
         "omena-lsp-style-peer-refresh-{}-{}",
         std::process::id(),
         current_time_millis()
@@ -1247,7 +1248,7 @@ fn refreshes_open_style_importer_after_watched_transitive_dependency_change() ->
         );
     }
 
-    let outputs = handle_lsp_message_outputs(
+    let outputs = handle_lsp_message_scheduled_outputs(
         &mut state,
         json!({
             "jsonrpc": "2.0",
@@ -1261,7 +1262,7 @@ fn refreshes_open_style_importer_after_watched_transitive_dependency_change() ->
     );
     let published_uris = outputs
         .iter()
-        .filter_map(|value| value.pointer("/params/uri").and_then(Value::as_str))
+        .filter_map(|output| output.value.pointer("/params/uri").and_then(Value::as_str))
         .collect::<Vec<_>>();
 
     assert!(

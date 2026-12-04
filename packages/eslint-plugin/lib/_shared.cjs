@@ -67,44 +67,44 @@ function readDirectSourceDiagnostics(context, ruleOptions) {
   const cacheKey = JSON.stringify({
     filePath: context.filename,
     sourceText: context.sourceCode.text,
-    includeCodes: [...includeCodes].toSorted(),
     workspaceStyleSnapshot: styleSnapshot.digest,
     configContentDigest,
     backend: napiBinding ? "napi-session" : (process.env.OMENA_CLI_BIN ?? "cargo-cli"),
   });
-  const cached = DIRECT_SOURCE_DIAGNOSTICS_CACHE.get(cacheKey);
-  if (cached) return cached;
+  let allFindings = DIRECT_SOURCE_DIAGNOSTICS_CACHE.get(cacheKey);
+  if (!allFindings) {
+    const report = napiBinding
+      ? readOmenaNapiSourceDiagnostics(
+          napiBinding,
+          context.filename,
+          context.sourceCode.text,
+          ruleOptions,
+          styleSnapshot,
+          configContentDigest,
+        )
+      : readOmenaCliSourceDiagnostics(context.filename, ruleOptions, workspaceStylePaths);
+    if (!report) return null;
 
-  const report = napiBinding
-    ? readOmenaNapiSourceDiagnostics(
-        napiBinding,
-        context.filename,
-        context.sourceCode.text,
-        ruleOptions,
-        styleSnapshot,
-        configContentDigest,
-      )
-    : readOmenaCliSourceDiagnostics(context.filename, ruleOptions, workspaceStylePaths);
-  if (!report) return null;
+    allFindings = (report.diagnostics ?? [])
+      .map((diagnostic) => {
+        const code = OMENA_QUERY_SOURCE_DIAGNOSTIC_CODE_MAP.get(diagnostic.code);
+        if (!code) return null;
+        return {
+          filePath: context.filename,
+          code,
+          category: "source",
+          severity: "warning",
+          range: diagnostic.range,
+          message: diagnostic.message,
+        };
+      })
+      .filter(Boolean);
+
+    DIRECT_SOURCE_DIAGNOSTICS_CACHE.set(cacheKey, allFindings);
+  }
 
   const includeCodeSet = new Set(includeCodes);
-  const findings = (report.diagnostics ?? [])
-    .map((diagnostic) => {
-      const code = OMENA_QUERY_SOURCE_DIAGNOSTIC_CODE_MAP.get(diagnostic.code);
-      if (!code) return null;
-      return {
-        filePath: context.filename,
-        code,
-        category: "source",
-        severity: "warning",
-        range: diagnostic.range,
-        message: diagnostic.message,
-      };
-    })
-    .filter((finding) => finding && includeCodeSet.has(finding.code));
-
-  DIRECT_SOURCE_DIAGNOSTICS_CACHE.set(cacheKey, findings);
-  return findings;
+  return allFindings.filter((finding) => includeCodeSet.has(finding.code));
 }
 
 function readOmenaNapiSourceDiagnostics(

@@ -10,8 +10,8 @@
   "propertyCount": 704,
   "candidatePairCount": 23178,
   "acceptedPairCount": 16445,
-  "matchedPairCount": 10060,
-  "matcherGapCount": 6385,
+  "matchedPairCount": 10064,
+  "matcherGapCount": 6381,
   "acceptedPairDigest": "46dbff9beab3c89e2d84fe2cdea2356479221588c0cdf5b080152fe63e3b86cc",
   "certifiedProperties": [
     "-webkit-line-clamp",
@@ -116,6 +116,7 @@
     "container",
     "container-name",
     "container-type",
+    "content",
     "content-visibility",
     "corner-block-end-shape",
     "corner-block-start-shape",
@@ -257,7 +258,6 @@
     "math-depth",
     "math-shift",
     "math-style",
-    "max-lines",
     "object-fit",
     "object-position",
     "object-view-box",
@@ -353,7 +353,6 @@
     "text-rendering",
     "text-shadow",
     "text-size-adjust",
-    "text-spacing-trim",
     "text-transform",
     "text-underline-offset",
     "text-underline-position",
@@ -13822,8 +13821,8 @@
         "open-quote"
       ],
       "testedPairCount": 7,
-      "matchedPairCount": 2,
-      "matcherGapCount": 5
+      "matchedPairCount": 7,
+      "matcherGapCount": 0
     },
     {
       "property": "content-visibility",
@@ -16899,8 +16898,8 @@
       "candidatePairCount": 1,
       "acceptedKeywords": ["none"],
       "testedPairCount": 1,
-      "matchedPairCount": 1,
-      "matcherGapCount": 0
+      "matchedPairCount": 0,
+      "matcherGapCount": 1
     },
     {
       "property": "max-width",
@@ -20817,8 +20816,8 @@
       "candidatePairCount": 4,
       "acceptedKeywords": ["normal", "space-all", "space-first", "trim-start"],
       "testedPairCount": 4,
-      "matchedPairCount": 4,
-      "matcherGapCount": 0
+      "matchedPairCount": 3,
+      "matcherGapCount": 1
     },
     {
       "property": "text-transform",
@@ -20964,8 +20963,8 @@
         "normal"
       ],
       "testedPairCount": 7,
-      "matchedPairCount": 0,
-      "matcherGapCount": 7
+      "matchedPairCount": 1,
+      "matcherGapCount": 6
     },
     {
       "property": "timeline-trigger-range-end",

@@ -1462,7 +1462,8 @@ where
                     .map(str::to_string),
             );
         }
-        let mut source_by_file = BTreeMap::new();
+        let mut source_by_file: BTreeMap<String, Option<ParsedBinaryAstSourceFile>> =
+            BTreeMap::new();
         for (file_path, project) in &project_by_file {
             let Some(project) = project else {
                 continue;
@@ -1474,7 +1475,10 @@ where
             )?;
             let source_response =
                 self.send_result(request.workspace_root.as_str(), &source_request)?;
-            source_by_file.insert(file_path.clone(), source_response);
+            source_by_file.insert(
+                file_path.clone(),
+                ParsedBinaryAstSourceFile::parse(&source_response),
+            );
         }
 
         request
@@ -1491,7 +1495,7 @@ where
                         0,
                     ));
                 };
-                let Some(source_response) = source_by_file.get(target.file_path.as_str()) else {
+                let Some(parsed_source) = source_by_file.get(target.file_path.as_str()) else {
                     return Ok(refused_span_type_fact(
                         target,
                         TSGO_SPAN_TYPE_FACT_REASON_SOURCE_FILE_MISS_V0,
@@ -1500,8 +1504,9 @@ where
                         0,
                     ));
                 };
-                let Some(location) =
-                    exact_span_node_location(source_response, target, snapshot.is_number())
+                let Some(location) = parsed_source
+                    .as_ref()
+                    .and_then(|ast| ast.exact_span_node_location(target, snapshot.is_number()))
                 else {
                     return Ok(refused_span_type_fact(
                         target,
@@ -1783,81 +1788,174 @@ fn refused_span_type_fact(
     )
 }
 
+struct ParsedBinaryAstSourceFile {
+    source_text: String,
+    source_path: String,
+    utf16_to_byte: Vec<Option<usize>>,
+    nodes_by_end: BTreeMap<u32, Vec<(usize, u32, u32)>>,
+}
+
+impl ParsedBinaryAstSourceFile {
+    fn parse(response: &serde_json::Value) -> Option<Self> {
+        let encoded = response.get("data").and_then(serde_json::Value::as_str)?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .ok()?;
+        if bytes.len() < HEADER_SIZE {
+            return None;
+        }
+        let offset_nodes = read_u32_le(bytes.as_slice(), HEADER_OFFSET_NODES)? as usize;
+        let offset_extended_data =
+            read_u32_le(bytes.as_slice(), HEADER_OFFSET_EXTENDED_DATA)? as usize;
+        let offset_string_table =
+            read_u32_le(bytes.as_slice(), HEADER_OFFSET_STRING_TABLE)? as usize;
+        let offset_string_table_offsets =
+            read_u32_le(bytes.as_slice(), HEADER_OFFSET_STRING_TABLE_OFFSETS)? as usize;
+        if offset_nodes >= bytes.len() || !(bytes.len() - offset_nodes).is_multiple_of(NODE_LEN) {
+            return None;
+        }
+
+        let source_file_record = offset_nodes.checked_add(NODE_LEN)?;
+        let source_file_data =
+            read_u32_le(bytes.as_slice(), source_file_record + NODE_OFFSET_DATA)?;
+        let source_file_extended = offset_extended_data
+            .checked_add((source_file_data & NODE_EXTENDED_DATA_MASK) as usize)?;
+        let text_index = read_u32_le(
+            bytes.as_slice(),
+            source_file_extended + SOURCE_FILE_EXTENDED_DATA_OFFSET_TEXT,
+        )? as usize;
+        let path_index = read_u32_le(
+            bytes.as_slice(),
+            source_file_extended + SOURCE_FILE_EXTENDED_DATA_OFFSET_PATH,
+        )? as usize;
+        let source_text = read_binary_ast_string(
+            bytes.as_slice(),
+            offset_string_table_offsets,
+            offset_string_table,
+            text_index,
+        )?
+        .to_string();
+        let source_path = read_binary_ast_string(
+            bytes.as_slice(),
+            offset_string_table_offsets,
+            offset_string_table,
+            path_index,
+        )?
+        .to_string();
+
+        let utf16_to_byte = build_utf16_to_byte_table(source_text.as_str());
+        let mut nodes_by_end: BTreeMap<u32, Vec<(usize, u32, u32)>> = BTreeMap::new();
+        for index in 2..((bytes.len() - offset_nodes) / NODE_LEN) {
+            let record = offset_nodes.checked_add(index.checked_mul(NODE_LEN)?)?;
+            let kind = read_u32_le(bytes.as_slice(), record + NODE_OFFSET_KIND)?;
+            if kind == KIND_NODE_LIST {
+                continue;
+            }
+            let pos = read_i32_le(bytes.as_slice(), record + NODE_OFFSET_POS)?;
+            let end = read_i32_le(bytes.as_slice(), record + NODE_OFFSET_END)?;
+            if pos < 0 || end < 0 {
+                continue;
+            }
+            let bucket = nodes_by_end.entry(end as u32).or_default();
+            bucket.push((index, kind, pos as u32));
+        }
+
+        Some(Self {
+            source_text,
+            source_path,
+            utf16_to_byte,
+            nodes_by_end,
+        })
+    }
+
+    fn utf16_to_byte(&self, offset: u32) -> Option<usize> {
+        let index = usize::try_from(offset).ok()?;
+        *self.utf16_to_byte.get(index)?
+    }
+
+    fn skip_trivia_utf16(&self, start: u32, end: u32) -> Option<u32> {
+        let start_byte = self.utf16_to_byte(start)?;
+        let end_byte = self.utf16_to_byte(end)?;
+        let mut cursor = start_byte;
+        while cursor < end_byte {
+            let remainder = self.source_text.get(cursor..end_byte)?;
+            let character = remainder.chars().next()?;
+            if character.is_whitespace() {
+                cursor += character.len_utf8();
+                continue;
+            }
+            if remainder.starts_with("//") {
+                cursor = remainder
+                    .find('\n')
+                    .map(|offset| cursor + offset + 1)
+                    .unwrap_or(end_byte);
+                continue;
+            }
+            if remainder.starts_with("/*") {
+                cursor = remainder
+                    .find("*/")
+                    .map(|offset| cursor + offset + 2)
+                    .unwrap_or(end_byte);
+                continue;
+            }
+            break;
+        }
+        let trivia_utf16 = u32::try_from(
+            self.source_text
+                .get(start_byte..cursor)?
+                .encode_utf16()
+                .count(),
+        )
+        .ok()?;
+        start.checked_add(trivia_utf16)
+    }
+
+    fn exact_span_node_location(
+        &self,
+        target: &TsgoSpanTypeFactTargetV0,
+        indexed_handle: bool,
+    ) -> Option<String> {
+        let candidates = self.nodes_by_end.get(&target.end_position)?;
+        let mut exact_node = None;
+        for &(index, kind, pos) in candidates {
+            if self.skip_trivia_utf16(pos, target.end_position)? != target.start_position {
+                continue;
+            }
+            if exact_node.is_some() {
+                return None;
+            }
+            exact_node = Some((index, kind, pos));
+        }
+        let (index, kind, pos) = exact_node?;
+        if indexed_handle {
+            return Some(format!("{index}.{kind}.{}", self.source_path));
+        }
+        // Binary AST spans use UTF-16 offsets, while the raw location API expects byte offsets.
+        let wire_pos = self.utf16_to_byte(pos)?;
+        let wire_end = self.utf16_to_byte(target.end_position)?;
+        Some(format!("{wire_pos}.{wire_end}.{kind}.{}", self.source_path))
+    }
+}
+
+fn build_utf16_to_byte_table(source: &str) -> Vec<Option<usize>> {
+    let mut table = Vec::with_capacity(source.len().saturating_add(1));
+    for (byte_index, character) in source.char_indices() {
+        table.push(Some(byte_index));
+        if character.len_utf16() == 2 {
+            table.push(None);
+        }
+    }
+    table.push(Some(source.len()));
+    table
+}
+
+#[cfg(test)]
 fn exact_span_node_location(
     response: &serde_json::Value,
     target: &TsgoSpanTypeFactTargetV0,
     indexed_handle: bool,
 ) -> Option<String> {
-    let encoded = response.get("data").and_then(serde_json::Value::as_str)?;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(encoded)
-        .ok()?;
-    if bytes.len() < HEADER_SIZE {
-        return None;
-    }
-    let offset_nodes = read_u32_le(bytes.as_slice(), HEADER_OFFSET_NODES)? as usize;
-    let offset_extended_data = read_u32_le(bytes.as_slice(), HEADER_OFFSET_EXTENDED_DATA)? as usize;
-    let offset_string_table = read_u32_le(bytes.as_slice(), HEADER_OFFSET_STRING_TABLE)? as usize;
-    let offset_string_table_offsets =
-        read_u32_le(bytes.as_slice(), HEADER_OFFSET_STRING_TABLE_OFFSETS)? as usize;
-    if offset_nodes >= bytes.len() || !(bytes.len() - offset_nodes).is_multiple_of(NODE_LEN) {
-        return None;
-    }
-
-    let source_file_record = offset_nodes.checked_add(NODE_LEN)?;
-    let source_file_data = read_u32_le(bytes.as_slice(), source_file_record + NODE_OFFSET_DATA)?;
-    let source_file_extended =
-        offset_extended_data.checked_add((source_file_data & NODE_EXTENDED_DATA_MASK) as usize)?;
-    let text_index = read_u32_le(
-        bytes.as_slice(),
-        source_file_extended + SOURCE_FILE_EXTENDED_DATA_OFFSET_TEXT,
-    )? as usize;
-    let path_index = read_u32_le(
-        bytes.as_slice(),
-        source_file_extended + SOURCE_FILE_EXTENDED_DATA_OFFSET_PATH,
-    )? as usize;
-    let source_text = read_binary_ast_string(
-        bytes.as_slice(),
-        offset_string_table_offsets,
-        offset_string_table,
-        text_index,
-    )?;
-    let source_path = read_binary_ast_string(
-        bytes.as_slice(),
-        offset_string_table_offsets,
-        offset_string_table,
-        path_index,
-    )?;
-
-    let mut exact_node = None;
-    for index in 2..((bytes.len() - offset_nodes) / NODE_LEN) {
-        let record = offset_nodes.checked_add(index.checked_mul(NODE_LEN)?)?;
-        let kind = read_u32_le(bytes.as_slice(), record + NODE_OFFSET_KIND)?;
-        if kind == KIND_NODE_LIST {
-            continue;
-        }
-        let pos = read_i32_le(bytes.as_slice(), record + NODE_OFFSET_POS)?;
-        let end = read_i32_le(bytes.as_slice(), record + NODE_OFFSET_END)?;
-        if pos < 0
-            || end < 0
-            || skip_binary_ast_trivia(source_text, pos as u32, end as u32)? != target.start_position
-            || end as u32 != target.end_position
-        {
-            continue;
-        }
-        if exact_node.is_some() {
-            return None;
-        }
-        exact_node = Some((index, kind, pos, end));
-    }
-    let (index, kind, pos, end) = exact_node?;
-    if indexed_handle {
-        return Some(format!("{index}.{kind}.{source_path}"));
-    }
-    // Binary AST spans use UTF-16 offsets, while the raw location API expects byte offsets.
-    let wire_pos = utf16_offset_to_byte_index(source_text, pos as u32)?;
-    let wire_end = utf16_offset_to_byte_index(source_text, end as u32)?;
-    Some(format!("{wire_pos}.{wire_end}.{kind}.{source_path}"))
+    ParsedBinaryAstSourceFile::parse(response)?.exact_span_node_location(target, indexed_handle)
 }
 
 fn read_binary_ast_string(
@@ -1872,50 +1970,6 @@ fn read_binary_ast_string(
     let value = bytes
         .get(offset_string_table.checked_add(start)?..offset_string_table.checked_add(end)?)?;
     std::str::from_utf8(value).ok()
-}
-
-fn skip_binary_ast_trivia(source: &str, start: u32, end: u32) -> Option<u32> {
-    let mut cursor = utf16_offset_to_byte_index(source, start)?;
-    let end = utf16_offset_to_byte_index(source, end)?;
-    while cursor < end {
-        let remainder = source.get(cursor..end)?;
-        let character = remainder.chars().next()?;
-        if character.is_whitespace() {
-            cursor += character.len_utf8();
-            continue;
-        }
-        if remainder.starts_with("//") {
-            cursor = remainder
-                .find('\n')
-                .map(|offset| cursor + offset + 1)
-                .unwrap_or(end);
-            continue;
-        }
-        if remainder.starts_with("/*") {
-            cursor = remainder
-                .find("*/")
-                .map(|offset| cursor + offset + 2)
-                .unwrap_or(end);
-            continue;
-        }
-        break;
-    }
-    u32::try_from(source.get(..cursor)?.encode_utf16().count()).ok()
-}
-
-fn utf16_offset_to_byte_index(source: &str, offset: u32) -> Option<usize> {
-    let target = usize::try_from(offset).ok()?;
-    let mut units = 0;
-    for (index, character) in source.char_indices() {
-        if units == target {
-            return Some(index);
-        }
-        units += character.len_utf16();
-        if units > target {
-            return None;
-        }
-    }
-    (units == target).then_some(source.len())
 }
 
 fn read_u32_le(bytes: &[u8], offset: usize) -> Option<u32> {

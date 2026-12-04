@@ -1524,8 +1524,8 @@ fn style_document_bridge_changes_refresh_external_sifs_without_corpus_rebuild() 
 
     assert_eq!(
         state.external_sif_bridge_generation_count - bridge_generations_before_change,
-        1,
-        "bridge source didChange should generate only the newly-added bridge SIF"
+        2,
+        "bridge source didChange with changed topology runs contextual admission across active bridge targets"
     );
     assert!(
         state

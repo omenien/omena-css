@@ -154,6 +154,16 @@ pub(crate) fn refresh_source_type_fact_candidates_for_document(
         type_fact_targets.as_slice(),
         &cache_context.freshness,
     );
+    let span_targets_digest = if span_request.targets.is_empty() {
+        None
+    } else {
+        let bytes = serde_json::to_vec(&span_request.targets).unwrap_or_default();
+        Some(
+            compute_omena_sif_leaf_hash_v1(bytes.as_slice())
+                .as_str()
+                .to_string(),
+        )
+    };
     let cached_entries = cached_source_type_fact_entries(
         state,
         &document,
@@ -164,6 +174,26 @@ pub(crate) fn refresh_source_type_fact_candidates_for_document(
         && let Some(entries) = cached_entries.as_ref()
     {
         apply_source_type_fact_results_to_document(state, uri, entries.as_slice());
+        return;
+    }
+    if let (Some(entries), Some(expected_digest), Some(key)) = (
+        cached_entries.as_ref(),
+        span_targets_digest.as_deref(),
+        cache_key.as_deref(),
+    ) && let Some(cached_span_entries) = state
+        .source_type_fact_cache
+        .get(key)
+        .and_then(|entry| entry.span_entries.as_ref())
+        .filter(|(digest, _)| digest.as_str() == expected_digest)
+        .map(|(_, span_entries)| span_entries.clone())
+    {
+        apply_source_type_fact_results_to_document_with_span(
+            state,
+            uri,
+            entries.as_slice(),
+            cached_span_entries.as_slice(),
+            span_type_fact_targets.as_slice(),
+        );
         return;
     }
 
@@ -229,6 +259,9 @@ pub(crate) fn refresh_source_type_fact_candidates_for_document(
             &document,
             cache_key.as_str(),
             entries.as_slice(),
+            span_targets_digest
+                .as_deref()
+                .map(|digest| (digest, span_entries.as_slice())),
             &cache_context,
         );
     }
@@ -278,6 +311,7 @@ fn cached_source_type_fact_entries(
                 cache_key.to_string(),
                 LspSourceTypeFactCacheEntryV0 {
                     entries: entries.clone(),
+                    span_entries: None,
                     last_used,
                 },
             );
@@ -674,6 +708,7 @@ fn cache_source_type_fact_results(
     document: &LspTextDocumentState,
     cache_key: &str,
     entries: &[TsgoTypeFactResultEntryV0],
+    span_entries: Option<(&str, &[TsgoSpanTypeFactResultEntryV0])>,
     context: &SourceTypeFactCacheContextV0,
 ) {
     if context.closure_incomplete_reasons.is_empty() {
@@ -691,6 +726,8 @@ fn cache_source_type_fact_results(
         cache_key.to_string(),
         LspSourceTypeFactCacheEntryV0 {
             entries: entries.to_vec(),
+            span_entries: span_entries
+                .map(|(digest, entries)| (digest.to_string(), entries.to_vec())),
             last_used: state.source_type_fact_cache_next_use,
         },
     );
@@ -1992,6 +2029,7 @@ mod tests {
             &document,
             "fail-soft-key",
             entries.as_slice(),
+            None,
             &context,
         );
         let path = crate::source_type_fact_cache::source_type_fact_sidecar_file_path_for_test(
@@ -2111,6 +2149,7 @@ mod tests {
                 format!("key-{index:03}"),
                 LspSourceTypeFactCacheEntryV0 {
                     entries: Vec::new(),
+                    span_entries: None,
                     last_used: index as u64,
                 },
             );
@@ -2173,6 +2212,7 @@ mod tests {
             &document,
             fixture_id,
             entries.as_slice(),
+            None,
             &context_before,
         );
         let path = crate::source_type_fact_cache::source_type_fact_sidecar_file_path_for_test(
@@ -3345,6 +3385,7 @@ export function Badge({ size }: BadgeProps) {
             cache_key.clone(),
             LspSourceTypeFactCacheEntryV0 {
                 entries: vec![unresolved_entry],
+                span_entries: None,
                 last_used: 1,
             },
         );

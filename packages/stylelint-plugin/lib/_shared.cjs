@@ -93,39 +93,39 @@ function readDirectStyleDiagnostics(filePath, ruleOptions, includeCodes, sourceT
   const cacheKey = JSON.stringify({
     filePath,
     sourceText,
-    includeCodes: [...includeCodes].toSorted(),
     workspaceStylePaths: workspaceStylePathSignature(workspaceStylePaths),
     workspaceSourceDocumentPaths: workspaceStylePathSignature(workspaceSourceDocumentPaths),
     cli: process.env.OMENA_CLI_BIN ?? null,
   });
-  const cached = DIRECT_STYLE_DIAGNOSTICS_CACHE.get(cacheKey);
-  if (cached) return cached;
+  let allFindings = DIRECT_STYLE_DIAGNOSTICS_CACHE.get(cacheKey);
+  if (!allFindings) {
+    const report = readOmenaCliStyleDiagnostics(
+      filePath,
+      ruleOptions,
+      workspaceStylePaths,
+      workspaceSourceDocumentPaths,
+    );
 
-  const report = readOmenaCliStyleDiagnostics(
-    filePath,
-    ruleOptions,
-    workspaceStylePaths,
-    workspaceSourceDocumentPaths,
-  );
+    allFindings = (report.diagnostics ?? [])
+      .map((diagnostic) => {
+        const code = OMENA_QUERY_STYLE_DIAGNOSTIC_CODE_MAP.get(diagnostic.code);
+        if (!code) return null;
+        return {
+          filePath,
+          code,
+          category: "style",
+          severity: "warning",
+          range: diagnostic.range,
+          message: diagnostic.message,
+        };
+      })
+      .filter(Boolean);
+
+    DIRECT_STYLE_DIAGNOSTICS_CACHE.set(cacheKey, allFindings);
+  }
 
   const includeCodeSet = new Set(includeCodes);
-  const findings = (report.diagnostics ?? [])
-    .map((diagnostic) => {
-      const code = OMENA_QUERY_STYLE_DIAGNOSTIC_CODE_MAP.get(diagnostic.code);
-      if (!code) return null;
-      return {
-        filePath,
-        code,
-        category: "style",
-        severity: "warning",
-        range: diagnostic.range,
-        message: diagnostic.message,
-      };
-    })
-    .filter((finding) => finding && includeCodeSet.has(finding.code));
-
-  DIRECT_STYLE_DIAGNOSTICS_CACHE.set(cacheKey, findings);
-  return findings;
+  return allFindings.filter((finding) => includeCodeSet.has(finding.code));
 }
 
 function canUseDirectStyleDiagnostics(includeCodes) {

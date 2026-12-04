@@ -6,7 +6,7 @@
     "name": "css-tree",
     "version": "3.2.1"
   },
-  "inputDigest": "beefaf59ceaea6f0b8946789d6ae70bf6351a516c50c2c321659e5acdeeb2e40",
+  "inputDigest": "2a7f71446d6e3d130f5679218eed0557e20a39aa1a1a57ce1d0a0ecd74ba9618",
   "caseCount": 142,
   "sources": {
     "seedManifest": {
@@ -47,9 +47,9 @@
     }
   },
   "counts": {
-    "agreeValid": 122,
+    "agreeValid": 123,
     "agreeInvalid": 14,
-    "disagree": 5,
+    "disagree": 4,
     "notComparable": 1
   },
   "unadjudicatedDisagreementCount": 0,
@@ -61,17 +61,17 @@
     "propertyCount": 704,
     "candidatePairCount": 23178,
     "acceptedPairCount": 16445,
-    "matchedPairCount": 10060,
-    "matcherGapCount": 6385,
+    "matchedPairCount": 10064,
+    "matcherGapCount": 6381,
     "definiteRejectionCount": 0,
     "acceptedPairDigest": "46dbff9beab3c89e2d84fe2cdea2356479221588c0cdf5b080152fe63e3b86cc",
-    "certifiedPropertyCount": 388,
+    "certifiedPropertyCount": 387,
     "zeroTestedPairPropertyCount": 104
   },
   "witness": {
     "key": {
       "queryIdentity": "omena-abstract-value.value-grammar-differential",
-      "inputIdentity": "beefaf59ceaea6f0b8946789d6ae70bf6351a516c50c2c321659e5acdeeb2e40"
+      "inputIdentity": "2a7f71446d6e3d130f5679218eed0557e20a39aa1a1a57ce1d0a0ecd74ba9618"
     },
     "provenance": ["externalTool:css-tree", "toolVersion:3.2.1", "exitStatus:0"],
     "guarantee": "floor",
@@ -346,16 +346,12 @@
       "id": "content-open-quote-known-divergence",
       "property": "content",
       "value": "open-quote",
-      "omenaVerdict": "unmatched",
-      "omenaValid": false,
+      "omenaVerdict": "matched",
+      "omenaValid": true,
       "cssTreeValid": true,
-      "outcome": "disagree",
-      "adjudication": "omenaMatcherDefect",
-      "reason": "the bounded matcher does not yet expand the quote keyword branch used by the imported content grammar, so the externally valid value remains non-definite",
-      "owner": "value-grammar-reference-expansion",
-      "specUrl": "https://drafts.csswg.org/css-content-3/#typedef-content-list",
-      "validationClass": "notValidatable",
-      "validationReason": "matcherCoverageIncomplete"
+      "outcome": "agreeValid",
+      "validationClass": "valid",
+      "validationReason": "grammarMatched"
     },
     {
       "id": "width-anchor-size-known-divergence",

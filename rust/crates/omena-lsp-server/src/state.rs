@@ -23,7 +23,9 @@ use omena_query::{
 use omena_syntax::ident::{
     AuthoredPropertyTextV0, CanonicalClassKeyV0, CanonicalCustomPropertyNameV0, PropertyNameV0,
 };
-use omena_tsgo_client::{TsgoTypeFactResultEntryV0, TsgoWorkspaceProcessPoolV0};
+use omena_tsgo_client::{
+    TsgoSpanTypeFactResultEntryV0, TsgoTypeFactResultEntryV0, TsgoWorkspaceProcessPoolV0,
+};
 use serde::Serialize;
 use std::cell::RefCell;
 use std::cmp::Ordering as CmpOrdering;
@@ -271,6 +273,7 @@ pub struct LspWatchedFileChangeState {
 #[derive(Debug, Clone)]
 pub(crate) struct LspSourceTypeFactCacheEntryV0 {
     pub(crate) entries: Vec<TsgoTypeFactResultEntryV0>,
+    pub(crate) span_entries: Option<(String, Vec<TsgoSpanTypeFactResultEntryV0>)>,
     pub(crate) last_used: u64,
 }
 
@@ -887,7 +890,7 @@ pub struct LspShellState {
     /// through `document_mut`/`insert_document`, which copy-on-write via
     /// `Arc::make_mut`/`Arc::new` (a worker holding a snapshot of a document
     /// forces at most a one-document deep clone on that document's next edit).
-    pub(crate) file_identity: LspFileIdentityInterner,
+    pub(crate) file_identity: Arc<LspFileIdentityInterner>,
     pub(crate) documents: BTreeMap<LspFileId, Arc<LspTextDocumentState>>,
     pub(crate) open_document_uris: BTreeSet<LspFileId>,
     pub(crate) workspace_runtime_registry: WorkspaceRuntimeRegistry,
@@ -1034,9 +1037,14 @@ impl LspShellState {
         self.file_identity.ids_by_uri_alias.get(uri).copied()
     }
 
+    fn intern_file_identity_uri(&mut self, uri: &str) -> (LspFileId, String) {
+        let Self { file_identity, .. } = self;
+        Arc::make_mut(file_identity).intern_uri(uri)
+    }
+
     #[cfg(test)]
     pub(crate) fn intern_file_uri(&mut self, uri: &str) -> LspFileId {
-        self.file_identity.intern_uri(uri).0
+        self.intern_file_identity_uri(uri).0
     }
 
     pub(crate) fn document_storage_uri_for_file_id(&self, file_id: LspFileId) -> Option<&str> {
@@ -1049,7 +1057,7 @@ impl LspShellState {
 
     pub(crate) fn insert_open_document_uri(&mut self, uri: &str) -> String {
         self.invalidate_sdk_snapshots_before_owner_mutation();
-        let (file_id, storage_uri) = self.file_identity.intern_uri(uri);
+        let (file_id, storage_uri) = self.intern_file_identity_uri(uri);
         self.open_document_uris.insert(file_id);
         storage_uri
     }
@@ -1069,7 +1077,7 @@ impl LspShellState {
 
     pub(crate) fn insert_document(&mut self, uri: &str, document: LspTextDocumentState) {
         self.invalidate_sdk_snapshots_before_owner_mutation();
-        let (file_id, _) = self.file_identity.intern_uri(uri);
+        let (file_id, _) = self.intern_file_identity_uri(uri);
         self.documents.insert(file_id, Arc::new(document));
     }
 
@@ -1258,7 +1266,7 @@ impl LspShellState {
                 features: self.features.clone(),
                 diagnostics: self.diagnostics.clone(),
                 resolution: self.resolution.clone(),
-                file_identity: self.file_identity.clone(),
+                file_identity: Arc::clone(&self.file_identity),
                 documents: self.documents.clone(),
                 open_document_uris: self.open_document_uris.clone(),
                 workspace_runtime_registry: self.workspace_runtime_registry.clone(),
@@ -1293,7 +1301,7 @@ impl LspQueryReadView for LspShellState {
     }
 
     fn query_file_identity(&self) -> &LspFileIdentityInterner {
-        &self.file_identity
+        self.file_identity.as_ref()
     }
 
     fn query_documents(&self) -> &BTreeMap<LspFileId, Arc<LspTextDocumentState>> {
@@ -1374,7 +1382,7 @@ impl LspQueryReadView for LspQuerySnapshotV0 {
     }
 
     fn query_file_identity(&self) -> &LspFileIdentityInterner {
-        &self.state.file_identity
+        self.state.file_identity.as_ref()
     }
 
     fn query_documents(&self) -> &BTreeMap<LspFileId, Arc<LspTextDocumentState>> {

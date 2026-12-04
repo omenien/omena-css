@@ -5,6 +5,7 @@ const { execFileSync } = require("node:child_process");
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const SOURCE_FILE_PATTERN = /\.[cm]?[jt]sx?$/;
 const STYLE_MODULE_FILE_PATTERN = /\.module\.(css|scss|sass|less)$/;
+const SOURCE_DIAGNOSTICS_CACHE = new Map();
 const DIAGNOSTIC_RULES = new Map([
   [
     "missing-module",
@@ -99,8 +100,28 @@ function createDiagnosticRule(ruleName, rule) {
   };
 }
 
+function fileStatSignature(filePath) {
+  try {
+    const stat = fs.statSync(filePath);
+    return `${filePath}:${stat.size}:${stat.mtimeMs}`;
+  } catch {
+    return `${filePath}:missing`;
+  }
+}
+
 function readOmenaSourceDiagnostics(filePath, workspaceRoot, options) {
   const invocation = resolveOmenaCliInvocation(options);
+  const stylePaths = resolveWorkspaceStyleModulePaths(workspaceRoot);
+  const cacheKey = JSON.stringify({
+    file: fileStatSignature(filePath),
+    workspaceRoot,
+    stylePaths: stylePaths.map(fileStatSignature),
+    command: invocation.command,
+    args: invocation.args,
+  });
+  const cached = SOURCE_DIAGNOSTICS_CACHE.get(cacheKey);
+  if (cached) return cached;
+
   const args = [
     ...invocation.args,
     "source-diagnostics",
@@ -109,7 +130,7 @@ function readOmenaSourceDiagnostics(filePath, workspaceRoot, options) {
     filePath,
     "--json",
   ];
-  for (const sourcePath of resolveWorkspaceStyleModulePaths(workspaceRoot)) {
+  for (const sourcePath of stylePaths) {
     args.push("--source", sourcePath);
   }
   const stdout = execFileSync(invocation.command, args, {
@@ -117,7 +138,9 @@ function readOmenaSourceDiagnostics(filePath, workspaceRoot, options) {
     encoding: "utf8",
     env: process.env,
   });
-  return unwrapOmenaCliResponse(JSON.parse(stdout), "omena-cli.source-diagnostics");
+  const report = unwrapOmenaCliResponse(JSON.parse(stdout), "omena-cli.source-diagnostics");
+  SOURCE_DIAGNOSTICS_CACHE.set(cacheKey, report);
+  return report;
 }
 
 function unwrapOmenaCliResponse(value, expectedProduct) {

@@ -316,7 +316,7 @@
       "emitter": "typed-sdk-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/sdk_workspace.rs",
-      "line": 299,
+      "line": 316,
       "source": "native_error(OmenaError::new(",
       "errorClass": "internal"
     },
@@ -327,7 +327,7 @@
       "emitter": "typed-sdk-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/sdk_workspace.rs",
-      "line": 313,
+      "line": 330,
       "source": "native_error(OmenaError::new(",
       "errorClass": "input"
     },
@@ -338,7 +338,7 @@
       "emitter": "typed-sdk-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/sdk_workspace.rs",
-      "line": 328,
+      "line": 345,
       "source": "native_error(OmenaError::new(",
       "errorClass": "internal"
     },
@@ -349,7 +349,7 @@
       "emitter": "typed-sdk-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/sdk_workspace.rs",
-      "line": 346,
+      "line": 363,
       "source": "napi::Error::from_reason(reason)",
       "errorClass": "unknown"
     },

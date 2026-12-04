@@ -1,6 +1,19 @@
-use std::{fs, path::Path};
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::{Mutex, OnceLock},
+};
 
 const CACHE_ATTRIBUTION_FILE: &str = ".omena-cache-owner.json";
+
+#[derive(Debug, Clone, Copy, Default)]
+struct DirUsageEstimate {
+    shard_count: usize,
+    total_bytes: u64,
+}
+
+static DIR_USAGE_CACHE: OnceLock<Mutex<HashMap<PathBuf, DirUsageEstimate>>> = OnceLock::new();
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PersistentCacheLimitsV0 {
@@ -59,18 +72,46 @@ pub(crate) fn write_cache_shard_atomically_with_limits(
         let _ = fs::remove_file(temporary_path);
     }
     if renamed {
-        enforce_cache_limits(dir, limits);
+        maybe_enforce_cache_limits(dir, bytes.len() as u64, limits);
     }
     renamed
+}
+
+fn maybe_enforce_cache_limits(dir: &Path, written_bytes: u64, limits: &PersistentCacheLimitsV0) {
+    let dir_key = dir.to_path_buf();
+    let needs_sweep = {
+        let cache = DIR_USAGE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(mut guard) = cache.lock() {
+            if let Some(estimate) = guard.get_mut(&dir_key) {
+                estimate.shard_count = estimate.shard_count.saturating_add(1);
+                estimate.total_bytes = estimate.total_bytes.saturating_add(written_bytes);
+                estimate.shard_count > limits.max_shards
+                    || estimate.total_bytes > limits.max_total_bytes
+            } else {
+                true
+            }
+        } else {
+            true
+        }
+    };
+    if !needs_sweep {
+        return;
+    }
+    if let Some(actual) = enforce_cache_limits(dir, limits) {
+        let cache = DIR_USAGE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(dir_key, actual);
+        }
+    }
 }
 
 #[expect(
     clippy::disallowed_methods,
     reason = "persistent-cache owner: retain bounded shard eviction"
 )]
-fn enforce_cache_limits(dir: &Path, limits: &PersistentCacheLimitsV0) {
+fn enforce_cache_limits(dir: &Path, limits: &PersistentCacheLimitsV0) -> Option<DirUsageEstimate> {
     let Ok(entries) = fs::read_dir(dir) else {
-        return;
+        return None;
     };
     let mut shards = entries
         .flatten()
@@ -99,6 +140,10 @@ fn enforce_cache_limits(dir: &Path, limits: &PersistentCacheLimitsV0) {
             total_bytes = total_bytes.saturating_sub(bytes);
         }
     }
+    Some(DirUsageEstimate {
+        shard_count,
+        total_bytes,
+    })
 }
 
 #[expect(

@@ -245,10 +245,27 @@ fn open_cached_workspace(
 ) -> napi::Result<SharedWorkspace> {
     let workspace_root = canonical_workspace_root(workspace_root);
     let key = format!("{workspace_root}\0{config_content_digest}");
+
+    let existing = {
+        let mut cache = lock_cache()?;
+        cache.entries.retain(|_, entry| entry.strong_count() > 0);
+        if let Some(inner) = cache.entries.get(&key).and_then(Weak::upgrade) {
+            cache.hit_count = cache.hit_count.saturating_add(1);
+            Some(inner)
+        } else {
+            None
+        }
+    };
+
+    if let Some(inner) = existing {
+        lock_workspace(&inner)?
+            .replace_style_sources(style_sources)
+            .map_err(native_error)?;
+        return Ok(inner);
+    }
+
     let candidate = OmenaSdkWorkspaceV0::open(
-        OmenaSdkSnapshotRequestV0 {
-            workspace_root: workspace_root.clone(),
-        },
+        OmenaSdkSnapshotRequestV0 { workspace_root },
         style_sources.clone(),
     )
     .map_err(native_error)?;
