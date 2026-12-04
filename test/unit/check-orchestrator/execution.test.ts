@@ -1,4 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -111,4 +113,62 @@ describe("check orchestrator command execution", () => {
       timedOut: false,
     });
   });
+
+  it.each([0, 7])(
+    "drains the complete CI summary before exiting for gate code %i",
+    async (code) => {
+      const tempDir = mkdtempSync(path.join(os.tmpdir(), "omena-check-summary-"));
+      tempDirs.push(tempDir);
+      writeFileSync(
+        path.join(tempDir, "package.json"),
+        JSON.stringify({
+          name: "omena-css",
+          scripts: { "check:summary-output": "node output.cjs" },
+        }),
+      );
+      const payload = `${"x".repeat(600_000)}\nFINAL-GATE-DIAGNOSTIC\n`;
+      writeFileSync(
+        path.join(tempDir, "output.cjs"),
+        `process.stdout.write(${JSON.stringify(payload)}); process.exitCode = ${code};\n`,
+      );
+      const cli = path.resolve("packages/check-orchestrator/src/cli/main.ts");
+      const tsx = createRequire(import.meta.url).resolve("tsx");
+      const result = await new Promise<{ code: number | null; output: string; error: string }>(
+        (resolve, reject) => {
+          const child = spawn(
+            process.execPath,
+            ["--import", tsx, cli, "run", "check:summary-output", "--summary"],
+            {
+              cwd: tempDir,
+              env: {
+                ...process.env,
+                GITHUB_ACTIONS: "true",
+                OMENA_CHECK_SUMMARY_JSON: path.join(tempDir, "summary.json"),
+              },
+              stdio: ["ignore", "pipe", "pipe"],
+            },
+          );
+          let output = "",
+            error = "";
+          child.stdout.on("data", (chunk) => {
+            output += chunk.toString();
+            // Exercise a pipe whose reader cannot immediately consume a large log.
+            child.stdout.pause();
+            setTimeout(() => child.stdout.resume(), 10);
+          });
+          child.stderr.on("data", (chunk) => {
+            error += chunk.toString();
+          });
+          child.once("error", reject);
+          child.once("close", (exitCode) => resolve({ code: exitCode, output, error }));
+        },
+      );
+      expect(result.error).toBe("");
+      expect(result.code).toBe(code === 0 ? 0 : 1);
+      expect(result.output).toContain(payload);
+      expect(result.output).toContain("Summary:");
+      if (code !== 0) expect(result.output).toContain("::error title=");
+    },
+    15_000,
+  );
 });

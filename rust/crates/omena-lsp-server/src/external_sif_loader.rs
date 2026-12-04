@@ -113,10 +113,17 @@ pub(crate) fn refresh_external_sifs_for_state(state: &mut LspShellState) {
 }
 
 fn refresh_external_sifs_for_state_immediate(state: &mut LspShellState) {
+    refresh_external_sifs_for_documents_immediate(state, None);
+}
+
+fn refresh_external_sifs_for_documents_immediate(
+    state: &mut LspShellState,
+    affected_document_uris: Option<&[String]>,
+) {
     // Workspace lock bytes are attacker-writable automatic inputs, so the LSP
     // product path does not read them. Only independently regenerated local
     // bridge bytes can enter the automatic external-SIF state.
-    let bridge_result = resolve_in_process_external_sifs_for_lsp(state, &BTreeSet::new());
+    let bridge_result = resolve_in_process_external_sifs_for_lsp(state, affected_document_uris);
     state.external_sif_bridge_generation_count = state
         .external_sif_bridge_generation_count
         .saturating_add(bridge_result.resolution.generation_count);
@@ -185,10 +192,10 @@ pub(crate) fn refresh_external_sifs_for_bridge_source_delta(
     if previous_sources == next_sources {
         return;
     }
-    // A changed import topology requires the same contextual document admission
-    // as a full refresh. Updating context-free URL aliases cannot retain which
-    // importer selected a reused target. Equal topology still cuts off above.
-    refresh_external_sifs_for_state_immediate(state);
+    // A text-only topology delta re-admits affected documents. Other documents'
+    // existing contextual admissions remain valid; disk/configuration changes
+    // use the full refresh path and never reuse this retained subset.
+    refresh_external_sifs_for_documents_immediate(state, Some(affected_document_uris));
 }
 
 pub(crate) fn bridge_sources_for_style_uris(
@@ -564,16 +571,84 @@ fn deduplicate_external_sif_trust_records(records: &mut Vec<OmenaQueryExternalSi
         .collect();
 }
 
+fn retain_unaffected_external_sifs(
+    external_sifs: &[omena_query::OmenaQueryExternalSifInputV0],
+    bridge_external_sif_urls: &BTreeSet<String>,
+    affected: &[String],
+) -> (
+    OmenaQueryBridgeExternalSifTrustedResolutionV1,
+    BTreeSet<String>,
+) {
+    let mut combined = OmenaQueryBridgeExternalSifTrustedResolutionV1::default();
+    let mut bridge_urls = BTreeSet::new();
+    let mut retained_edges = Vec::new();
+    let mut retained_trust = Vec::new();
+    let mut retained_sifs = Vec::new();
+    for input in external_sifs {
+        let mut retained = input.clone();
+        let mut edges = retained.admitted_resolution_edges;
+        edges.retain(|edge| {
+            let origin = match &edge.importer {
+                omena_query::OmenaQueryExternalSifImportOriginV0::Document { style_path } => {
+                    Some(style_path.as_str())
+                }
+                omena_query::OmenaQueryExternalSifImportOriginV0::Sif {
+                    initiating_document,
+                    ..
+                } => initiating_document.as_deref(),
+            };
+            origin.is_some_and(|uri| {
+                for changed in affected {
+                    if changed.as_str() == uri {
+                        return false;
+                    }
+                }
+                true
+            })
+        });
+        if edges.is_empty() {
+            continue;
+        }
+        for edge in &edges {
+            retained_edges.push(edge.clone());
+            retained_trust.push(edge.trust.clone());
+        }
+        retained.admitted_resolution_edges = edges;
+        retained_sifs.push(retained);
+    }
+    combined.resolution_edges = retained_edges;
+    combined.trust_records = retained_trust;
+    combined.resolution.external_sifs = retained_sifs;
+    // Keep attempted-read invalidation dependencies conservatively until
+    // the next full refresh; these URLs confer no admission or trust.
+    for url in bridge_external_sif_urls {
+        bridge_urls.insert(url.clone());
+    }
+    (combined, bridge_urls)
+}
+
 fn resolve_in_process_external_sifs_for_lsp(
     state: &LspShellState,
-    _existing_covered: &BTreeSet<String>,
+    affected_document_uris: Option<&[String]>,
 ) -> OmenaQueryBridgeExternalSifTrustedResolutionV1 {
     // Raw import aliases belong to their originating document. Reusing another
     // document's alias can suppress admission of a different resolved target.
-    let mut combined = OmenaQueryBridgeExternalSifTrustedResolutionV1::default();
-    let mut bridge_urls = BTreeSet::new();
+    let (mut combined, mut bridge_urls) = match affected_document_uris {
+        Some(affected) => retain_unaffected_external_sifs(
+            &state.resolution.external_sifs,
+            &state.resolution.bridge_external_sif_urls,
+            affected,
+        ),
+        None => (
+            OmenaQueryBridgeExternalSifTrustedResolutionV1::default(),
+            BTreeSet::new(),
+        ),
+    };
 
     for document in state.documents.values().map(AsRef::as_ref) {
+        if affected_document_uris.is_some_and(|affected| !affected.contains(&document.uri)) {
+            continue;
+        }
         if !is_style_document_uri(document.uri.as_str()) {
             continue;
         }

@@ -628,9 +628,22 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
         self.trust_records
             .insert(sif.canonical_url.clone(), trust.clone());
         self.generation_count = self.generation_count.saturating_add(1);
-        self.generated_by_resolved_url
-            .insert(target_key, BridgeReusableSif::Admitted(Box::new(result)));
-        self.emitted_keys.insert(alias_key.clone());
+        // The bridge canonicalizes physical paths (including symlinks). Reuse
+        // that identity when a transitive edge returns to the same native SIF.
+        // Package overrides remain separate because they change artifact bytes.
+        let Self {
+            generated_by_resolved_url,
+            emitted_keys,
+            ..
+        } = self;
+        if sif.canonical_url.starts_with("file://") && target_key.1.is_none() {
+            generated_by_resolved_url.insert(
+                (sif.canonical_url.clone(), None),
+                BridgeReusableSif::Admitted(Box::new(result.clone())),
+            );
+        }
+        generated_by_resolved_url.insert(target_key, BridgeReusableSif::Admitted(Box::new(result)));
+        emitted_keys.insert(alias_key.clone());
         self.emitted_keys.insert(sif.canonical_url.clone());
         self.bridge_urls.insert(sif.canonical_url.clone());
         self.record_target(&resolved_url, &sif, Some(trust), origin);

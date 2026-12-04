@@ -155,7 +155,7 @@ async function runProbeCommand(parsed: ParsedArgs): Promise<void> {
     console.log(renderGateCommands(gate, []).map(formatCommandDisplay).join("\n"));
     return;
   }
-  process.exit(await executeGate(gate, [], new Set<string>(), new Set<string>()));
+  process.exitCode = await executeGate(gate, [], new Set<string>(), new Set<string>());
 }
 
 async function printAffectedChecks(parsed: ParsedArgs): Promise<void> {
@@ -519,7 +519,12 @@ async function runTarget(parsed: ParsedArgs, bundleOnly: boolean): Promise<void>
     return;
   }
 
-  process.exit(await executeGate(gate, parsed.extraArgs, new Set<string>(), new Set<string>()));
+  process.exitCode = await executeGate(
+    gate,
+    parsed.extraArgs,
+    new Set<string>(),
+    new Set<string>(),
+  );
 }
 
 interface CheckResult {
@@ -551,7 +556,7 @@ async function runWithSummary(
   gate: CheckGate,
   extraArgs: readonly string[],
   shard: string | null = null,
-): Promise<never> {
+): Promise<void> {
   const summaryStartedAt = performance.now();
   const isCI = Boolean(process.env.GITHUB_ACTIONS || process.env.CI);
   const isGitHub = Boolean(process.env.GITHUB_ACTIONS);
@@ -687,7 +692,8 @@ async function runWithSummary(
       annotated += 1;
     }
   }
-  process.exit(failed.length > 0 ? 1 : 0);
+  // Let Node drain stdout/stderr pipes, including the final failure diagnostic.
+  process.exitCode = failed.length > 0 ? 1 : 0;
 }
 
 type RenderedCommand = ReturnType<typeof renderGateCommands>[number];
@@ -1223,7 +1229,7 @@ function runDoctorCommand(json: boolean): void {
     }
   }
 
-  process.exit(errorCount === 0 ? 0 : 1);
+  process.exitCode = errorCount === 0 ? 0 : 1;
 }
 
 function printSurface(json: boolean): void {
@@ -1619,8 +1625,7 @@ function printHelp(): void {
 }
 
 function fail(message: string): never {
-  console.error(message);
-  process.exit(1);
+  throw new Error(message);
 }
 
 async function dispatch(): Promise<void> {
@@ -1681,5 +1686,6 @@ async function dispatch(): Promise<void> {
 }
 
 dispatch().catch((error: unknown) => {
-  fail(error instanceof Error ? error.message : String(error));
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
 });
