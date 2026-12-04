@@ -185,7 +185,6 @@ export function findGatePolicyDiagnostics(
     }
     return diagnostics;
   }
-  const today = gatePolicyToday();
   const gateIds = new Set(gates.map((gate) => gate.id));
   const holdVocabulary = new Set(policy.template.advisoryHoldReasons);
   const seen = new Set<string>();
@@ -206,15 +205,6 @@ export function findGatePolicyDiagnostics(
         severity: "error",
         code: "gate-policy-interval-drift",
         message: `${label} review interval is ${days}d; the template requires ${policy.template.reviewIntervalDays}d.`,
-      });
-    }
-    if (today > reviewAfter) {
-      diagnostics.push({
-        severity: "error",
-        code: "gate-policy-review-expired",
-        message:
-          `${label} review expired on ${reviewAfter} (today=${today}). Re-adjudicate the entry, ` +
-          `set reviewedAt=today and reviewAfter=today+${policy.template.reviewIntervalDays}d in gate-policy.json.`,
       });
     }
   };

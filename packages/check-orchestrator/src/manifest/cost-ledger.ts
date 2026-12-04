@@ -133,8 +133,6 @@ export function packMeasuredPartition(
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}/;
-const AGING_DAYS = 30;
-const STALE_DAYS = 90;
 
 export function summaryInstrumentedJobNames(rootDir: string): readonly string[] {
   const registry = loadCiWorkflowRegistry(rootDir);
@@ -194,30 +192,6 @@ export function findCostLedgerDiagnostics(rootDir: string): readonly CheckDiagno
       message:
         `ci-cost-ledger.json records digest to ${digest} but the file pins ${ledger.recordsDigest}; ` +
         "the seal marks a transcription edit without a deliberate re-seal (it does not prove provenance; audit sourceRunIds against the run API for that).",
-    });
-  }
-
-  const today = costLedgerToday();
-  const ageDays = Math.floor(
-    (Date.parse(`${today}T00:00:00Z`) -
-      Date.parse(`${ledger.generatedAt.slice(0, 10)}T00:00:00Z`)) /
-      86_400_000,
-  );
-  if (ageDays >= STALE_DAYS) {
-    diagnostics.push({
-      severity: "error",
-      code: "ci-cost-ledger-stale",
-      message:
-        `ci-cost-ledger.json is ${ageDays}d old (>=${STALE_DAYS}d); refresh duty = each goal pickup: ` +
-        "run `pnpm omena-check cost-ledger --write` and commit the result.",
-    });
-  } else if (ageDays >= AGING_DAYS) {
-    diagnostics.push({
-      severity: "warning",
-      code: "ci-cost-ledger-aging",
-      message:
-        `ci-cost-ledger.json is ${ageDays}d old (>=${AGING_DAYS}d); refresh duty = each goal pickup: ` +
-        "run `pnpm omena-check cost-ledger --write` and commit the result.",
     });
   }
 

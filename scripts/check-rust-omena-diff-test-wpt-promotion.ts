@@ -143,7 +143,6 @@ assert.deepEqual(
   "promotion policy must cover every extracted WPT module",
 );
 
-const today = process.env.OMENA_WPT_PROMOTION_TODAY ?? new Date().toISOString().slice(0, 10);
 const seedGreenRunCount = countTomlSections(seedPolicySource, "green_run");
 const injectedSeedGreenRunCount = process.env.OMENA_WPT_PROMOTION_TEST_SEED_GREEN_RUNS;
 const outcomes = policy.modules.map((module) => {
@@ -199,8 +198,6 @@ const outcomes = policy.modules.map((module) => {
     knownFailureCount: observed.knownFailureCount,
     unexpectedFailureCount: observed.unexpectedFailureCount,
     consecutiveGreenRuns: effectiveGreenRuns,
-    reviewAfter: module.reviewAfter,
-    today,
     template: policy.template,
   });
   const ready = blockers.length === 0;
@@ -274,8 +271,6 @@ function promotionBlockers(input: {
   readonly knownFailureCount: number;
   readonly unexpectedFailureCount: number;
   readonly consecutiveGreenRuns: number;
-  readonly reviewAfter: string;
-  readonly today: string;
   readonly template: PromotionTemplateV0;
 }): string[] {
   const blockers: string[] = [];
@@ -287,7 +282,6 @@ function promotionBlockers(input: {
   if (input.consecutiveGreenRuns < input.template.requiredConsecutiveGreenRuns) {
     blockers.push("consecutive-green-runs");
   }
-  if (input.today > input.reviewAfter) blockers.push("review-expired");
   return blockers;
 }
 

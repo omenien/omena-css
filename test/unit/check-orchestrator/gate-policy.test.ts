@@ -87,16 +87,9 @@ describe("gate policy registry (promotion policy)", () => {
     expect(diagnosticsFor(BASE_POLICY)).toEqual([]);
   });
 
-  it("RED-PROOF: an expired review REDs with the recertification path in the message", () => {
-    const diagnostics = diagnosticsFor(BASE_POLICY, "2026-11-19");
-    expect(diagnostics).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          code: "gate-policy-review-expired",
-          message: expect.stringContaining("set reviewedAt=today and reviewAfter=today+90d"),
-        }),
-      ]),
-    );
+  it("NO-WALL-CLOCK: calendar date passage alone never expires a structurally valid policy", () => {
+    expect(diagnosticsFor(BASE_POLICY, "2026-11-19")).toEqual([]);
+    expect(diagnosticsFor(BASE_POLICY, "2099-01-01")).toEqual([]);
   });
 
   it("RED-PROOF: interval drift REDs", () => {

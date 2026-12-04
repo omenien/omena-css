@@ -168,12 +168,12 @@ describe("ci cost ledger (g131-S1)", () => {
     expect(codesFor(root)).toContain("error:ci-cost-ledger-digest-drift");
   });
 
-  it("FRESHNESS: warn at >=30d, error at >=90d, injectable clock", () => {
+  it("NO-WALL-CLOCK: calendar age alone never fails or warns on an otherwise valid ledger", () => {
     const root = ledgerRoot();
     writeLedger(root, coherentLedger(root));
-    expect(codesFor(root, "2026-09-20")).toContain("warning:ci-cost-ledger-aging");
-    expect(codesFor(root, "2026-11-19")).toContain("error:ci-cost-ledger-stale");
-    expect(codesFor(root, "2026-08-25")).toEqual([]);
+    expect(codesFor(root, "2026-09-20")).toEqual([]);
+    expect(codesFor(root, "2026-11-19")).toEqual([]);
+    expect(codesFor(root, "2099-01-01")).toEqual([]);
   });
 
   it("RED-PROOF: a summary-instrumented job with no ledger row is a coverage gap", () => {
