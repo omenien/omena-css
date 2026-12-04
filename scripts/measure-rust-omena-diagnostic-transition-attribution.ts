@@ -44,7 +44,11 @@ assert.equal(add.status, 0, `cannot create diagnostic measurement worktree: ${ad
 
 try {
   installMeasurementProbe(worktree);
-  const beforeLocations = measureInvalidPropertyValueLocations(worktree, targetDirectory);
+  const beforeLocations = measureInvalidPropertyValueLocations(
+    worktree,
+    targetDirectory,
+    commitTimestamp(fromPin),
+  );
 
   const checkout = spawnSync("git", ["checkout", "--detach", "--quiet", toPin], {
     cwd: worktree,
@@ -52,7 +56,11 @@ try {
   });
   assert.equal(checkout.status, 0, `cannot checkout the second diagnostic pin: ${checkout.stderr}`);
   installMeasurementProbe(worktree);
-  const afterLocations = measureInvalidPropertyValueLocations(worktree, targetDirectory);
+  const afterLocations = measureInvalidPropertyValueLocations(
+    worktree,
+    targetDirectory,
+    commitTimestamp(toPin),
+  );
 
   const before = new Set(beforeLocations);
   const afterSet = new Set(afterLocations);
@@ -219,7 +227,22 @@ fn prints_invalid_property_value_locations() {
   );
 }
 
-function measureInvalidPropertyValueLocations(worktreeRoot: string, targetRoot: string): string[] {
+function commitTimestamp(pin: string): string {
+  const result = spawnSync("git", ["show", "-s", "--format=%ct", pin], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, `cannot read commit timestamp for ${pin}: ${result.stderr}`);
+  const epoch = (result.stdout ?? "").trim();
+  assert.match(epoch, /^\d+$/u, `invalid commit timestamp for ${pin}: ${epoch}`);
+  return epoch;
+}
+
+function measureInvalidPropertyValueLocations(
+  worktreeRoot: string,
+  targetRoot: string,
+  sourceDateEpoch: string,
+): string[] {
   const result = spawnSync(
     "cargo",
     [
@@ -239,6 +262,7 @@ function measureInvalidPropertyValueLocations(worktreeRoot: string, targetRoot: 
       env: {
         ...process.env,
         CARGO_TARGET_DIR: targetRoot,
+        SOURCE_DATE_EPOCH: sourceDateEpoch,
       },
       maxBuffer: 16 * 1024 * 1024,
     },

@@ -116,10 +116,12 @@ debug = false
 lto = "thin"
 strip = "symbols"
 
-# Preserve symbols for Valgrind/Callgrind benchmarks (iai-callgrind), which
-# otherwise inherit [profile.release]'s strip="symbols" and report 0 Ir.
+# Preserve symbols and baseline codegen for Valgrind/Callgrind benchmarks
+# (iai-callgrind), which otherwise inherit [profile.release]'s strip="symbols"
+# (0 Ir) and lto="thin" (drifting pinned instruction-slope ratios).
 [profile.bench]
 inherits = "release"
+lto = false
 strip = "none"
 debug = true
 

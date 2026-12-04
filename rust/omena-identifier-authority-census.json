@@ -28592,7 +28592,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/external_sif_loader.rs",
-              "line": 682,
+              "line": 685,
               "function": "resolve_in_process_external_sifs_for_lsp",
               "operation": "place-expression-receiver:extend",
               "evidence": "combined.trust_records.extend(result.trust_records);",
@@ -28601,7 +28601,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/external_sif_loader.rs",
-              "line": 683,
+              "line": 686,
               "function": "resolve_in_process_external_sifs_for_lsp",
               "operation": "place-expression-receiver:extend",
               "evidence": "combined.resolution_edges.extend(result.resolution_edges);",
@@ -28610,7 +28610,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/external_sif_loader.rs",
-              "line": 685,
+              "line": 688,
               "function": "resolve_in_process_external_sifs_for_lsp",
               "operation": "place-expression-receiver:push",
               "evidence": "combined.resolution.external_sifs.push(external_sif);",
@@ -28619,35 +28619,35 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/external_sif_loader.rs",
-              "line": 690,
+              "line": 693,
               "function": "resolve_in_process_external_sifs_for_lsp",
               "operation": "place-expression-argument:&mut",
               "evidence": "deduplicate_external_sif_trust_records(&mut combined.trust_records);",
               "disposition": "named-exempt",
               "reason": "A mutable argument is a field, index, dereference, or call-chain place rather than a bare binding or named alias."
-            },
-            {
-              "path": "rust/crates/omena-lsp-server/src/external_sif_loader.rs",
-              "line": 749,
-              "function": "resolve_external_sifs_for_refresh_documents",
-              "operation": "place-expression-receiver:extend",
-              "evidence": "combined.trust_records.extend(result.trust_records);",
-              "disposition": "named-exempt",
-              "reason": "A known mutation method is invoked through a non-bare place expression that the receiver resolver cannot bind."
-            },
-            {
-              "path": "rust/crates/omena-lsp-server/src/external_sif_loader.rs",
-              "line": 750,
-              "function": "resolve_external_sifs_for_refresh_documents",
-              "operation": "place-expression-receiver:extend",
-              "evidence": "combined.resolution_edges.extend(result.resolution_edges);",
-              "disposition": "named-exempt",
-              "reason": "A known mutation method is invoked through a non-bare place expression that the receiver resolver cannot bind."
             },
             {
               "path": "rust/crates/omena-lsp-server/src/external_sif_loader.rs",
               "line": 752,
               "function": "resolve_external_sifs_for_refresh_documents",
+              "operation": "place-expression-receiver:extend",
+              "evidence": "combined.trust_records.extend(result.trust_records);",
+              "disposition": "named-exempt",
+              "reason": "A known mutation method is invoked through a non-bare place expression that the receiver resolver cannot bind."
+            },
+            {
+              "path": "rust/crates/omena-lsp-server/src/external_sif_loader.rs",
+              "line": 753,
+              "function": "resolve_external_sifs_for_refresh_documents",
+              "operation": "place-expression-receiver:extend",
+              "evidence": "combined.resolution_edges.extend(result.resolution_edges);",
+              "disposition": "named-exempt",
+              "reason": "A known mutation method is invoked through a non-bare place expression that the receiver resolver cannot bind."
+            },
+            {
+              "path": "rust/crates/omena-lsp-server/src/external_sif_loader.rs",
+              "line": 755,
+              "function": "resolve_external_sifs_for_refresh_documents",
               "operation": "place-expression-receiver:push",
               "evidence": "combined.resolution.external_sifs.push(external_sif);",
               "disposition": "named-exempt",
@@ -28655,7 +28655,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/external_sif_loader.rs",
-              "line": 757,
+              "line": 760,
               "function": "resolve_external_sifs_for_refresh_documents",
               "operation": "place-expression-argument:&mut",
               "evidence": "deduplicate_external_sif_trust_records(&mut combined.trust_records);",
@@ -28664,7 +28664,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/external_sif_loader.rs",
-              "line": 839,
+              "line": 842,
               "function": "collect_bridge_sources_from_style_document",
               "operation": "place-expression-argument:&mut",
               "evidence": "sources: &mut BTreeSet<String>,",
@@ -35710,7 +35710,7 @@
               "reason": "A mutable argument is a field, index, dereference, or call-chain place rather than a bare binding or named alias."
             }
           ],
-          "siteDigest": "sha256:086fb3f3b862027a278d95732d3729b4ac4966bd17fef355209791c73151e74a",
+          "siteDigest": "sha256:0ac8504065cd6478e9822ee26db31520e75c8bf369fe6e9fdb475e1710eb6342",
           "reason": "The mutable-flow resolver follows bare bindings and named aliases. Index, field, call-chain, dereference, and other place-expression receivers or mutable arguments are a conservative product-closure upper bound that also includes type-annotation `&mut` fragments and pure temporaries."
         },
         {
@@ -38637,7 +38637,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/external_sif_loader.rs",
-              "line": 717,
+              "line": 720,
               "function": "resolve_external_sifs_for_refresh_documents",
               "operation": "non-string-container-egress:BTreeMap.get",
               "evidence": ".and_then(|uri| resolution_inputs_by_workspace_uri.get(uri))",
@@ -38646,7 +38646,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/external_sif_loader.rs",
-              "line": 756,
+              "line": 759,
               "function": "resolve_external_sifs_for_refresh_documents",
               "operation": "non-string-container-egress:BTreeSet.into_iter",
               "evidence": "combined.resolution.bridge_urls = bridge_urls.into_iter().collect();",
@@ -43856,7 +43856,7 @@
               "reason": "A known non-String container method can return an element or iterator, but container taint is not generally transferred to that scalar result."
             }
           ],
-          "siteDigest": "sha256:faac86e772a54c848c62ddcde244290e45191208fc71fcd014e058271a862417",
+          "siteDigest": "sha256:e356e61290aab354602bad1c8a9a7e5c0c052cf70d26baa55799665620dc0bc3",
           "reason": "The flow engine tracks authored sources into known non-String containers but does not generally transfer a container source back into scalars returned by these egress methods."
         },
         {
