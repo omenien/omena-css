@@ -7,7 +7,7 @@ threshold_source_policy = "mdnFullUnprefixedResolverCoveredV0"
 quorum_min_sources = 3
 caniuse_resolver_workspace_dependency = "browserslist"
 caniuse_resolver_cargo_package = "oxc-browserslist"
-caniuse_resolver_cargo_version = "3.0.5"
+caniuse_resolver_cargo_version = "5.0.1"
 
 [[threshold]]
 table = "light_dark"
@@ -66,7 +66,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "light_dark"
 browser = "and_chr"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-light-dark-function"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -75,7 +75,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "light_dark"
 browser = "and_ff"
-min_major = 151
+min_major = 153
 min_minor = 0
 caniuse_key = "css-light-dark-function"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -93,7 +93,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "light_dark"
 browser = "android"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-light-dark-function"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -165,7 +165,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "color_mix"
 browser = "and_chr"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-color-mix"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -174,7 +174,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "color_mix"
 browser = "and_ff"
-min_major = 151
+min_major = 153
 min_minor = 0
 caniuse_key = "css-color-mix"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -192,7 +192,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "color_mix"
 browser = "android"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-color-mix"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -264,7 +264,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "color_function"
 browser = "and_chr"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-color-function"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -273,7 +273,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "color_function"
 browser = "and_ff"
-min_major = 151
+min_major = 153
 min_minor = 0
 caniuse_key = "css-color-function"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -291,7 +291,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "color_function"
 browser = "android"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-color-function"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -354,7 +354,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "relative_color"
 browser = "and_chr"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-relative-colors"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -363,7 +363,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "relative_color"
 browser = "and_ff"
-min_major = 151
+min_major = 153
 min_minor = 0
 caniuse_key = "css-relative-colors"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -381,7 +381,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "relative_color"
 browser = "android"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-relative-colors"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -453,7 +453,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "css_nesting"
 browser = "and_chr"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-nesting"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -462,7 +462,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "css_nesting"
 browser = "and_ff"
-min_major = 151
+min_major = 153
 min_minor = 0
 caniuse_key = "css-nesting"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -480,7 +480,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "css_nesting"
 browser = "android"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-nesting"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -552,7 +552,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "cascade_layers"
 browser = "and_chr"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-cascade-layers"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -561,7 +561,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "cascade_layers"
 browser = "and_ff"
-min_major = 151
+min_major = 153
 min_minor = 0
 caniuse_key = "css-cascade-layers"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -579,7 +579,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "cascade_layers"
 browser = "android"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-cascade-layers"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -651,7 +651,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "css_scope"
 browser = "and_chr"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-cascade-scope"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -660,7 +660,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "css_scope"
 browser = "and_ff"
-min_major = 151
+min_major = 153
 min_minor = 0
 caniuse_key = "css-cascade-scope"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -678,7 +678,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "css_scope"
 browser = "android"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-cascade-scope"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -750,7 +750,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "flexbox"
 browser = "and_chr"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "flexbox"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -759,7 +759,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "flexbox"
 browser = "and_ff"
-min_major = 151
+min_major = 153
 min_minor = 0
 caniuse_key = "flexbox"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -849,7 +849,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "sticky_positioning"
 browser = "and_chr"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-sticky"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -858,7 +858,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "sticky_positioning"
 browser = "and_ff"
-min_major = 151
+min_major = 153
 min_minor = 0
 caniuse_key = "css-sticky"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -876,7 +876,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "sticky_positioning"
 browser = "android"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-sticky"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -948,7 +948,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "oklch_oklab"
 browser = "and_chr"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-lch-lab"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -957,7 +957,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "oklch_oklab"
 browser = "and_ff"
-min_major = 151
+min_major = 153
 min_minor = 0
 caniuse_key = "css-lch-lab"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -975,7 +975,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "oklch_oklab"
 browser = "android"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-lch-lab"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -1047,7 +1047,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "logical_properties"
 browser = "and_chr"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-logical-props"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -1056,7 +1056,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "logical_properties"
 browser = "and_ff"
-min_major = 151
+min_major = 153
 min_minor = 0
 caniuse_key = "css-logical-props"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -1074,7 +1074,7 @@ last_verified = "2026-12-04"
 [[threshold]]
 table = "logical_properties"
 browser = "android"
-min_major = 149
+min_major = 151
 min_minor = 0
 caniuse_key = "css-logical-props"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]

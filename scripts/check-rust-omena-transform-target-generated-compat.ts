@@ -840,7 +840,7 @@ function resolverKnownVersions(): Record<string, readonly (readonly [number, num
       [4, 1],
       [4, 2],
       [4, 4],
-      [149, 0],
+      [151, 0],
     ],
     op_mob: [
       [10, 0],
@@ -851,8 +851,8 @@ function resolverKnownVersions(): Record<string, readonly (readonly [number, num
       [12, 1],
       [80, 0],
     ],
-    and_chr: [[149, 0]],
-    and_ff: [[151, 0]],
+    and_chr: [[151, 0]],
+    and_ff: [[153, 0]],
     samsung: [
       [4, 0],
       [5, 0],

@@ -490,7 +490,7 @@ if (args.has("--inject-reordered-evaluator")) {
     number
   >;
   const currentDiagnosticPin = diagnosticCensus.pins.find(
-    (pin) => pin.sourcePin === "26450dbf146807be958b14547393dd57852dbc45",
+    (pin) => pin.sourcePin === "8e428938120b905e80bbe8de091e58af687cf864",
   );
   assert.ok(currentDiagnosticPin, "the current implementation diagnostic pin is absent");
   assert.equal(
@@ -970,8 +970,8 @@ function runAcceptedKeywordRemovalMutation(): ReturnType<typeof spawnSync> {
                     .accepted_keywords
                     .iter()
                     .filter(|keyword| {
-                        !(property_test.property.as_str() == "content"
-                            && keyword.as_str() == "open-quote")
+                        !(property_test.property.as_str() == "align-items"
+                            && keyword.as_str() == "anchor-center")
                     })
                     .cloned()
                     .collect(),`,
@@ -1157,6 +1157,7 @@ function validateDiagnosticCensus(census: DiagnosticCensus, lintSource: string):
     ["closed-world-token-certificate", "ceb18cd8a723b5153a86ce932d6a88528b76e781"],
     ["type-expanded-keyword-closure", "76574230a2e807f243f04e09944f6696d51541b8"],
     ["accepted-keyword-rejection-authority", "26450dbf146807be958b14547393dd57852dbc45"],
+    ["admitted-external-sif-sass-resolution", "8e428938120b905e80bbe8de091e58af687cf864"],
   ];
   const surfaceIds: DiagnosticSurfaceId[] = [
     "recommendedLint",
@@ -1188,8 +1189,14 @@ function validateDiagnosticCensus(census: DiagnosticCensus, lintSource: string):
     }
   }
 
-  const [baseline, structuralPort, closedWorldCertificate, typeExpandedClosure, current] =
-    census.pins;
+  const [
+    baseline,
+    structuralPort,
+    closedWorldCertificate,
+    typeExpandedClosure,
+    acceptedKeywordAuthority,
+    current,
+  ] = census.pins;
   assert.deepEqual(
     baseline.measurements,
     structuralPort.measurements,
@@ -1218,11 +1225,19 @@ function validateDiagnosticCensus(census: DiagnosticCensus, lintSource: string):
     },
     {
       from: typeExpandedClosure,
-      to: current,
+      to: acceptedKeywordAuthority,
       expected: [
         "defaultStyleDiagnosticsCli\u0000invalidPropertyValue\u000012",
         "queryStyleDiagnostics\u0000invalidPropertyValue\u000012",
         "recommendedLint\u0000invalid-property-value\u000012",
+      ].sort(),
+    },
+    {
+      from: acceptedKeywordAuthority,
+      to: current,
+      expected: [
+        "defaultStyleDiagnosticsCli\u0000missing-module\u0000-6",
+        "defaultStyleDiagnosticsCli\u0000missingSassSymbol\u0000-2",
       ].sort(),
     },
   ];
@@ -1241,8 +1256,8 @@ function validateDiagnosticCensus(census: DiagnosticCensus, lintSource: string):
   }
   assert.equal(
     census.declaredDeltas.length,
-    4,
-    "only the three measured transitions may own diagnostic deltas",
+    5,
+    "only the four measured transitions may own diagnostic deltas",
   );
 
   const certificateDelta = census.declaredDeltas.find(

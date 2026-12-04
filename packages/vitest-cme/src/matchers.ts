@@ -7,12 +7,12 @@ type MatcherResult = {
 };
 
 declare module "vitest" {
-  interface Assertion<T = any> {
-    toBeResolvedClass(expectedName?: string): T;
-    toBeRenameTarget(expectedRange?: Range): T;
-    toContainSelector(selectorName: string): T;
-    toHaveCertainty(expected: string): T;
-    toResolveTo(expected: unknown): T;
+  interface Assertion<R extends void | Promise<void> = void, T = unknown> {
+    toBeResolvedClass(expectedName?: string): R;
+    toBeRenameTarget(expectedRange?: Range): R;
+    toContainSelector(selectorName: string): R;
+    toHaveCertainty(expected: string): R;
+    toResolveTo(expected: unknown): R;
   }
 
   interface AsymmetricMatchersContaining {

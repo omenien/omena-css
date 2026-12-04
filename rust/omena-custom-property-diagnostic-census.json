@@ -285,6 +285,60 @@
           }
         }
       }
+    },
+    {
+      "id": "admitted-external-sif-sass-resolution",
+      "sourcePin": "8e428938120b905e80bbe8de091e58af687cf864",
+      "measurements": {
+        "recommendedLint": {
+          "findingCount": 37,
+          "countsByRule": {
+            "invalid-property-value": 13,
+            "missing-composed-module": 2,
+            "missing-composed-selector": 3,
+            "missing-imported-value": 1,
+            "missing-keyframes": 1,
+            "missing-module": 5,
+            "missing-resolved-class-domain": 1,
+            "missing-resolved-class-values": 2,
+            "missing-sass-symbol": 3,
+            "missing-static-class": 4,
+            "missing-template-prefix": 1,
+            "missing-value-module": 1
+          }
+        },
+        "defaultStyleDiagnosticsCli": {
+          "findingCount": 76,
+          "countsByRule": {
+            "deprecatedSassImport": 1,
+            "invalidPropertyValue": 13,
+            "missing-module": 1,
+            "missingComposedModule": 2,
+            "missingComposedSelector": 11,
+            "missingCustomProperty": 13,
+            "missingImportedValue": 8,
+            "missingKeyframes": 1,
+            "missingSassSymbol": 3,
+            "missingValueModule": 1,
+            "sassModuleSymlinkResolution": 4,
+            "unreachableDeclaration": 9,
+            "unresolvedExternalReference": 2,
+            "unspecifiedCascadeTie": 7
+          }
+        },
+        "queryStyleDiagnostics": {
+          "findingCount": 49,
+          "countsByRule": {
+            "deprecatedSassImport": 1,
+            "invalidPropertyValue": 13,
+            "missingCustomProperty": 13,
+            "missingKeyframes": 1,
+            "missingSassSymbol": 5,
+            "unreachableDeclaration": 9,
+            "unspecifiedCascadeTie": 7
+          }
+        }
+      }
     }
   ],
   "declaredDeltas": [
@@ -469,6 +523,16 @@
       ],
       "locationSetOwner": "type-expanded-keyword-closure",
       "disposition": "Identifier rejection now uses the expanded grammar's open-ident fact and the certificate's accepted-keyword set. Eleven ICSS references remain explicitly classified known false positives, while the oracle-invalid Card color is restored as a true positive."
+    },
+    {
+      "owner": "admitted-external-sif-sass-resolution",
+      "fromPin": "26450dbf146807be958b14547393dd57852dbc45",
+      "toPin": "8e428938120b905e80bbe8de091e58af687cf864",
+      "ruleDeltas": [
+        { "surface": "defaultStyleDiagnosticsCli", "ruleId": "missing-module", "delta": -6 },
+        { "surface": "defaultStyleDiagnosticsCli", "ruleId": "missingSassSymbol", "delta": -2 }
+      ],
+      "disposition": "Admitted external SIF edges suppress false-positive unresolved Sass module diagnostics and expose SIF-exported Sass symbols on the default CLI diagnostics path."
     }
   ]
 }

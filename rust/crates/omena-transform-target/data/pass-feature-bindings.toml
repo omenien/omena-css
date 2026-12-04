@@ -5,7 +5,7 @@ product = "omena-transform-target.pass-feature-bindings"
 refreshed_at = "2026-12-04"
 caniuse_resolver_workspace_dependency = "browserslist"
 caniuse_resolver_cargo_package = "oxc-browserslist"
-caniuse_resolver_cargo_version = "3.0.5"
+caniuse_resolver_cargo_version = "5.0.1"
 
 [[binding]]
 pass_id = "light-dark-lowering"

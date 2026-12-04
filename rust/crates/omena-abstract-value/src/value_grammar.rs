@@ -3602,7 +3602,7 @@ mod tests {
                 category.missing_syntax_count,
                 category.grammar_defect_count,
             )),
-            Some((818, 813, 5, 0))
+            Some((842, 837, 5, 0))
         );
         assert_eq!(
             (
@@ -3610,7 +3610,7 @@ mod tests {
                 audit.missing_syntax_count,
                 audit.grammar_defect_count,
             ),
-            (1_531, 131, 56)
+            (1_574, 132, 57)
         );
     }
 
@@ -3983,7 +3983,7 @@ mod tests {
         let Some(authority) = authority else {
             return;
         };
-        assert_eq!(authority.certified_properties.len(), 388);
+        assert_eq!(authority.certified_properties.len(), 387);
         assert_eq!(authority.accepted_keywords_by_property.len(), 704);
         assert_eq!(
             authority
@@ -4133,7 +4133,13 @@ mod tests {
 
     #[test]
     fn accepted_keyword_authority_prevents_oracle_valid_ident_rejection() {
-        let validation = validate_standard_property_value_v0("content", "open-quote");
+        let open_quote = validate_standard_property_value_v0("content", "open-quote");
+        assert_eq!(
+            open_quote.class,
+            CssValueValidationClassV0::Valid,
+            "upgraded content grammar now matches open-quote directly: {open_quote:?}"
+        );
+        let validation = validate_standard_property_value_v0("align-items", "anchor-center");
         assert_eq!(
             validation.class,
             CssValueValidationClassV0::NotValidatable,
@@ -4164,7 +4170,7 @@ mod tests {
             .count();
 
         println!("identifierRejectionAuthorityPropertyCount={property_count}");
-        assert_eq!(property_count, 505);
+        assert_eq!(property_count, 501);
     }
 
     #[test]

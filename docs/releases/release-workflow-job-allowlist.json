@@ -107,7 +107,7 @@
     {
       "workflow": "ci.yml",
       "job": "preflight",
-      "semanticDigest": "8000256f421764e76b5477777b5ac463a1c5080511f2908a1bc1bc86c71ccab4"
+      "semanticDigest": "f3feafb13f1df934a74813b0b6f195e1d45869bf51079d950c8bee0feb586699"
     },
     {
       "workflow": "ci.yml",
@@ -152,7 +152,7 @@
     {
       "workflow": "ci.yml",
       "job": "verify-core",
-      "semanticDigest": "ee8799774215c6ca2830c1ca595e3df8960878f24ab6f73a3abbf02ee943b696"
+      "semanticDigest": "13404ff048e2bf709e83d7449a1cafed5ea9369c30d3b27852e33d70a16247e6"
     },
     {
       "workflow": "ci.yml",
