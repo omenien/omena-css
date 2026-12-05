@@ -13,9 +13,19 @@ use omena_tsrs_inproc::TsrsInProcessTypeFactOracleV0;
 use serde_json::Value;
 
 pub fn build_inproc_lsp_state() -> LspShellState {
+    build_inproc_lsp_state_for_backend(std::env::var("OMENA_TYPE_FACT_BACKEND").ok().as_deref())
+}
+
+pub fn build_inproc_lsp_state_for_backend(backend: Option<&str>) -> LspShellState {
     let mut state = LspShellState::default();
-    let oracle = Arc::new(Mutex::new(TsrsInProcessTypeFactOracleV0::new()));
-    state.set_custom_type_fact_oracle(oracle);
+    let normalized = backend.map(str::trim).unwrap_or("tsrs");
+    if normalized.is_empty()
+        || normalized.eq_ignore_ascii_case("tsrs")
+        || normalized.eq_ignore_ascii_case("tsrs-inproc")
+    {
+        let oracle = Arc::new(Mutex::new(TsrsInProcessTypeFactOracleV0::new()));
+        state.set_custom_type_fact_oracle(oracle);
+    }
     state
 }
 

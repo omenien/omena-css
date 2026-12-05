@@ -395,4 +395,236 @@ mod tests {
         let _ = std::fs::remove_dir_all(&workspace_root);
         Ok(())
     }
+
+    #[test]
+    fn parity_matches_all_repo_type_fact_backend_fixtures_including_path_alias_non_ascii_and_exact_span()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let repo_root = manifest_dir
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .ok_or("resolve repo root from CARGO_MANIFEST_DIR")?;
+        let fixtures_root = repo_root.join("test/_fixtures/type-fact-backend-parity");
+        let mut oracle = TsrsInProcessTypeFactOracleV0::new();
+
+        // 1. literal-union: position target + exact-span targets (call, computed, nested template, arithmetic)
+        {
+            let ws = std::fs::canonicalize(fixtures_root.join("literal-union"))?;
+            let tsconfig = ws.join("tsconfig.json");
+            let app = ws.join("src/App.ts");
+            let text = std::fs::read_to_string(&app)?;
+            let cx_variant_pos = text.rfind("variant").ok_or("locate cx(variant)")? as u32;
+            let span_of = |needle: &str| -> Result<(u32, u32), Box<dyn std::error::Error>> {
+                let start = text
+                    .rfind(needle)
+                    .ok_or_else(|| format!("locate span {needle}"))?;
+                Ok((start as u32, (start + needle.len()) as u32))
+            };
+            let (call_s, call_e) = span_of("pickTone()")?;
+            let (comp_s, comp_e) = span_of("themeByKey[themeKey]")?;
+            let (nest_s, nest_e) = span_of("`nested-${nestedVariant}` as const")?;
+            let (arith_s, arith_e) = span_of("\"arithmetic-\" + variant")?;
+            let (log_s, log_e) = span_of("enabled && logicalTone()")?;
+
+            let req = TsgoTypeFactRequestV0 {
+                workspace_root: ws.to_string_lossy().to_string(),
+                config_path: tsconfig.to_string_lossy().to_string(),
+                targets: vec![TsgoTypeFactTargetV0 {
+                    file_path: app.to_string_lossy().to_string(),
+                    expression_id: "literal-union:variant".to_string(),
+                    position: cx_variant_pos,
+                }],
+            };
+            let span_req = TsgoSpanTypeFactRequestV0::new(
+                ws.to_string_lossy().to_string(),
+                tsconfig.to_string_lossy().to_string(),
+                vec![
+                    omena_tsgo_client::TsgoSpanTypeFactTargetV0::new(
+                        app.to_string_lossy().to_string(),
+                        "span:call".to_string(),
+                        call_s,
+                        call_e,
+                    ),
+                    omena_tsgo_client::TsgoSpanTypeFactTargetV0::new(
+                        app.to_string_lossy().to_string(),
+                        "span:computed".to_string(),
+                        comp_s,
+                        comp_e,
+                    ),
+                    omena_tsgo_client::TsgoSpanTypeFactTargetV0::new(
+                        app.to_string_lossy().to_string(),
+                        "span:nested".to_string(),
+                        nest_s,
+                        nest_e,
+                    ),
+                    omena_tsgo_client::TsgoSpanTypeFactTargetV0::new(
+                        app.to_string_lossy().to_string(),
+                        "span:arithmetic".to_string(),
+                        arith_s,
+                        arith_e,
+                    ),
+                    omena_tsgo_client::TsgoSpanTypeFactTargetV0::new(
+                        app.to_string_lossy().to_string(),
+                        "span:logical".to_string(),
+                        log_s,
+                        log_e,
+                    ),
+                ],
+            );
+            let res = oracle
+                .collect_type_facts_batch(&req, &span_req, &TsgoNeverCancelledTokenV0)
+                .map_err(|err| format!("literal-union parity failed: {err:?}"))?;
+            assert_eq!(res.type_fact_entries.len(), 1);
+            assert_eq!(
+                res.type_fact_entries[0].resolved_type.values,
+                vec!["button-primary".to_string(), "button-secondary".to_string()]
+            );
+            let by_id = |id: &str| {
+                res.span_type_fact_entries
+                    .iter()
+                    .find(|e| e.expression_id == id)
+                    .cloned()
+            };
+            assert_eq!(
+                by_id("span:call").map(|e| e.resolved_type.values),
+                Some(vec![
+                    "call-primary".to_string(),
+                    "call-secondary".to_string()
+                ])
+            );
+            assert_eq!(
+                by_id("span:computed").map(|e| e.resolved_type.values),
+                Some(vec![
+                    "computed-alpha".to_string(),
+                    "computed-beta".to_string()
+                ])
+            );
+            assert_eq!(
+                by_id("span:nested").map(|e| e.resolved_type.values),
+                Some(vec![
+                    "nested-large-strong".to_string(),
+                    "nested-small-soft".to_string()
+                ])
+            );
+            assert_eq!(
+                by_id("span:arithmetic").map(|e| (e.outcome, e.reason)),
+                Some(("refused", "nonExactDomain"))
+            );
+            assert_eq!(
+                by_id("span:logical").map(|e| (
+                    e.outcome,
+                    e.reason,
+                    e.non_nullish_member_count,
+                    e.resolved_member_count
+                )),
+                Some(("refused", "nonExactUnionMember", 2, 1))
+            );
+        }
+
+        // 2. path-alias: tsconfig `#tokens/classes` cross-file alias resolution
+        {
+            let ws = std::fs::canonicalize(fixtures_root.join("path-alias"))?;
+            let tsconfig = ws.join("tsconfig.json");
+            let app = ws.join("src/App.ts");
+            let text = std::fs::read_to_string(&app)?;
+            let pos = text.rfind("buttonClass").ok_or("locate buttonClass")? as u32;
+            let req = TsgoTypeFactRequestV0 {
+                workspace_root: ws.to_string_lossy().to_string(),
+                config_path: tsconfig.to_string_lossy().to_string(),
+                targets: vec![TsgoTypeFactTargetV0 {
+                    file_path: app.to_string_lossy().to_string(),
+                    expression_id: "path-alias:buttonClass".to_string(),
+                    position: pos,
+                }],
+            };
+            let span_req = TsgoSpanTypeFactRequestV0::new(
+                ws.to_string_lossy().to_string(),
+                tsconfig.to_string_lossy().to_string(),
+                Vec::new(),
+            );
+            let res = oracle
+                .collect_type_facts_batch(&req, &span_req, &TsgoNeverCancelledTokenV0)
+                .map_err(|err| format!("path-alias parity failed: {err:?}"))?;
+            assert_eq!(res.type_fact_entries.len(), 1);
+            assert_eq!(
+                res.type_fact_entries[0].resolved_type.values,
+                vec!["button-primary".to_string(), "button-secondary".to_string()]
+            );
+        }
+
+        // 3. non-ascii-exact-span: Korean + Unicode arrow preceding UTF-16 span
+        {
+            let ws = std::fs::canonicalize(fixtures_root.join("non-ascii-exact-span"))?;
+            let tsconfig = ws.join("tsconfig.json");
+            let app = ws.join("src/App.ts");
+            let text = std::fs::read_to_string(&app)?;
+            let byte_start = text.rfind("tone").ok_or("locate tone")?;
+            let utf16_start = text[..byte_start].encode_utf16().count();
+            let utf16_end = utf16_start + "tone".encode_utf16().count();
+            let req = TsgoTypeFactRequestV0 {
+                workspace_root: ws.to_string_lossy().to_string(),
+                config_path: tsconfig.to_string_lossy().to_string(),
+                targets: Vec::new(),
+            };
+            let span_req = TsgoSpanTypeFactRequestV0::new(
+                ws.to_string_lossy().to_string(),
+                tsconfig.to_string_lossy().to_string(),
+                vec![omena_tsgo_client::TsgoSpanTypeFactTargetV0::new(
+                    app.to_string_lossy().to_string(),
+                    "non-ascii:tone".to_string(),
+                    utf16_start as u32,
+                    utf16_end as u32,
+                )],
+            );
+            let res = oracle
+                .collect_type_facts_batch(&req, &span_req, &TsgoNeverCancelledTokenV0)
+                .map_err(|err| format!("non-ascii-exact-span parity failed: {err:?}"))?;
+            assert_eq!(res.span_type_fact_entries.len(), 1);
+            assert!(res.span_type_fact_entries[0].span_exact);
+            assert_eq!(
+                res.span_type_fact_entries[0].resolved_type.values,
+                vec!["card-large".to_string(), "card-small".to_string()]
+            );
+        }
+
+        // 4. composite: 10-member template-literal union `btn-${Variant}-active`
+        {
+            let ws = std::fs::canonicalize(fixtures_root.join("composite"))?;
+            let tsconfig = ws.join("tsconfig.json");
+            let app = ws.join("src/App.ts");
+            let text = std::fs::read_to_string(&app)?;
+            let pos = text.rfind("className").ok_or("locate className")? as u32;
+            let req = TsgoTypeFactRequestV0 {
+                workspace_root: ws.to_string_lossy().to_string(),
+                config_path: tsconfig.to_string_lossy().to_string(),
+                targets: vec![TsgoTypeFactTargetV0 {
+                    file_path: app.to_string_lossy().to_string(),
+                    expression_id: "composite:className".to_string(),
+                    position: pos,
+                }],
+            };
+            let span_req = TsgoSpanTypeFactRequestV0::new(
+                ws.to_string_lossy().to_string(),
+                tsconfig.to_string_lossy().to_string(),
+                Vec::new(),
+            );
+            let res = oracle
+                .collect_type_facts_batch(&req, &span_req, &TsgoNeverCancelledTokenV0)
+                .map_err(|err| format!("composite parity failed: {err:?}"))?;
+            assert_eq!(res.type_fact_entries.len(), 1);
+            assert_eq!(res.type_fact_entries[0].resolved_type.values.len(), 10);
+            assert_eq!(
+                res.type_fact_entries[0].resolved_type.values[0],
+                "btn-a-active"
+            );
+            assert_eq!(
+                res.type_fact_entries[0].resolved_type.values[9],
+                "btn-j-active"
+            );
+        }
+
+        Ok(())
+    }
 }

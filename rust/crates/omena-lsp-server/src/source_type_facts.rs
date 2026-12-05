@@ -207,20 +207,15 @@ pub(crate) fn refresh_source_type_fact_candidates_for_document(
                 });
             }
         }
-        let oracle_result = match custom_oracle.lock() {
-            Ok(mut guard) => {
-                guard.sync_overlay_documents(state.workspace_index_revision, overlays.as_slice());
-                guard
-                    .collect_type_facts_batch(
-                        &request,
-                        &span_request,
-                        &omena_tsgo_client::TsgoNeverCancelledTokenV0,
-                    )
-                    .map(|res| (res.type_fact_entries, res.span_type_fact_entries))
-                    .ok()
-            }
-            Err(_) => None,
-        };
+        let oracle_result = custom_oracle
+            .collect_batch(
+                state.workspace_index_revision,
+                overlays.as_slice(),
+                &request,
+                &span_request,
+            )
+            .map(|res| (res.type_fact_entries, res.span_type_fact_entries))
+            .ok();
         let Some((entries, span_entries)) = oracle_result else {
             apply_tsgo_provider_unavailable_with_cached_legacy(
                 state,
