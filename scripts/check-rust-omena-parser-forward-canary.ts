@@ -34,10 +34,8 @@ assert.ok(
   "forward canary must keep the Rust LSP lane wired through boundary, parity, and runtime-loop checks",
 );
 assert.ok(
-  packageJson.includes('"check:rust-phase-2-swap-readiness"') &&
-    packageJson.includes("rust/omena-lsp-server/lane") &&
-    packageJson.includes("rust/lsp-runtime-loop"),
-  "phase-2 swap readiness must exercise the Rust LSP lane and runtime loop",
+  packageJson.includes('"check:rust-omena-lsp-server-runtime-loop"'),
+  "forward canary must retain the Rust LSP server runtime-loop gate",
 );
 assert.ok(
   packageJson.includes('"check:rust-release-bundle"') &&

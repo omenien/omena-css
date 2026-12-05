@@ -2,7 +2,7 @@
   "schemaVersion": "0",
   "generatedBy": "pnpm omena-check evidence-surfaces --write",
   "detector": {
-    "fileCount": 101,
+    "fileCount": 99,
     "patternSha256": "3d142b359e06a0b85d1d9713cda4a6405e573a53f1eafb8d95f01ca3d4ddcf0d"
   },
   "resolverSha256": "96ff29a3b9af567b042806d6ae5d2694ae2529ba06365b1bbb1c026fb8445e8a",
@@ -398,17 +398,9 @@
     },
     {
       "scannerPath": "scripts/check-packaged-engine-shadow-runner-matrix.mjs",
-      "disposition": "MIGRATED",
-      "surfaceModulePath": "scripts/surfaces/scripts-check-packaged-engine-shadow-runner-matrix.surface.ts",
-      "surfaceModuleSha256": "cbd94ffca28206fa947295aea3c39e54ba36644c074d04d118f6adeb5b8e6482",
-      "spec": {
-        "scannerPath": "scripts/check-packaged-engine-shadow-runner-matrix.mjs",
-        "mode": "workingTree",
-        "pathspecs": ["dist/bin/**"],
-        "includeUntracked": false,
-        "excludes": ["git-metadata", "personal-docs", "node-modules", "rust-build-output"]
-      },
-      "gateIds": ["release/check/packaged-engine-shadow-runner-matrix"]
+      "disposition": "RETIRED",
+      "reason": "engine-shadow-runner is retired from VSIX and release packaging after pure-Rust omena-lsp-inproc cutover.",
+      "deletionVerifiedAtIntroduction": true
     },
     {
       "scannerPath": "scripts/check-packaged-omena-lsp-server-type-fact-protocol.ts",
@@ -1326,17 +1318,9 @@
     },
     {
       "scannerPath": "scripts/check-rust-selected-query-workspace.ts",
-      "disposition": "MIGRATED",
-      "surfaceModulePath": "scripts/surfaces/scripts-check-rust-selected-query-workspace.surface.ts",
-      "surfaceModuleSha256": "9c66e05a7b9e1491053ae39ba134f110a5822811a81e8fa97d332130981fcc5e",
-      "spec": {
-        "scannerPath": "scripts/check-rust-selected-query-workspace.ts",
-        "mode": "index",
-        "pathspecs": ["**"],
-        "includeUntracked": false,
-        "excludes": ["personal-docs"]
-      },
-      "gateIds": ["rust/selected-query/workspace"]
+      "disposition": "RETIRED",
+      "reason": "Legacy engine-shadow-runner selected-query workspace probe retired after omena-lsp-inproc cutover.",
+      "deletionVerifiedAtIntroduction": true
     },
     {
       "scannerPath": "scripts/check-rust-sif-attestation-feature.ts",
@@ -1528,7 +1512,7 @@
         "includeUntracked": false,
         "excludes": ["git-metadata", "personal-docs", "node-modules", "rust-build-output"]
       },
-      "gateIds": ["release/package/prepared", "rust/selected-query/release-default"]
+      "gateIds": ["release/package/prepared"]
     },
     {
       "scannerPath": "scripts/oss-corpus-farm.ts",

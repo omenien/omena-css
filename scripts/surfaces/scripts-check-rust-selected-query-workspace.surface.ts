@@ -1,9 +1,7 @@
-import { migratedScanSurface } from "../../packages/check-orchestrator/src/evidence/scan-surface";
+import { retiredScanSurface } from "../../packages/check-orchestrator/src/evidence/scan-surface";
 
-export default migratedScanSurface({
+export default retiredScanSurface({
   scannerPath: "scripts/check-rust-selected-query-workspace.ts",
-  mode: "index",
-  pathspecs: ["**"],
-  includeUntracked: false,
-  excludes: ["personal-docs"],
+  reason:
+    "Legacy engine-shadow-runner selected-query workspace probe retired after omena-lsp-inproc cutover.",
 });

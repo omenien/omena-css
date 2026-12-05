@@ -27,14 +27,11 @@ describe("check orchestrator manifest", () => {
   });
 
   it("assigns stable ids for representative scopes", () => {
-    expect(resolveGateTarget(manifest, "rust/selected-query/consumers")?.scriptName).toBe(
-      "check:rust-selected-query-consumers",
-    );
     expect(resolveGateTarget(manifest, "rust/design-system/universality-class")?.scriptName).toBe(
       "check:rust-design-system-universality-class",
     );
-    expect(resolveGateTarget(manifest, "rust/omena-query/adapter-capabilities")?.scriptName).toBe(
-      "check:rust-omena-query-adapter-capabilities",
+    expect(resolveGateTarget(manifest, "rust/omena-query/consumer-facade")?.scriptName).toBe(
+      "check:rust-omena-query-consumer-facade",
     );
     expect(resolveGateTarget(manifest, "rust/omena-resolver/boundary")?.scriptName).toBe(
       "check:rust-omena-resolver-boundary",
@@ -106,12 +103,6 @@ describe("check orchestrator manifest", () => {
       "check:orchestrator-inventory",
     );
     expect(
-      resolveGateTarget(manifest, "release/check/packaged-engine-shadow-runner")?.scriptName,
-    ).toBe("check:packaged-engine-shadow-runner");
-    expect(
-      resolveGateTarget(manifest, "release/check/packaged-engine-shadow-runner-matrix")?.scriptName,
-    ).toBe("check:packaged-engine-shadow-runner-matrix");
-    expect(
       resolveGateTarget(manifest, "release/check/packaged-selected-query-default")?.scriptName,
     ).toBe("check:packaged-selected-query-default");
   });
@@ -147,33 +138,6 @@ describe("check orchestrator manifest", () => {
     const tsgoReleaseBundle = resolveGateTarget(manifest, "tsgo/release/bundle");
     expect(tsgoReleaseBundle?.kind).toBe("alias");
     expect(tsgoReleaseBundle?.referencedScripts).toEqual(["check:tsgo-operational-lane"]);
-
-    const checkerReleaseGateShadow = resolveGateTarget(
-      manifest,
-      "rust/checker/release-gate-shadow",
-    );
-    expect(checkerReleaseGateShadow?.referencedScripts).toEqual(
-      expect.arrayContaining(["check:rust-checker-release-gate-readiness"]),
-    );
-
-    const selectedQueryDefaultCandidate = resolveGateTarget(
-      manifest,
-      "rust/selected-query/default-candidate",
-    );
-    expect(selectedQueryDefaultCandidate?.referencedScripts).toEqual(
-      expect.arrayContaining(["check:rust-selected-query-workspace"]),
-    );
-
-    const phase2SwapReadiness = resolveGateTarget(manifest, "rust/phase-2-swap-readiness");
-    expect(phase2SwapReadiness?.kind).toBe("bundle");
-    expect(phase2SwapReadiness?.referencedScripts).toEqual(
-      expect.arrayContaining([
-        "check:provider-host-routing-boundary",
-        "check:rust-omena-lsp-server-lane",
-        "check:rust-selected-query-default-candidate",
-        "check:rust-checker-release-gate-shadow",
-      ]),
-    );
 
     const rustLspLane = resolveGateTarget(manifest, "rust/omena-lsp-server/lane");
     expect(rustLspLane?.kind).toBe("bundle");
@@ -1243,17 +1207,6 @@ describe("check orchestrator manifest", () => {
             "package.json devDependencies.@types/vscode (~1.125.0) exceeds the engines.vscode minimum (^1.115.0); align the types with the minimum supported editor or deliberately raise the engine floor.",
         }),
       ]),
-    );
-  });
-
-  it("keeps selected-query consumer coverage on Rust graph host and provider surfaces", () => {
-    const selectedQueryConsumers = resolveGateTarget(manifest, "rust/selected-query/consumers");
-
-    expect(selectedQueryConsumers?.command).toContain(
-      "test/unit/runtime/style-semantic-graph-query-backend.test.ts",
-    );
-    expect(selectedQueryConsumers?.command).toContain(
-      "test/unit/providers/scss-diagnostics.test.ts",
     );
   });
 

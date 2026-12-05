@@ -45,15 +45,6 @@ for (const disclosure of [
   assert.ok(flowSource.includes(disclosure), `abstract-value flow disclosure lost ${disclosure}`);
 }
 
-const expressionFlowCheck = readFileSync(
-  "scripts/check-rust-expression-domain-flow-analysis.ts",
-  "utf8",
-);
-assert.ok(
-  expressionFlowCheck.includes('entry.analysis.contextSensitivity === "perSuppliedGraph"'),
-  "expression-domain flow check must expect the supplied-graph wire label",
-);
-
 const engineInputProducerTests = readFileSync(
   "rust/crates/omena-engine-input-producers/src/expression_domain.rs",
   "utf8",

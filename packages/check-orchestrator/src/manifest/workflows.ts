@@ -221,20 +221,9 @@ const GOVERNED_CI_LEAF_CLASSIFICATIONS: readonly GovernedLeafClassification[] = 
     criterion: "manual-tool-with-named-consumer",
   },
   {
-    id: "release/check/packaged-engine-shadow-runner",
-    reason: "Legacy packaged-runner probe superseded by release/package/prepared in package CI.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
     id: "editor/provider-host-routing-boundary",
     reason:
       "Editor/provider smoke probe retained for targeted manual diagnosis; product CI uses broader provider and extension-host gates.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/checker/release-gate-shadow-review",
-    reason:
-      "Checker promotion/release probe retained for manual diagnosis; scheduled checker-release-gate carries the release shadow path.",
     criterion: "manual-tool-with-named-consumer",
   },
   {
@@ -244,100 +233,10 @@ const GOVERNED_CI_LEAF_CLASSIFICATIONS: readonly GovernedLeafClassification[] = 
     criterion: "manual-tool-with-named-consumer",
   },
   {
-    id: "rust/expression-domain/candidates",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
-    id: "rust/expression-domain/canonical-candidate",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
-    id: "rust/expression-domain/canonical-producer",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
-    id: "rust/expression-domain/compare",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
-    id: "rust/expression-domain/evaluator-candidates",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
-    id: "rust/expression-domain/fragments",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
-    id: "rust/expression-domain/reduced-evaluator",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
-    id: "rust/expression-semantics/candidates",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
-    id: "rust/expression-semantics/canonical-candidate",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
-    id: "rust/expression-semantics/canonical-producer",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
-    id: "rust/expression-semantics/evaluator-candidates",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
-    id: "rust/expression-semantics/fragments",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
-    id: "rust/expression-semantics/match-fragments",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
-    id: "rust/expression-semantics/query-fragments",
-    reason:
-      "Research evidence gate retained for manual review; not part of the current PR or scheduled CI surface.",
-    criterion: "research-evidence",
-  },
-  {
     id: "rust/input-producers/split-boundary",
     reason:
       "Compatibility alias for split-boundary checks; canonical boundary bundles carry CI coverage.",
     criterion: "compat-alias-with-retirement-window",
-  },
-  {
-    id: "rust/lsp-runtime-loop",
-    reason:
-      "Rust subsystem probe retained for targeted manual diagnosis; canonical boundary/readiness bundles carry CI coverage.",
-    criterion: "manual-tool-with-named-consumer",
   },
   {
     id: "rust/m4-alpha-frame-refresh-latency",
@@ -670,103 +569,7 @@ const GOVERNED_CI_LEAF_CLASSIFICATIONS: readonly GovernedLeafClassification[] = 
     criterion: "compat-alias-with-retirement-window",
   },
   {
-    id: "rust/phase-2-swap-readiness",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/query-plan/compare",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/selector-usage/fragments",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/selector-usage/plan-compare",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/selector-usage/query-fragments",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/shadow/compare",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/shadow/smoke",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/source-resolution/candidates",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/source-resolution/canonical-candidate",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/source-resolution/canonical-producer",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/source-resolution/evaluator-candidates",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/source-resolution/fragments",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/source-resolution/match-fragments",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/source-resolution/plan-compare",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/source-resolution/query-fragments",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
     id: "rust/split/boundaries",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "rust/type-fact/compare",
     reason:
       "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
     criterion: "manual-tool-with-named-consumer",

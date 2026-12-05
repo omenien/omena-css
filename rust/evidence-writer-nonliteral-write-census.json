@@ -3,11 +3,11 @@
   "generatedBy": "pnpm omena-check evidence-writers --write",
   "scope": {
     "pathspecs": ["scripts/**", "packages/check-orchestrator/src/**"],
-    "scannedScriptCount": 525,
+    "scannedScriptCount": 507,
     "registryWriterScriptCount": 78,
     "declaredWriterScriptCount": 32,
-    "broadWriterScriptCountWithNonLiteralSites": 124,
-    "broadNonLiteralWriteSiteCount": 329,
+    "broadWriterScriptCountWithNonLiteralSites": 121,
+    "broadNonLiteralWriteSiteCount": 324,
     "unsweptRegistryWriterScriptCount": 46,
     "unsweptRegistryWriterScriptsWithNonLiteralSites": 42,
     "unsweptRegistryNonLiteralWriteSiteCount": 71
@@ -472,30 +472,6 @@
       "line": 429,
       "writeApi": "writeFileSync",
       "writeExpression": "consumerPath",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "1632fec1e020c6353c22f5956416dc6280e3941eb50a46676eb602e57a6baadf",
-      "writerScript": "scripts/check-lsp-runtime-loop.ts",
-      "line": 68,
-      "writeApi": "writeFileSync",
-      "writeExpression": "path.join(workspaceRoot, \"tsconfig.json\")",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "27bf9be71f9a4da6edc6ba1b1cf5d77ce4bb2bee53871fab4225499bd88d62d6",
-      "writerScript": "scripts/check-lsp-runtime-loop.ts",
-      "line": 87,
-      "writeApi": "writeFileSync",
-      "writeExpression": "sourcePath",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "5d4fa25d33bd7fe1e7f542f00bd4050f60d2bce103b944dc81153f459e2ce9ee",
-      "writerScript": "scripts/check-lsp-runtime-loop.ts",
-      "line": 88,
-      "writeApi": "writeFileSync",
-      "writeExpression": "stylePath",
       "disposition": "outside-registry-writer"
     },
     {
@@ -2195,14 +2171,6 @@
       "disposition": "declared-writer-sweep"
     },
     {
-      "fingerprint": "625641a2d77652bc2f4d6f250620e44b054a31c35743e5fa139fc0603ab34db0",
-      "writerScript": "scripts/check-rust-selected-query-workspace.ts",
-      "line": 265,
-      "writeApi": "writeFileSync",
-      "writeExpression": "filePath",
-      "disposition": "outside-registry-writer"
-    },
-    {
       "fingerprint": "5c126595688b490155ad940d787e68a1c26137d22a48cbfa7376e4ccaa163202",
       "writerScript": "scripts/check-rust-source-frontend-parity-ledger.ts",
       "line": 397,
@@ -2744,14 +2712,6 @@
       "line": 77,
       "writeApi": "cpSync",
       "writeExpression": "source",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "a8de3e84b605ec22a295bfe2d1a0bc3271e19c36b506fdfa446709745776425f",
-      "writerScript": "scripts/prepare-engine-shadow-runner.mjs",
-      "line": 22,
-      "writeApi": "copyFileSync",
-      "writeExpression": "sourcePath",
       "disposition": "outside-registry-writer"
     },
     {

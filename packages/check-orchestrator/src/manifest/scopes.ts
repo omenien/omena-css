@@ -173,8 +173,6 @@ export const SCOPE_DEFINITIONS: readonly ScopeDefinition[] = [
       scriptName.startsWith("check:release-") ||
       scriptName.startsWith("check:release-batch") ||
       scriptName.startsWith("check:real-project-corpus") ||
-      scriptName === "check:packaged-engine-shadow-runner" ||
-      scriptName === "check:packaged-engine-shadow-runner-matrix" ||
       scriptName === "check:packaged-selected-query-default" ||
       scriptName === "check:packaged-omena-lsp-server-type-fact-protocol" ||
       scriptName === "check:packaged-omena-napi-crossplatform" ||
@@ -198,7 +196,6 @@ export const SCOPE_DEFINITIONS: readonly ScopeDefinition[] = [
     matches: (scriptName) =>
       [
         "build",
-        "build:engine-shadow-runner",
         "build:omena-lsp-server",
         "build:omena-napi",
         "build:omena-plugin-packages",

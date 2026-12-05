@@ -25,8 +25,6 @@ Current lane calibration:
 Primary checks:
 
 - `cargo test --manifest-path rust/Cargo.toml -p omena-engine-input-producers`
-- `pnpm check:rust-source-side-lane`
-- `pnpm check:rust-semantic-lane`
 - `pnpm check:rust-producer-boundary`
 
 Release-facing bundle:

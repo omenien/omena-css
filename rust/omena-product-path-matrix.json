@@ -6,12 +6,12 @@
       "crate": "engine-shadow-runner",
       "role": "I",
       "surface": "check-evidence",
-      "entrypoints": ["selected query shadow runner", "packaged shadow runner matrix"],
+      "entrypoints": ["internal query transform and demand-sliced verification harness"],
       "evidence": [
         "rust/crates/engine-shadow-runner/src/main.rs",
-        "scripts/check-packaged-engine-shadow-runner-matrix.mjs"
+        "scripts/check-rust-omena-query-transform-plan.ts"
       ],
-      "gates": ["release/check/packaged-engine-shadow-runner-matrix"]
+      "gates": ["rust/omena-query/transform-plan"]
     },
     {
       "crate": "engine-style-parser",

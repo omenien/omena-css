@@ -2,7 +2,7 @@
   "schemaVersion": "0",
   "product": "release.non-publishing-workflow-jobs",
   "expectedEnvironmentProtection": true,
-  "entryCount": 60,
+  "entryCount": 58,
   "entries": [
     {
       "workflow": "_build-native-binaries.yml",
@@ -181,11 +181,6 @@
     },
     {
       "workflow": "nightly-soak.yml",
-      "job": "checker-release-gate",
-      "semanticDigest": "2486a7050cdb7e50eecf1e0ecd6d78cf1f4fae459b54b633fefffd0f41ae5bfc"
-    },
-    {
-      "workflow": "nightly-soak.yml",
       "job": "demand-sliced-monotone-fact-propagation-settle-soak",
       "semanticDigest": "b2eff09df4111cd5ac1a409b8da3f92a7ee669c7374d6e41b5b6af7e612894db"
     },
@@ -213,11 +208,6 @@
       "workflow": "nightly-soak.yml",
       "job": "sdk-cross-surface-parity",
       "semanticDigest": "8e4398a189a071ca9564f3171300142b7d629b8d11aa5d81d5bf7524dd2e2859"
-    },
-    {
-      "workflow": "nightly-soak.yml",
-      "job": "selected-query-default",
-      "semanticDigest": "5b68fea872e27960bdb69882b1c53098c43c32033c80fd4373ddd7289e64a3ce"
     },
     {
       "workflow": "nightly-soak.yml",
