@@ -61,8 +61,6 @@ jobs:
       RELEASE_REF: ${{ github.event.inputs.ref }}
       PUBLISH_MARKETPLACE: ${{ github.event.inputs.publish_marketplace }}
       PUBLISH_OPENVSX: ${{ github.event.inputs.publish_openvsx }}
-      OMENA_PACKAGED_RUNNER_MIN_TARGETS: "3"
-      OMENA_PACKAGED_RUNNER_REQUIRED_PLATFORMS: linux,darwin,win32
       OMENA_PACKAGED_TSGO_MIN_TARGETS: "3"
       OMENA_PACKAGED_TSGO_REQUIRED_PLATFORMS: linux,darwin,win32
       OMENA_PACKAGED_LSP_SERVER_MIN_TARGETS: "3"

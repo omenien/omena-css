@@ -825,8 +825,6 @@
         "          path: .runner-artifacts",
         "      - run: pnpm omena-check run release/package/prepared --summary",
         "        env:",
-        "          OMENA_PACKAGED_RUNNER_MIN_TARGETS: \"3\"",
-        "          OMENA_PACKAGED_RUNNER_REQUIRED_PLATFORMS: linux,darwin,win32",
         "          OMENA_PACKAGED_TSGO_MIN_TARGETS: \"3\"",
         "          OMENA_PACKAGED_TSGO_REQUIRED_PLATFORMS: linux,darwin,win32",
         "          OMENA_PACKAGED_LSP_SERVER_MIN_TARGETS: \"3\"",

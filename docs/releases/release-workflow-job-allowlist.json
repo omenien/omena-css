@@ -7,7 +7,7 @@
     {
       "workflow": "_build-native-binaries.yml",
       "job": "build",
-      "semanticDigest": "be5d6e28eda0bd599d1f877906fe41e82bd5f01a7af87ce17f91fc5bf302175d"
+      "semanticDigest": "9da599bd82df29d25c85d60a7cfc24b7e5159dfaa85374c906c98c65020dca59"
     },
     {
       "workflow": "_publish-crate-train.yml",
@@ -97,7 +97,7 @@
     {
       "workflow": "ci.yml",
       "job": "package",
-      "semanticDigest": "b458d51800e651bd02b6ab1d65c82a89a6cf09cf4f482848249ad91bc788ece9"
+      "semanticDigest": "fd7b662d824bc22d193ecaca95ac90ebb428e0f1281ad068e7c085bb9263aad1"
     },
     {
       "workflow": "ci.yml",

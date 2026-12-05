@@ -34,8 +34,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-pnpm
       - uses: ./.github/actions/cache-rust
-      - run: cargo build --manifest-path rust/Cargo.toml -p engine-shadow-runner -p omena-lsp-server --release
-      - run: node ./scripts/prepare-engine-shadow-runner.mjs
+      - run: cargo build --manifest-path rust/Cargo.toml -p omena-lsp-server --release
       - run: node ./scripts/prepare-omena-lsp-server.mjs
       - run: node ./scripts/prepare-tsgo-binary.mjs
       - id: target

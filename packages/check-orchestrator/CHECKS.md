@@ -8,8 +8,8 @@ Total gates: 607
 
 | Scope | Gates | Bundles | Aliases | Commands | Blocking | Advisory | Push | Scheduled |
 | ----- | ----: | ------: | ------: | -------: | -------: | -------: | ---: | --------: |
-| core | 16 | 0 | 0 | 15 | 10 | 6 | 10 | 0 |
-| release | 31 | 2 | 0 | 8 | 15 | 16 | 16 | 7 |
+| core | 16 | 0 | 0 | 15 | 9 | 7 | 9 | 1 |
+| release | 31 | 2 | 0 | 8 | 14 | 17 | 15 | 8 |
 | tsgo | 6 | 1 | 1 | 0 | 0 | 6 | 2 | 3 |
 | ts7 | 17 | 7 | 0 | 0 | 1 | 16 | 2 | 11 |
 | rust | 466 | 49 | 13 | 27 | 226 | 240 | 241 | 116 |
@@ -25,8 +25,8 @@ Total gates: 607
 
 | ID  | Kind | Origin | Cadence | Strength | Script | References | Status |
 | --- | ---- | ------ | ------- | -------- | ------ | ---------- | ------ |
-| `core/build` | command | package | push | blocking | `build` | `build:engine-shadow-runner`, `build:omena-lsp-server`, `build:tsgo-binary`, `clean` |  |
-| `core/build/engine-shadow-runner` | command | package | push | blocking | `build:engine-shadow-runner` |  |  |
+| `core/build` | command | package | push | blocking | `build` | `build:omena-lsp-server`, `build:tsgo-binary`, `clean` |  |
+| `core/build/engine-shadow-runner` | command | package | nightly | advisory | `build:engine-shadow-runner` |  |  |
 | `core/build/omena-lsp-server` | command | package | push | blocking | `build:omena-lsp-server` |  |  |
 | `core/build/omena-napi` | command | package | push | blocking | `build:omena-napi` |  |  |
 | `core/build/omena-plugin-packages` | command | package | release | advisory | `build:omena-plugin-packages` |  |  |
@@ -48,7 +48,7 @@ Total gates: 607
 | --- | ---- | ------ | ------- | -------- | ------ | ---------- | ------ |
 | `release/changeset` | command | package | manual | advisory | `changeset` |  |  |
 | `release/check/packaged-engine-shadow-runner` | gate | package | manual | advisory | `check:packaged-engine-shadow-runner` |  |  |
-| `release/check/packaged-engine-shadow-runner-matrix` | gate | package | push | blocking | `check:packaged-engine-shadow-runner-matrix` |  |  |
+| `release/check/packaged-engine-shadow-runner-matrix` | gate | package | nightly | advisory | `check:packaged-engine-shadow-runner-matrix` |  |  |
 | `release/check/packaged-omena-lsp-server-type-fact-protocol` | gate | package | push | blocking | `check:packaged-omena-lsp-server-type-fact-protocol` |  |  |
 | `release/check/packaged-omena-napi-crossplatform` | gate | package | push | blocking | `check:packaged-omena-napi-crossplatform` |  |  |
 | `release/check/packaged-selected-query-default` | gate | package | push | blocking | `check:packaged-selected-query-default` |  |  |
@@ -64,7 +64,7 @@ Total gates: 607
 | `release/check/release-tag-grammar` | gate | package+declared | push | blocking | `check:release-tag-grammar` |  | ci `closure-fast`; group `closure-fast` |
 | `release/check/release-workflow-job-classification` | gate | package+declared | push | blocking | `check:release-workflow-job-classification` |  | ci `closure-fast`; group `closure-fast` |
 | `release/package` | command | package | push | blocking | `package` | `build`, `package:prepared` |  |
-| `release/package/prepared` | command | package | push | blocking | `package:prepared` | `check:packaged-engine-shadow-runner-matrix`, `check:packaged-omena-lsp-server-type-fact-protocol`, `check:packaged-selected-query-default`, `check:packaged-tsgo-binary`, `check:release-m5-api-freeze-audit`, `check:release-m5-class-value-universe-matrix`, `check:ts7-ts-api-surface-lock` |  |
+| `release/package/prepared` | command | package | push | blocking | `package:prepared` | `check:packaged-omena-lsp-server-type-fact-protocol`, `check:packaged-selected-query-default`, `check:packaged-tsgo-binary`, `check:release-m5-api-freeze-audit`, `check:release-m5-class-value-universe-matrix`, `check:ts7-ts-api-surface-lock` |  |
 | `release/rehearsal/crate-dry-run` | gate | declared | weekly | advisory | `@declared/release/rehearsal/crate-dry-run` |  | ci `scheduled`; group `release-rehearsal` |
 | `release/rehearsal/environment-protection` | gate | declared | weekly | advisory | `@declared/release/rehearsal/environment-protection` |  | ci `scheduled`; group `release-rehearsal` |
 | `release/rehearsal/lifecycle` | bundle | declared | push | blocking | `@declared/release/rehearsal/lifecycle` | `check:release-notes`, `check:release-print-sensitive-evidence`, `check:release-tag-grammar`, `check:release-workflow-job-classification`, `check:rust-published-crate-surface-register` | ci `scheduled`; group `release-rehearsal` |
@@ -524,7 +524,7 @@ Total gates: 607
 | `rust/selected-query/daemon-protocol` | gate | package | nightly | advisory | `check:rust-selected-query-daemon-protocol` | `check:rust-selected-query-warmup`, `test:protocol` |  |
 | `rust/selected-query/default-candidate` | gate | package | nightly | advisory | `check:rust-selected-query-default-candidate` | `check:rust-selected-query-consumers`, `check:rust-selected-query-daemon-protocol`, `check:rust-selected-query-protocol`, `check:rust-selected-query-release-default`, `check:rust-selected-query-runner-daemon`, `check:rust-selected-query-source-corpus-supplier`, `check:rust-selected-query-workspace` |  |
 | `rust/selected-query/protocol` | gate | package | nightly | advisory | `check:rust-selected-query-protocol` | `check:rust-selected-query-warmup`, `test:protocol` |  |
-| `rust/selected-query/release-default` | gate | package | nightly | advisory | `check:rust-selected-query-release-default` | `build`, `check:packaged-engine-shadow-runner-matrix`, `test:protocol` |  |
+| `rust/selected-query/release-default` | gate | package | nightly | advisory | `check:rust-selected-query-release-default` | `build`, `build:engine-shadow-runner`, `check:packaged-engine-shadow-runner-matrix`, `test:protocol` |  |
 | `rust/selected-query/runner-daemon` | gate | package | push | blocking | `check:rust-selected-query-runner-daemon` | `check:rust-selected-query-warmup` |  |
 | `rust/selected-query/source-corpus-supplier` | gate | package | nightly | advisory | `check:rust-selected-query-source-corpus-supplier` |  |  |
 | `rust/selected-query/warmup` | gate | package | push | blocking | `check:rust-selected-query-warmup` |  |  |
