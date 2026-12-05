@@ -82,8 +82,9 @@ pub(in crate::style) fn module_instance_key_relative_to_root(
             module_instance.module().as_str()
         ));
     }
+    let canonical = omena_resolver::canonicalize_module_id_v0(relative_module.as_str());
     Ok(omena_parser::ModuleInstanceKeyV0::unconfigured(
-        omena_parser::ModuleIdV0::new(relative_module),
+        omena_parser::ModuleIdV0::from_resolved_canonical(canonical.canonical_id()),
     ))
 }
 

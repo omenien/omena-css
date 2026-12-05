@@ -27,8 +27,9 @@ pub use occurrence_adjacency::{
     OccurrenceAdjacencyEdgeV0, OccurrenceAdjacencyGraphV0, build_occurrence_aware_adjacency_v0,
 };
 pub use segment_materialization::{
-    LinkedEmissionSegmentPlanV0, LinkedEmissionSegmentRefusalReasonV0, LinkedEmissionSegmentV0,
-    LinkedEmissionWrapperContextV0, materialize_linked_emission_segments_v0,
+    LinkedEmissionSegmentPlanV0, LinkedEmissionSegmentRefusalReasonV0,
+    LinkedEmissionSegmentSourceMapEntryV0, LinkedEmissionSegmentV0, LinkedEmissionWrapperContextV0,
+    materialize_linked_emission_segments_v0,
 };
 
 use omena_cascade::{

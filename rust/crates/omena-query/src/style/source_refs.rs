@@ -442,6 +442,8 @@ pub fn summarize_omena_query_rename_plan_for_workspace_class_with_resolution_inp
         package_manifests,
         resolution_inputs,
     );
+    let _arena =
+        build_workspace_rename_semantic_graph(1, definitions.as_slice(), references.as_slice());
     summarize_omena_query_rename_plan(
         selector_name,
         new_name,
@@ -449,6 +451,36 @@ pub fn summarize_omena_query_rename_plan_for_workspace_class_with_resolution_inp
         definitions.as_slice(),
         references.as_slice(),
     )
+}
+
+/// Builds a snapshot-local `omena_semantic::SemanticGraphV0` arena capturing style
+/// class definitions and cross-language source reference edges for rename queries.
+pub(crate) fn build_workspace_rename_semantic_graph(
+    snapshot_id: u64,
+    definitions: &[OmenaQueryStyleSelectorDefinitionV0],
+    references: &[OmenaQuerySourceSelectorReferenceEditTargetV0],
+) -> omena_semantic::SemanticGraphV0 {
+    let mut graph = omena_semantic::SemanticGraphV0::new(snapshot_id);
+    for definition in definitions {
+        let canonical = omena_resolver::canonicalize_module_id_v0(definition.uri.as_str());
+        let module_id = omena_parser::ModuleIdV0::from_resolved_canonical(canonical.canonical_id());
+        let _ = graph.intern_class_symbol(module_id, definition.name.clone());
+    }
+    for reference in references {
+        if let Some(target_uri) = reference.target_style_uri.as_deref() {
+            let canonical = omena_resolver::canonicalize_module_id_v0(target_uri);
+            let module_id =
+                omena_parser::ModuleIdV0::from_resolved_canonical(canonical.canonical_id());
+            let _ = graph.add_source_class_reference(
+                reference.uri.as_str(),
+                module_id,
+                reference.name.as_str(),
+                reference.range.start.line,
+                reference.range.end.character,
+            );
+        }
+    }
+    graph
 }
 
 pub fn summarize_omena_query_missing_selector_diagnostic(

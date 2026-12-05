@@ -81,10 +81,63 @@ pub struct LinkedEmissionSegmentV0 {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LinkedEmissionSegmentSourceMapEntryV0 {
+    pub segment_index: usize,
+    pub module_instance: ModuleInstanceKeyV0,
+    pub source_range_start: usize,
+    pub source_range_end: usize,
+    pub generated_start: usize,
+    pub generated_end: usize,
+    pub generated_start_line: usize,
+    pub generated_end_line: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LinkedEmissionSegmentPlanV0 {
     pub segments: Vec<LinkedEmissionSegmentV0>,
     pub output_css: String,
     pub interleaved_module_transition_count: usize,
+}
+
+impl LinkedEmissionSegmentPlanV0 {
+    /// Derives deterministic 0-based line and byte source-map entries for every
+    /// materialized segment, preserving non-monotone interleaved module spans.
+    pub fn source_map_entries(&self) -> Vec<LinkedEmissionSegmentSourceMapEntryV0> {
+        let mut entries = Vec::new();
+        let bytes = self.output_css.as_bytes();
+        let mut line = 0usize;
+        let mut cursor = 0usize;
+        for segment in &self.segments {
+            let start = segment.generated_start.min(bytes.len());
+            let end = segment.generated_end.min(bytes.len());
+            while cursor < start {
+                if bytes[cursor] == b'\n' {
+                    line += 1;
+                }
+                cursor += 1;
+            }
+            let generated_start_line = line;
+            while cursor < end {
+                if bytes[cursor] == b'\n' {
+                    line += 1;
+                }
+                cursor += 1;
+            }
+            let generated_end_line = line;
+            entries.push(LinkedEmissionSegmentSourceMapEntryV0 {
+                segment_index: segment.segment_index,
+                module_instance: segment.module_instance.clone(),
+                source_range_start: segment.source_range_start,
+                source_range_end: segment.source_range_end,
+                generated_start: segment.generated_start,
+                generated_end: segment.generated_end,
+                generated_start_line,
+                generated_end_line,
+            });
+        }
+        entries
+    }
 }
 
 struct SegmentEmissionAccumulator {
@@ -454,5 +507,50 @@ mod tests {
             result,
             Err(LinkedEmissionSegmentRefusalReasonV0::UnresolvedOccurrenceCycle)
         );
+    }
+
+    #[test]
+    fn source_map_entries_track_interleaved_lines_and_sass_once_dedup()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let entry = module_input(
+            "src/entry.scss",
+            "@use \"./tokens.scss\";\n.before { color: red; }\n@use \"./tokens.scss\";\n.after { color: blue; }\n",
+            StyleDialect::Scss,
+            true,
+        );
+        let tokens = module_input(
+            "src/tokens.scss",
+            ".tok { display: block; }\n",
+            StyleDialect::Scss,
+            false,
+        );
+        let plan = materialize_linked_emission_segments_v0(
+            &entry.module_instance_key(),
+            &[entry.clone(), tokens.clone()],
+        )
+        .map_err(|err| format!("{err:?}"))?;
+
+        // Second @use "./tokens.scss" must collapse (Once semantics), yielding 3 segments:
+        // tokens -> entry(.before) -> entry(.after).
+        assert_eq!(plan.segments.len(), 3);
+        assert_eq!(
+            plan.segments[0].module_instance,
+            tokens.module_instance_key()
+        );
+        assert_eq!(
+            plan.segments[1].module_instance,
+            entry.module_instance_key()
+        );
+        assert_eq!(
+            plan.segments[2].module_instance,
+            entry.module_instance_key()
+        );
+
+        let maps = plan.source_map_entries();
+        assert_eq!(maps.len(), 3);
+        assert_eq!(maps[0].generated_start_line, 0);
+        assert!(maps[1].generated_start_line > maps[0].generated_start_line);
+        assert!(maps[2].generated_start_line > maps[1].generated_start_line);
+        Ok(())
     }
 }

@@ -121,6 +121,11 @@ pub struct SemanticGraphV0 {
     derived_summary_view: Option<StyleSemanticGraphSummaryV0>,
 }
 
+fn canonical_module_id(raw_path: &str) -> ModuleIdV0 {
+    let resolved = omena_resolver::canonicalize_module_id_v0(raw_path);
+    ModuleIdV0::from_resolved_canonical(resolved.canonical_id())
+}
+
 impl SemanticGraphV0 {
     pub fn new(snapshot_id: u64) -> Self {
         Self {
@@ -306,7 +311,7 @@ impl SemanticGraphV0 {
     ) -> Option<Self> {
         let summary = summarize_style_semantic_graph_from_source(style_path, style_source, input)?;
         let mut graph = Self::new(snapshot_id);
-        let module_id = ModuleIdV0::new(style_path);
+        let module_id = canonical_module_id(style_path);
         let _ = graph.intern_module(module_id.clone());
         for class_name in &summary.semantic_facts.selector_identity.canonical_names {
             let _ = graph.intern_class_symbol(module_id.clone(), class_name.clone());
@@ -324,7 +329,7 @@ impl SemanticGraphV0 {
     ) -> Self {
         let mut graph = Self::new(snapshot_id);
         for file in css_modules {
-            let from_module = ModuleIdV0::new(file.style_path.as_str());
+            let from_module = canonical_module_id(file.style_path.as_str());
             let _ = graph.intern_module(from_module.clone());
             for class_name in &file.class_selector_names {
                 let _ = graph.intern_class_symbol(from_module.clone(), class_name.clone());
@@ -333,7 +338,7 @@ impl SemanticGraphV0 {
                 let target_module = composes
                     .import_source
                     .as_deref()
-                    .map(ModuleIdV0::new)
+                    .map(canonical_module_id)
                     .unwrap_or_else(|| from_module.clone());
                 for owner_class_name in &composes.owner_selector_names {
                     let from_class =
@@ -348,9 +353,9 @@ impl SemanticGraphV0 {
             }
         }
         for edge in sass_edges {
-            let from_node = graph.intern_module(ModuleIdV0::new(edge.from_style_path.as_str()));
+            let from_node = graph.intern_module(canonical_module_id(edge.from_style_path.as_str()));
             if let Some(target_path) = edge.resolved_style_path.as_deref() {
-                let to_node = graph.intern_module(ModuleIdV0::new(target_path));
+                let to_node = graph.intern_module(canonical_module_id(target_path));
                 let _ = graph.add_edge(
                     from_node,
                     to_node,

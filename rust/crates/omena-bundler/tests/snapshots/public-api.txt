@@ -36,6 +36,7 @@ impl core::convert::From<omena_bundler::LinkedEmissionMaterializationErrorV0> fo
 impl core::convert::From<omena_bundler::LinkedEmissionMaterializationErrorV0> for omena_bundler::LinkedEmissionItemMaterializationErrorV0
 impl core::default::Default for omena_bundler::TransformBundleReachabilityAnalysisV0
 impl omena_bundler::EmissionOrderingPolicyV0
+impl omena_bundler::LinkedEmissionSegmentPlanV0
 impl omena_bundler::LinkedEmissionWrapperContextV0
 impl omena_bundler::LinkedStylesheetRuleV0
 impl omena_bundler::OccurrenceAdjacencyGraphV0
@@ -75,6 +76,7 @@ pub enum omena_bundler::TransformBundleEdgeKind
 pub enum omena_bundler::TransformBundleLinkErrorV0
 pub fn omena_bundler::LinkedEmissionItemMaterializationErrorV0::from(omena_bundler::LinkedEmissionMaterializationErrorV0) -> Self
 pub fn omena_bundler::LinkedEmissionItemMaterializationErrorV0::from(omena_bundler::LinkedEmissionMaterializationErrorV0) -> Self
+pub fn omena_bundler::LinkedEmissionSegmentPlanV0::source_map_entries(&self) -> alloc::vec::Vec<omena_bundler::LinkedEmissionSegmentSourceMapEntryV0>
 pub fn omena_bundler::LinkedEmissionWrapperContextV0::from_occurrence_context(&omena_parser::closed_world::contract::ImportOccurrenceContextV0) -> Self
 pub fn omena_bundler::LinkedEmissionWrapperContextV0::wrap_css(&self, &str) -> alloc::string::String
 pub fn omena_bundler::LinkedStylesheetRuleV0::cascade_key_with_global_source_order(&self, omena_cascade::model::CascadeLevel, omena_cascade::model::LayerOrdinal, bool, u32, omena_cascade::model::Specificity, omena_cascade::model::ModuleRank) -> (omena_cascade::model::CascadeKey, omena_cascade::model::OpenWorldTieEvidence)
@@ -296,6 +298,14 @@ pub omena_bundler::LinkedEmissionSegmentRefusalReasonV0::AnonymousLayerReopen
 pub omena_bundler::LinkedEmissionSegmentRefusalReasonV0::MissingEntrypoint
 pub omena_bundler::LinkedEmissionSegmentRefusalReasonV0::NamespaceSensitiveRule
 pub omena_bundler::LinkedEmissionSegmentRefusalReasonV0::UnresolvedOccurrenceCycle
+pub omena_bundler::LinkedEmissionSegmentSourceMapEntryV0::generated_end: usize
+pub omena_bundler::LinkedEmissionSegmentSourceMapEntryV0::generated_end_line: usize
+pub omena_bundler::LinkedEmissionSegmentSourceMapEntryV0::generated_start: usize
+pub omena_bundler::LinkedEmissionSegmentSourceMapEntryV0::generated_start_line: usize
+pub omena_bundler::LinkedEmissionSegmentSourceMapEntryV0::module_instance: omena_parser::closed_world::contract::ModuleInstanceKeyV0
+pub omena_bundler::LinkedEmissionSegmentSourceMapEntryV0::segment_index: usize
+pub omena_bundler::LinkedEmissionSegmentSourceMapEntryV0::source_range_end: usize
+pub omena_bundler::LinkedEmissionSegmentSourceMapEntryV0::source_range_start: usize
 pub omena_bundler::LinkedEmissionSegmentV0::generated_end: usize
 pub omena_bundler::LinkedEmissionSegmentV0::generated_start: usize
 pub omena_bundler::LinkedEmissionSegmentV0::generated_text: alloc::string::String
@@ -487,6 +497,7 @@ pub struct omena_bundler::LinkedEmissionArtifactV0
 pub struct omena_bundler::LinkedEmissionModuleRegionV0
 pub struct omena_bundler::LinkedEmissionOrderEntryRegionV0
 pub struct omena_bundler::LinkedEmissionSegmentPlanV0
+pub struct omena_bundler::LinkedEmissionSegmentSourceMapEntryV0
 pub struct omena_bundler::LinkedEmissionSegmentV0
 pub struct omena_bundler::LinkedEmissionWrapperContextV0
 pub struct omena_bundler::LinkedStylesheetRuleV0
