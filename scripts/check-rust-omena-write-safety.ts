@@ -2454,17 +2454,16 @@ function assertNoSemanticSafetyCopies(files: readonly string[]): void {
 }
 
 function assertNoTypeScriptSafetyCopies(): void {
-  const copies = sourceFiles(
-    ["packages", "server", "client"],
-    [".ts", ".tsx", ".js", ".cjs", ".mjs"],
-  ).filter((file) => {
-    const source = read(file);
-    return (
-      /["']safe["']/u.test(source) &&
-      /["']conservative["']/u.test(source) &&
-      /["']manualReview["']/u.test(source)
-    );
-  });
+  const copies = sourceFiles(["packages", "client"], [".ts", ".tsx", ".js", ".cjs", ".mjs"]).filter(
+    (file) => {
+      const source = read(file);
+      return (
+        /["']safe["']/u.test(source) &&
+        /["']conservative["']/u.test(source) &&
+        /["']manualReview["']/u.test(source)
+      );
+    },
+  );
   assert.deepEqual(
     copies,
     [],

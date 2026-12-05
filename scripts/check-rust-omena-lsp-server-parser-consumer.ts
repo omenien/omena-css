@@ -104,13 +104,11 @@ for (const querySourcePath of querySourcePaths) {
   );
 }
 
-const lspStyleProviderParity = read("scripts/check-rust-omena-lsp-server-style-provider-parity.ts");
+const lspHoverStyleTests = read("rust/crates/omena-lsp-server/src/tests/hover_style.rs");
 assert.ok(
-  lspStyleProviderParity.includes("styleHoverCandidatesRequest") &&
-    lspStyleProviderParity.includes(
-      'response.result.product, "omena-lsp-server.style-hover-candidates"',
-    ),
-  "LSP provider parity must exercise the parser-backed style hover candidate request",
+  lspHoverStyleTests.includes("STYLE_HOVER_CANDIDATES_REQUEST") &&
+    lspHoverStyleTests.includes('Some(&json!("omena-lsp-server.style-hover-candidates"))'),
+  "LSP hover style tests must exercise the parser-backed style hover candidate request",
 );
 
 const packageJson = read("package.json");

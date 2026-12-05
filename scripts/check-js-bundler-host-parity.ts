@@ -97,6 +97,8 @@ async function main() {
     "rust/Cargo.toml",
     "-p",
     "omena-cli",
+    "--bin",
+    "omena",
     "-p",
     "omena-diff-test",
     "--bin",
@@ -526,11 +528,11 @@ function canonicalRecord(value: Readonly<Record<string, string>>) {
 
 function run(command: string, args: readonly string[]) {
   const result = spawnSync(command, args, { cwd: repoRoot, encoding: "utf8" });
-  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(result.status, 0, result.stderr || result.stdout || String(result.error ?? ""));
 }
 
 function capture(command: string, args: readonly string[], input: string) {
   const result = spawnSync(command, args, { cwd: repoRoot, encoding: "utf8", input });
-  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(result.status, 0, result.stderr || result.stdout || String(result.error ?? ""));
   return result.stdout;
 }
