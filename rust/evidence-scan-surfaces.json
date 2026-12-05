@@ -1378,11 +1378,11 @@
       "scannerPath": "scripts/check-ts7-ts-api-surface-lock.ts",
       "disposition": "MIGRATED",
       "surfaceModulePath": "scripts/surfaces/scripts-check-ts7-ts-api-surface-lock.surface.ts",
-      "surfaceModuleSha256": "8b6db0de6743c59d87b12fd47f8122f2ebf5136c63f5ea604aa71f0aaaff83f9",
+      "surfaceModuleSha256": "ef5c9f20fe657c5f6d741bbe7d9e4f02b150ab08b8d132eab096a050e4017591",
       "spec": {
         "scannerPath": "scripts/check-ts7-ts-api-surface-lock.ts",
         "mode": "workingTree",
-        "pathspecs": ["server/**", "packages/**", "scripts/**"],
+        "pathspecs": ["shared/**", "server/**", "packages/**", "scripts/**"],
         "includeUntracked": false,
         "excludes": ["git-metadata", "personal-docs", "node-modules", "rust-build-output"]
       },

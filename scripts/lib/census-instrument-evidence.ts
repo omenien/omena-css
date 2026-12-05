@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
-import { compilerApi as ts } from "../../server/engine-core-ts/src/ts-facade";
-import type tsTypes from "../../server/engine-core-ts/src/ts-facade";
+import { compilerApi as ts } from "../../shared/src/ts-facade";
+import type tsTypes from "../../shared/src/ts-facade";
 
 export const RETIRED_INSTRUMENT = {
   pin: "cfaf03e5a09fd6e0a5f5293c30b44903411f1af4",

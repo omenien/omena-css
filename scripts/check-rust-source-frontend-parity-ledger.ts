@@ -2,7 +2,7 @@ import { resolveScanSurfaceForScanner } from "../packages/check-orchestrator/src
 import assert from "node:assert/strict";
 import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import ts from "../server/engine-core-ts/src/ts-facade";
+import ts from "../shared/src/ts-facade";
 import { resolveSourceFrontendBackendKind } from "../server/engine-host-node/src/source-frontend-analysis-provider";
 
 const evidenceScanSurface = resolveScanSurfaceForScanner(import.meta.url);

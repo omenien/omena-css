@@ -66,7 +66,7 @@
     "changeset": "changeset",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "check:eslint-plugin-smoke": "pnpm exec tsc -b server/engine-core-ts server/engine-host-node && node --import tsx ./scripts/check-eslint-plugin-smoke.ts --require-direct-session",
+    "check:eslint-plugin-smoke": "node --import tsx ./scripts/check-eslint-plugin-smoke.ts --require-direct-session",
     "check:eslint-plugin-workspace-session": "pnpm omena-check run core/build/omena-napi && node --import tsx ./scripts/check-eslint-plugin-smoke.ts --require-napi-session",
     "check:stylelint-plugin-smoke": "node ./scripts/check-stylelint-plugin-smoke.mjs",
     "check:vite-plugin-smoke": "node ./scripts/check-vite-plugin-smoke.mjs",

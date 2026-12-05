@@ -25,7 +25,7 @@
   "currentDefectReachableCount": 0,
   "classificationCounts": {
     "DEFECT-REACHABLE": 0,
-    "PROTECTED-BY-PARSER": 158,
+    "PROTECTED-BY-PARSER": 160,
     "TEST-ONLY": 28,
     "ORACLE-DEMOTED": 4
   },
@@ -362,7 +362,29 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 696,
+      "line": 778,
+      "function": "parse_import_occurrence_context_tokens",
+      "idiom": "matches-ignore-ascii-case",
+      "keyword": "layer",
+      "classification": "PROTECTED-BY-PARSER",
+      "disposition": "retain-case-insensitive-witness",
+      "classificationReason": "The comparison routes through the shared ASCII-insensitive keyword authority.",
+      "evidence": "&& matches_ignore_ascii_case(token.text, &[\"layer\"])"
+    },
+    {
+      "path": "rust/crates/omena-parser/src/facts/sass.rs",
+      "line": 800,
+      "function": "parse_import_occurrence_context_tokens",
+      "idiom": "matches-ignore-ascii-case",
+      "keyword": "supports",
+      "classification": "PROTECTED-BY-PARSER",
+      "disposition": "retain-case-insensitive-witness",
+      "classificationReason": "The comparison routes through the shared ASCII-insensitive keyword authority.",
+      "evidence": "&& matches_ignore_ascii_case(token.text, &[\"supports\"])"
+    },
+    {
+      "path": "rust/crates/omena-parser/src/facts/sass.rs",
+      "line": 1018,
       "function": "sass_module_use_namespace",
       "idiom": "top-level-token-text-index",
       "keyword": "as",
@@ -373,7 +395,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 714,
+      "line": 1036,
       "function": "sass_module_forward_prefix",
       "idiom": "top-level-token-text-index",
       "keyword": "as",
@@ -384,7 +406,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 764,
+      "line": 1086,
       "function": "sass_module_visibility_filter_names",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "as",
@@ -1077,7 +1099,7 @@
     },
     {
       "path": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 742,
+      "line": 747,
       "function": "summarize_style_context_index",
       "idiom": "direct-equality",
       "keyword": "layer",
@@ -1088,7 +1110,7 @@
     },
     {
       "path": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 752,
+      "line": 757,
       "function": "summarize_style_context_index",
       "idiom": "direct-equality",
       "keyword": "scope",
@@ -1099,7 +1121,7 @@
     },
     {
       "path": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 757,
+      "line": 762,
       "function": "summarize_style_context_index",
       "idiom": "direct-equality",
       "keyword": "layer",
@@ -1110,7 +1132,7 @@
     },
     {
       "path": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 767,
+      "line": 772,
       "function": "summarize_style_context_index",
       "idiom": "direct-equality",
       "keyword": "scope",
@@ -1121,7 +1143,7 @@
     },
     {
       "path": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 879,
+      "line": 884,
       "function": "summarize_style_layer_order_from_source",
       "idiom": "contains",
       "keyword": "@layer",
@@ -1132,7 +1154,7 @@
     },
     {
       "path": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 1049,
+      "line": 1054,
       "function": "layer_rule_prelude",
       "idiom": "strip-prefix",
       "keyword": "@layer",
@@ -1143,7 +1165,7 @@
     },
     {
       "path": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 1813,
+      "line": 1818,
       "function": "style_context_for_cst_offset",
       "idiom": "strip-prefix",
       "keyword": "@layer",
@@ -2121,7 +2143,7 @@
       "evidence": ".all(|removal| removal.symbol_kind == \"keyframes\")"
     }
   ],
-  "siteDigest": "sha256:83990a06d779585c502306c2a29ef301730e93a18dbfe45cd74ec8dae13a5330",
+  "siteDigest": "sha256:f9c208707cb6404ada36a5e56894a0bc4b0bfb187d6cc7b9968d0d98e5da818f",
   "helperAuthority": {
     "helper": "css_keyword",
     "functionKeys": [

@@ -2391,7 +2391,7 @@
       "inputPaths": [
         "packages/check-orchestrator/src/evidence/scan-surface-manifest.ts",
         "scripts/generated-json.ts",
-        "server/engine-core-ts/src/ts-facade.ts"
+        "shared/src/ts-facade.ts"
       ],
       "inputScannerPaths": ["scripts/extract-rust-omena-diff-test-wpt-tier-zero.ts"],
       "inputArtifactPaths": [],
@@ -2427,7 +2427,7 @@
       "inputPaths": [
         "packages/check-orchestrator/src/evidence/scan-surface-manifest.ts",
         "scripts/generated-json.ts",
-        "server/engine-core-ts/src/ts-facade.ts"
+        "shared/src/ts-facade.ts"
       ],
       "inputScannerPaths": ["scripts/extract-rust-omena-diff-test-wpt-tier-zero.ts"],
       "inputArtifactPaths": [],
@@ -3750,7 +3750,7 @@
         "packages/check-orchestrator/src/manifest/types.ts",
         "packages/check-orchestrator/src/probes.ts",
         "pnpm-lock.yaml",
-        "server/engine-core-ts/src/ts-facade.ts"
+        "shared/src/ts-facade.ts"
       ],
       "inputScannerPaths": ["packages/check-orchestrator/src/evidence/scanner-analysis.ts"],
       "inputArtifactPaths": [],
@@ -3797,7 +3797,7 @@
         "packages/check-orchestrator/src/manifest/shards.ts",
         "packages/check-orchestrator/src/probes.ts",
         "pnpm-lock.yaml",
-        "server/engine-core-ts/src/ts-facade.ts"
+        "shared/src/ts-facade.ts"
       ],
       "inputScannerPaths": ["packages/check-orchestrator/src/cli/main.ts"],
       "inputArtifactPaths": [
@@ -3866,7 +3866,7 @@
         "packages/check-orchestrator/src/manifest/shards.ts",
         "packages/check-orchestrator/src/probes.ts",
         "pnpm-lock.yaml",
-        "server/engine-core-ts/src/ts-facade.ts"
+        "shared/src/ts-facade.ts"
       ],
       "inputScannerPaths": [
         "packages/check-orchestrator/src/cli/main.ts",
@@ -5392,7 +5392,7 @@
         "rust/Cargo.toml",
         "rust/crates/omena-bridge/tests/fixtures/source-type-fact-expression-shapes.json",
         "rust/crates/omena-diff-test/oss-corpus-farm/manifest.json",
-        "server/engine-core-ts/src/ts-facade.ts"
+        "shared/src/ts-facade.ts"
       ],
       "inputScannerPaths": ["scripts/check-rust-omena-source-type-fact-shape-census.ts"],
       "inputArtifactPaths": ["rust/crates/omena-diff-test/oss-corpus-farm/lint-census-report.json"],

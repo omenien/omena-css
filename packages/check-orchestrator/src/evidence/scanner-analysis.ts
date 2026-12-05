@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { compilerApi as ts } from "../../../../server/engine-core-ts/src/ts-facade";
-import type tsTypes from "../../../../server/engine-core-ts/src/ts-facade";
+import { compilerApi as ts } from "../../../../shared/src/ts-facade";
+import type tsTypes from "../../../../shared/src/ts-facade";
 import { resolveScanSurface, type ScanSurfaceSpec } from "./scan-surface";
 
 export const SCANNER_DETECTION_PATTERN =

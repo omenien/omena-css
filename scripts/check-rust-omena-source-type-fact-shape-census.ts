@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import ts from "../server/engine-core-ts/src/ts-facade";
+import ts from "../shared/src/ts-facade";
 
 const evidenceScanSurface = resolveScanSurfaceForScanner(import.meta.url);
 

@@ -12,8 +12,8 @@ import {
   assertNoLiteralRowSelection,
   checkerInventory,
 } from "../../../scripts/lib/census-instrument-evidence";
-import { compilerApi as ts } from "../../../server/engine-core-ts/src/ts-facade";
-import type tsTypes from "../../../server/engine-core-ts/src/ts-facade";
+import { compilerApi as ts } from "../../../shared/src/ts-facade";
+import type tsTypes from "../../../shared/src/ts-facade";
 import { hasRuntimeEvidence } from "../../../scripts/lib/rust-semver-intent";
 import { banGateArgv } from "../../../scripts/lib/rust-write-authority";
 

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { PRECISION_PICKUP_PIN, PRECISION_EXERCISE_BIRTH_PIN } from "./precision-exercise-baseline";
-import { compilerApi as ts } from "../../server/engine-core-ts/src/ts-facade";
+import { compilerApi as ts } from "../../shared/src/ts-facade";
 import {
   maskRustCommentsAndLiterals,
   matchingRustDelimiter,

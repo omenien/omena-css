@@ -6,7 +6,7 @@ import path from "node:path";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
 
-import ts from "../server/engine-core-ts/src/ts-facade";
+import ts from "../shared/src/ts-facade";
 import { resolveUnmigratedScanRootForScanner } from "../packages/check-orchestrator/src/evidence/scan-surface-manifest";
 import { formatGeneratedJson } from "./generated-json";
 

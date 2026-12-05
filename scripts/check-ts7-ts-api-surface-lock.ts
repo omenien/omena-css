@@ -11,12 +11,14 @@ interface TsApiSurfaceAllowlist {
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(moduleDir, "..");
-const facadePath = path.join(repoRoot, "server/engine-core-ts/src/ts-facade.ts");
+const facadePath = path.join(repoRoot, "shared/src/ts-facade.ts");
 const allowlistPath = process.env.OMENA_TS_API_SURFACE_ALLOWLIST
   ? path.resolve(repoRoot, process.env.OMENA_TS_API_SURFACE_ALLOWLIST)
   : path.join(moduleDir, "ts7-ts-api-surface-allowlist.json");
 
-const sourceRoots = ["server", "packages", "scripts"].map((entry) => path.join(repoRoot, entry));
+const sourceRoots = ["shared", "server", "packages", "scripts"].map((entry) =>
+  path.join(repoRoot, entry),
+);
 const ignoredSegments = new Set(["dist", "node_modules"]);
 const directTypeScriptImportPattern =
   /(?:from\s+["']typescript["']|import\s*\(\s*["']typescript["']\s*\)|require\s*\(\s*["']typescript["']\s*\))/;

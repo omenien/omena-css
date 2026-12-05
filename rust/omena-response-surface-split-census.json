@@ -50,7 +50,7 @@
   "internalTypeCountByCrate": {
     "omena-abstract-value": 182,
     "omena-bridge": 121,
-    "omena-bundler": 62,
+    "omena-bundler": 70,
     "omena-cascade": 196,
     "omena-cascade-proof": 60,
     "omena-checker": 69,
@@ -61,7 +61,7 @@
     "omena-incremental": 28,
     "omena-interner": 11,
     "omena-lawvere": 32,
-    "omena-parser": 169,
+    "omena-parser": 176,
     "omena-product-hints": 45,
     "omena-query": 360,
     "omena-query-checker-orchestrator": 11,
@@ -71,7 +71,7 @@
     "omena-refinement-trait": 3,
     "omena-resolver": 39,
     "omena-scss-eval": 181,
-    "omena-semantic": 123,
+    "omena-semantic": 130,
     "omena-sif": 50,
     "omena-spec-audit": 25,
     "omena-syntax": 41,
@@ -1904,21 +1904,27 @@
     },
     {
       "crate": "omena-bundler",
+      "typeName": "ActiveModuleStack",
+      "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
+      "line": 138
+    },
+    {
+      "crate": "omena-bundler",
       "typeName": "BundleDependencyResolutionDisclosureV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 722
+      "line": 731
     },
     {
       "crate": "omena-bundler",
       "typeName": "BundleResolutionAuthorityV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 707
+      "line": 716
     },
     {
       "crate": "omena-bundler",
       "typeName": "DependencyResolutionOutcomeV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 2624
+      "line": 2633
     },
     {
       "crate": "omena-bundler",
@@ -2032,31 +2038,31 @@
       "crate": "omena-bundler",
       "typeName": "EmissionPolicyDifferenceV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 948
+      "line": 957
     },
     {
       "crate": "omena-bundler",
       "typeName": "EmissionPolicyDifferentialReportV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 958
+      "line": 967
     },
     {
       "crate": "omena-bundler",
       "typeName": "GlobalRuleOrderV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 803
+      "line": 812
     },
     {
       "crate": "omena-bundler",
       "typeName": "InstanceReachabilityDerivationV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 393
+      "line": 402
     },
     {
       "crate": "omena-bundler",
       "typeName": "LinkedEmissionArtifactV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 914
+      "line": 923
     },
     {
       "crate": "omena-bundler",
@@ -2080,115 +2086,157 @@
       "crate": "omena-bundler",
       "typeName": "LinkedEmissionMaterializationErrorV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 926
+      "line": 935
     },
     {
       "crate": "omena-bundler",
       "typeName": "LinkedEmissionModuleRegionV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 896
+      "line": 905
     },
     {
       "crate": "omena-bundler",
       "typeName": "LinkedEmissionOrderEntryRegionV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 905
+      "line": 914
+    },
+    {
+      "crate": "omena-bundler",
+      "typeName": "LinkedEmissionSegmentPlanV0",
+      "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
+      "line": 84
+    },
+    {
+      "crate": "omena-bundler",
+      "typeName": "LinkedEmissionSegmentRefusalReasonV0",
+      "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
+      "line": 60
+    },
+    {
+      "crate": "omena-bundler",
+      "typeName": "LinkedEmissionSegmentV0",
+      "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
+      "line": 69
+    },
+    {
+      "crate": "omena-bundler",
+      "typeName": "LinkedEmissionWrapperContextV0",
+      "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
+      "line": 13
     },
     {
       "crate": "omena-bundler",
       "typeName": "LinkedStylesheetRuleV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 769
+      "line": 778
     },
     {
       "crate": "omena-bundler",
       "typeName": "LinkedStylesheetV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 809
+      "line": 818
     },
     {
       "crate": "omena-bundler",
       "typeName": "LinkedStylesheetWithEmissionItemsV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 823
+      "line": 832
     },
     {
       "crate": "omena-bundler",
       "typeName": "LinkerDependencyEdgeV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 496
+      "line": 505
     },
     {
       "crate": "omena-bundler",
       "typeName": "LinkerInputV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 516
+      "line": 525
     },
     {
       "crate": "omena-bundler",
       "typeName": "LinkerRuleV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 506
+      "line": 515
+    },
+    {
+      "crate": "omena-bundler",
+      "typeName": "OccurrenceAdjacencyEdgeV0",
+      "sourcePath": "rust/crates/omena-bundler/src/occurrence_adjacency.rs",
+      "line": 33
+    },
+    {
+      "crate": "omena-bundler",
+      "typeName": "OccurrenceAdjacencyGraphV0",
+      "sourcePath": "rust/crates/omena-bundler/src/occurrence_adjacency.rs",
+      "line": 42
     },
     {
       "crate": "omena-bundler",
       "typeName": "PreparedLinkedStylesheetContextV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 1828
+      "line": 1837
+    },
+    {
+      "crate": "omena-bundler",
+      "typeName": "SegmentEmissionAccumulator",
+      "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
+      "line": 90
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleAssetUrlKind",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 146
+      "line": 155
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleAssetUrlRewriteSummaryV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 169
+      "line": 178
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleAssetUrlV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 156
+      "line": 165
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleChunkKind",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 181
+      "line": 190
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleChunkV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 189
+      "line": 198
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleDependencyResolutionV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 640
+      "line": 649
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleEdgeKind",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 52
+      "line": 61
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleEdgeV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 130
+      "line": 139
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleEmissionAdmissionV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 834
+      "line": 843
     },
     {
       "crate": "omena-bundler",
@@ -2200,79 +2248,79 @@
       "crate": "omena-bundler",
       "typeName": "TransformBundleInstanceReachabilityInputV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 403
+      "line": 412
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleLinkerProjectionV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 550
+      "line": 559
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleLinkErrorV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 970
+      "line": 979
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleLinkOptionsV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 732
+      "line": 741
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleLinkProjectionSetV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 562
+      "line": 571
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleModuleInputV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 222
+      "line": 231
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleParsedModuleInputV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 258
+      "line": 267
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleReachabilityAnalysisV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 369
+      "line": 378
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleReachabilityUnanalyzedCauseV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 356
+      "line": 365
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleResolvedDependencyV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 678
+      "line": 687
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleSemanticReachabilityInputV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 326
+      "line": 335
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleSourceSummaryV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 202
+      "line": 211
     },
     {
       "crate": "omena-bundler",
       "typeName": "TransformBundleTransformedModuleV0",
       "sourcePath": "rust/crates/omena-bundler/src/lib.rs",
-      "line": 873
+      "line": 882
     },
     {
       "crate": "omena-cascade-proof",
@@ -6082,85 +6130,85 @@
       "crate": "omena-parser",
       "typeName": "ClosedWorldBundleBuildErrorV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 794
+      "line": 1031
     },
     {
       "crate": "omena-parser",
       "typeName": "ClosedWorldBundleEvidenceV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 593
+      "line": 830
     },
     {
       "crate": "omena-parser",
       "typeName": "ClosedWorldBundleV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 571
+      "line": 808
     },
     {
       "crate": "omena-parser",
       "typeName": "ClosedWorldComposesEdgeV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 89
+      "line": 326
     },
     {
       "crate": "omena-parser",
       "typeName": "ClosedWorldComposesScanStateV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 211
+      "line": 448
     },
     {
       "crate": "omena-parser",
       "typeName": "ClosedWorldInterfaceHashAvailabilityV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 290
+      "line": 527
     },
     {
       "crate": "omena-parser",
       "typeName": "ClosedWorldInterfaceHashEntryV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 297
+      "line": 534
     },
     {
       "crate": "omena-parser",
       "typeName": "ClosedWorldInterfaceHashSetV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 304
+      "line": 541
     },
     {
       "crate": "omena-parser",
       "typeName": "ClosedWorldLinkedModuleV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 98
+      "line": 335
     },
     {
       "crate": "omena-parser",
       "typeName": "ClosedWorldModuleMetadataV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 218
+      "line": 455
     },
     {
       "crate": "omena-parser",
       "typeName": "ClosedWorldModuleReachabilityEvidenceV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 203
+      "line": 440
     },
     {
       "crate": "omena-parser",
       "typeName": "ClosedWorldReachabilityBitsetParityReportV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 546
+      "line": 783
     },
     {
       "crate": "omena-parser",
       "typeName": "ClosedWorldSourcePrecisionSummaryV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 176
+      "line": 413
     },
     {
       "crate": "omena-parser",
       "typeName": "ConfigurationHashV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 37
+      "line": 150
     },
     {
       "crate": "omena-parser",
@@ -6206,6 +6254,36 @@
     },
     {
       "crate": "omena-parser",
+      "typeName": "ImportDialectSemanticsV0",
+      "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
+      "line": 202
+    },
+    {
+      "crate": "omena-parser",
+      "typeName": "ImportOccurrenceContextV0",
+      "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
+      "line": 235
+    },
+    {
+      "crate": "omena-parser",
+      "typeName": "ImportOccurrenceDependencyV0",
+      "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
+      "line": 319
+    },
+    {
+      "crate": "omena-parser",
+      "typeName": "ImportOccurrenceDialectV0",
+      "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
+      "line": 209
+    },
+    {
+      "crate": "omena-parser",
+      "typeName": "ImportOccurrenceIdV0",
+      "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
+      "line": 260
+    },
+    {
+      "crate": "omena-parser",
       "typeName": "Kind",
       "sourcePath": "rust/crates/omena-parser/src/summaries.rs",
       "line": 1271
@@ -6242,21 +6320,27 @@
     },
     {
       "crate": "omena-parser",
+      "typeName": "ModuleIdErrorV0",
+      "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
+      "line": 10
+    },
+    {
+      "crate": "omena-parser",
       "typeName": "ModuleIdV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 11
+      "line": 80
     },
     {
       "crate": "omena-parser",
       "typeName": "ModuleInstanceKeyV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 61
+      "line": 174
     },
     {
       "crate": "omena-parser",
       "typeName": "ModuleQualifiedSymbolSetV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 329
+      "line": 566
     },
     {
       "crate": "omena-parser",
@@ -6382,7 +6466,7 @@
       "crate": "omena-parser",
       "typeName": "OpenWorldSnapshotV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 776
+      "line": 1013
     },
     {
       "crate": "omena-parser",
@@ -6478,13 +6562,13 @@
       "crate": "omena-parser",
       "typeName": "ParsedExtendTargetFact",
       "sourcePath": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 854
+      "line": 1176
     },
     {
       "crate": "omena-parser",
       "typeName": "ParsedExtendTargetFactKind",
       "sourcePath": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 862
+      "line": 1184
     },
     {
       "crate": "omena-parser",
@@ -6512,51 +6596,57 @@
     },
     {
       "crate": "omena-parser",
+      "typeName": "ParsedImportOccurrenceFactV0",
+      "sourcePath": "rust/crates/omena-parser/src/facts/sass.rs",
+      "line": 548
+    },
+    {
+      "crate": "omena-parser",
       "typeName": "ParsedSassCallableParameterFact",
       "sourcePath": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 41
+      "line": 40
     },
     {
       "crate": "omena-parser",
       "typeName": "ParsedSassCallableSignatureFact",
       "sourcePath": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 35
+      "line": 34
     },
     {
       "crate": "omena-parser",
       "typeName": "ParsedSassIncludeFact",
       "sourcePath": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 459
+      "line": 458
     },
     {
       "crate": "omena-parser",
       "typeName": "ParsedSassModuleEdgeFact",
       "sourcePath": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 521
+      "line": 520
     },
     {
       "crate": "omena-parser",
       "typeName": "ParsedSassModuleEdgeFactKind",
       "sourcePath": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 542
+      "line": 541
     },
     {
       "crate": "omena-parser",
       "typeName": "ParsedSassPlaceholderDefinitionFact",
       "sourcePath": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 805
+      "line": 1127
     },
     {
       "crate": "omena-parser",
       "typeName": "ParsedSassSymbolFact",
       "sourcePath": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 23
+      "line": 22
     },
     {
       "crate": "omena-parser",
       "typeName": "ParsedSassSymbolFactKind",
       "sourcePath": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 48
+      "line": 47
     },
     {
       "crate": "omena-parser",
@@ -6922,13 +7012,13 @@
       "crate": "omena-parser",
       "typeName": "ReachabilityIndexV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 400
+      "line": 637
     },
     {
       "crate": "omena-parser",
       "typeName": "SassCallableDeclarationMetadata",
       "sourcePath": "rust/crates/omena-parser/src/facts/sass.rs",
-      "line": 213
+      "line": 212
     },
     {
       "crate": "omena-parser",
@@ -6970,7 +7060,7 @@
       "crate": "omena-parser",
       "typeName": "StableModuleOwnershipDigestV0",
       "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
-      "line": 725
+      "line": 962
     },
     {
       "crate": "omena-parser",
@@ -7642,13 +7732,13 @@
       "crate": "omena-query",
       "typeName": "CssModulesComposesNode",
       "sourcePath": "rust/crates/omena-query/src/style.rs",
-      "line": 3859
+      "line": 3948
     },
     {
       "crate": "omena-query",
       "typeName": "CssModulesImportReachabilityForQuery",
       "sourcePath": "rust/crates/omena-query/src/style.rs",
-      "line": 3638
+      "line": 3727
     },
     {
       "crate": "omena-query",
@@ -7762,7 +7852,7 @@
       "crate": "omena-query",
       "typeName": "ImportReachability",
       "sourcePath": "rust/crates/omena-query/src/style.rs",
-      "line": 4041
+      "line": 4130
     },
     {
       "crate": "omena-query",
@@ -7810,7 +7900,7 @@
       "crate": "omena-query",
       "typeName": "ModuleInterfaceSassModuleGraphConfigurationResolver",
       "sourcePath": "rust/crates/omena-query/src/style.rs",
-      "line": 2968
+      "line": 3057
     },
     {
       "crate": "omena-query",
@@ -8260,7 +8350,7 @@
       "crate": "omena-query",
       "typeName": "OmenaQueryCssModulesClosurePartsV0",
       "sourcePath": "rust/crates/omena-query/src/style.rs",
-      "line": 3570
+      "line": 3659
     },
     {
       "crate": "omena-query",
@@ -9148,7 +9238,7 @@
       "crate": "omena-query",
       "typeName": "OmenaQueryStylePathResolutionInputsV0",
       "sourcePath": "rust/crates/omena-query/src/style.rs",
-      "line": 3991
+      "line": 4080
     },
     {
       "crate": "omena-query",
@@ -9316,7 +9406,7 @@
       "crate": "omena-query",
       "typeName": "OmenaQueryWorkspaceSharedPassProductsV0",
       "sourcePath": "rust/crates/omena-query/src/style/diagnostics/substrate.rs",
-      "line": 180
+      "line": 189
     },
     {
       "crate": "omena-query",
@@ -9478,7 +9568,7 @@
       "crate": "omena-query",
       "typeName": "QuerySassModuleGraphConfigurationResolver",
       "sourcePath": "rust/crates/omena-query/src/style.rs",
-      "line": 3032
+      "line": 3121
     },
     {
       "crate": "omena-query",
@@ -9508,7 +9598,7 @@
       "crate": "omena-query",
       "typeName": "ResolvedSassImportEdgeForDiagnostic",
       "sourcePath": "rust/crates/omena-query/src/style/diagnostics/sass.rs",
-      "line": 697
+      "line": 707
     },
     {
       "crate": "omena-query",
@@ -11566,7 +11656,7 @@
       "crate": "omena-semantic",
       "typeName": "SassSelectorResolution",
       "sourcePath": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 1590
+      "line": 1595
     },
     {
       "crate": "omena-semantic",
@@ -11630,15 +11720,57 @@
     },
     {
       "crate": "omena-semantic",
+      "typeName": "SemanticEdgeIdV0",
+      "sourcePath": "rust/crates/omena-semantic/src/semantic_graph.rs",
+      "line": 39
+    },
+    {
+      "crate": "omena-semantic",
+      "typeName": "SemanticEdgeKindV0",
+      "sourcePath": "rust/crates/omena-semantic/src/semantic_graph.rs",
+      "line": 94
+    },
+    {
+      "crate": "omena-semantic",
+      "typeName": "SemanticEdgeV0",
+      "sourcePath": "rust/crates/omena-semantic/src/semantic_graph.rs",
+      "line": 106
+    },
+    {
+      "crate": "omena-semantic",
       "typeName": "SemanticGraphDownstreamReadinessV0",
       "sourcePath": "rust/crates/omena-semantic/src/observation.rs",
       "line": 73
     },
     {
       "crate": "omena-semantic",
+      "typeName": "SemanticGraphErrorV0",
+      "sourcePath": "rust/crates/omena-semantic/src/semantic_graph.rs",
+      "line": 59
+    },
+    {
+      "crate": "omena-semantic",
+      "typeName": "SemanticGraphV0",
+      "sourcePath": "rust/crates/omena-semantic/src/semantic_graph.rs",
+      "line": 113
+    },
+    {
+      "crate": "omena-semantic",
       "typeName": "SemanticNameSoaTableV0",
       "sourcePath": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 220
+      "line": 225
+    },
+    {
+      "crate": "omena-semantic",
+      "typeName": "SemanticNodeIdV0",
+      "sourcePath": "rust/crates/omena-semantic/src/semantic_graph.rs",
+      "line": 16
+    },
+    {
+      "crate": "omena-semantic",
+      "typeName": "SemanticNodeV0",
+      "sourcePath": "rust/crates/omena-semantic/src/semantic_graph.rs",
+      "line": 72
     },
     {
       "crate": "omena-semantic",
@@ -11752,13 +11884,13 @@
       "crate": "omena-semantic",
       "typeName": "StyleOffsetContext",
       "sourcePath": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 1765
+      "line": 1770
     },
     {
       "crate": "omena-semantic",
       "typeName": "StyleRuntimeIndexFactsV0",
       "sourcePath": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 177
+      "line": 182
     },
     {
       "crate": "omena-semantic",
@@ -11788,7 +11920,7 @@
       "crate": "omena-semantic",
       "typeName": "StyleSemanticBoundarySummaryV0",
       "sourcePath": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 134
+      "line": 139
     },
     {
       "crate": "omena-semantic",
@@ -11806,13 +11938,13 @@
       "crate": "omena-semantic",
       "typeName": "StyleSemanticGraphSummaryV0",
       "sourcePath": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 147
+      "line": 152
     },
     {
       "crate": "omena-semantic",
       "typeName": "StyleSemanticSoaTablesV0",
       "sourcePath": "rust/crates/omena-semantic/src/lib.rs",
-      "line": 164
+      "line": 169
     },
     {
       "crate": "omena-semantic",

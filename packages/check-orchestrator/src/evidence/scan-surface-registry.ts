@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { compilerApi as ts } from "../../../../server/engine-core-ts/src/ts-facade";
-import type tsTypes from "../../../../server/engine-core-ts/src/ts-facade";
+import { compilerApi as ts } from "../../../../shared/src/ts-facade";
+import type tsTypes from "../../../../shared/src/ts-facade";
 import type { CheckManifest } from "../manifest/types";
 import { AFFECTED_PATH_RULE_MODULE_PATH, AFFECTED_PATH_RULES } from "../affected";
 import { SCAN_SURFACE_PREDICATE_MODULE_PATHS } from "./predicates/index";
