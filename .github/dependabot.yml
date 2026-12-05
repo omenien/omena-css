@@ -87,11 +87,10 @@ updates:
       # VS Code types are locked to the minimum supported editor. Raising the
       # engine floor is a product decision, so this dependency is manual-only.
       - dependency-name: "@types/vscode"
-      # tsgo nightlies have regressed the type-fact protocol twice (20260606.1,
-      # 20260609.1 — hover contents.value null / finiteSet→none). Bump manually,
-      # gated by check-rust-omena-lsp-server-type-fact-protocol and
-      # check-explain-expression-query-consumer.
-      - dependency-name: "@typescript/native-preview"
+      # TypeScript 7.1 native compiler + AST/API protocol move under manual
+      # authority, gated by check-rust-omena-tsgo-type-flags-abi and
+      # check-rust-omena-lsp-server-type-fact-protocol.
+      - dependency-name: "typescript"
       # dart-sass is the byte-exact oracle for the sass-spec corpus: the version
       # is pin-asserted by check-rust-omena-diff-test-sass-spec-oracle and a bump
       # requires a deliberate oracle re-capture. Bump manually with the recapture.
@@ -121,7 +120,7 @@ updates:
         exclude-patterns:
           - "@types/node"
           - "@types/vscode"
-          - "@typescript/native-preview"
+          - "typescript"
           - "sass"
           - "@omena/napi"
           - "@omena/wasm"

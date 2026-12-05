@@ -428,7 +428,7 @@ function collectScopeBindings(node: tsTypes.Node): ReadonlyMap<string, tsTypes.I
       return;
     }
     for (const element of name.elements) {
-      if (!ts.isOmittedExpression(element)) addBindingName(element.name);
+      if (!ts.isOmittedExpression(element) && element.name) addBindingName(element.name);
     }
   };
   if (
@@ -509,7 +509,7 @@ function isCanonicalSurfaceParameterType(
 }
 
 function directCalleeBinding(
-  expression: tsTypes.LeftHandSideExpression,
+  expression: tsTypes.Expression,
   lexical: LexicalBindingIndex,
 ): tsTypes.Identifier | null {
   return ts.isIdentifier(expression) ? lexical.declarationFor(expression) : null;
@@ -545,7 +545,7 @@ function routedTrackedProductionSourceHelpers(
 }
 
 function isSurfaceRoutedExpression(
-  expression: tsTypes.LeftHandSideExpression,
+  expression: tsTypes.Expression,
   bindings: ScannerBindings,
 ): boolean {
   const root = expressionRoot(expression);
@@ -566,7 +566,7 @@ function isSurfaceRoutedExpression(
 }
 
 function enumerationCallLayer(
-  expression: tsTypes.LeftHandSideExpression,
+  expression: tsTypes.Expression,
   bindings: ScannerBindings,
 ): Extract<ScannerCallSiteLayer, "layer-1" | "layer-2b"> | null {
   if (usesModuleAlias(expression, bindings.enumerationModuleBindings, bindings.lexical))
@@ -600,7 +600,7 @@ function expressionHasLayerOneToken(expression: tsTypes.Node): boolean {
 
 function layerOneTokenReferenceExpression(
   identifier: tsTypes.Identifier,
-): tsTypes.LeftHandSideExpression | null {
+): tsTypes.Expression | null {
   if (!LAYER_ONE_CALLEES.has(identifier.text)) return null;
   const parent = identifier.parent;
   if (ts.isPropertyAccessExpression(parent) && parent.name === identifier) return parent;
@@ -620,7 +620,7 @@ function layerOneTokenReferenceExpression(
 }
 
 function isEnumerationCalleeReference(
-  expression: tsTypes.LeftHandSideExpression,
+  expression: tsTypes.Expression,
   bindings: ScannerBindings,
 ): boolean {
   const parent = expression.parent;
@@ -632,7 +632,7 @@ function isEnumerationCalleeReference(
 }
 
 function isExecFamilyExpression(
-  expression: tsTypes.LeftHandSideExpression,
+  expression: tsTypes.Expression,
   bindings: ScannerBindings,
 ): boolean {
   const callee = callExpressionName(expression);
@@ -772,7 +772,7 @@ function enclosingArgumentCall(node: tsTypes.Node): tsTypes.CallExpression | nul
   return null;
 }
 
-function callExpressionName(expression: tsTypes.LeftHandSideExpression): string | null {
+function callExpressionName(expression: tsTypes.Expression): string | null {
   if (ts.isIdentifier(expression)) return expression.text;
   if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
   if (
@@ -786,7 +786,7 @@ function callExpressionName(expression: tsTypes.LeftHandSideExpression): string 
   return null;
 }
 
-function expressionRoot(expression: tsTypes.LeftHandSideExpression): tsTypes.Expression {
+function expressionRoot(expression: tsTypes.Expression): tsTypes.Expression {
   let current: tsTypes.Expression = expression;
   while (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current)) {
     current = current.expression;
@@ -795,7 +795,7 @@ function expressionRoot(expression: tsTypes.LeftHandSideExpression): tsTypes.Exp
 }
 
 function usesModuleAlias(
-  expression: tsTypes.LeftHandSideExpression,
+  expression: tsTypes.Expression,
   aliases: ReadonlySet<tsTypes.Identifier>,
   lexical: LexicalBindingIndex,
 ): boolean {

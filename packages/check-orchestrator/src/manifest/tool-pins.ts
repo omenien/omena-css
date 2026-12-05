@@ -191,7 +191,7 @@ function findDependabotAuthorityDiagnostics(rootDir: string): readonly CheckDiag
   const npmManual = [
     "@types/node",
     "@types/vscode",
-    "@typescript/native-preview",
+    "typescript",
     "sass",
     "@omena/napi",
     "@omena/wasm",

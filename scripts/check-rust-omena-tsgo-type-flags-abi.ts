@@ -1,24 +1,21 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { API } from "@typescript/native-preview/unstable/async";
-import { SyntaxKind } from "@typescript/native-preview/unstable/ast";
+import { API } from "typescript/async";
+import { SyntaxKind } from "typescript/ast";
 import { buildTsgoTypeFactApiOptions } from "./lib/tsgo-type-fact-api-options";
 
 const repoRoot = process.cwd();
 const rustSourcePath = path.join(repoRoot, "rust/crates/omena-tsgo-client/src/lib.rs");
-const packagePath = path.join(repoRoot, "node_modules/@typescript/native-preview/package.json");
-const enumPath = path.join(
-  repoRoot,
-  "node_modules/@typescript/native-preview/dist/enums/typeFlags.enum.d.ts",
-);
+const packagePath = path.join(repoRoot, "node_modules/typescript/package.json");
+const enumPath = path.join(repoRoot, "node_modules/typescript/enums/typeFlags.d.ts");
 const protocolDeclarationPath = path.join(
   repoRoot,
-  "node_modules/@typescript/native-preview/dist/api/node/protocol.d.ts",
+  "node_modules/typescript/dist/api/node/protocol.d.ts",
 );
 const protocolRuntimePath = path.join(
   repoRoot,
-  "node_modules/@typescript/native-preview/dist/api/node/protocol.js",
+  "node_modules/typescript/dist/api/node/protocol.js",
 );
 
 const rustSource = readFileSync(rustSourcePath, "utf8");
@@ -30,7 +27,7 @@ const enumSource = readFileSync(enumPath, "utf8");
 const protocolDeclarationSource = readFileSync(protocolDeclarationPath, "utf8");
 const protocolRuntimeSource = readFileSync(protocolRuntimePath, "utf8");
 
-assert.equal(packageJson.name, "@typescript/native-preview", "native TypeScript package name");
+assert.equal(packageJson.name, "typescript", "native TypeScript package name");
 assert.equal(typeof packageJson.version, "string", "native TypeScript package version");
 
 const derivedTypeFlagConstants = new Set(["TSGO_TYPE_FLAGS_NULLISH"]);
@@ -51,11 +48,7 @@ const observedTypeFlags = boundTypeFlagConstants.map((rustName) => {
   const enumName = screamingSnakeToPascal(rustName.slice("TSGO_TYPE_FLAGS_".length));
   const rustValue = parseRustIntegerConstant(rustSource, rustName, "u64");
   const enumValue = parseEnumMember(enumSource, enumName);
-  assert.equal(
-    rustValue,
-    enumValue,
-    `${rustName} must match @typescript/native-preview TypeFlags.${enumName}`,
-  );
+  assert.equal(rustValue, enumValue, `${rustName} must match typescript TypeFlags.${enumName}`);
   return { rustName, enumName, value: rustValue };
 });
 
@@ -151,10 +144,10 @@ async function decodeInstalledPayloadWitness(
   const filePath = path.join(workspaceRoot, "src/App.ts");
   const source = readFileSync(filePath, "utf8");
   const api = new API(buildTsgoTypeFactApiOptions(workspaceRoot));
-  let snapshot: Awaited<ReturnType<API["updateSnapshot"]>> | undefined;
+  let snapshot: Awaited<ReturnType<API["createSnapshot"]>> | undefined;
   try {
-    snapshot = await api.updateSnapshot({
-      openProject: path.join(workspaceRoot, "tsconfig.json"),
+    snapshot = await api.createSnapshot({
+      openProjects: [path.join(workspaceRoot, "tsconfig.json")],
     });
     const project = await snapshot.getDefaultProjectForFile(filePath);
     assert(project, `binary AST witness has no tsgo project: ${filePath}`);
@@ -300,9 +293,12 @@ function screamingSnakeToPascal(value: string): string {
 }
 
 function parseEnumMember(source: string, name: string): number {
-  const match = new RegExp(`^\\s*${escapeRegExp(name)}\\s*=\\s*([0-9]+),?\\s*$`, "mu").exec(source);
+  const match = new RegExp(
+    `^\\s*${escapeRegExp(name)}\\s*=\\s*(1\\s*<<\\s*([0-9]+)|([0-9]+)),?\\s*$`,
+    "mu",
+  ).exec(source);
   assert.ok(match, `missing installed TypeFlags.${name}`);
-  const value = Number(match[1]);
+  const value = match[2] !== undefined ? Number(1n << BigInt(match[2])) : Number(match[3]);
   assert.ok(Number.isSafeInteger(value), `TypeFlags.${name} must be a safe integer`);
   return value;
 }

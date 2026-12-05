@@ -1822,7 +1822,7 @@ function collectStaticPathScopeBindings(
       return;
     }
     for (const element of name.elements) {
-      if (!ts.isOmittedExpression(element)) addBindingName(element.name);
+      if (!ts.isOmittedExpression(element) && element.name) addBindingName(element.name);
     }
   };
   if (
@@ -2246,7 +2246,7 @@ function bindStaticIterationValues(
   if (bindingName.kind === ts.SyntaxKind.ArrayBindingPattern) {
     for (let index = 0; index < bindingName.elements.length; index += 1) {
       const element = bindingName.elements[index];
-      if (!element || ts.isOmittedExpression(element)) continue;
+      if (!element || ts.isOmittedExpression(element) || !element.name) continue;
       const nestedValues = iterationValues.flatMap((value) =>
         typeof value !== "string" && value.kind === "array" && value.items[index]
           ? [value.items[index]!]
@@ -2257,6 +2257,7 @@ function bindStaticIterationValues(
     return;
   }
   for (const element of bindingName.elements) {
+    if (!element.name) continue;
     const propertyName = element.propertyName ? staticPropertyName(element.propertyName) : null;
     const key = propertyName ?? (ts.isIdentifier(element.name) ? element.name.text : null);
     const nestedValues =
@@ -2344,13 +2345,13 @@ function normalizeRepositoryPath(repoRoot: string, value: string): string {
   return relative.replaceAll("\\", "/").replace(/^\.\//u, "");
 }
 
-function callName(expression: tsTypes.LeftHandSideExpression): string | null {
+function callName(expression: tsTypes.Expression): string | null {
   if (ts.isIdentifier(expression)) return expression.text;
   if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
   return null;
 }
 
-function isFileWriteCall(expression: tsTypes.LeftHandSideExpression): boolean {
+function isFileWriteCall(expression: tsTypes.Expression): boolean {
   const name = callName(expression);
   return name === "writeFileSync" || name === "writeFile";
 }

@@ -778,7 +778,9 @@ async function loadHistoricalPredicateOverrides(
       true,
     );
     const runtimeImport = sourceFile.statements.find(
-      (statement) => ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly,
+      (statement) =>
+        ts.isImportDeclaration(statement) &&
+        statement.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword,
     );
     if (runtimeImport) {
       throw new Error(
@@ -809,7 +811,9 @@ async function loadCurrentPredicateOverrides(
     const source = readFileSync(path.join(repoRoot, modulePath), "utf8");
     const sourceFile = ts.createSourceFile(modulePath, source, ts.ScriptTarget.Latest, true);
     const runtimeImport = sourceFile.statements.find(
-      (statement) => ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly,
+      (statement) =>
+        ts.isImportDeclaration(statement) &&
+        statement.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword,
     );
     if (runtimeImport) {
       throw new Error(`predicate ${predicateId} has a runtime import; behavior cannot be isolated`);

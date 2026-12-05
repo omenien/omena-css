@@ -12,8 +12,6 @@
     "FunctionLikeDeclaration",
     "Identifier",
     "ImportDeclaration",
-    "LeftHandSideExpression",
-    "LineAndCharacter",
     "ModuleKind",
     "NoSubstitutionTemplateLiteral",
     "Node",

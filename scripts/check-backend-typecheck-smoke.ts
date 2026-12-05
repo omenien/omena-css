@@ -44,29 +44,8 @@ function readVariant(): BackendTypecheckVariant {
 }
 
 function commandForVariant(
-  selectedVariant: BackendTypecheckVariant,
+  _selectedVariant: BackendTypecheckVariant,
   tsconfigPath: string,
 ): readonly string[] {
-  if (selectedVariant === "tsgo") {
-    return [
-      "exec",
-      "tsgo",
-      "-p",
-      tsconfigPath,
-      "--pretty",
-      "false",
-      "--noEmit",
-      ...tsgoCheckerArgs(),
-    ];
-  }
-
   return ["exec", "tsc", "-p", tsconfigPath, "--pretty", "false", "--noEmit"];
-}
-
-function tsgoCheckerArgs(): readonly string[] {
-  const value = process.env.OMENA_TSGO_CHECKERS?.trim();
-  if (!value) {
-    return [];
-  }
-  return ["--checkers", value];
 }
