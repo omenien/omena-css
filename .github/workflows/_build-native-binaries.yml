@@ -27,6 +27,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,7 +42,8 @@ jobs:
         with:
           shared-key: cme-inproc-host
           workspaces: rust/inproc-host -> target
-      - run: cargo build --manifest-path rust/inproc-host/Cargo.toml -p omena-lsp-inproc --release
+      - working-directory: rust/inproc-host
+        run: cargo build -p omena-lsp-inproc --release
       - run: node ./scripts/prepare-omena-lsp-server.mjs
       - id: target
         shell: bash
