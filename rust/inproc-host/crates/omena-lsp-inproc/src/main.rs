@@ -4,12 +4,18 @@
 //! `TsrsInProcessTypeFactOracleV0` directly into `omena_lsp_server::LspShellState`.
 
 use std::{
-    io::{self, BufRead, BufReader, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     sync::{Arc, Mutex},
 };
 
 use omena_lsp_server::{LspShellState, handle_lsp_message_outputs};
+use omena_tsgo_client::{
+    SourceTypeFactOracleV0, TsgoNeverCancelledTokenV0, TsgoSpanTypeFactRequestV0,
+    TsgoSpanTypeFactTargetV0, TsgoTypeFactRequestV0, TsgoTypeFactTargetV0,
+    TypeFactDocumentOverlayV0,
+};
 use omena_tsrs_inproc::TsrsInProcessTypeFactOracleV0;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub fn build_inproc_lsp_state() -> LspShellState {
@@ -66,7 +72,100 @@ fn write_lsp_frame<W: Write>(writer: &mut W, payload: &Value) -> io::Result<()> 
     writer.flush()
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CliCollectTypeFactsInputV0 {
+    workspace_root: String,
+    config_path: String,
+    #[serde(default)]
+    targets: Vec<CliPositionTargetV0>,
+    #[serde(default)]
+    span_targets: Vec<CliSpanTargetV0>,
+    #[serde(default)]
+    overlays: Vec<TypeFactDocumentOverlayV0>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CliPositionTargetV0 {
+    file_path: String,
+    expression_id: String,
+    position: u32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CliSpanTargetV0 {
+    file_path: String,
+    expression_id: String,
+    start_position: u32,
+    end_position: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CliCollectTypeFactsOutputV0 {
+    provider_id: &'static str,
+    engine_fingerprint: String,
+    type_fact_entries: Vec<omena_tsgo_client::TsgoTypeFactResultEntryV0>,
+    span_type_fact_entries: Vec<omena_tsgo_client::TsgoSpanTypeFactResultEntryV0>,
+}
+
+fn run_collect_type_facts_cli() -> Result<(), Box<dyn std::error::Error>> {
+    let mut raw = String::new();
+    io::stdin().read_to_string(&mut raw)?;
+    let input: CliCollectTypeFactsInputV0 = serde_json::from_str(raw.as_str())?;
+    let mut oracle = TsrsInProcessTypeFactOracleV0::new();
+    if !input.overlays.is_empty() {
+        oracle.sync_overlay_documents(1, input.overlays.as_slice());
+    }
+    let request = TsgoTypeFactRequestV0 {
+        workspace_root: input.workspace_root.clone(),
+        config_path: input.config_path.clone(),
+        targets: input
+            .targets
+            .into_iter()
+            .map(|target| TsgoTypeFactTargetV0 {
+                file_path: target.file_path,
+                expression_id: target.expression_id,
+                position: target.position,
+            })
+            .collect(),
+    };
+    let span_request = TsgoSpanTypeFactRequestV0::new(
+        input.workspace_root,
+        input.config_path,
+        input
+            .span_targets
+            .into_iter()
+            .map(|target| {
+                TsgoSpanTypeFactTargetV0::new(
+                    target.file_path,
+                    target.expression_id,
+                    target.start_position,
+                    target.end_position,
+                )
+            })
+            .collect(),
+    );
+    let collected = oracle
+        .collect_type_facts_batch(&request, &span_request, &TsgoNeverCancelledTokenV0)
+        .map_err(|err| format!("tsrs in-process type-fact collection failed: {err:?}"))?;
+    let output = CliCollectTypeFactsOutputV0 {
+        provider_id: oracle.provider_id(),
+        engine_fingerprint: oracle.engine_fingerprint().to_string(),
+        type_fact_entries: collected.type_fact_entries,
+        span_type_fact_entries: collected.span_type_fact_entries,
+    };
+    serde_json::to_writer(io::stdout().lock(), &output)?;
+    println!();
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().any(|arg| arg == "--collect-type-facts-json") {
+        return run_collect_type_facts_cli();
+    }
     let mut state = build_inproc_lsp_state();
     let stdin = io::stdin();
     let mut reader = BufReader::new(stdin.lock());

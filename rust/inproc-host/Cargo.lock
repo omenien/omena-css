@@ -959,7 +959,9 @@ name = "omena-lsp-inproc"
 version = "0.5.0"
 dependencies = [
  "omena-lsp-server",
+ "omena-tsgo-client",
  "omena-tsrs-inproc",
+ "serde",
  "serde_json",
 ]
 

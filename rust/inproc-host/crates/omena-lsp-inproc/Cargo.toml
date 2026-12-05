@@ -9,5 +9,7 @@ description = "Single-binary Rust Omena LSP server with in-process oxc-project/t
 
 [dependencies]
 omena-lsp-server = { path = "../../../crates/omena-lsp-server" }
+omena-tsgo-client = { path = "../../../crates/omena-tsgo-client" }
 omena-tsrs-inproc = { path = "../omena-tsrs-inproc" }
+serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
