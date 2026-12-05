@@ -2453,6 +2453,64 @@ fn summarize_sass_module_cross_file_resolution(
     #[cfg(any(test, feature = "test-support"))]
     record_sass_module_resolution_internal_compute_for_test();
 
+    let mut has_any_sass_module_edges = false;
+    for entry in style_fact_entries {
+        if !entry.facts.sass_module_edges.is_empty() {
+            has_any_sass_module_edges = true;
+            break;
+        }
+    }
+    if !has_any_sass_module_edges {
+        let empty_available_style_paths = BTreeSet::new();
+        let empty_source_by_path = BTreeMap::new();
+        let configurable_names_memo: RefCell<BTreeMap<String, BTreeSet<String>>> =
+            RefCell::new(BTreeMap::new());
+        let semantic_resolution = omena_semantic::summarize_sass_module_graph_resolution(
+            style_fact_entries.len(),
+            &[],
+            &QuerySassModuleGraphConfigurationResolver {
+                source_by_path: &empty_source_by_path,
+                available_style_paths: &empty_available_style_paths,
+                package_manifests,
+                bundler_path_mappings,
+                tsconfig_path_mappings,
+                configurable_names_memo: &configurable_names_memo,
+            },
+        );
+        return OmenaQuerySassModuleCrossFileResolutionV0 {
+            schema_version: "0",
+            product: "omena-query.sass-module-cross-file-resolution",
+            status: "moduleGraphClosureResolved",
+            resolution_scope: "batchModuleGraph",
+            style_count: semantic_resolution.style_count,
+            module_edge_count: semantic_resolution.module_edge_count,
+            resolved_module_edge_count: semantic_resolution.resolved_module_edge_count,
+            unresolved_module_edge_count: semantic_resolution.unresolved_module_edge_count,
+            external_module_edge_count: semantic_resolution.external_module_edge_count,
+            symlink_chain_edge_count: 0,
+            symlink_chain_link_count: 0,
+            configured_module_instance_count: semantic_resolution.configured_module_instance_count,
+            edges: Default::default(),
+            graph_closure_edge_count: semantic_resolution.graph_closure_edge_count,
+            cycle_count: semantic_resolution.cycle_count,
+            visibility_filter_count: semantic_resolution.visibility_filter_count,
+            graph_closure_edges: Default::default(),
+            cycles: Default::default(),
+            capabilities: OmenaQuerySassModuleCrossFileResolutionCapabilitiesV0 {
+                omena_parser_module_edge_consumption_ready: true,
+                resolver_backed_source_resolution_ready: true,
+                package_manifest_resolution_ready: true,
+                external_module_filtering_ready: true,
+                graph_closure_ready: true,
+                cycle_detection_ready: true,
+                namespace_show_hide_filter_ready: true,
+                configured_module_instance_identity_ready: true,
+                symlink_chain_metadata_ready: true,
+            },
+            next_priorities: Default::default(),
+        };
+    }
+
     let available_style_paths = style_fact_entries
         .iter()
         .map(|entry| entry.style_path.as_str())
@@ -2487,10 +2545,15 @@ fn summarize_sass_module_cross_file_resolution(
             package_json_source: manifest.package_json_source.clone(),
         })
         .collect::<Vec<_>>();
-    let source_by_path = style_fact_entries
-        .iter()
-        .map(|entry| (entry.style_path.clone(), entry.style_source.clone()))
-        .collect::<BTreeMap<_, _>>();
+    let source_by_path_cell: std::cell::OnceCell<BTreeMap<String, String>> =
+        std::cell::OnceCell::new();
+    let build_source_by_path = || {
+        let mut map = BTreeMap::new();
+        for entry in style_fact_entries {
+            map.insert(entry.style_path.clone(), entry.style_source.clone());
+        }
+        map
+    };
     let mut edges = Vec::new();
 
     for entry in style_fact_entries {
@@ -2554,7 +2617,13 @@ fn summarize_sass_module_cross_file_resolution(
                     rule_ordinal,
                     resolved_style_path.as_deref(),
                 );
-            let invalid_configuration_variable_names =
+            let invalid_configuration_variable_names = if configuration_evidence
+                .configuration_variable_names
+                .is_empty()
+            {
+                Vec::new()
+            } else {
+                let source_by_path = source_by_path_cell.get_or_init(&build_source_by_path);
                 resolved_style_path
                     .as_deref()
                     .and_then(|target_path| {
@@ -2563,7 +2632,7 @@ fn summarize_sass_module_cross_file_resolution(
                                 target_path,
                                 target_source,
                                 &available_style_paths,
-                                &source_by_path,
+                                source_by_path,
                                 package_manifests,
                                 bundler_path_mappings,
                                 tsconfig_path_mappings,
@@ -2576,7 +2645,8 @@ fn summarize_sass_module_cross_file_resolution(
                                 .collect::<Vec<_>>()
                         })
                     })
-                    .unwrap_or_default();
+                    .unwrap_or_default()
+            };
             edges.push(OmenaQuerySassModuleEdgeResolutionV0 {
                 from_style_path: entry.style_path.clone(),
                 edge_kind: edge.kind,
@@ -2612,11 +2682,24 @@ fn summarize_sass_module_cross_file_resolution(
     let configurable_names_memo: RefCell<BTreeMap<String, BTreeSet<String>>> =
         RefCell::new(BTreeMap::new());
     let semantic_edges = sass_module_graph_edge_facts_for_query(&edges);
+    let empty_source_by_path = BTreeMap::new();
+    let mut has_resolved_edge = false;
+    for edge in &edges {
+        if edge.status == "resolved" {
+            has_resolved_edge = true;
+            break;
+        }
+    }
+    let source_by_path_ref = if has_resolved_edge {
+        source_by_path_cell.get_or_init(&build_source_by_path)
+    } else {
+        &empty_source_by_path
+    };
     let semantic_resolution = omena_semantic::summarize_sass_module_graph_resolution(
         style_fact_entries.len(),
         semantic_edges.as_slice(),
         &QuerySassModuleGraphConfigurationResolver {
-            source_by_path: &source_by_path,
+            source_by_path: source_by_path_ref,
             available_style_paths: &available_style_paths,
             package_manifests,
             bundler_path_mappings,
@@ -2649,11 +2732,14 @@ fn summarize_sass_module_cross_file_resolution(
         .into_iter()
         .map(|cycle| OmenaQuerySassModuleCycleV0 { path: cycle.path })
         .collect::<Vec<_>>();
-    let symlink_chain_edge_count = edges
-        .iter()
-        .filter(|edge| edge.symlink_chain_link_count > 0)
-        .count();
-    let symlink_chain_link_count = edges.iter().map(|edge| edge.symlink_chain_link_count).sum();
+    let mut symlink_chain_edge_count = 0usize;
+    let mut symlink_chain_link_count = 0usize;
+    for edge in &edges {
+        if edge.symlink_chain_link_count > 0 {
+            symlink_chain_edge_count += 1;
+            symlink_chain_link_count += edge.symlink_chain_link_count;
+        }
+    }
 
     OmenaQuerySassModuleCrossFileResolutionV0 {
         schema_version: "0",
@@ -2870,11 +2956,14 @@ fn summarize_sass_module_cross_file_resolution_from_module_interfaces_and_edges(
         .into_iter()
         .map(|cycle| OmenaQuerySassModuleCycleV0 { path: cycle.path })
         .collect::<Vec<_>>();
-    let symlink_chain_edge_count = edges
-        .iter()
-        .filter(|edge| edge.symlink_chain_link_count > 0)
-        .count();
-    let symlink_chain_link_count = edges.iter().map(|edge| edge.symlink_chain_link_count).sum();
+    let mut symlink_chain_edge_count = 0usize;
+    let mut symlink_chain_link_count = 0usize;
+    for edge in &edges {
+        if edge.symlink_chain_link_count > 0 {
+            symlink_chain_edge_count += 1;
+            symlink_chain_link_count += edge.symlink_chain_link_count;
+        }
+    }
 
     OmenaQuerySassModuleCrossFileResolutionV0 {
         schema_version: "0",

@@ -417,6 +417,20 @@ pub(super) fn summarize_omena_query_missing_sass_symbol_diagnostics_for_workspac
     else {
         return Vec::new();
     };
+    let facts = collect_omena_query_omena_parser_style_facts_raw(
+        target.style_source.as_str(),
+        omena_parser_dialect_for_style_path(target_style_path),
+    );
+    let mut has_sass_symbol_reference = false;
+    for symbol in &facts.sass_symbols {
+        if omena_query_sass_symbol_fact_kind_is_reference(symbol.kind) {
+            has_sass_symbol_reference = true;
+            break;
+        }
+    }
+    if !has_sass_symbol_reference {
+        return Vec::new();
+    }
     let facts_by_path = style_fact_entries
         .iter()
         .map(|entry| (entry.style_path.as_str(), &entry.facts))
@@ -432,10 +446,6 @@ pub(super) fn summarize_omena_query_missing_sass_symbol_diagnostics_for_workspac
         &facts_by_path,
         resolution,
         external_sif_context,
-    );
-    let facts = collect_omena_query_omena_parser_style_facts_raw(
-        target.style_source.as_str(),
-        omena_parser_dialect_for_style_path(target_style_path),
     );
     let line_index = omena_query_line_index(target.style_source.as_str());
     let mut emitted = BTreeSet::new();

@@ -112,16 +112,21 @@ pub(super) fn summarize_omena_query_css_modules_resolution_style_diagnostics_fro
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
+    let dialect = omena_parser_dialect_for_style_path(target_style_path);
+    let target_facts = collect_omena_query_omena_parser_style_facts_raw(target_source, dialect);
+    if target_facts.css_module_composes_edges.is_empty()
+        && target_facts.css_module_value_import_edges.is_empty()
+    {
+        return Vec::new();
+    }
     let available_style_paths = style_fact_entries
         .iter()
         .map(|entry| entry.style_path.as_str())
         .collect::<BTreeSet<_>>();
     let facts_by_path = style_fact_entries
         .iter()
-        .map(|entry| (entry.style_path.as_str(), entry.facts.clone()))
+        .map(|entry| (entry.style_path.as_str(), &entry.facts))
         .collect::<BTreeMap<_, _>>();
-    let dialect = omena_parser_dialect_for_style_path(target_style_path);
-    let target_facts = collect_omena_query_omena_parser_style_facts_raw(target_source, dialect);
     let line_index = omena_query_line_index(target_source);
     let mut diagnostics = Vec::new();
 

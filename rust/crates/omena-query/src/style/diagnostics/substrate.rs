@@ -101,18 +101,27 @@ pub(in crate::style) fn collect_omena_query_workspace_diagnostics_substrate_from
             external_sifs,
         },
     );
-    let sass_resolution_without_manifests = summarize_sass_module_cross_file_resolution(
-        &style_fact_entries,
-        &[],
-        bundler_path_mappings,
-        tsconfig_path_mappings,
-    );
-    let sass_resolution_without_path_mappings = summarize_sass_module_cross_file_resolution(
-        &style_fact_entries,
-        package_manifests,
-        &[],
-        &[],
-    );
+    let sass_resolution_without_manifests = if package_manifests.is_empty() {
+        sass_resolution.clone()
+    } else {
+        summarize_sass_module_cross_file_resolution(
+            &style_fact_entries,
+            &[],
+            bundler_path_mappings,
+            tsconfig_path_mappings,
+        )
+    };
+    let sass_resolution_without_path_mappings =
+        if bundler_path_mappings.is_empty() && tsconfig_path_mappings.is_empty() {
+            sass_resolution.clone()
+        } else {
+            summarize_sass_module_cross_file_resolution(
+                &style_fact_entries,
+                package_manifests,
+                &[],
+                &[],
+            )
+        };
     #[cfg(feature = "hypergraph-monotone-fact-propagation")]
     let css_modules_resolution =
         summarize_css_modules_cross_file_resolution(&style_fact_entries, package_manifests);
