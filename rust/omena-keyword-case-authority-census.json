@@ -813,7 +813,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 4206,
+      "line": 4285,
       "function": "committed_css_modules_graph_resolves_alias_targets_and_reachability",
       "idiom": "direct-equality",
       "keyword": "composes",
@@ -824,7 +824,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 6372,
+      "line": 6451,
       "function": "css_modules_import_edges_from_module_interface_projection_recompute_only_import_dependents",
       "idiom": "direct-equality",
       "keyword": "composes",
@@ -2121,7 +2121,7 @@
       "evidence": ".all(|removal| removal.symbol_kind == \"keyframes\")"
     }
   ],
-  "siteDigest": "sha256:ffa63258333b4cd6f49df5b2a2ca04b57bce445b77497e5390646b7695e00183",
+  "siteDigest": "sha256:83990a06d779585c502306c2a29ef301730e93a18dbfe45cd74ec8dae13a5330",
   "helperAuthority": {
     "helper": "css_keyword",
     "functionKeys": [

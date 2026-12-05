@@ -3360,7 +3360,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-        "line": 3338,
+        "line": 3417,
         "function": "memo_source_element_computed_value_by_key",
         "operation": "sealed-property-key",
         "evidence": "property_key: CanonicalPropertyKeyV0,",
@@ -3368,7 +3368,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-        "line": 3350,
+        "line": 3429,
         "function": "memo_source_element_computed_value_by_key",
         "operation": "sealed-property-key",
         "evidence": "let property = AuthoredPropertyTextV0::new(property_key.as_str());",
@@ -3376,7 +3376,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-        "line": 3387,
+        "line": 3466,
         "function": "memo_source_element_computed_value_by_key",
         "operation": "sealed-property-key",
         "evidence": "property_key.clone(),",
@@ -3384,7 +3384,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-        "line": 3401,
+        "line": 3480,
         "function": "memo_source_element_computed_value_by_key",
         "operation": "sealed-property-key",
         "evidence": ".filter(|declaration| declaration.property_key.as_custom().is_none())",
@@ -3392,7 +3392,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-        "line": 3405,
+        "line": 3484,
         "function": "memo_source_element_computed_value_by_key",
         "operation": "sealed-property-key",
         "evidence": "standard_property_value_verdict_v0(declaration.property_key.as_str(), value)",
@@ -3400,7 +3400,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-        "line": 3500,
+        "line": 3579,
         "function": "memo_source_element_static_declarations",
         "operation": "sealed-property-key",
         "evidence": "property_key: CanonicalPropertyKeyV0,",
@@ -3408,7 +3408,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-        "line": 3544,
+        "line": 3623,
         "function": "memo_source_element_static_declarations",
         "operation": "sealed-property-key",
         "evidence": "declaration.property_name.to_property_name().canonical_key() == property_key",
@@ -3416,7 +3416,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-        "line": 3580,
+        "line": 3659,
         "function": "memo_source_element_static_declarations",
         "operation": "sealed-property-key",
         "evidence": "property_key: property_key.clone(),",
@@ -6983,7 +6983,7 @@
         "role": "producer"
       }
     ],
-    "siteDigest": "sha256:3d3b97a8ba6a67e5e21bc54f20941d8dbc99b86ef601ab2c79334262313c1a40",
+    "siteDigest": "sha256:3cd8c2029b75f1d43b78b6afc874c92e32ff93306534318306b2b93e6388e579",
     "residualRawCarrierDirection": "decrease-only",
     "residualRawCarrierSiteCount": 128,
     "residualRawCarrierSites": [
@@ -16813,7 +16813,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-          "line": 3575,
+          "line": 3654,
           "function": "memo_source_element_static_declarations",
           "escapeId": "debug-format-spec",
           "evidence": "id: format!(",
@@ -18613,7 +18613,7 @@
           "reachingIdentitySinks": []
         }
       ],
-      "escapeSiteDigest": "sha256:b96a12c7e9a38b8f1a095815751c97d7cb105d5a617faae89b3aa6400fa5d5d5",
+      "escapeSiteDigest": "sha256:dedb20d74a5256613586fabeb5534884b38ea9ceb092e31ed726ac9c7c000c45",
       "identityFlowCount": 16,
       "identityFlows": [
         {
@@ -20219,7 +20219,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3202,
+              "line": 3281,
               "function": "memo_source_element_parent_chain",
               "operation": "collection-callback-comparison:iter().any",
               "evidence": ".iter() .any(|element| element.identity == identity)",
@@ -20228,7 +20228,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3460,
+              "line": 3539,
               "function": "source_element_static_custom_property_env",
               "operation": "collection-callback-comparison:iter().any",
               "evidence": ".iter().any(|element| { element.identity.source_path == identity.source_path && element.identity.byte_span.start == identity.byte_start && element.identity.byte_span.end == identity.byte_end })",
@@ -20237,7 +20237,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3528,
+              "line": 3607,
               "function": "memo_source_element_static_declarations",
               "operation": "collection-callback-comparison:iter().any",
               "evidence": ".iter().any(|element| { element.identity.source_path == identity.source_path && element.identity.byte_span.start == identity.byte_start && element.identity.byte_span.end == identity.byte_end })",
@@ -20407,7 +20407,7 @@
               "reason": "Counted upper bound for collection callback syntax whose closure binder is not type-resolved as a distinct container-identity edge."
             }
           ],
-          "siteDigest": "sha256:f8db82ae45bc9888d1a9101a760776edc68f26214fef96d4dea4024ce182885a",
+          "siteDigest": "sha256:694bb9a37cfc3cf77721c4d169c5e41338a025292bc5e9ccf8318f69f597ede0",
           "reason": "The flow engine scans tainted field reads and comparisons inside these callbacks, but it does not type-resolve each collection callback binder as a distinct container-identity edge. The product-closure inventory coalesces by path/function/operation, so same-triple multiplicity remains a named split-goal carry."
         },
         {
@@ -22875,7 +22875,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3472,
+              "line": 3551,
               "function": "source_element_static_custom_property_env",
               "operation": "carrier-field-spelling:closure-binder",
               "evidence": ".filter(|declaration| {",
@@ -22884,7 +22884,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3543,
+              "line": 3622,
               "function": "memo_source_element_static_declarations",
               "operation": "carrier-field-spelling:closure-binder",
               "evidence": ".filter(|declaration| {",
@@ -25025,7 +25025,7 @@
               "reason": "A property-shaped String field with a spelling other than `name` is outside the carrier-source recognizer's field-name bound."
             }
           ],
-          "siteDigest": "sha256:147b33617df37ebf23dd34d1d8b75c5e1650b8a77809dfb7b18709cf27d4a2cc",
+          "siteDigest": "sha256:4a2ceb1a38e65f42f3d245d74616f03060d1d7746a1dd12da81d50783a0cc786",
           "reason": "Carrier-source discovery is bound to a literal String field named `name` and direct `.name` or `Type { name }` reads. The /property|custom|declaration|reference|identity|selector|class|key/ regex governs only the `field-name-not-name` operation; match-arm, closure-binder, and explicit Deref field reads are separately counted lexical upper bounds, not affirmed non-property flows."
         },
         {
@@ -32048,7 +32048,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2283,
+              "line": 2286,
               "function": "fmt",
               "operation": "place-expression-argument:&mut",
               "evidence": "fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {",
@@ -32057,7 +32057,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2310,
+              "line": 2313,
               "function": "sync_package_manifest_inputs",
               "operation": "place-expression-argument:&mut",
               "evidence": "inputs_by_identity: &mut BTreeMap<(String, usize), OmenaQueryStylePackageManifestInputV0>,",
@@ -32066,7 +32066,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2373,
+              "line": 2379,
               "function": "register_style_paths",
               "operation": "place-expression-receiver:extend",
               "evidence": "self.registered_style_paths",
@@ -32075,7 +32075,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2881,
+              "line": 2957,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": "file.set_style_source(&mut self.db)",
@@ -32084,7 +32084,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2892,
+              "line": 2968,
               "function": "sync_workspace",
               "operation": "place-expression-receiver:insert",
               "evidence": "self.files_by_path.insert(source.style_path.clone(), file);",
@@ -32093,7 +32093,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2901,
+              "line": 2977,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": "&mut self.package_manifest_inputs_by_identity,",
@@ -32102,7 +32102,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2905,
+              "line": 2981,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": "&mut self.db,",
@@ -32111,7 +32111,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2906,
+              "line": 2982,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": "&mut self.resolution_package_manifest_inputs_by_identity,",
@@ -32120,7 +32120,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2913,
+              "line": 2989,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": "workspace.set_files(&mut self.db).to(files);",
@@ -32129,7 +32129,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2917,
+              "line": 2993,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": ".set_source_documents(&mut self.db)",
@@ -32138,7 +32138,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2921,
+              "line": 2997,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": "workspace.set_source_files(&mut self.db).to(source_files);",
@@ -32147,7 +32147,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2925,
+              "line": 3001,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": ".set_package_manifests(&mut self.db)",
@@ -32156,7 +32156,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2935,
+              "line": 3011,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": ".set_external_sifs(&mut self.db)",
@@ -32165,7 +32165,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2940,
+              "line": 3016,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": ".set_resolution_inputs(&mut self.db)",
@@ -32174,7 +32174,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2996,
+              "line": 3072,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": ".set_package_manifest_inputs(&mut self.db)",
@@ -32183,7 +32183,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2999,
+              "line": 3075,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": ".set_resolution_package_manifest_inputs(&mut self.db)",
@@ -32192,7 +32192,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3002,
+              "line": 3078,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": ".set_resolution_tsconfig_path_mappings(&mut self.db)",
@@ -32201,7 +32201,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3005,
+              "line": 3081,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": ".set_resolution_bundler_path_mappings(&mut self.db)",
@@ -32210,7 +32210,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3008,
+              "line": 3084,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": ".set_resolution_disk_style_path_identities(&mut self.db)",
@@ -32219,7 +32219,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3011,
+              "line": 3087,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": ".set_resolution_external_sif_cache_fingerprint(&mut self.db)",
@@ -32228,7 +32228,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3014,
+              "line": 3090,
               "function": "sync_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": ".set_granular_inputs_initialized(&mut self.db)",
@@ -32237,7 +32237,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3032,
+              "line": 3108,
               "function": "sync_source_file_inputs",
               "operation": "place-expression-argument:&mut",
               "evidence": "file.set_source_source(&mut self.db)",
@@ -32246,7 +32246,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3036,
+              "line": 3112,
               "function": "sync_source_file_inputs",
               "operation": "place-expression-argument:&mut",
               "evidence": "file.set_source_syntax_index(&mut self.db)",
@@ -32255,7 +32255,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3042,
+              "line": 3118,
               "function": "sync_source_file_inputs",
               "operation": "place-expression-argument:&mut",
               "evidence": "file.set_has_unresolved_style_import(&mut self.db)",
@@ -32264,7 +32264,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3055,
+              "line": 3131,
               "function": "sync_source_file_inputs",
               "operation": "place-expression-receiver:insert",
               "evidence": "self.source_files_by_path",
@@ -32273,7 +32273,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3073,
+              "line": 3149,
               "function": "sync_source_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": ".set_source_documents(&mut self.db)",
@@ -32282,7 +32282,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 3077,
+              "line": 3153,
               "function": "sync_source_workspace",
               "operation": "place-expression-argument:&mut",
               "evidence": "workspace.set_source_files(&mut self.db).to(source_files);",
@@ -35710,7 +35710,7 @@
               "reason": "A mutable argument is a field, index, dereference, or call-chain place rather than a bare binding or named alias."
             }
           ],
-          "siteDigest": "sha256:0ac8504065cd6478e9822ee26db31520e75c8bf369fe6e9fdb475e1710eb6342",
+          "siteDigest": "sha256:f625b49e3e6bfc366992905f976278b7e7529bd861a12ec9196acbbc36350db2",
           "reason": "The mutable-flow resolver follows bare bindings and named aliases. Index, field, call-chain, dereference, and other place-expression receivers or mutable arguments are a conservative product-closure upper bound that also includes type-annotation `&mut` fragments and pure temporaries."
         },
         {
@@ -40500,7 +40500,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-              "line": 2322,
+              "line": 2325,
               "function": "sync_package_manifest_inputs",
               "operation": "non-string-container-egress:BTreeMap.get",
               "evidence": "match inputs_by_identity.get(&identity).copied() {",
@@ -43856,7 +43856,7 @@
               "reason": "A known non-String container method can return an element or iterator, but container taint is not generally transferred to that scalar result."
             }
           ],
-          "siteDigest": "sha256:e356e61290aab354602bad1c8a9a7e5c0c052cf70d26baa55799665620dc0bc3",
+          "siteDigest": "sha256:349cf4efbb8562455e1cd00b984172c0fd11788ccdc455b8e8b9966928c93eee",
           "reason": "The flow engine tracks authored sources into known non-String containers but does not generally transfer a container source back into scalars returned by these egress methods."
         },
         {

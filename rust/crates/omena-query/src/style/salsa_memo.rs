@@ -2276,6 +2276,9 @@ pub struct OmenaQueryStyleMemoHostV0 {
     committed_graph: Option<OmenaQueryCommittedStyleSemanticGraphV0>,
     committed_module_interface_changed_paths: BTreeSet<String>,
     resolver_identity_index: Option<OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+    cached_workspace_diagnostics_paths: Vec<String>,
+    cached_workspace_diagnostics_disk_candidates: Vec<OmenaQueryStyleModuleDiskCandidateIdentityV0>,
+    cached_workspace_diagnostics_index: Option<OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     source_corpus_complete: bool,
 }
 
@@ -2356,6 +2359,9 @@ impl OmenaQueryStyleMemoHostV0 {
             committed_graph: None,
             committed_module_interface_changed_paths: BTreeSet::new(),
             resolver_identity_index: None,
+            cached_workspace_diagnostics_paths: Vec::new(),
+            cached_workspace_diagnostics_disk_candidates: Vec::new(),
+            cached_workspace_diagnostics_index: None,
             source_corpus_complete: false,
         }
     }
@@ -2428,27 +2434,52 @@ impl OmenaQueryStyleMemoHostV0 {
         external_sifs: &[OmenaQueryExternalSifInputV0],
         resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     ) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
-        let mut available_style_paths = BTreeSet::new();
-        if style_sources
-            .iter()
-            .any(|source| !available_style_paths.insert(source.style_path.as_str()))
-        {
-            return summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs(
-                target_style_path,
-                style_sources,
-                source_documents,
-                package_manifests,
-                None,
-                OmenaQueryExternalModuleModeV0::Auto,
-                external_sifs,
-                resolution_inputs,
-            );
-        }
-        if style_sources
-            .iter()
-            .any(|source| !self.registered_style_paths.contains(&source.style_path))
-        {
-            self.register_style_paths(style_sources.iter().map(|source| source.style_path.clone()));
+        let cache_hit = self.cached_workspace_diagnostics_index.is_some()
+            && self.cached_workspace_diagnostics_paths.len() == style_sources.len()
+            && self
+                .cached_workspace_diagnostics_paths
+                .iter()
+                .zip(style_sources.iter())
+                .all(|(cached, source)| cached.as_str() == source.style_path.as_str())
+            && self.cached_workspace_diagnostics_disk_candidates.as_slice()
+                == resolution_inputs.disk_style_path_identities.as_slice();
+        if !cache_hit {
+            let mut available_style_paths = BTreeSet::new();
+            if style_sources
+                .iter()
+                .any(|source| !available_style_paths.insert(source.style_path.as_str()))
+            {
+                return summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs(
+                    target_style_path,
+                    style_sources,
+                    source_documents,
+                    package_manifests,
+                    None,
+                    OmenaQueryExternalModuleModeV0::Auto,
+                    external_sifs,
+                    resolution_inputs,
+                );
+            }
+            if style_sources
+                .iter()
+                .any(|source| !self.registered_style_paths.contains(&source.style_path))
+            {
+                self.register_style_paths(
+                    style_sources.iter().map(|source| source.style_path.clone()),
+                );
+            }
+            let resolver_identity_index =
+                build_omena_resolver_style_module_confirmation_identity_index(
+                    &available_style_paths,
+                    resolution_inputs.disk_style_path_identities.as_slice(),
+                );
+            self.cached_workspace_diagnostics_paths = style_sources
+                .iter()
+                .map(|source| source.style_path.clone())
+                .collect();
+            self.cached_workspace_diagnostics_disk_candidates =
+                resolution_inputs.disk_style_path_identities.clone();
+            self.cached_workspace_diagnostics_index = Some(resolver_identity_index);
         }
         let workspace = self.sync_workspace(
             style_sources,
@@ -2458,10 +2489,6 @@ impl OmenaQueryStyleMemoHostV0 {
             resolution_inputs,
         );
         let substrate = memo_workspace_diagnostics_substrate(&self.db, workspace);
-        let resolver_identity_index = build_omena_resolver_style_module_confirmation_identity_index(
-            &available_style_paths,
-            resolution_inputs.disk_style_path_identities.as_slice(),
-        );
         summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate(
             target_style_path,
             style_sources,
@@ -2473,7 +2500,7 @@ impl OmenaQueryStyleMemoHostV0 {
             resolution_inputs,
             OmenaQueryDiagnosticSuppressionModeV0::Apply,
             substrate,
-            Some(&resolver_identity_index),
+            self.cached_workspace_diagnostics_index.as_ref(),
         )
     }
 
@@ -2864,6 +2891,46 @@ impl OmenaQueryStyleMemoHostV0 {
             .collect()
     }
 
+    fn try_sync_workspace_fast(
+        &mut self,
+        style_sources: &[OmenaQueryStyleSourceInputV0],
+        source_documents: &[OmenaQuerySourceDocumentInputV0],
+        package_manifests: &[OmenaQueryStylePackageManifestV0],
+        external_sifs: &[OmenaQueryExternalSifInputV0],
+        resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    ) -> Option<OmenaQueryStyleWorkspaceInputV0> {
+        let Self { db, workspace, .. } = self;
+        let workspace = (*workspace)?;
+        if !source_documents.is_empty()
+            || !workspace.source_documents(db).is_empty()
+            || !package_manifests.is_empty()
+            || !workspace.package_manifests(db).is_empty()
+            || !external_sifs.is_empty()
+            || !workspace.external_sifs(db).is_empty()
+            || workspace.resolution_inputs(db) != resolution_inputs
+        {
+            return None;
+        }
+        let existing = workspace.files(db);
+        if existing.len() != style_sources.len() {
+            return None;
+        }
+        let mut changed = Vec::new();
+        for (index, (file, source)) in existing.iter().zip(style_sources.iter()).enumerate() {
+            if file.style_path(db) != &source.style_path {
+                return None;
+            }
+            if file.style_source(db) != &source.style_source {
+                changed.push((*file, index));
+            }
+        }
+        for (file, index) in changed {
+            file.set_style_source(db)
+                .to(style_sources[index].style_source.clone());
+        }
+        Some(workspace)
+    }
+
     fn sync_workspace(
         &mut self,
         style_sources: &[OmenaQueryStyleSourceInputV0],
@@ -2872,6 +2939,15 @@ impl OmenaQueryStyleMemoHostV0 {
         external_sifs: &[OmenaQueryExternalSifInputV0],
         resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     ) -> OmenaQueryStyleWorkspaceInputV0 {
+        if let Some(workspace) = self.try_sync_workspace_fast(
+            style_sources,
+            source_documents,
+            package_manifests,
+            external_sifs,
+            resolution_inputs,
+        ) {
+            return workspace;
+        }
         let files = style_sources
             .iter()
             .map(
@@ -3118,6 +3194,9 @@ fn build_revision_selector(
         committed_graph: _,
         committed_module_interface_changed_paths: _,
         resolver_identity_index: _,
+        cached_workspace_diagnostics_paths: _,
+        cached_workspace_diagnostics_disk_candidates: _,
+        cached_workspace_diagnostics_index: _,
         source_corpus_complete: _,
     } = host;
     let files = input
