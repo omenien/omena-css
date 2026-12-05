@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createInProcessServer, type LspTestClient } from "./_harness/in-process-server";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
 import {
   textDocumentPositionParams,
   workspace,
@@ -47,7 +46,6 @@ describe("TS 7 Phase C / workspace edge", () => {
   itNonWindows("keeps workspace-folder churn isolated across roots", async () => {
     client = createInProcessServer({
       readStyleFile,
-      typeResolver: new FakeTypeResolver(),
     });
     await client.initialize({
       rootUri: ROOT_A_URI,
@@ -94,6 +92,7 @@ describe("TS 7 Phase C / workspace edge", () => {
         removed: [{ uri: ROOT_A_URI, name: "workspace-a" }],
       },
     });
+    client.didClose({ textDocument: { uri: APP_A_URI } });
 
     expect(
       await client.definition(
@@ -137,5 +136,5 @@ async function expectDefinitionTarget(
     }),
   );
   expect(definition).not.toBeNull();
-  expect((definition as Array<{ targetUri: string }>)[0]!.targetUri).toBe(expectedTargetUri);
+  expect((definition as Array<{ uri: string }>)[0]!.uri).toBe(expectedTargetUri);
 }

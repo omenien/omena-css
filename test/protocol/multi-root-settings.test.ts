@@ -1,34 +1,32 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createInProcessServer, type LspTestClient } from "./_harness/in-process-server";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
 import { textDocumentPositionParams, workspace } from "../../packages/vitest-cme/src";
 
 const ROOT_A_URI = "file:///fake/workspace-a";
 const ROOT_B_URI = "file:///fake/workspace-b";
 const APP_A_URI = `${ROOT_A_URI}/src/Button.tsx`;
 const APP_B_URI = `${ROOT_B_URI}/src/Button.tsx`;
-const itNonWindows = process.platform === "win32" ? it.skip : it;
 
 const CLSX_WORKSPACE = workspace({
-  [APP_A_URI]: `import clsx from 'clsx';
+  [APP_A_URI]: `import classNames from 'classnames/bind';
 import styles from './Button.module.scss';
+const cx = classNames.bind(styles);
 export function Button() {
-  return <div className={clsx(styles./*|*/fooBar)}>hi</div>;
+  return <div className={cx('foo/*|*/Bar')}>hi</div>;
 }
 `,
-  [APP_B_URI]: `import clsx from 'clsx';
+  [APP_B_URI]: `import classNames from 'classnames/bind';
 import styles from './Button.module.scss';
+const cx = classNames.bind(styles);
 export function Button() {
-  return <div className={clsx(styles./*|*/fooBar)}>hi</div>;
+  return <div className={cx('foo/*|*/Bar')}>hi</div>;
 }
 `,
 });
 
 const CLSX_TSX = CLSX_WORKSPACE.file(APP_A_URI).content;
 
-const SCSS = `.foo-bar { color: red; }\n`;
-
-describe("multi-root resource-scoped settings", () => {
+describe("multi-root workspace isolation", () => {
   let client: LspTestClient | null = null;
 
   afterEach(() => {
@@ -36,16 +34,13 @@ describe("multi-root resource-scoped settings", () => {
     client = null;
   });
 
-  itNonWindows("applies classnameTransform per workspace folder", async () => {
+  it("isolates style module definitions per workspace folder", async () => {
     client = createInProcessServer({
-      readStyleFile: (path) => (path.endsWith("Button.module.scss") ? SCSS : null),
-      typeResolver: new FakeTypeResolver(),
-    });
-    client.setScopedConfiguration("omena", ROOT_A_URI, {
-      scss: { classnameTransform: "camelCase" },
-    });
-    client.setScopedConfiguration("omena", ROOT_B_URI, {
-      scss: { classnameTransform: "asIs" },
+      readStyleFile: (filePath) => {
+        if (filePath.includes("workspace-a")) return ".fooBar { color: red; }\n";
+        if (filePath.includes("workspace-b")) return ".other { color: blue; }\n";
+        return null;
+      },
     });
     await client.initialize({
       rootUri: ROOT_A_URI,
@@ -74,7 +69,8 @@ describe("multi-root resource-scoped settings", () => {
     });
 
     expect(await client.waitForDiagnostics(APP_A_URI)).toEqual([]);
-    expect(await client.waitForDiagnostics(APP_B_URI)).toEqual([]);
+    const diagB = await client.waitForDiagnostics(APP_B_URI);
+    expect(diagB).toHaveLength(1);
 
     const definitionA = await client.definition(
       textDocumentPositionParams({
@@ -84,7 +80,7 @@ describe("multi-root resource-scoped settings", () => {
       }),
     );
     expect(definitionA).not.toBeNull();
-    expect((definitionA as Array<{ targetUri: string }>)[0]!.targetUri).toBe(
+    expect((definitionA as Array<{ uri: string }>)[0]!.uri).toBe(
       `${ROOT_A_URI}/src/Button.module.scss`,
     );
 

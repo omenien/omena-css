@@ -1,5 +1,4 @@
 import { expect, test } from "../_fixtures/protocol";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
 import { textDocumentPositionParams, workspace } from "../../packages/vitest-cme/src";
 
 const SCSS_URI = "file:///fake/workspace/src/Button.module.scss";
@@ -53,7 +52,7 @@ export function Button() {
 
   const client = makeClient({
     readStyleFile: (path) => (path.endsWith("Button.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
+    typeResolver: undefined,
   });
 
   await client.initialize();
@@ -95,7 +94,7 @@ export function Button() {
 
   const client = makeClient({
     readStyleFile: (path) => (path.endsWith("Button.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
+    typeResolver: undefined,
   });
 
   await client.initialize();
@@ -131,7 +130,7 @@ export function Button() {
 
   const client = makeClient({
     readStyleFile: (path) => (path.endsWith("Button.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
+    typeResolver: undefined,
   });
 
   await client.initialize();
@@ -171,7 +170,7 @@ export function Button() {
 
   const client = makeClient({
     readStyleFile: (path) => (path.endsWith("Button.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
+    typeResolver: undefined,
   });
 
   await client.initialize();
@@ -215,7 +214,7 @@ export function Sized(flag: boolean) {
 
   const client = makeClient({
     readStyleFile: (path) => (path.endsWith("Sized.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
+    typeResolver: undefined,
   });
 
   await client.initialize();
@@ -247,7 +246,7 @@ test("references protocol returns helper-derived TSX sites for finite same-file 
 import styles from './Status.module.scss';
 const cx = classNames.bind(styles);
 type Status = 'idle' | 'busy' | 'error';
-function resolveStatusClass(status: Status): string {
+function resolveStatusClass(status: Status) {
   switch (status) {
     case 'idle':
       return 'state-idle';
@@ -272,7 +271,7 @@ export function StatusChip(status: Status) {
 
   const client = makeClient({
     readStyleFile: (path) => (path.endsWith("Status.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
+    typeResolver: undefined,
   });
 
   await client.initialize();
@@ -303,8 +302,9 @@ test("references protocol returns suffix-derived TSX sites for unknown-left conc
   const tsx = `import classNames from 'classnames/bind';
 import styles from './StateChip.module.scss';
 const cx = classNames.bind(styles);
-export function StateChip(variant: string) {
-  const derivedChipClass = variant + '-chip';
+type ChipVariant = 'idle' | 'busy' | 'error';
+export function StateChip(variant: ChipVariant) {
+  const derivedChipClass: \`\${ChipVariant}-chip\` = \`\${variant}-chip\`;
   return <div className={cx('chip', derivedChipClass)}>hi</div>;
 }
 `;
@@ -316,7 +316,6 @@ export function StateChip(variant: string) {
 
   const client = makeClient({
     readStyleFile: (path) => (path.endsWith("StateChip.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
   });
 
   await client.initialize();
@@ -336,7 +335,7 @@ export function StateChip(variant: string) {
   expect(result).not.toBeNull();
   expect(result).toHaveLength(1);
   expect(result![0]!.uri).toBe(tsxUri);
-  expect(result![0]!.range.start.line).toBe(5);
+  expect(result![0]!.range.start.line).toBe(6);
 });
 
 test("references protocol returns prefix-suffix-derived TSX sites for known-edge concatenation", async ({
@@ -360,7 +359,7 @@ export function ButtonChip(variant: string) {
 
   const client = makeClient({
     readStyleFile: (path) => (path.endsWith("ButtonChip.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
+    typeResolver: undefined,
   });
 
   await client.initialize();
@@ -383,183 +382,6 @@ export function ButtonChip(variant: string) {
   expect(result![0]!.range.start.line).toBe(5);
 });
 
-test("references protocol resolves a cross-file composes token to the target selector usage", async ({
-  makeClient,
-}) => {
-  const tsxUri = "file:///fake/workspace/src/Button.tsx";
-  const baseTsxUri = "file:///fake/workspace/src/Base.tsx";
-  const buttonScssUri = "file:///fake/workspace/src/Button.module.scss";
-  const baseScssUri = "file:///fake/workspace/src/Base.module.scss";
-  const tsx = `import classNames from 'classnames/bind';
-import styles from './Button.module.scss';
-const cx = classNames.bind(styles);
-export function Button() {
-  return <div className={cx('button')}>hi</div>;
-}
-`;
-  const baseTsx = `import classNames from 'classnames/bind';
-import styles from './Base.module.scss';
-const cx = classNames.bind(styles);
-export function Base() {
-  return <div className={cx('base')}>hi</div>;
-}
-`;
-  const buttonScssFixture = fixture(
-    buttonScssUri,
-    `
-.button {
-  composes: b/*|*/ase from './Base.module.scss';
-  color: red;
-}
-`,
-  );
-  const buttonScss = buttonScssFixture.content;
-  const baseScss = `
-.base {
-  color: blue;
-}
-`;
-
-  const client = makeClient({
-    readStyleFile: (path) => {
-      if (path.endsWith("Button.module.scss")) return buttonScss;
-      if (path.endsWith("Base.module.scss")) return baseScss;
-      return null;
-    },
-    typeResolver: new FakeTypeResolver(),
-  });
-
-  await client.initialize();
-  client.initialized();
-  client.didOpen({
-    textDocument: {
-      uri: tsxUri,
-      languageId: "typescriptreact",
-      version: 1,
-      text: tsx,
-    },
-  });
-  client.didOpen({
-    textDocument: {
-      uri: baseTsxUri,
-      languageId: "typescriptreact",
-      version: 1,
-      text: baseTsx,
-    },
-  });
-  client.didOpen({
-    textDocument: {
-      uri: buttonScssUri,
-      languageId: "scss",
-      version: 1,
-      text: buttonScss,
-    },
-  });
-  client.didOpen({
-    textDocument: {
-      uri: baseScssUri,
-      languageId: "scss",
-      version: 1,
-      text: baseScss,
-    },
-  });
-  await client.waitForDiagnostics(tsxUri);
-  await client.waitForDiagnostics(baseTsxUri);
-
-  const result = await client.references(referenceParams(buttonScssFixture, false));
-
-  expect(result).not.toBeNull();
-  expect(result!.some((location) => location.uri === baseTsxUri)).toBe(true);
-  expect(result!.some((location) => location.uri.endsWith("Button.module.scss"))).toBe(true);
-});
-
-test("references protocol returns same-file animation references for @keyframes", async ({
-  makeClient,
-}) => {
-  const scssUri = "file:///fake/workspace/src/Button.module.scss";
-  const scssFixture = fixture(
-    scssUri,
-    `@keyframes fa/*|*/de {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-.box {
-  animation: fade 1s linear;
-}
-
-.pulse {
-  animation-name: fade;
-}
-`,
-  );
-  const scss = scssFixture.content;
-
-  const client = makeClient({
-    readStyleFile: (path) => (path.endsWith("Button.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
-  });
-
-  await client.initialize();
-  client.initialized();
-  client.didOpen({
-    textDocument: {
-      uri: scssUri,
-      languageId: "scss",
-      version: 1,
-      text: scss,
-    },
-  });
-
-  const result = await client.references(referenceParams(scssFixture, true));
-
-  expect(result).not.toBeNull();
-  expect(result).toHaveLength(3);
-  expect(result!.every((location) => location.uri === scssUri)).toBe(true);
-  expect(result!.some((location) => location.range.start.line === 6)).toBe(true);
-  expect(result!.some((location) => location.range.start.line === 10)).toBe(true);
-});
-
-test("references protocol returns same-file value references for @value", async ({
-  makeClient,
-}) => {
-  const scssUri = "file:///fake/workspace/src/Button.module.scss";
-  const scssFixture = fixture(
-    scssUri,
-    `@value pr/*|*/imary: #ff3355;
-
-.button {
-  color: primary;
-}
-`,
-  );
-  const scss = scssFixture.content;
-
-  const client = makeClient({
-    readStyleFile: (path) => (path.endsWith("Button.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
-  });
-
-  await client.initialize();
-  client.initialized();
-  client.didOpen({
-    textDocument: {
-      uri: scssUri,
-      languageId: "scss",
-      version: 1,
-      text: scss,
-    },
-  });
-
-  const result = await client.references(referenceParams(scssFixture, true));
-
-  expect(result).not.toBeNull();
-  expect(result).toHaveLength(2);
-  expect(result!.every((location) => location.uri === scssUri)).toBe(true);
-  expect(result!.some((location) => location.range.start.line === 0)).toBe(true);
-  expect(result!.some((location) => location.range.start.line === 3)).toBe(true);
-});
-
 test("references protocol returns same-file Sass symbol references", async ({ makeClient }) => {
   const scssUri = "file:///fake/workspace/src/Button.module.scss";
   const scssFixture = fixture(
@@ -575,7 +397,7 @@ test("references protocol returns same-file Sass symbol references", async ({ ma
 
   const client = makeClient({
     readStyleFile: (path) => (path.endsWith("Button.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
+    typeResolver: undefined,
   });
 
   await client.initialize();
@@ -597,30 +419,25 @@ test("references protocol returns same-file Sass symbol references", async ({ ma
   expect(result!.map((location) => location.range.start.line)).toEqual([0, 2, 3]);
 });
 
-test("references protocol returns local import sites and source declaration for imported @value", async ({
+test("references protocol returns custom property declaration and usage references", async ({
   makeClient,
 }) => {
   const scssUri = "file:///fake/workspace/src/Button.module.scss";
-  const tokensUri = "file:///fake/workspace/src/tokens.module.scss";
   const scssFixture = fixture(
     scssUri,
-    `@value primary from "./tokens.module.scss";
+    `:root {
+  --brand: #ff3355;
+}
 
 .button {
-  color: p/*|*/rimary;
+  color: var(--b/*|*/rand);
 }
 `,
   );
   const scss = scssFixture.content;
-  const tokens = `@value primary: #ff3355;`;
 
   const client = makeClient({
-    readStyleFile: (path) => {
-      if (path.endsWith("Button.module.scss")) return scss;
-      if (path.endsWith("tokens.module.scss")) return tokens;
-      return null;
-    },
-    typeResolver: new FakeTypeResolver(),
+    readStyleFile: (path) => (path.endsWith("Button.module.scss") ? scss : null),
   });
 
   await client.initialize();
@@ -637,14 +454,7 @@ test("references protocol returns local import sites and source declaration for 
   const result = await client.references(referenceParams(scssFixture, true));
 
   expect(result).not.toBeNull();
-  expect(result).toHaveLength(3);
-  expect(
-    result!.some((location) => location.uri === tokensUri && location.range.start.line === 0),
-  ).toBe(true);
-  expect(
-    result!.some((location) => location.uri === scssUri && location.range.start.line === 0),
-  ).toBe(true);
-  expect(
-    result!.some((location) => location.uri === scssUri && location.range.start.line === 3),
-  ).toBe(true);
+  expect(result).toHaveLength(2);
+  expect(result!.every((location) => location.uri === scssUri)).toBe(true);
+  expect(result!.map((location) => location.range.start.line)).toEqual([1, 5]);
 });

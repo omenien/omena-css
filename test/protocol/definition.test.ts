@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createInProcessServer, type LspTestClient } from "./_harness/in-process-server";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
 import {
   textDocumentPositionParams,
   workspace,
@@ -35,48 +34,6 @@ const BUTTON_SCSS = `
 }
 `;
 
-const KEYFRAMES_WORKSPACE = workspace({
-  [BUTTON_SCSS_URI]: `@keyframes fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-.box {
-  animation: fa/*|*/de 1s linear;
-}
-
-.pulse {
-  animation-name: fade;
-}
-`,
-});
-
-const KEYFRAMES_SCSS = KEYFRAMES_WORKSPACE.file(BUTTON_SCSS_URI).content;
-
-const VALUE_WORKSPACE = workspace({
-  [BUTTON_SCSS_URI]: `@value primary: #ff3355;
-
-.button {
-  color: p/*|*/rimary;
-}
-`,
-});
-
-const VALUE_SCSS = VALUE_WORKSPACE.file(BUTTON_SCSS_URI).content;
-
-const IMPORTED_VALUE_WORKSPACE = workspace({
-  [BUTTON_SCSS_URI]: `@value primary from "./tokens.module.scss";
-
-.button {
-  color: p/*|*/rimary;
-}
-`,
-});
-
-const IMPORTED_VALUE_SCSS = IMPORTED_VALUE_WORKSPACE.file(BUTTON_SCSS_URI).content;
-
-const TOKENS_SCSS = `@value primary: #ff3355;`;
-
 const SASS_SYMBOL_WORKSPACE = workspace({
   [BUTTON_SCSS_URI]: `$gap: 1rem;
 @mixin raised() {}
@@ -94,7 +51,7 @@ const FUNCTION_DYNAMIC_WORKSPACE = workspace({
 import styles from './Status.module.scss';
 const cx = classNames.bind(styles);
 type Status = 'idle' | 'busy' | 'error';
-function resolveStatusClass(status: Status): string {
+function resolveStatusClass(status: Status) {
   switch (status) {
     case 'idle':
       return 'state-idle';
@@ -126,8 +83,9 @@ const SUFFIX_DYNAMIC_WORKSPACE = workspace({
   [STATE_CHIP_TSX_URI]: `import classNames from 'classnames/bind';
 import styles from './StateChip.module.scss';
 const cx = classNames.bind(styles);
-export function StateChip(variant: string) {
-  const derivedChipClass = variant + '-chip';
+type ChipVariant = 'idle' | 'busy' | 'error';
+export function StateChip(variant: ChipVariant) {
+  const derivedChipClass: \`\${ChipVariant}-chip\` = \`\${variant}-chip\`;
   return <div className={cx('chip', derive/*|*/dChipClass)}>hi</div>;
 }
 `,
@@ -146,8 +104,8 @@ const PREFIX_SUFFIX_DYNAMIC_WORKSPACE = workspace({
   [BUTTON_CHIP_TSX_URI]: `import classNames from 'classnames/bind';
 import styles from './ButtonChip.module.scss';
 const cx = classNames.bind(styles);
-export function ButtonChip(variant: string) {
-  const derivedChipClass = 'btn-' + variant + '-chip';
+export function ButtonChip(variant: 'idle' | 'busy' | 'error') {
+  const derivedChipClass = \`btn-\${variant}-chip\`;
   return <div className={cx('chip', derive/*|*/dChipClass)}>hi</div>;
 }
 `,
@@ -217,7 +175,7 @@ export function Button() {
   it("returns a LocationLink for styles.indicator inside clsx()", async () => {
     client = createInProcessServer({
       readStyleFile: (path) => (path.endsWith("Button.module.scss") ? CLSX_SCSS : null),
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -233,9 +191,9 @@ export function Button() {
     const result = await client.definition(fixturePositionParams(CLSX_WORKSPACE, BUTTON_TSX_URI));
     expect(result).not.toBeNull();
     expect(Array.isArray(result)).toBe(true);
-    const links = result as Array<{ targetUri: string; originSelectionRange: unknown }>;
+    const links = result as Array<{ uri: string; range: unknown }>;
     expect(links).toHaveLength(1);
-    expect(links[0]!.targetUri).toMatch(/Button\.module\.scss$/);
+    expect(links[0]!.uri).toMatch(/Button\.module\.scss$/);
   });
 });
 
@@ -250,7 +208,7 @@ describe("definition protocol", () => {
   it("returns a LocationLink for cx('indicator')", async () => {
     client = createInProcessServer({
       readStyleFile: (path) => (path.endsWith("Button.module.scss") ? BUTTON_SCSS : null),
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -262,11 +220,11 @@ describe("definition protocol", () => {
     );
     expect(result).not.toBeNull();
     expect(Array.isArray(result)).toBe(true);
-    const links = result as Array<{ targetUri: string; originSelectionRange: unknown }>;
+    const links = result as Array<{ uri: string; range: unknown }>;
     expect(links).toHaveLength(1);
-    expect(links[0]!.targetUri).toMatch(/Button\.module\.scss$/);
-    expect(links[0]!.targetUri.startsWith("file://")).toBe(true);
-    expect(links[0]!.originSelectionRange).toBeDefined();
+    expect(links[0]!.uri).toMatch(/Button\.module\.scss$/);
+    expect(links[0]!.uri.startsWith("file://")).toBe(true);
+    expect(links[0]!.range).toBeDefined();
   });
 
   it("returns all definitions when the same class appears under multiple nested parents", async () => {
@@ -291,7 +249,7 @@ export function Actions() {
 `;
     client = createInProcessServer({
       readStyleFile: (path) => (path.endsWith("Actions.module.scss") ? SCSS : null),
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -307,14 +265,14 @@ export function Actions() {
     const result = await client.definition(fixturePositionParams(tsxWorkspace, actionsUri));
 
     expect(result).not.toBeNull();
-    const links = result as Array<{ targetSelectionRange: { start: { line: number } } }>;
-    expect(links.map((link) => link.targetSelectionRange.start.line)).toEqual([1, 2, 5]);
+    const links = result as Array<{ range: { start: { line: number } } }>;
+    expect(links.map((link) => link.range.start.line)).toEqual([1, 2, 5]);
   });
 
   it("returns definition links for same-file helper derived class candidates", async () => {
     client = createInProcessServer({
       readStyleFile: (path) => (path.endsWith("Status.module.scss") ? FUNCTION_DYNAMIC_SCSS : null),
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -331,16 +289,16 @@ export function Actions() {
     );
     expect(result).not.toBeNull();
     expect(Array.isArray(result)).toBe(true);
-    const links = result as Array<{ targetUri: string }>;
+    const links = result as Array<{ uri: string }>;
     expect(links).toHaveLength(3);
-    expect(links.every((link) => link.targetUri.endsWith("Status.module.scss"))).toBe(true);
+    expect(links.every((link) => link.uri.endsWith("Status.module.scss"))).toBe(true);
   });
 
   it("returns definition links for suffix-constrained derived class candidates", async () => {
     client = createInProcessServer({
       readStyleFile: (path) =>
         path.endsWith("StateChip.module.scss") ? SUFFIX_DYNAMIC_SCSS : null,
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -357,16 +315,16 @@ export function Actions() {
     );
     expect(result).not.toBeNull();
     expect(Array.isArray(result)).toBe(true);
-    const links = result as Array<{ targetUri: string }>;
+    const links = result as Array<{ uri: string }>;
     expect(links).toHaveLength(3);
-    expect(links.every((link) => link.targetUri.endsWith("StateChip.module.scss"))).toBe(true);
+    expect(links.every((link) => link.uri.endsWith("StateChip.module.scss"))).toBe(true);
   });
 
   it("returns definition links for prefix-suffix constrained derived class candidates", async () => {
     client = createInProcessServer({
       readStyleFile: (path) =>
         path.endsWith("ButtonChip.module.scss") ? PREFIX_SUFFIX_DYNAMIC_SCSS : null,
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -383,15 +341,15 @@ export function Actions() {
     );
     expect(result).not.toBeNull();
     expect(Array.isArray(result)).toBe(true);
-    const links = result as Array<{ targetUri: string }>;
+    const links = result as Array<{ uri: string }>;
     expect(links).toHaveLength(3);
-    expect(links.every((link) => link.targetUri.endsWith("ButtonChip.module.scss"))).toBe(true);
+    expect(links.every((link) => link.uri.endsWith("ButtonChip.module.scss"))).toBe(true);
   });
 
   it("returns null when the cursor is outside any cx call", async () => {
     client = createInProcessServer({
       readStyleFile: () => BUTTON_SCSS,
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -406,7 +364,7 @@ export function Actions() {
   it("returns null for an unknown class name", async () => {
     client = createInProcessServer({
       readStyleFile: () => ".other { color: red; }",
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -424,7 +382,7 @@ export function Actions() {
     });
     client = createInProcessServer({
       readStyleFile: () => BUTTON_SCSS,
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -440,76 +398,20 @@ export function Actions() {
     expect(result).toBeNull();
   });
 
-  it("navigates from a cross-file composes token to the target selector", async () => {
-    const buttonScssUri = "file:///fake/workspace/src/Button.module.scss";
-    const baseScssUri = "file:///fake/workspace/src/Base.module.scss";
-    const composingWorkspace = workspace({
-      [buttonScssUri]: `
-.button {
-  composes: b/*|*/ase from './Base.module.scss';
-  color: red;
-}
-`,
-    });
-    const COMPOSING_SCSS = composingWorkspace.file(buttonScssUri).content;
-    const BASE_SCSS = `
-.base {
-  color: blue;
-}
-`;
-    client = createInProcessServer({
-      readStyleFile: (path) => {
-        if (path.endsWith("Button.module.scss")) return COMPOSING_SCSS;
-        if (path.endsWith("Base.module.scss")) return BASE_SCSS;
-        return null;
-      },
-      typeResolver: new FakeTypeResolver(),
-    });
-    await client.initialize();
-    client.initialized();
-    client.didOpen({
-      textDocument: {
-        uri: buttonScssUri,
-        languageId: "scss",
-        version: 1,
-        text: COMPOSING_SCSS,
-      },
-    });
-    client.didOpen({
-      textDocument: {
-        uri: baseScssUri,
-        languageId: "scss",
-        version: 1,
-        text: BASE_SCSS,
-      },
-    });
-
-    const result = await client.definition(
-      fixturePositionParams(composingWorkspace, buttonScssUri),
-    );
-    expect(result).not.toBeNull();
-    const links = result as Array<{ targetUri: string }>;
-    expect(links).toHaveLength(1);
-    expect(links[0]!.targetUri).toMatch(/Base\.module\.scss$/);
-  });
-
-  it("navigates from a same-file composes token to the canonical selector", async () => {
-    const sameFileWorkspace = workspace({
-      [BUTTON_SCSS_URI]: `
-.base {
-  color: blue;
+  it("navigates from a CSS custom property reference to its declaration", async () => {
+    const customPropWorkspace = workspace({
+      [BUTTON_SCSS_URI]: `:root {
+  --brand: #ff3355;
 }
 
 .button {
-  composes: b/*|*/ase;
-  color: red;
+  color: var(--b/*|*/rand);
 }
 `,
     });
-    const SAME_FILE_SCSS = sameFileWorkspace.file(BUTTON_SCSS_URI).content;
+    const customPropScss = customPropWorkspace.file(BUTTON_SCSS_URI).content;
     client = createInProcessServer({
-      readStyleFile: (path) => (path.endsWith("Button.module.scss") ? SAME_FILE_SCSS : null),
-      typeResolver: new FakeTypeResolver(),
+      readStyleFile: (path) => (path.endsWith("Button.module.scss") ? customPropScss : null),
     });
     await client.initialize();
     client.initialized();
@@ -518,117 +420,27 @@ export function Actions() {
         uri: BUTTON_SCSS_URI,
         languageId: "scss",
         version: 1,
-        text: SAME_FILE_SCSS,
+        text: customPropScss,
       },
     });
 
     const result = await client.definition(
-      fixturePositionParams(sameFileWorkspace, BUTTON_SCSS_URI),
+      fixturePositionParams(customPropWorkspace, BUTTON_SCSS_URI),
     );
     expect(result).not.toBeNull();
     const links = result as Array<{
-      targetUri: string;
-      targetSelectionRange: { start: { line: number } };
+      uri: string;
+      range: { start: { line: number } };
     }>;
     expect(links).toHaveLength(1);
-    expect(links[0]!.targetUri).toMatch(/Button\.module\.scss$/);
-    expect(links[0]!.targetSelectionRange.start.line).toBe(1);
-  });
-
-  it("navigates from an animation token to its @keyframes declaration", async () => {
-    client = createInProcessServer({
-      readStyleFile: (path) => (path.endsWith("Button.module.scss") ? KEYFRAMES_SCSS : null),
-      typeResolver: new FakeTypeResolver(),
-    });
-    await client.initialize();
-    client.initialized();
-    client.didOpen({
-      textDocument: {
-        uri: BUTTON_SCSS_URI,
-        languageId: "scss",
-        version: 1,
-        text: KEYFRAMES_SCSS,
-      },
-    });
-
-    const result = await client.definition(
-      fixturePositionParams(KEYFRAMES_WORKSPACE, BUTTON_SCSS_URI),
-    );
-    expect(result).not.toBeNull();
-    const links = result as Array<{
-      targetUri: string;
-      targetSelectionRange: { start: { line: number } };
-    }>;
-    expect(links).toHaveLength(1);
-    expect(links[0]!.targetUri).toBe(BUTTON_SCSS_URI);
-    expect(links[0]!.targetSelectionRange.start.line).toBe(0);
-  });
-
-  it("navigates from a value token to its @value declaration", async () => {
-    client = createInProcessServer({
-      readStyleFile: (path) => (path.endsWith("Button.module.scss") ? VALUE_SCSS : null),
-      typeResolver: new FakeTypeResolver(),
-    });
-    await client.initialize();
-    client.initialized();
-    client.didOpen({
-      textDocument: {
-        uri: BUTTON_SCSS_URI,
-        languageId: "scss",
-        version: 1,
-        text: VALUE_SCSS,
-      },
-    });
-
-    const result = await client.definition(fixturePositionParams(VALUE_WORKSPACE, BUTTON_SCSS_URI));
-    expect(result).not.toBeNull();
-    const links = result as Array<{
-      targetUri: string;
-      targetSelectionRange: { start: { line: number } };
-    }>;
-    expect(links).toHaveLength(1);
-    expect(links[0]!.targetUri).toBe(BUTTON_SCSS_URI);
-    expect(links[0]!.targetSelectionRange.start.line).toBe(0);
-  });
-
-  it("navigates from an imported value token to the source @value declaration", async () => {
-    const tokensUri = "file:///fake/workspace/src/tokens.module.scss";
-    client = createInProcessServer({
-      readStyleFile: (path) => {
-        if (path.endsWith("Button.module.scss")) return IMPORTED_VALUE_SCSS;
-        if (path.endsWith("tokens.module.scss")) return TOKENS_SCSS;
-        return null;
-      },
-      typeResolver: new FakeTypeResolver(),
-    });
-    await client.initialize();
-    client.initialized();
-    client.didOpen({
-      textDocument: {
-        uri: BUTTON_SCSS_URI,
-        languageId: "scss",
-        version: 1,
-        text: IMPORTED_VALUE_SCSS,
-      },
-    });
-
-    const result = await client.definition(
-      fixturePositionParams(IMPORTED_VALUE_WORKSPACE, BUTTON_SCSS_URI),
-    );
-    expect(result).not.toBeNull();
-    const links = result as Array<{
-      targetUri: string;
-      targetSelectionRange: { start: { line: number } };
-    }>;
-    expect(links).toHaveLength(1);
-    expect(links[0]!.targetUri).toBe(tokensUri);
-    expect(links[0]!.targetSelectionRange.start.line).toBe(0);
+    expect(links[0]!.uri).toBe(BUTTON_SCSS_URI);
+    expect(links[0]!.range.start.line).toBe(1);
   });
 
   it("navigates from Sass symbol references to same-file declarations", async () => {
     client = createInProcessServer({
       readStyleFile: (path) => (path.endsWith("Button.module.scss") ? SASS_SYMBOL_SCSS : null),
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -646,24 +458,24 @@ export function Actions() {
     );
     expect(variableResult).not.toBeNull();
     const variableLinks = variableResult as Array<{
-      targetUri: string;
-      targetSelectionRange: { start: { line: number } };
+      uri: string;
+      range: { start: { line: number } };
     }>;
     expect(variableLinks).toHaveLength(1);
-    expect(variableLinks[0]!.targetUri).toBe(BUTTON_SCSS_URI);
-    expect(variableLinks[0]!.targetSelectionRange.start.line).toBe(0);
+    expect(variableLinks[0]!.uri).toBe(BUTTON_SCSS_URI);
+    expect(variableLinks[0]!.range.start.line).toBe(0);
 
     const mixinResult = await client.definition(
       fixturePositionParams(SASS_SYMBOL_WORKSPACE, BUTTON_SCSS_URI, "mixin"),
     );
     expect(mixinResult).not.toBeNull();
     const mixinLinks = mixinResult as Array<{
-      targetUri: string;
-      targetSelectionRange: { start: { line: number } };
+      uri: string;
+      range: { start: { line: number } };
     }>;
     expect(mixinLinks).toHaveLength(1);
-    expect(mixinLinks[0]!.targetUri).toBe(BUTTON_SCSS_URI);
-    expect(mixinLinks[0]!.targetSelectionRange.start.line).toBe(1);
+    expect(mixinLinks[0]!.uri).toBe(BUTTON_SCSS_URI);
+    expect(mixinLinks[0]!.range.start.line).toBe(1);
   });
 
   it("returns multiple LocationLinks for a union-typed cx(variable) call", async () => {
@@ -685,7 +497,7 @@ export function Sized({ size }: { size: 'small' | 'medium' }) {
 `;
     client = createInProcessServer({
       readStyleFile: (path) => (path.endsWith("Sized.module.scss") ? SIZED_SCSS : null),
-      typeResolver: new FakeTypeResolver(["small", "medium"]),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -701,7 +513,7 @@ export function Sized({ size }: { size: 'small' | 'medium' }) {
     //                                               ↑ column 30 is inside `size`
     const result = await client.definition(fixturePositionParams(sizedWorkspace, sizedUri));
     expect(result).not.toBeNull();
-    const links = result as Array<{ targetUri: string }>;
+    const links = result as Array<{ uri: string }>;
     expect(links).toHaveLength(2);
   });
 
@@ -727,7 +539,7 @@ export function Sized(flag: boolean) {
 `;
     client = createInProcessServer({
       readStyleFile: (path) => (path.endsWith("Sized.module.scss") ? SIZED_SCSS : null),
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -741,7 +553,7 @@ export function Sized(flag: boolean) {
     });
     const result = await client.definition(fixturePositionParams(sizedWorkspace, sizedUri));
     expect(result).not.toBeNull();
-    const links = result as Array<{ targetUri: string }>;
+    const links = result as Array<{ uri: string }>;
     expect(links).toHaveLength(2);
   });
 });

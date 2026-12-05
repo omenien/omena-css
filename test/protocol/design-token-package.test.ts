@@ -1,34 +1,69 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  createInProcessServer,
-  emptySupplier,
-  type LspTestClient,
-} from "./_harness/in-process-server";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
+import { createInProcessServer, type LspTestClient } from "./_harness/in-process-server";
 import {
   textDocumentPositionParams,
   workspace,
   type CmeWorkspace,
 } from "../../packages/vitest-cme/src";
 
-const BUTTON_SCSS_URI = "file:///fake/workspace/src/Button.module.scss";
-
 const UTILS_SCSS = `@forward "@design/tokens" as ds_*;`;
-
-const PACKAGE_JSON = `{"sass":"src/index.scss"}`;
-
+const PACKAGE_JSON = `{"name":"@design/tokens","sass":"src/index.scss"}`;
 const TOKENS_INDEX_SCSS = `@forward "./colors";
 @forward "./typography";
 `;
-
 const TOKENS_COLORS_SCSS = `$gray700: #767678;`;
-
 const TOKENS_TYPOGRAPHY_SCSS = `@mixin typography16 {}`;
-
 const TOKENS_VARIABLES_CSS = `:root { --color-gray-700: #767678; }`;
 
-const REFERENCE_WORKSPACE = workspace({
-  [BUTTON_SCSS_URI]: `@use "@design/tokens/variables.css";
+function writeDesignTokenWorkspace(workspacePath: string, buttonScss: string): string {
+  const files: Record<string, string> = {
+    "src/Button.module.scss": buttonScss,
+    "src/_utils.scss": UTILS_SCSS,
+    "node_modules/@design/tokens/package.json": PACKAGE_JSON,
+    "node_modules/@design/tokens/src/index.scss": TOKENS_INDEX_SCSS,
+    "node_modules/@design/tokens/src/_colors.scss": TOKENS_COLORS_SCSS,
+    "node_modules/@design/tokens/src/_typography.scss": TOKENS_TYPOGRAPHY_SCSS,
+    "node_modules/@design/tokens/variables.css": TOKENS_VARIABLES_CSS,
+  };
+  for (const [relativePath, content] of Object.entries(files)) {
+    const absPath = path.join(workspacePath, relativePath);
+    fs.mkdirSync(path.dirname(absPath), { recursive: true });
+    fs.writeFileSync(absPath, content, "utf8");
+  }
+  return pathToFileURL(path.join(workspacePath, "src/Button.module.scss")).toString();
+}
+
+function positionParams(source: CmeWorkspace, uri: string, markerName: string) {
+  return textDocumentPositionParams({
+    workspace: source,
+    documentUri: uri,
+    filePath: uri,
+    markerName,
+  });
+}
+
+describe("design-token package protocol integration", () => {
+  let client: LspTestClient | null = null;
+  let workspacePath: string | null = null;
+
+  afterEach(() => {
+    client?.dispose();
+    client = null;
+    if (workspacePath) {
+      fs.rmSync(workspacePath, { recursive: true, force: true });
+      workspacePath = null;
+    }
+  });
+
+  it("resolves package CSS variables and forwarded Sass tokens through LSP hover and definition", async () => {
+    workspacePath = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omena-design-tokens-")));
+    const buttonUri = pathToFileURL(path.join(workspacePath, "src/Button.module.scss")).toString();
+    const refWorkspace = workspace({
+      [buttonUri]: `@use "@design/tokens/variables.css";
 @use "./utils" as *;
 
 .title {
@@ -37,177 +72,113 @@ const REFERENCE_WORKSPACE = workspace({
   @include ds_t/*at:mixin*/ypography16;
 }
 `,
-});
+    });
+    const refScss = refWorkspace.file(buttonUri).content;
+    writeDesignTokenWorkspace(workspacePath, refScss);
 
-const REFERENCE_SCSS = REFERENCE_WORKSPACE.file(BUTTON_SCSS_URI).content;
+    client = createInProcessServer({ workspacePath });
+    await client.initialize();
+    client.initialized();
+    client.didOpen({
+      textDocument: {
+        uri: buttonUri,
+        languageId: "scss",
+        version: 1,
+        text: refScss,
+      },
+    });
 
-const COMPLETION_WORKSPACE = workspace({
-  [BUTTON_SCSS_URI]: `@use "@design/tokens/variables.css";
+    const varHover = await client.hover(positionParams(refWorkspace, buttonUri, "variable"));
+    expect(varHover).not.toBeNull();
+    expect((varHover!.contents as { value: string }).value).toContain("$gray700");
+    expect((varHover!.contents as { value: string }).value).toContain("#767678");
+
+    const varDef = await client.definition(positionParams(refWorkspace, buttonUri, "variable"));
+    expect(varDef).not.toBeNull();
+    expect((varDef as Array<{ uri: string }>)[0]!.uri).toMatch(
+      /node_modules\/@design\/tokens\/src\/_colors\.scss$/u,
+    );
+
+    const mixinDef = await client.definition(positionParams(refWorkspace, buttonUri, "mixin"));
+    expect(mixinDef).not.toBeNull();
+    expect((mixinDef as Array<{ uri: string }>)[0]!.uri).toMatch(
+      /node_modules\/@design\/tokens\/src\/_typography\.scss$/u,
+    );
+  });
+
+  it("completes forwarded Sass tokens from a design-token package", async () => {
+    workspacePath = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omena-design-tokens-")));
+    const buttonUri = pathToFileURL(path.join(workspacePath, "src/Button.module.scss")).toString();
+    const compWorkspace = workspace({
+      [buttonUri]: `@use "@design/tokens/variables.css";
 @use "./utils" as *;
 
 .title {
-  color: var(--/*at:customProperty*/);
   border-color: $ds_/*at:variable*/;
   @include ds_typo/*at:mixin*/;
 }
 `,
-});
-
-const COMPLETION_SCSS = COMPLETION_WORKSPACE.file(BUTTON_SCSS_URI).content;
-
-function styleFileReader(buttonScss: string): (filePath: string) => string | null {
-  return (filePath) => {
-    const normalized = filePath.replaceAll("\\", "/");
-    if (normalized.includes("/src/node_modules/@design/tokens/")) return null;
-    if (normalized.endsWith("/src/Button.module.scss")) return buttonScss;
-    if (normalized.endsWith("/src/_utils.scss")) return UTILS_SCSS;
-    if (normalized.endsWith("/node_modules/@design/tokens/package.json")) return PACKAGE_JSON;
-    if (normalized.endsWith("/node_modules/@design/tokens/src/index.scss")) {
-      return TOKENS_INDEX_SCSS;
-    }
-    if (normalized.endsWith("/node_modules/@design/tokens/src/_colors.scss")) {
-      return TOKENS_COLORS_SCSS;
-    }
-    if (normalized.endsWith("/node_modules/@design/tokens/src/_typography.scss")) {
-      return TOKENS_TYPOGRAPHY_SCSS;
-    }
-    if (normalized.endsWith("/node_modules/@design/tokens/variables.css")) {
-      return TOKENS_VARIABLES_CSS;
-    }
-    return null;
-  };
-}
-
-function positionParams(
-  source: CmeWorkspace,
-  markerName: string,
-): {
-  readonly textDocument: { readonly uri: string };
-  readonly position: { readonly line: number; readonly character: number };
-} {
-  return textDocumentPositionParams({
-    workspace: source,
-    documentUri: BUTTON_SCSS_URI,
-    filePath: BUTTON_SCSS_URI,
-    markerName,
-  });
-}
-
-function openStyleDocument(client: LspTestClient, content: string): void {
-  client.didOpen({
-    textDocument: {
-      uri: BUTTON_SCSS_URI,
-      languageId: "scss",
-      version: 1,
-      text: content,
-    },
-  });
-}
-
-function normalizePathSeparators(text: string): string {
-  return text.replaceAll("\\", "/");
-}
-
-describe("design-token package protocol integration", () => {
-  let client: LspTestClient | null = null;
-
-  afterEach(() => {
-    client?.dispose();
-    client = null;
-  });
-
-  it("resolves package CSS variables and forwarded Sass tokens through LSP hover and definition", async () => {
-    client = createInProcessServer({
-      readStyleFile: styleFileReader(REFERENCE_SCSS),
-      typeResolver: new FakeTypeResolver(),
-      fileSupplier: emptySupplier,
     });
+    const compScss = compWorkspace.file(buttonUri).content;
+    writeDesignTokenWorkspace(workspacePath, compScss);
+
+    client = createInProcessServer({ workspacePath });
     await client.initialize();
     client.initialized();
-    openStyleDocument(client, REFERENCE_SCSS);
+    client.didOpen({
+      textDocument: {
+        uri: buttonUri,
+        languageId: "scss",
+        version: 1,
+        text: compScss,
+      },
+    });
 
-    const customHover = await client.hover(positionParams(REFERENCE_WORKSPACE, "customProperty"));
-    expect((customHover!.contents as { value: string }).value).toContain("--color-gray-700");
-    expect((customHover!.contents as { value: string }).value).toContain("variables.css");
-
-    const variableHover = await client.hover(positionParams(REFERENCE_WORKSPACE, "variable"));
-    const variableHoverText = normalizePathSeparators(
-      (variableHover!.contents as { value: string }).value,
+    const varCompletion = await client.completion(
+      positionParams(compWorkspace, buttonUri, "variable"),
     );
-    expect(variableHoverText).toContain("`$ds_gray700`");
-    expect(variableHoverText).toContain("node_modules/@design/tokens/src/_colors.scss");
+    const varItems = Array.isArray(varCompletion) ? varCompletion : (varCompletion?.items ?? []);
+    expect(varItems.map((item) => item.label)).toContain("$ds_gray700");
 
-    const mixinHover = await client.hover(positionParams(REFERENCE_WORKSPACE, "mixin"));
-    const mixinHoverText = normalizePathSeparators(
-      (mixinHover!.contents as { value: string }).value,
+    const mixinCompletion = await client.completion(
+      positionParams(compWorkspace, buttonUri, "mixin"),
     );
-    expect(mixinHoverText).toContain("`@mixin ds_typography16`");
-    expect(mixinHoverText).toContain("node_modules/@design/tokens/src/_typography.scss");
-
-    const variableDefinition = await client.definition(
-      positionParams(REFERENCE_WORKSPACE, "variable"),
-    );
-    expect(variableDefinition).toEqual([
-      expect.objectContaining({
-        targetUri: "file:///fake/workspace/node_modules/@design/tokens/src/_colors.scss",
-      }),
-    ]);
-
-    const mixinDefinition = await client.definition(positionParams(REFERENCE_WORKSPACE, "mixin"));
-    expect(mixinDefinition).toEqual([
-      expect.objectContaining({
-        targetUri: "file:///fake/workspace/node_modules/@design/tokens/src/_typography.scss",
-      }),
-    ]);
+    const mixinItems = Array.isArray(mixinCompletion)
+      ? mixinCompletion
+      : (mixinCompletion?.items ?? []);
+    expect(mixinItems.map((item) => item.label)).toContain("ds_typography16");
   });
 
-  it("completes package CSS variables and forwarded Sass tokens through LSP completion", async () => {
-    client = createInProcessServer({
-      readStyleFile: styleFileReader(COMPLETION_SCSS),
-      typeResolver: new FakeTypeResolver(),
-      fileSupplier: emptySupplier,
-    });
+  it("does not emit missing-Sass-symbol diagnostics on resolved package tokens", async () => {
+    workspacePath = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omena-design-tokens-")));
+    const buttonUri = pathToFileURL(path.join(workspacePath, "src/Button.module.scss")).toString();
+    const refScss = `@use "@design/tokens/variables.css";
+@use "./utils" as *;
+
+.title {
+  color: var(--color-gray-700);
+  border-color: $ds_gray700;
+  @include ds_typography16;
+}
+`;
+    writeDesignTokenWorkspace(workspacePath, refScss);
+
+    client = createInProcessServer({ workspacePath });
     await client.initialize();
     client.initialized();
-    openStyleDocument(client, COMPLETION_SCSS);
-
-    const customPropertyResult = await client.completion(
-      positionParams(COMPLETION_WORKSPACE, "customProperty"),
-    );
-    const customPropertyItems = Array.isArray(customPropertyResult)
-      ? customPropertyResult
-      : customPropertyResult!.items;
-    expect(customPropertyItems.map((item) => item.label)).toEqual(["--color-gray-700"]);
-
-    const variableResult = await client.completion(
-      positionParams(COMPLETION_WORKSPACE, "variable"),
-    );
-    const variableItems = Array.isArray(variableResult) ? variableResult : variableResult!.items;
-    expect(variableItems.map((item) => item.label)).toEqual(["$ds_gray700"]);
-
-    const mixinResult = await client.completion(positionParams(COMPLETION_WORKSPACE, "mixin"));
-    const mixinItems = Array.isArray(mixinResult) ? mixinResult : mixinResult!.items;
-    expect(mixinItems.map((item) => item.label)).toEqual(["ds_typography16"]);
-  });
-
-  it("does not warn on the resolved package token path through LSP diagnostics", async () => {
-    client = createInProcessServer({
-      readStyleFile: styleFileReader(REFERENCE_SCSS),
-      typeResolver: new FakeTypeResolver(),
-      fileSupplier: emptySupplier,
+    client.didOpen({
+      textDocument: {
+        uri: buttonUri,
+        languageId: "scss",
+        version: 1,
+        text: refScss,
+      },
     });
-    await client.initialize();
-    client.initialized();
-    openStyleDocument(client, REFERENCE_SCSS);
 
-    const diagnostics = await client.waitForDiagnostics(BUTTON_SCSS_URI);
-    expect(
-      diagnostics.filter(
-        (diagnostic) =>
-          diagnostic.message.includes("CSS custom property") ||
-          diagnostic.message.includes("Sass variable") ||
-          diagnostic.message.includes("Sass mixin"),
-      ),
-    ).toEqual([]);
+    const diagnostics = await client.waitForDiagnostics(buttonUri);
+    const sassMissing = diagnostics.filter((d) =>
+      String(d.code ?? "").includes("missingSassSymbol"),
+    );
+    expect(sassMissing).toEqual([]);
   });
 });

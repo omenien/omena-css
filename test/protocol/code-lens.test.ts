@@ -1,5 +1,4 @@
 import { expect, test } from "../_fixtures/protocol";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
 
 const SCSS_URI = "file:///fake/workspace/src/Button.module.scss";
 
@@ -18,7 +17,6 @@ export function Button() {
 
   const client = makeClient({
     readStyleFile: (path) => (path.endsWith("Button.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
   });
 
   await client.initialize();
@@ -43,24 +41,21 @@ export function Button() {
   expect(result![0]!.command?.command).toBe("editor.action.showReferences");
 });
 
-test("codeLens protocol deduplicates alias views under camelCase classnameTransform", async ({
+test("codeLens protocol reflects multiple TSX references to the same selector", async ({
   makeClient,
 }) => {
   const tsxUri = "file:///fake/workspace/src/StyleAccessButton.tsx";
-  const tsx = `import styles from './Button.module.scss';
+  const tsx = `import classNames from 'classnames/bind';
+import styles from './Button.module.scss';
+const cx = classNames.bind(styles);
 export function Button() {
-  return <div className={styles.btnPrimary}>hi</div>;
+  return <div className={cx('primary')}><span className={styles.primary} /></div>;
 }
 `;
-  const scss = `.btn-primary { color: red; }\n`;
+  const scss = `.primary { color: red; }\n`;
 
   const client = makeClient({
     readStyleFile: (path) => (path.endsWith("Button.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
-  });
-
-  client.setConfiguration("omena", {
-    scss: { classnameTransform: "camelCase" },
   });
 
   await client.initialize();
@@ -81,5 +76,5 @@ export function Button() {
 
   expect(result).not.toBeNull();
   expect(result).toHaveLength(1);
-  expect(result![0]!.command?.title).toBe("1 reference");
+  expect(result![0]!.command?.title).toBe("2 references");
 });

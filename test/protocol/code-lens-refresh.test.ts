@@ -1,7 +1,6 @@
 import { expect, test } from "../_fixtures/protocol";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
 
-test("SCSS code lens refreshes after TSX semantic references are analyzed", async ({
+test("SCSS code lens reflects TSX semantic references once TSX is opened", async ({
   makeClient,
 }) => {
   const scssUri = "file:///fake/workspace/src/Some.module.scss";
@@ -29,7 +28,6 @@ export default function Some() {
 
   const client = makeClient({
     readStyleFile: (path) => (path.endsWith("Some.module.scss") ? scss : null),
-    typeResolver: new FakeTypeResolver(),
   });
 
   await client.initialize();
@@ -56,7 +54,6 @@ export default function Some() {
     },
   });
   await client.waitForDiagnostics(tsxUri);
-  await client.waitForCodeLensRefresh();
 
   const refreshed = await client.codeLens({ textDocument: { uri: scssUri } });
   expect(refreshed).not.toBeNull();

@@ -1,111 +1,122 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createInProcessServer, type LspTestClient } from "./_harness/in-process-server";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
 import { textDocumentPositionParams, workspace } from "../../packages/vitest-cme/src";
-const ROOT_A_URI = "file:///fake/workspace-a";
-const ROOT_B_URI = "file:///fake/workspace-b";
-const APP_A_URI = `${ROOT_A_URI}/src/App.tsx`;
-const APP_B_URI = `${ROOT_B_URI}/src/App.tsx`;
-const itNonWindows = process.platform === "win32" ? it.skip : it;
-
-const APP_WORKSPACE = workspace({
-  [APP_A_URI]: `import classNames from 'classnames/bind';
-import styles from '@styles/Button.module.scss';
-const cx = classNames.bind(styles);
-export function App() {
-  return <div className={cx('/*|*/button')}>ok</div>;
-}
-`,
-  [APP_B_URI]: `import classNames from 'classnames/bind';
-import styles from '@styles/Button.module.scss';
-const cx = classNames.bind(styles);
-export function App() {
-  return <div className={cx('/*|*/button')}>ok</div>;
-}
-`,
-});
-
-const APP_TSX = APP_WORKSPACE.file(APP_A_URI).content;
-
-function readStyleFile(path: string): string | null {
-  if (path === "/fake/workspace-a/src/styles-a/Button.module.scss") {
-    return ".button { color: red; }\n";
-  }
-  if (path === "/fake/workspace-b/src/styles-b/Button.module.scss") {
-    return ".button { color: blue; }\n";
-  }
-  return null;
-}
 
 describe("multi-root pathAlias", () => {
   let client: LspTestClient | null = null;
+  let tempRoot: string | null = null;
 
   afterEach(() => {
     client?.dispose();
     client = null;
+    if (tempRoot) {
+      rmSync(tempRoot, { recursive: true, force: true });
+      tempRoot = null;
+    }
   });
 
-  itNonWindows("resolves native pathAlias per workspace folder", async () => {
-    client = createInProcessServer({
-      readStyleFile,
-      typeResolver: new FakeTypeResolver(),
+  it("resolves tsconfig path aliases per workspace folder", async () => {
+    tempRoot = realpathSync(mkdtempSync(path.join(os.tmpdir(), "omena-multi-alias-")));
+    const rootA = path.join(tempRoot, "workspace-a");
+    const rootB = path.join(tempRoot, "workspace-b");
+    mkdirSync(path.join(rootA, "src/styles-a"), { recursive: true });
+    mkdirSync(path.join(rootB, "src/styles-b"), { recursive: true });
+
+    writeFileSync(
+      path.join(rootA, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { baseUrl: ".", paths: { "@styles/*": ["src/styles-a/*"] } },
+      }),
+    );
+    writeFileSync(
+      path.join(rootB, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { baseUrl: ".", paths: { "@styles/*": ["src/styles-b/*"] } },
+      }),
+    );
+    const styleAPath = path.join(rootA, "src/styles-a/Button.module.scss");
+    const styleBPath = path.join(rootB, "src/styles-b/Button.module.scss");
+    writeFileSync(styleAPath, ".button { color: red; }\n", "utf8");
+    writeFileSync(styleBPath, ".button { color: blue; }\n", "utf8");
+
+    const rootAUri = pathToFileURL(rootA).toString();
+    const rootBUri = pathToFileURL(rootB).toString();
+    const appAUri = pathToFileURL(path.join(rootA, "src/App.tsx")).toString();
+    const appBUri = pathToFileURL(path.join(rootB, "src/App.tsx")).toString();
+
+    const appWorkspace = workspace({
+      [appAUri]: `import classNames from 'classnames/bind';
+import styles from '@styles/Button.module.scss';
+const cx = classNames.bind(styles);
+export function App() {
+  return <div className={cx('/*|*/button')}>ok</div>;
+}
+`,
+      [appBUri]: `import classNames from 'classnames/bind';
+import styles from '@styles/Button.module.scss';
+const cx = classNames.bind(styles);
+export function App() {
+  return <div className={cx('/*|*/button')}>ok</div>;
+}
+`,
     });
-    client.setScopedConfiguration("omena", ROOT_A_URI, {
-      pathAlias: { "@styles": "src/styles-a" },
-    });
-    client.setScopedConfiguration("omena", ROOT_B_URI, {
-      pathAlias: { "@styles": "src/styles-b" },
-    });
+
+    client = createInProcessServer({ workspacePath: rootA });
     await client.initialize({
-      rootUri: ROOT_A_URI,
+      rootUri: rootAUri,
       workspaceFolders: [
-        { uri: ROOT_A_URI, name: "a" },
-        { uri: ROOT_B_URI, name: "b" },
+        { uri: rootAUri, name: "a" },
+        { uri: rootBUri, name: "b" },
       ],
     });
     client.initialized();
 
     client.didOpen({
       textDocument: {
-        uri: APP_A_URI,
+        uri: appAUri,
         languageId: "typescriptreact",
         version: 1,
-        text: APP_TSX,
+        text: appWorkspace.file(appAUri).content,
       },
     });
     client.didOpen({
       textDocument: {
-        uri: APP_B_URI,
+        uri: appBUri,
         languageId: "typescriptreact",
         version: 1,
-        text: APP_TSX,
+        text: appWorkspace.file(appBUri).content,
       },
     });
 
-    expect(await client.waitForDiagnostics(APP_A_URI)).toEqual([]);
-    expect(await client.waitForDiagnostics(APP_B_URI)).toEqual([]);
+    expect(await client.waitForDiagnostics(appAUri)).toEqual([]);
+    expect(await client.waitForDiagnostics(appBUri)).toEqual([]);
+
     const definitionA = await client.definition(
       textDocumentPositionParams({
-        workspace: APP_WORKSPACE,
-        documentUri: APP_A_URI,
-        filePath: APP_A_URI,
+        workspace: appWorkspace,
+        documentUri: appAUri,
+        filePath: appAUri,
       }),
     );
     expect(definitionA).not.toBeNull();
-    expect((definitionA as Array<{ targetUri: string }>)[0]!.targetUri).toBe(
-      `${ROOT_A_URI}/src/styles-a/Button.module.scss`,
+    expect((definitionA as Array<{ uri: string }>)[0]!.uri).toBe(
+      pathToFileURL(styleAPath).toString(),
     );
 
     const definitionB = await client.definition(
       textDocumentPositionParams({
-        workspace: APP_WORKSPACE,
-        documentUri: APP_B_URI,
-        filePath: APP_B_URI,
+        workspace: appWorkspace,
+        documentUri: appBUri,
+        filePath: appBUri,
       }),
     );
     expect(definitionB).not.toBeNull();
-    expect((definitionB as Array<{ targetUri: string }>)[0]!.targetUri).toBe(
-      `${ROOT_B_URI}/src/styles-b/Button.module.scss`,
+    expect((definitionB as Array<{ uri: string }>)[0]!.uri).toBe(
+      pathToFileURL(styleBPath).toString(),
     );
   });
 });

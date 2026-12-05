@@ -66,6 +66,7 @@ pub(crate) fn did_open_text_document(state: &mut LspShellState, params: Option<&
             started.elapsed().as_millis()
         );
     } else {
+        state.bump_source_type_fact_oracle_generation();
         let started = std::time::Instant::now();
         refresh_source_type_fact_candidates_for_document(state, uri);
         crate::loop_trace!(
@@ -128,6 +129,7 @@ pub(crate) fn did_change_text_document(state: &mut LspShellState, params: Option
             );
             refresh_source_indexes_for_style_document_change(state, uri);
         } else {
+            state.bump_source_type_fact_oracle_generation();
             refresh_source_type_fact_candidates_for_document(state, uri);
         }
     }
@@ -198,6 +200,8 @@ pub(crate) fn did_close_text_document(state: &mut LspShellState, params: Option<
     if is_style_document_uri(uri) {
         refresh_style_external_inputs_after_document_removal(state, uri, previous_external_inputs);
         refresh_source_indexes_for_style_document_change(state, uri);
+    } else {
+        state.bump_source_type_fact_oracle_generation();
     }
 }
 
@@ -330,6 +334,8 @@ fn apply_watched_file_change_to_index(
 ) -> bool {
     if !is_style_document_uri(uri) {
         if is_resolution_config_document_uri(uri) {
+            state.bump_source_type_fact_oracle_generation();
+            state.source_type_fact_cache.clear();
             refresh_source_indexes_for_resolution_config_change(state, uri);
             return false;
         }
@@ -338,9 +344,12 @@ fn apply_watched_file_change_to_index(
         }
         if change_type == 3 {
             state.remove_document_uri(uri);
-            return false;
+        } else {
+            let _ = reload_indexed_source_document_from_disk(state, uri);
         }
-        let _ = reload_indexed_source_document_from_disk(state, uri);
+        state.bump_source_type_fact_oracle_generation();
+        state.source_type_fact_cache.clear();
+        refresh_open_dynamic_source_type_facts_for_watched_source(state, uri);
         return false;
     }
     if state.has_open_document_uri(uri) {
@@ -358,4 +367,28 @@ fn apply_watched_file_change_to_index(
         return true;
     }
     false
+}
+
+fn refresh_open_dynamic_source_type_facts_for_watched_source(
+    state: &mut LspShellState,
+    changed_uri: &str,
+) {
+    let workspace_folder_uri = resolve_workspace_folder_uri(state, changed_uri);
+    let open_dynamic_source_uris = state
+        .documents
+        .values()
+        .filter(|document| {
+            !is_style_document_uri(document.uri.as_str())
+                && state.has_open_document_uri(document.uri.as_str())
+                && (!document.source_syntax_index.type_fact_targets.is_empty()
+                    || !document.source_type_fact_lexical_attempts.is_empty())
+                && workspace_folder_uri.as_deref().is_none_or(|workspace_uri| {
+                    crate::workspace_folder_compatible(Some(workspace_uri), document)
+                })
+        })
+        .map(|document| document.uri.clone())
+        .collect::<Vec<_>>();
+    for source_uri in open_dynamic_source_uris {
+        refresh_source_type_fact_candidates_for_document(state, source_uri.as_str());
+    }
 }

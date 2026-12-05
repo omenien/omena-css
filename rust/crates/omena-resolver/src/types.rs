@@ -159,7 +159,7 @@ impl<'a> Default for OmenaResolverStyleModuleConfirmationOptionsV0<'a> {
         Self {
             allow_disk_confirmation: false,
             allow_live_disk_confirmation: false,
-            max_disk_candidate_count: 64,
+            max_disk_candidate_count: 512,
             allow_unconfirmed_indexable_candidate: false,
             identity_index: None,
         }

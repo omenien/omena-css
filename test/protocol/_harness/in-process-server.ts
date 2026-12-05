@@ -1,6 +1,8 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { PassThrough } from "node:stream";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   CodeActionRequest,
   CodeLensRequest,
@@ -53,13 +55,17 @@ import {
   type WorkspaceEdit,
 } from "vscode-languageserver-protocol/node";
 import { StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node";
-import {
-  createServer,
-  type CreateServerOptions,
-} from "../../../server/lsp-server/src/composition-root";
-import type { FileTask } from "../../../server/engine-core-ts/src/core/indexing/indexer-worker";
 
+const LEGACY_FAKE_ROOT_URI = "file:///fake";
 const LEGACY_WORKSPACE_URI = "file:///fake/workspace";
+const LEGACY_FAKE_ROOT_PATH = "/fake";
+const STYLE_EXTENSIONS = ["", ".scss", ".sass", ".css", ".less"] as const;
+
+export interface ProtocolFileTask {
+  readonly uri: string;
+  readonly filePath: string;
+  readonly text?: string;
+}
 
 function mapWorkspaceUriString(value: string, from: string, to: string): string {
   return value === from || value.startsWith(`${from}/`)
@@ -84,14 +90,37 @@ function remapWorkspaceUris<T>(value: T, from: string, to: string): T {
   return value;
 }
 
+function resolveProtocolServerBinary(): string {
+  const repoRoot = process.cwd();
+  const executable = process.platform === "win32" ? "omena-lsp-server.exe" : "omena-lsp-server";
+  const inprocExecutable =
+    process.platform === "win32" ? "omena-lsp-inproc.exe" : "omena-lsp-inproc";
+  const candidates = [
+    process.env.OMENA_LSP_SERVER_PATH?.trim(),
+    path.join(repoRoot, "dist/bin", `${process.platform}-${process.arch}`, executable),
+    path.join(repoRoot, "rust/inproc-host/target/release", inprocExecutable),
+    path.join(repoRoot, "rust/inproc-host/target/debug", inprocExecutable),
+    path.join(repoRoot, "rust/target/release", executable),
+    path.join(repoRoot, "rust/target/debug", executable),
+  ].filter((candidate): candidate is string => Boolean(candidate));
+
+  for (const candidate of candidates) {
+    const resolved = path.resolve(repoRoot, candidate);
+    if (existsSync(resolved)) {
+      return resolved;
+    }
+  }
+  throw new Error(
+    `Missing Rust omena-lsp-server binary for protocol tests. Checked:\n${candidates.join("\n")}\nRun \`pnpm run build:omena-lsp-server\` first.`,
+  );
+}
+
 /**
- * An exhausted AsyncIterable — yields nothing and completes
- * immediately. Built without an `async function*` so it does
- * not trip the `require-await` rule.
+ * An exhausted AsyncIterable — retained for legacy test signature compatibility.
  */
-export function emptySupplier(): AsyncIterable<FileTask> {
+export function emptySupplier(): AsyncIterable<ProtocolFileTask> {
   return {
-    [Symbol.asyncIterator](): AsyncIterator<FileTask> {
+    [Symbol.asyncIterator](): AsyncIterator<ProtocolFileTask> {
       return {
         next: () => Promise.resolve({ done: true, value: undefined as never }),
       };
@@ -99,12 +128,17 @@ export function emptySupplier(): AsyncIterable<FileTask> {
   };
 }
 
-export interface InProcessServerOptions extends Omit<
-  Extract<CreateServerOptions, { transport?: "auto" }>,
-  "transport"
-> {
+export interface InProcessServerOptions {
   readonly workspacePath?: string;
   readonly rejectDynamicWatcherRegistration?: boolean;
+  readonly readStyleFile?: (filePath: string) => string | null;
+  readonly readStyleFileAsync?: (filePath: string) => Promise<string | null>;
+  readonly fileExists?: (filePath: string) => boolean;
+  readonly fileSupplier?: () => AsyncIterable<ProtocolFileTask>;
+  readonly sourceFileSupplier?: () => AsyncIterable<ProtocolFileTask>;
+  readonly typeResolver?: unknown;
+  readonly debounceMs?: number;
+  readonly env?: Record<string, string>;
 }
 
 export interface LspTestClient {
@@ -118,11 +152,6 @@ export interface LspTestClient {
   completion(params: CompletionParams): Promise<CompletionItem[] | CompletionList | null>;
   codeAction(params: CodeActionParams): Promise<(Command | CodeAction)[] | null>;
   codeLens(params: CodeLensParams): Promise<CodeLens[] | null>;
-  /**
-   * Wait for the next publishDiagnostics notification matching
-   * `uri`, or reject after `timeoutMs`. Use this to test the
-   * debounced push-based diagnostics pipeline .
-   */
   waitForDiagnostics(uri: string, timeoutMs?: number): Promise<Diagnostic[]>;
   waitForCodeLensRefresh(timeoutMs?: number): Promise<void>;
   waitForDynamicWatcherRegistration(timeoutMs?: number): Promise<void>;
@@ -133,12 +162,6 @@ export interface LspTestClient {
   rename(params: RenameParams): Promise<WorkspaceEdit | null>;
   didChangeWatchedFiles(params: DidChangeWatchedFilesParams): void;
   didChangeWorkspaceFolders(params: DidChangeWorkspaceFoldersParams): void;
-  /**
-   * Replace the workspace configuration the server will see on the
-   * next `workspace/configuration` request. The server triggers
-   * such a request via `fetchSettings` after a
-   * `workspace/didChangeConfiguration` notification.
-   */
   setConfiguration(section: string, value: unknown): void;
   setScopedConfiguration(section: string, scopeUri: string, value: unknown): void;
   didChangeConfiguration(): void;
@@ -147,66 +170,158 @@ export interface LspTestClient {
   dispose(): void;
 }
 
+function extractRelativeStyleSpecifiers(sourceText: string): string[] {
+  const specifiers = new Set<string>();
+  const patterns = [
+    /\bfrom\s+["']([^"']+)["']/gu,
+    /@(?:use|forward|import)\s+["']([^"']+)["']/gu,
+    /\brequire\s*\(\s*["']([^"']+)["']\s*\)/gu,
+  ];
+  for (const pattern of patterns) {
+    for (const match of sourceText.matchAll(pattern)) {
+      const specifier = match[1]?.trim();
+      if (specifier && (specifier.startsWith("./") || specifier.startsWith("../"))) {
+        specifiers.add(specifier);
+      }
+    }
+  }
+  return [...specifiers];
+}
+
+function candidatePathsForSpecifier(fromFilePath: string, specifier: string): string[] {
+  const baseDir = path.dirname(fromFilePath);
+  const rawTarget = path.resolve(baseDir, specifier);
+  const parsed = path.parse(rawTarget);
+  const candidates = new Set<string>();
+  for (const ext of STYLE_EXTENSIONS) {
+    const withExt = ext ? `${rawTarget}${ext}` : rawTarget;
+    candidates.add(withExt);
+    if (!parsed.base.startsWith("_")) {
+      candidates.add(path.join(parsed.dir, `_${parsed.base}${ext}`));
+    }
+  }
+  candidates.add(path.join(rawTarget, "index.scss"));
+  candidates.add(path.join(rawTarget, "_index.scss"));
+  candidates.add(path.join(rawTarget, "index.css"));
+  return [...candidates];
+}
+
 /**
- * Build an in-process LSP server wired to an in-process client.
- *
- * Two PassThrough streams form a full-duplex pair:
- *   serverOut ──► clientIn  (server → client)
- *   clientOut ──► serverIn  (client → server)
- *
- * The server is started immediately. The returned client exposes
- * typed request helpers for the LSP methods the protocol tests
- * exercise.
- *
- * `dispose()` ends both streams and disposes both connections.
- * Tests MUST call it in afterEach to avoid resource leaks.
+ * Spawn the real Rust `omena-lsp-server` (`omena-lsp-inproc`) binary over stdio
+ * and expose typed LSP request/notification helpers for protocol tests.
  */
 export function createInProcessServer(options: InProcessServerOptions = {}): LspTestClient {
   const {
     workspacePath: customWorkspacePath,
     rejectDynamicWatcherRegistration = false,
-    ...serverOptions
+    readStyleFile,
+    fileExists,
+    env: extraEnv,
   } = options;
-  const workspacePath = customWorkspacePath ?? path.resolve(process.cwd(), ".lsp-test-workspace");
+  const ownsTempWorkspace = !customWorkspacePath;
+  const workspacePath = customWorkspacePath
+    ? existsSync(customWorkspacePath)
+      ? realpathSync(customWorkspacePath)
+      : customWorkspacePath
+    : realpathSync(mkdtempSync(path.join(os.tmpdir(), "omena-protocol-")));
   const workspaceUri = pathToFileURL(workspacePath).toString();
-  const serverToClient = new PassThrough();
-  const clientToServer = new PassThrough();
+  const fromUriRoot = ownsTempWorkspace ? LEGACY_FAKE_ROOT_URI : LEGACY_WORKSPACE_URI;
+  const toUriRoot = workspaceUri;
+  let remapResponsesToLegacy = ownsTempWorkspace;
+  const remapIncoming = <T>(value: T): T => {
+    const remapped = remapWorkspaceUris(value, fromUriRoot, toUriRoot);
+    if (!remapResponsesToLegacy && JSON.stringify(remapped) !== JSON.stringify(value)) {
+      remapResponsesToLegacy = true;
+    }
+    return remapped;
+  };
+  const remapOutgoing = <T>(value: T): T =>
+    remapResponsesToLegacy ? remapWorkspaceUris(value, toUriRoot, fromUriRoot) : value;
+  const defaultRootPath = ownsTempWorkspace ? path.join(workspacePath, "workspace") : workspacePath;
+  const defaultRootUri = pathToFileURL(defaultRootPath).toString();
+  const createdByDidOpen = new Set<string>();
 
-  // Pre-wrap streams in typed reader/writer BEFORE handing them to
-  // createServer. vscode-languageserver/node otherwise detects a raw
-  // readable stream and attaches its own `end`/`close` handlers that
-  // call `process.exit()` — fine in production (the server should
-  // die when the client disconnects) but catastrophic for in-process
-  // tests: exiting kills the vitest worker. Wrapping hides the raw
-  // `.read` method and skips the auto-exit block.
-  //
-  const { connection: serverConnection } = createServer({
-    // Default indexer supplier → empty. Tests exercise providers
-    // via didOpen + in-memory readStyleFile; the background walk
-    // is not wanted because it would hit the real filesystem.
-    fileSupplier: () => emptySupplier(),
-    // The source-corpus inventory is independent from the style indexer.
-    // Protocol fixtures use in-memory/open source documents unless a test
-    // explicitly supplies a disk inventory.
-    sourceFileSupplier: () => emptySupplier(),
-    readStyleFileAsync: async () => null,
-    // Default fileExists to always-true for protocol tests: their
-    // fixtures use fake absolute paths that would fail a real
-    // fs.existsSync check, producing spurious missing-module
-    // diagnostics. Tests that exercise missing-module specifically
-    // override via the `fileExists` option.
-    fileExists: () => true,
-    ...serverOptions,
-    transport: "streams",
-    reader: new StreamMessageReader(clientToServer),
-    writer: new StreamMessageWriter(serverToClient),
+  if (ownsTempWorkspace) {
+    mkdirSync(defaultRootPath, { recursive: true });
+    const tsconfigContent = JSON.stringify(
+      {
+        compilerOptions: {
+          target: "ES2022",
+          module: "ESNext",
+          moduleResolution: "Bundler",
+          jsx: "react-jsx",
+          strict: true,
+          noEmit: true,
+        },
+        include: ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx"],
+      },
+      null,
+      2,
+    );
+    for (const dir of [workspacePath, defaultRootPath]) {
+      const tsconfigPath = path.join(dir, "tsconfig.json");
+      if (!existsSync(tsconfigPath)) {
+        writeFileSync(tsconfigPath, tsconfigContent, "utf8");
+      }
+    }
+  }
+
+  const readVirtualStyle = (realPath: string): string | null => {
+    if (!readStyleFile) return null;
+    if (fileExists && !fileExists(realPath)) return null;
+    const direct = readStyleFile(realPath);
+    if (direct !== null) return direct;
+    if (realPath.startsWith(`${workspacePath}${path.sep}`)) {
+      const relative = realPath.slice(workspacePath.length).replaceAll("\\", "/");
+      const legacyPath = ownsTempWorkspace
+        ? `${LEGACY_FAKE_ROOT_PATH}${relative}`
+        : `${LEGACY_FAKE_ROOT_PATH}/workspace${relative}`;
+      if (fileExists && !fileExists(legacyPath)) return null;
+      return readStyleFile(legacyPath);
+    }
+    return null;
+  };
+
+  const materializeReferencedStyles = (
+    realDocPath: string,
+    text: string,
+    visited = new Set<string>(),
+  ): void => {
+    if (!readStyleFile) return;
+    if (visited.has(realDocPath)) return;
+    visited.add(realDocPath);
+    for (const specifier of extractRelativeStyleSpecifiers(text)) {
+      for (const candidatePath of candidatePathsForSpecifier(realDocPath, specifier)) {
+        if (!candidatePath.startsWith(workspacePath)) continue;
+        const content = readVirtualStyle(candidatePath);
+        if (content === null) continue;
+        mkdirSync(path.dirname(candidatePath), { recursive: true });
+        writeFileSync(candidatePath, content, "utf8");
+        materializeReferencedStyles(candidatePath, content, visited);
+        break;
+      }
+    }
+  };
+
+  const binaryPath = resolveProtocolServerBinary();
+  const child: ChildProcessWithoutNullStreams = spawn(binaryPath, [], {
+    cwd: workspacePath,
+    stdio: ["pipe", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      OMENA_TYPE_FACT_BACKEND: process.env.OMENA_TYPE_FACT_BACKEND ?? "tsrs",
+      ...extraEnv,
+    },
   });
-  serverConnection.listen();
+  child.stdin.on("error", () => {});
+  child.stdout.on("error", () => {});
+  child.stderr.on("error", () => {});
 
-  const client: ProtocolConnection = createProtocolConnection(
-    new StreamMessageReader(serverToClient),
-    new StreamMessageWriter(clientToServer),
-  );
+  const messageReader = new StreamMessageReader(child.stdout);
+  const messageWriter = new StreamMessageWriter(child.stdin);
+  messageReader.onError(() => {});
+  messageWriter.onError(() => {});
+  const client: ProtocolConnection = createProtocolConnection(messageReader, messageWriter);
   const pendingDiagnostics = new Map<string, PublishDiagnosticsParams[]>();
   const diagnosticsWaiters = new Map<
     string,
@@ -216,21 +331,22 @@ export function createInProcessServer(options: InProcessServerOptions = {}): Lsp
   const codeLensRefreshWaiters: Array<{ resolve: () => void; reject: (e: unknown) => void }> = [];
   let dynamicWatcherRegistrationCount = 0;
   const dynamicWatcherRegistrationWaiters: Array<() => void> = [];
-  // Handle workspace/configuration requests from the server. The
-  // server's `fetchSettings` asks for two sections
-  // (`omena` + `cssModules`) in separate requests, so
-  // we return a per-section object that tests can swap out between
-  // didChangeConfiguration reloads.
   const configBySection: Record<string, unknown> = {};
   const scopedConfigBySection = new Map<string, unknown>();
+
   client.onRequest(
     "workspace/configuration",
     (params: { items: Array<{ section?: string; scopeUri?: string }> }) => {
       return params.items.map((item) => {
         if (item.section && item.scopeUri) {
-          const scopedKey = `${item.section}\u0000${item.scopeUri}`;
-          if (scopedConfigBySection.has(scopedKey)) {
-            return scopedConfigBySection.get(scopedKey);
+          const directKey = `${item.section}\u0000${item.scopeUri}`;
+          if (scopedConfigBySection.has(directKey)) {
+            return scopedConfigBySection.get(directKey);
+          }
+          const legacyScopeUri = mapWorkspaceUriString(item.scopeUri, toUriRoot, fromUriRoot);
+          const legacyKey = `${item.section}\u0000${legacyScopeUri}`;
+          if (scopedConfigBySection.has(legacyKey)) {
+            return scopedConfigBySection.get(legacyKey);
           }
         }
         return item.section && item.section in configBySection ? configBySection[item.section] : {};
@@ -239,7 +355,7 @@ export function createInProcessServer(options: InProcessServerOptions = {}): Lsp
   );
 
   client.onNotification(PublishDiagnosticsNotification.type, (params) => {
-    const mapped = remapWorkspaceUris(params, workspaceUri, LEGACY_WORKSPACE_URI);
+    const mapped = remapOutgoing(params);
     const waiters = diagnosticsWaiters.get(mapped.uri);
     if (waiters && waiters.length > 0) {
       const waiter = waiters.shift()!;
@@ -250,6 +366,7 @@ export function createInProcessServer(options: InProcessServerOptions = {}): Lsp
     queue.push(mapped);
     pendingDiagnostics.set(mapped.uri, queue);
   });
+
   client.onRequest(CodeLensRefreshRequest.type, async () => {
     if (codeLensRefreshWaiters.length > 0) {
       const waiter = codeLensRefreshWaiters.shift()!;
@@ -259,6 +376,7 @@ export function createInProcessServer(options: InProcessServerOptions = {}): Lsp
     }
     return undefined;
   });
+
   client.onRequest(
     "client/registerCapability",
     (params: { registrations?: Array<{ method: string }> }) => {
@@ -280,79 +398,85 @@ export function createInProcessServer(options: InProcessServerOptions = {}): Lsp
   );
   client.listen();
 
+  let disposed = false;
+
   return {
     async initialize(overrides) {
       const base: InitializeParams = {
         processId: process.pid,
-        rootUri: workspaceUri,
+        rootUri: defaultRootUri,
         capabilities: {
           workspace: {
             codeLens: { refreshSupport: true },
             workspaceFolders: true,
           },
         },
-        workspaceFolders: [{ uri: workspaceUri, name: "fake" }],
+        workspaceFolders: [{ uri: defaultRootUri, name: "fake" }],
       };
       return client.sendRequest(InitializeRequest.type, {
         ...base,
-        ...remapWorkspaceUris(overrides ?? {}, LEGACY_WORKSPACE_URI, workspaceUri),
+        ...remapIncoming(overrides ?? {}),
       });
     },
     initialized() {
-      client.sendNotification(InitializedNotification.type, {});
+      void client.sendNotification(InitializedNotification.type, {}).catch(() => {});
     },
     didOpen(params) {
-      client.sendNotification(
-        DidOpenTextDocumentNotification.type,
-        remapWorkspaceUris(params, LEGACY_WORKSPACE_URI, workspaceUri),
-      );
+      const remapped = remapIncoming(params);
+      if (remapped.textDocument.uri.startsWith("file://")) {
+        const fsPath = fileURLToPath(remapped.textDocument.uri);
+        if (ownsTempWorkspace && fsPath.startsWith(workspacePath) && !existsSync(fsPath)) {
+          mkdirSync(path.dirname(fsPath), { recursive: true });
+          writeFileSync(fsPath, remapped.textDocument.text, "utf8");
+          createdByDidOpen.add(fsPath);
+        }
+        materializeReferencedStyles(fsPath, remapped.textDocument.text);
+      }
+      void client.sendNotification(DidOpenTextDocumentNotification.type, remapped).catch(() => {});
     },
     didClose(params) {
-      client.sendNotification(
-        DidCloseTextDocumentNotification.type,
-        remapWorkspaceUris(params, LEGACY_WORKSPACE_URI, workspaceUri),
-      );
+      const remapped = remapIncoming(params);
+      if (remapped.textDocument.uri.startsWith("file://")) {
+        const fsPath = fileURLToPath(remapped.textDocument.uri);
+        if (createdByDidOpen.delete(fsPath)) {
+          rmSync(fsPath, { force: true });
+        }
+      }
+      void client.sendNotification(DidCloseTextDocumentNotification.type, remapped).catch(() => {});
     },
     didChange(params) {
-      client.sendNotification(
-        DidChangeTextDocumentNotification.type,
-        remapWorkspaceUris(params, LEGACY_WORKSPACE_URI, workspaceUri),
-      );
+      const remapped = remapIncoming(params);
+      if (remapped.textDocument.uri.startsWith("file://")) {
+        const fsPath = fileURLToPath(remapped.textDocument.uri);
+        for (const change of remapped.contentChanges) {
+          if (typeof change.text === "string") {
+            materializeReferencedStyles(fsPath, change.text);
+          }
+        }
+      }
+      void client
+        .sendNotification(DidChangeTextDocumentNotification.type, remapped)
+        .catch(() => {});
     },
     async definition(params) {
-      const result = await client.sendRequest(
-        DefinitionRequest.type,
-        remapWorkspaceUris(params, LEGACY_WORKSPACE_URI, workspaceUri),
-      );
-      return remapWorkspaceUris(result, workspaceUri, LEGACY_WORKSPACE_URI);
+      const result = await client.sendRequest(DefinitionRequest.type, remapIncoming(params));
+      return remapOutgoing(result);
     },
     async hover(params) {
-      const result = await client.sendRequest(
-        HoverRequest.type,
-        remapWorkspaceUris(params, LEGACY_WORKSPACE_URI, workspaceUri),
-      );
-      return remapWorkspaceUris(result, workspaceUri, LEGACY_WORKSPACE_URI);
+      const result = await client.sendRequest(HoverRequest.type, remapIncoming(params));
+      return remapOutgoing(result);
     },
     async completion(params) {
-      const result = await client.sendRequest(
-        CompletionRequest.type,
-        remapWorkspaceUris(params, LEGACY_WORKSPACE_URI, workspaceUri),
-      );
-      return remapWorkspaceUris(result, workspaceUri, LEGACY_WORKSPACE_URI);
+      const result = await client.sendRequest(CompletionRequest.type, remapIncoming(params));
+      return remapOutgoing(result);
     },
     async codeAction(params) {
-      const result = await client.sendRequest(
-        CodeActionRequest.type,
-        remapWorkspaceUris(params, LEGACY_WORKSPACE_URI, workspaceUri),
-      );
-      return remapWorkspaceUris(result, workspaceUri, LEGACY_WORKSPACE_URI);
+      const result = await client.sendRequest(CodeActionRequest.type, remapIncoming(params));
+      return remapOutgoing(result);
     },
     async codeLens(params) {
-      const result = await client.sendRequest(
-        CodeLensRequest.type,
-        remapWorkspaceUris(params, LEGACY_WORKSPACE_URI, workspaceUri),
-      );
-      return remapWorkspaceUris(result, workspaceUri, LEGACY_WORKSPACE_URI);
+      const result = await client.sendRequest(CodeLensRequest.type, remapIncoming(params));
+      return remapOutgoing(result);
     },
     async waitForCodeLensRefresh(timeoutMs = 5000) {
       if (pendingCodeLensRefreshes > 0) {
@@ -396,46 +520,56 @@ export function createInProcessServer(options: InProcessServerOptions = {}): Lsp
       });
     },
     async prepareRename(params) {
-      const result = await client.sendRequest(
-        PrepareRenameRequest.type,
-        remapWorkspaceUris(params, LEGACY_WORKSPACE_URI, workspaceUri),
-      );
-      return remapWorkspaceUris(result, workspaceUri, LEGACY_WORKSPACE_URI);
+      const result = await client.sendRequest(PrepareRenameRequest.type, remapIncoming(params));
+      return remapOutgoing(result);
     },
     async references(params) {
-      const result = await client.sendRequest(
-        ReferencesRequest.type,
-        remapWorkspaceUris(params, LEGACY_WORKSPACE_URI, workspaceUri),
-      );
-      return remapWorkspaceUris(result, workspaceUri, LEGACY_WORKSPACE_URI);
+      const result = await client.sendRequest(ReferencesRequest.type, remapIncoming(params));
+      return remapOutgoing(result);
     },
     async rename(params) {
-      const result = await client.sendRequest(
-        RenameRequest.type,
-        remapWorkspaceUris(params, LEGACY_WORKSPACE_URI, workspaceUri),
-      );
-      return remapWorkspaceUris(result, workspaceUri, LEGACY_WORKSPACE_URI);
+      const result = await client.sendRequest(RenameRequest.type, remapIncoming(params));
+      return remapOutgoing(result);
     },
     didChangeWatchedFiles(params) {
-      client.sendNotification(
-        DidChangeWatchedFilesNotification.type,
-        remapWorkspaceUris(params, LEGACY_WORKSPACE_URI, workspaceUri),
-      );
+      const remapped = remapIncoming(params);
+      for (const change of remapped.changes) {
+        if (!change.uri.startsWith("file://")) continue;
+        const fsPath = fileURLToPath(change.uri);
+        if (!fsPath.startsWith(workspacePath)) continue;
+        if (change.type === 3) {
+          rmSync(fsPath, { force: true });
+        } else if (readStyleFile) {
+          const content = readVirtualStyle(fsPath);
+          if (content !== null) {
+            mkdirSync(path.dirname(fsPath), { recursive: true });
+            writeFileSync(fsPath, content, "utf8");
+          }
+        }
+      }
+      void client
+        .sendNotification(DidChangeWatchedFilesNotification.type, remapped)
+        .catch(() => {});
     },
     didChangeWorkspaceFolders(params) {
-      client.sendNotification(
-        DidChangeWorkspaceFoldersNotification.type,
-        remapWorkspaceUris(params, LEGACY_WORKSPACE_URI, workspaceUri),
-      );
+      void client
+        .sendNotification(DidChangeWorkspaceFoldersNotification.type, remapIncoming(params))
+        .catch(() => {});
     },
     setConfiguration(section, value) {
       configBySection[section] = value;
     },
     setScopedConfiguration(section, scopeUri, value) {
       scopedConfigBySection.set(`${section}\u0000${scopeUri}`, value);
+      const remappedScopeUri = mapWorkspaceUriString(scopeUri, fromUriRoot, toUriRoot);
+      scopedConfigBySection.set(`${section}\u0000${remappedScopeUri}`, value);
     },
     didChangeConfiguration() {
-      client.sendNotification(DidChangeConfigurationNotification.type, { settings: null });
+      void client
+        .sendNotification(DidChangeConfigurationNotification.type, {
+          settings: configBySection,
+        })
+        .catch(() => {});
     },
     async waitForDiagnostics(uri, timeoutMs = 5000) {
       const queue = pendingDiagnostics.get(uri);
@@ -466,16 +600,22 @@ export function createInProcessServer(options: InProcessServerOptions = {}): Lsp
       await client.sendRequest(ShutdownRequest.type, undefined);
     },
     exit() {
-      client.sendNotification(ExitNotification.type);
+      void client.sendNotification(ExitNotification.type).catch(() => {});
     },
     dispose() {
-      // TODO: revisit if Tier 3 E2E surfaces stream
-      // leaks. For now we deliberately do NOT destroy the
-      // PassThrough pair to avoid ERR_STREAM_WRITE_AFTER_END on
-      // racing shutdown acks. Each test owns a fresh pair, so GC
-      // reclaims them at vitest worker shutdown.
-      client.dispose();
-      serverConnection.dispose();
+      if (disposed) return;
+      disposed = true;
+      try {
+        client.dispose();
+      } catch {
+        // Ignore stream teardown errors during test cleanup.
+      }
+      if (!child.killed && child.exitCode === null) {
+        child.kill();
+      }
+      if (ownsTempWorkspace) {
+        rmSync(workspacePath, { recursive: true, force: true });
+      }
     },
   };
 }

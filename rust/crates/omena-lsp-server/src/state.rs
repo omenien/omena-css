@@ -943,6 +943,7 @@ pub struct LspShellState {
     pub(crate) workspace_runtime_registry: WorkspaceRuntimeRegistry,
     pub(crate) tsgo_workspace_process_pool: TsgoWorkspaceProcessPoolV0,
     pub(crate) custom_type_fact_oracle: Option<LspCustomTypeFactOracleHandle>,
+    pub(crate) source_type_fact_oracle_generation: std::sync::atomic::AtomicU64,
     pub(crate) watched_file_changes: Vec<LspWatchedFileChangeState>,
     pub(crate) swept_legacy_cache_roots: BTreeSet<PathBuf>,
     pub(crate) client_supports_work_done_progress: bool,
@@ -1040,6 +1041,17 @@ impl LspShellState {
     pub fn clear_custom_type_fact_oracle(&mut self) {
         self.invalidate_sdk_snapshots_before_owner_mutation();
         self.custom_type_fact_oracle = None;
+    }
+
+    pub(crate) fn bump_source_type_fact_oracle_generation(&self) -> u64 {
+        self.source_type_fact_oracle_generation
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            .saturating_add(1)
+    }
+
+    pub(crate) fn current_source_type_fact_oracle_generation(&self) -> u64 {
+        self.source_type_fact_oracle_generation
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn document_count(&self) -> usize {

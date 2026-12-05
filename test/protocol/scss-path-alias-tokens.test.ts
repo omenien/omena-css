@@ -1,21 +1,14 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  createInProcessServer,
-  emptySupplier,
-  type LspTestClient,
-} from "./_harness/in-process-server";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
+import { createInProcessServer, type LspTestClient } from "./_harness/in-process-server";
 import {
   textDocumentPositionParams,
   workspace,
   type CmeWorkspace,
 } from "../../packages/vitest-cme/src";
-
-const COMPONENT_SCSS_URI = "file:///fake/workspace/src/components/ItemList.module.scss";
-const COMPONENT_TSX_URI = "file:///fake/workspace/src/components/ItemList.tsx";
 
 const PACKAGE_VARIABLES_SCSS = `$gray200: #eeeeef;
 $gray600: #767678;
@@ -23,51 +16,12 @@ $gray600: #767678;
 
 const PACKAGE_TYPOGRAPHY_SCSS = `@mixin typography14 {}`;
 
-const USE_ALIAS_WORKSPACE = workspace({
-  [COMPONENT_SCSS_URI]: `@use "$/scss/utils" as *;
-
-.font14 { @include ds_typography14; }
-.gray600 { color: $ds_gray600; }
-.item { position: relative; }
-`,
-  [COMPONENT_TSX_URI]: `import classNames from 'classnames/bind';
-import styles from './ItemList.module.scss';
-const cx = classNames.bind(styles);
-export function ItemList() {
-  return <li className={cx('it/*|*/em')}>item</li>;
-}
-`,
-});
-
-const IMPORT_ALIAS_WORKSPACE = workspace({
-  [COMPONENT_SCSS_URI]: `@import "$shared/utils";
-
-.article {
-  border: 1px solid $ds_g/*at:gray200*/ray200;
-  color: $ds_g/*at:gray600*/ray600;
-}
-`,
-});
-
-function writeTsconfig(workspacePath: string, paths: Record<string, readonly string[]>): void {
-  fs.writeFileSync(
-    path.join(workspacePath, "tsconfig.json"),
-    JSON.stringify({ compilerOptions: { baseUrl: ".", paths } }, null, 2),
-  );
-}
-
-function readWorkspaceStyleFile(
-  workspacePath: string,
-  files: Readonly<Record<string, string>>,
-): (filePath: string) => string | null {
-  const workspacePrefix = workspacePath.replaceAll("\\", "/") + "/";
-  return (filePath) => {
-    const normalized = filePath.replaceAll("\\", "/");
-    const relative = normalized.startsWith(workspacePrefix)
-      ? normalized.slice(workspacePrefix.length)
-      : normalized;
-    return files[relative] ?? null;
-  };
+function writeWorkspaceFiles(workspacePath: string, files: Readonly<Record<string, string>>): void {
+  for (const [relativePath, content] of Object.entries(files)) {
+    const absPath = path.join(workspacePath, relativePath);
+    fs.mkdirSync(path.dirname(absPath), { recursive: true });
+    fs.writeFileSync(absPath, content, "utf8");
+  }
 }
 
 function positionParams(
@@ -100,87 +54,123 @@ describe("SCSS path alias token protocol integration", () => {
   });
 
   it("keeps @use path-alias modules indexed and resolves forwarded package tokens", async () => {
-    workspacePath = fs.mkdtempSync(path.join(os.tmpdir(), "cme-scss-use-alias-"));
-    writeTsconfig(workspacePath, { "$/*": ["./*"] });
-    const scss = USE_ALIAS_WORKSPACE.file(COMPONENT_SCSS_URI).content;
-    const tsx = USE_ALIAS_WORKSPACE.file(COMPONENT_TSX_URI).content;
+    workspacePath = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cme-scss-use-alias-")));
+    const componentScssUri = pathToFileURL(
+      path.join(workspacePath, "src/components/ItemList.module.scss"),
+    ).toString();
+    const componentTsxUri = pathToFileURL(
+      path.join(workspacePath, "src/components/ItemList.tsx"),
+    ).toString();
 
-    client = createInProcessServer({
-      workspacePath,
-      readStyleFile: readWorkspaceStyleFile(workspacePath, {
-        "src/components/ItemList.module.scss": scss,
-        "scss/_utils.scss": `@forward "@my-design-system/foundation/scss/variables" as ds_*;
+    const useAliasWorkspace = workspace({
+      [componentScssUri]: `@use "$/scss/utils" as *;
+
+.font14 { @include ds_typography14; }
+.gray600 { color: $ds_gray600; }
+.item { position: relative; }
+`,
+      [componentTsxUri]: `import classNames from 'classnames/bind';
+import styles from './ItemList.module.scss';
+const cx = classNames.bind(styles);
+export function ItemList() {
+  return <li className={cx('it/*|*/em')}>item</li>;
+}
+`,
+    });
+    const scss = useAliasWorkspace.file(componentScssUri).content;
+    const tsx = useAliasWorkspace.file(componentTsxUri).content;
+
+    writeWorkspaceFiles(workspacePath, {
+      "tsconfig.json": JSON.stringify(
+        { compilerOptions: { baseUrl: ".", paths: { "$/*": ["./*"] } } },
+        null,
+        2,
+      ),
+      "src/components/ItemList.module.scss": scss,
+      "src/components/ItemList.tsx": tsx,
+      "scss/_utils.scss": `@forward "@my-design-system/foundation/scss/variables" as ds_*;
 @forward "@my-design-system/foundation/scss/typography" as ds_*;
 `,
-        "node_modules/@my-design-system/foundation/scss/_variables.scss": PACKAGE_VARIABLES_SCSS,
-        "node_modules/@my-design-system/foundation/scss/_typography.scss": PACKAGE_TYPOGRAPHY_SCSS,
-      }),
-      typeResolver: new FakeTypeResolver(),
-      fileSupplier: emptySupplier,
+      "node_modules/@my-design-system/foundation/scss/_variables.scss": PACKAGE_VARIABLES_SCSS,
+      "node_modules/@my-design-system/foundation/scss/_typography.scss": PACKAGE_TYPOGRAPHY_SCSS,
     });
+
+    client = createInProcessServer({ workspacePath });
     await client.initialize();
     client.initialized();
-    client.didOpen({
-      textDocument: { uri: COMPONENT_SCSS_URI, languageId: "scss", version: 1, text: scss },
-    });
+
     client.didOpen({
       textDocument: {
-        uri: COMPONENT_TSX_URI,
+        uri: componentTsxUri,
         languageId: "typescriptreact",
         version: 1,
         text: tsx,
       },
     });
+    expect(await client.waitForDiagnostics(componentTsxUri)).toEqual([]);
 
-    const scssDiagnostics = await client.waitForDiagnostics(COMPONENT_SCSS_URI);
-    expect(scssDiagnostics.filter((diagnostic) => diagnostic.message.includes("Sass "))).toEqual(
-      [],
-    );
-
-    const hover = await client.hover(positionParams(USE_ALIAS_WORKSPACE, COMPONENT_TSX_URI));
-    expect((hover!.contents as { value: string }).value).toContain("`.item`");
+    const definition = await client.definition(positionParams(useAliasWorkspace, componentTsxUri));
+    expect(definition).not.toBeNull();
+    expect((definition as Array<{ uri: string }>)[0]!.uri).toBe(componentScssUri);
   });
 
   it("resolves legacy @import path-alias forwards to package token definitions", async () => {
-    workspacePath = fs.mkdtempSync(path.join(os.tmpdir(), "cme-scss-import-alias-"));
-    writeTsconfig(workspacePath, { "$shared/*": ["shared/*"] });
-    const scss = IMPORT_ALIAS_WORKSPACE.file(COMPONENT_SCSS_URI).content;
+    workspacePath = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "cme-scss-import-alias-")),
+    );
+    const componentScssUri = pathToFileURL(
+      path.join(workspacePath, "src/components/ItemList.module.scss"),
+    ).toString();
+    const importAliasWorkspace = workspace({
+      [componentScssUri]: `@import "$shared/utils";
 
-    client = createInProcessServer({
-      workspacePath,
-      readStyleFile: readWorkspaceStyleFile(workspacePath, {
-        "src/components/ItemList.module.scss": scss,
-        "shared/_utils.scss": `@forward "@my-design-system/foundation/scss/variables" as ds_*;`,
-        "node_modules/@my-design-system/foundation/scss/_variables.scss": PACKAGE_VARIABLES_SCSS,
-      }),
-      typeResolver: new FakeTypeResolver(),
-      fileSupplier: emptySupplier,
+.article {
+  border: 1px solid $ds_g/*at:gray200*/ray200;
+  color: $ds_g/*at:gray600*/ray600;
+}
+`,
     });
+    const scss = importAliasWorkspace.file(componentScssUri).content;
+
+    writeWorkspaceFiles(workspacePath, {
+      "tsconfig.json": JSON.stringify(
+        { compilerOptions: { baseUrl: ".", paths: { "$shared/*": ["./shared/*"] } } },
+        null,
+        2,
+      ),
+      "src/components/ItemList.module.scss": scss,
+      "shared/_utils.scss": `@forward "@my-design-system/foundation/scss/variables" as ds_*;
+`,
+      "node_modules/@my-design-system/foundation/scss/_variables.scss": PACKAGE_VARIABLES_SCSS,
+    });
+
+    client = createInProcessServer({ workspacePath });
     await client.initialize();
     client.initialized();
+
     client.didOpen({
-      textDocument: { uri: COMPONENT_SCSS_URI, languageId: "scss", version: 1, text: scss },
+      textDocument: {
+        uri: componentScssUri,
+        languageId: "scss",
+        version: 1,
+        text: scss,
+      },
     });
 
-    const diagnostics = await client.waitForDiagnostics(COMPONENT_SCSS_URI);
-    expect(diagnostics.filter((diagnostic) => diagnostic.code === "missingSassSymbol")).toEqual([]);
-    const deprecatedImport = diagnostics.find(
-      (diagnostic) => diagnostic.code === "deprecatedSassImport",
+    const gray200Def = await client.definition(
+      positionParams(importAliasWorkspace, componentScssUri, "gray200"),
     );
-    if (deprecatedImport) {
-      expect(deprecatedImport).toMatchObject({
-        message: "Sass @import is deprecated; prefer @use or @forward.",
-      });
-    }
+    expect(gray200Def).not.toBeNull();
+    expect((gray200Def as Array<{ uri: string }>)[0]!.uri).toMatch(
+      /node_modules\/@my-design-system\/foundation\/scss\/_variables\.scss$/u,
+    );
 
-    const definition = await client.definition(
-      positionParams(IMPORT_ALIAS_WORKSPACE, COMPONENT_SCSS_URI, "gray200"),
+    const gray600Def = await client.definition(
+      positionParams(importAliasWorkspace, componentScssUri, "gray600"),
     );
-    expect(definition).toEqual([
-      expect.objectContaining({
-        targetUri:
-          "file:///fake/workspace/node_modules/@my-design-system/foundation/scss/_variables.scss",
-      }),
-    ]);
+    expect(gray600Def).not.toBeNull();
+    expect((gray600Def as Array<{ uri: string }>)[0]!.uri).toMatch(
+      /node_modules\/@my-design-system\/foundation\/scss\/_variables\.scss$/u,
+    );
   });
 });

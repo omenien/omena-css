@@ -305,9 +305,18 @@ fn style_sass_symbol_completion_item(
     if !sass_completion_context_allows_symbol(context_kind, symbol_kind, namespace.as_deref()) {
         return None;
     }
-    let label = render_sass_completion_label(symbol_kind, namespace.as_deref(), name.as_str())?;
-    if prefix.is_some_and(|prefix| !label.starts_with(prefix)) {
-        return None;
+    let mut label = render_sass_completion_label(symbol_kind, namespace.as_deref(), name.as_str())?;
+    if let Some(prefix) = prefix {
+        let folded_label = label.replace('_', "-");
+        let folded_prefix = prefix.replace('_', "-");
+        if !folded_label.starts_with(folded_prefix.as_str()) {
+            return None;
+        }
+        if !label.starts_with(prefix)
+            && let Some(suffix) = label.get(prefix.len()..)
+        {
+            label = format!("{prefix}{suffix}");
+        }
     }
     let (detail, item_kind) = match *symbol_kind {
         "variable" => ("Sass variable", "sassVariable"),

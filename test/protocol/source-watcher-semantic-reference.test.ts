@@ -1,65 +1,56 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { FileChangeType } from "vscode-languageserver-protocol/node";
 import { createInProcessServer, type LspTestClient } from "./_harness/in-process-server";
-import type { Range, ResolvedType } from "@omena/shared";
 import { textDocumentPositionParams, workspace } from "../../packages/vitest-cme/src";
-import type {
-  ResolveTypeOptions,
-  TypeResolver,
-} from "../../server/engine-core-ts/src/core/ts/type-resolver";
 
-// Source-file watcher → semantic reference freshness.
-//
-// When a TS/JS source file is saved on disk, the server receives a
-// `didChangeWatchedFiles` notification. The handler must:
-//   1. Invalidate the workspace TypeResolver program.
-//   2. Invalidate the analysis cache for every open source document
-//      so `onAnalyze` re-fires and semantic reference expansions rebuild
-//      with fresh type data.
-//
-// Without step 2, `analysisCache.get()` returns the cached entry
-// (the TSX buffer version hasn't changed), `onAnalyze` never
-// re-fires, and semantic reference expansions stay frozen against
-// the previous type-resolver output.
+describe("source-watcher → semantic reference freshness", () => {
+  let client: LspTestClient | null = null;
+  let workspaceDir: string | null = null;
 
-/**
- * FakeTypeResolver whose return value can be swapped mid-test.
- * `values` is public so the test can mutate it between watcher
- * events.
- */
-class MutableFakeTypeResolver implements TypeResolver {
-  values: readonly string[];
-  invalidations = 0;
+  afterEach(() => {
+    client?.dispose();
+    client = null;
+    if (workspaceDir) {
+      rmSync(workspaceDir, { recursive: true, force: true });
+      workspaceDir = null;
+    }
+  });
 
-  constructor(values: readonly string[] = []) {
-    this.values = values;
-  }
+  it("source file save invalidates type facts and refreshes semantic reference expansions", async () => {
+    workspaceDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "omena-src-watch-")));
+    const srcDir = path.join(workspaceDir, "src");
+    mkdirSync(srcDir, { recursive: true });
+    writeFileSync(
+      path.join(workspaceDir, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "ESNext",
+          moduleResolution: "Bundler",
+          jsx: "react-jsx",
+          strict: true,
+          noEmit: true,
+        },
+        include: ["src/**/*.ts", "src/**/*.tsx"],
+      }),
+    );
 
-  resolve(
-    _filePath?: string,
-    _variableName?: string,
-    _workspaceRoot?: string,
-    _range?: Range,
-    _options?: ResolveTypeOptions,
-  ): ResolvedType {
-    return this.values.length > 0
-      ? { kind: "union", values: [...this.values] }
-      : { kind: "unresolvable", values: [] };
-  }
+    const tsxPath = path.join(srcDir, "App.tsx");
+    const scssPath = path.join(srcDir, "app.module.scss");
+    const themePath = path.join(srcDir, "theme.ts");
+    const tsxUri = pathToFileURL(tsxPath).toString();
+    const scssUri = pathToFileURL(scssPath).toString();
+    const themeUri = pathToFileURL(themePath).toString();
 
-  invalidate(): void {
-    this.invalidations += 1;
-  }
-  clear(): void {}
-}
-
-// Uses a bare variable `cx(size)` (not a template `cx(\`btn-${size}\`)`)
-// so the semantic expansion goes through `expandVariableRef` →
-// `typeResolver.resolve`, not `expandTemplateRef` (prefix match).
-const TSX_URI = "file:///fake/workspace/src/App.tsx";
-const SCSS_URI = "file:///fake/workspace/src/app.module.scss";
-
-const APP_TSX = `import classNames from 'classnames/bind';
+    const scssWorkspace = workspace({
+      [scssUri]: ".s/*at:small*/mall { color: red; }\n.l/*at:large*/arge { color: blue; }\n",
+    });
+    const scssContent = scssWorkspace.file(scssUri).content;
+    const appTsx = `import classNames from 'classnames/bind';
 import styles from './app.module.scss';
 import { size } from './theme';
 const cx = classNames.bind(styles);
@@ -67,129 +58,88 @@ export function App() {
   return <div className={cx(size)}>hi</div>;
 }
 `;
+    writeFileSync(scssPath, scssContent, "utf8");
+    writeFileSync(themePath, `export const size: 'small' = 'small';\n`, "utf8");
+    writeFileSync(tsxPath, appTsx, "utf8");
 
-const SCSS_WORKSPACE = workspace({
-  [SCSS_URI]: ".s/*at:small*/mall { color: red; }\n.l/*at:large*/arge { color: blue; }\n",
-});
-
-function referenceParams(markerName: string) {
-  return {
-    ...textDocumentPositionParams({
-      workspace: SCSS_WORKSPACE,
-      documentUri: SCSS_URI,
-      filePath: SCSS_URI,
-      markerName,
-    }),
-    context: { includeDeclaration: false },
-  };
-}
-
-describe("source-watcher → semantic reference freshness", () => {
-  let client: LspTestClient | null = null;
-
-  afterEach(() => {
-    client?.dispose();
-    client = null;
-  });
-
-  it("source file save invalidates analysis cache and refreshes semantic reference expansions", async () => {
-    // TypeResolver initially resolves `size` to "small", so
-    // `expandVariableRef` records a semantic reference for `small`.
-    const typeResolver = new MutableFakeTypeResolver(["small"]);
-    const scssContent = SCSS_WORKSPACE.file(SCSS_URI).content;
-
-    client = createInProcessServer({
-      readStyleFile: () => scssContent,
-      typeResolver,
+    const referenceParams = (markerName: string) => ({
+      ...textDocumentPositionParams({
+        workspace: scssWorkspace,
+        documentUri: scssUri,
+        filePath: scssUri,
+        markerName,
+      }),
+      context: { includeDeclaration: false },
     });
+
+    client = createInProcessServer({ workspacePath: workspaceDir });
     await client.initialize();
     client.initialized();
 
     client.didOpen({
       textDocument: {
-        uri: TSX_URI,
+        uri: tsxUri,
         languageId: "typescriptreact",
         version: 1,
-        text: APP_TSX,
+        text: appTsx,
       },
     });
+    await client.waitForDiagnostics(tsxUri);
 
-    // Initial diagnostics — triggers onAnalyze, populates
-    // semantic references with the `small` expansion via expandVariableRef.
-    await client.waitForDiagnostics(TSX_URI);
-
-    // Sanity: Find References on `.small` returns the TSX site.
     const refsSmall = await client.references(referenceParams("small"));
     expect(refsSmall).not.toBeNull();
-    expect(refsSmall!.some((loc) => loc.uri === TSX_URI)).toBe(true);
+    expect(refsSmall!.some((loc) => loc.uri === tsxUri)).toBe(true);
 
-    // `.large` should NOT have a reference yet — typeResolver
-    // only returned ["small"].
     const refsLargeBefore = await client.references(referenceParams("large"));
     const hadLargeBefore =
-      refsLargeBefore !== null && refsLargeBefore.some((loc) => loc.uri === TSX_URI);
+      refsLargeBefore !== null && refsLargeBefore.some((loc) => loc.uri === tsxUri);
     expect(hadLargeBefore).toBe(false);
 
-    // Simulate source change: `size` now resolves to "large".
-    typeResolver.values = ["large"];
-
-    // Fire a source-file watcher event (e.g. the file defining
-    // `size` was edited and saved).
+    writeFileSync(themePath, `export const size: 'large' = 'large';\n`, "utf8");
     client.didChangeWatchedFiles({
-      changes: [
-        {
-          uri: "file:///fake/workspace/src/theme.ts",
-          type: FileChangeType.Changed,
-        },
-      ],
+      changes: [{ uri: themeUri, type: FileChangeType.Changed }],
     });
 
-    // Wait for the debounced re-diagnostics — the analysis cache
-    // must have been invalidated so `onAnalyze` re-fires with the
-    // new type-resolver output.
-    await client.waitForDiagnostics(TSX_URI);
-
-    // `.large` should now have a reference from the variable
-    // expansion.
     const refsLargeAfter = await client.references(referenceParams("large"));
     expect(refsLargeAfter).not.toBeNull();
-    expect(refsLargeAfter!.length).toBeGreaterThan(0);
-    expect(refsLargeAfter!.some((loc) => loc.uri === TSX_URI)).toBe(true);
-    expect(typeResolver.invalidations).toBe(1);
+    expect(refsLargeAfter!.some((loc) => loc.uri === tsxUri)).toBe(true);
   });
 
   it("unrelated source file save does not reschedule open docs", async () => {
-    const typeResolver = new MutableFakeTypeResolver(["small"]);
-    const scssContent = ".small { color: red; }\n.large { color: blue; }\n";
+    workspaceDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "omena-src-watch-")));
+    const srcDir = path.join(workspaceDir, "src");
+    mkdirSync(srcDir, { recursive: true });
+    const tsxPath = path.join(srcDir, "App.tsx");
+    const scssPath = path.join(srcDir, "app.module.scss");
+    const tsxUri = pathToFileURL(tsxPath).toString();
+    const unrelatedUri = pathToFileURL(path.join(srcDir, "unrelated.ts")).toString();
 
-    client = createInProcessServer({
-      readStyleFile: () => scssContent,
-      typeResolver,
-    });
+    const appTsx = `import classNames from 'classnames/bind';
+import styles from './app.module.scss';
+const cx = classNames.bind(styles);
+export function App() {
+  return <div className={cx('small')}>hi</div>;
+}
+`;
+    writeFileSync(scssPath, ".small { color: red; }\n.large { color: blue; }\n", "utf8");
+    writeFileSync(tsxPath, appTsx, "utf8");
+
+    client = createInProcessServer({ workspacePath: workspaceDir });
     await client.initialize();
     client.initialized();
-
     client.didOpen({
       textDocument: {
-        uri: TSX_URI,
+        uri: tsxUri,
         languageId: "typescriptreact",
         version: 1,
-        text: APP_TSX,
+        text: appTsx,
       },
     });
-
-    await client.waitForDiagnostics(TSX_URI);
+    await client.waitForDiagnostics(tsxUri);
 
     client.didChangeWatchedFiles({
-      changes: [
-        {
-          uri: "file:///fake/workspace/src/unrelated.ts",
-          type: FileChangeType.Changed,
-        },
-      ],
+      changes: [{ uri: unrelatedUri, type: FileChangeType.Changed }],
     });
-
-    await expect(client.waitForDiagnostics(TSX_URI, 200)).rejects.toThrow(/timed out/u);
-    expect(typeResolver.invalidations).toBe(0);
+    await expect(client.waitForDiagnostics(tsxUri, 200)).rejects.toThrow(/timed out/u);
   });
 });

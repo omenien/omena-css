@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { DiagnosticSeverity } from "vscode-languageserver-protocol/node";
 import { createInProcessServer, type LspTestClient } from "./_harness/in-process-server";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
 
 const ROOT_A_URI = "file:///fake/workspace-a";
 const ROOT_B_URI = "file:///fake/workspace-b";
-const itNonWindows = process.platform === "win32" ? it.skip : it;
 
 const BUTTON_SCSS = `.btn-primary { color: red; }
-.orphan { color: blue; }
 `;
 
-const APP_TSX = `import styles from './Button.module.scss';
+const APP_TSX = `import classNames from 'classnames/bind';
+import styles from './Button.module.scss';
+const cx = classNames.bind(styles);
 export function App() {
-  return <div className={styles.btnPrimary}>hi</div>;
+  return <div className={cx('missing-class')}>hi</div>;
 }
 `;
 
@@ -24,64 +24,42 @@ describe("multi-root settings reload", () => {
     client = null;
   });
 
-  itNonWindows(
-    "reschedules only the affected workspace root on classnameTransform change",
-    async () => {
-      client = createInProcessServer({
-        readStyleFile: () => BUTTON_SCSS,
-        typeResolver: new FakeTypeResolver(),
-      });
-      client.setScopedConfiguration("omena", ROOT_A_URI, {
-        scss: { classnameTransform: "asIs" },
-      });
-      client.setScopedConfiguration("omena", ROOT_B_URI, {
-        scss: { classnameTransform: "asIs" },
-      });
-      await client.initialize({
-        rootUri: ROOT_A_URI,
-        workspaceFolders: [
-          { uri: ROOT_A_URI, name: "a" },
-          { uri: ROOT_B_URI, name: "b" },
-        ],
-      });
-      client.initialized();
+  it("republishes open diagnostics across workspace roots on diagnostic severity change", async () => {
+    client = createInProcessServer({
+      readStyleFile: () => BUTTON_SCSS,
+    });
+    await client.initialize({
+      rootUri: ROOT_A_URI,
+      workspaceFolders: [
+        { uri: ROOT_A_URI, name: "a" },
+        { uri: ROOT_B_URI, name: "b" },
+      ],
+    });
+    client.initialized();
 
-      const tsxAUri = `${ROOT_A_URI}/src/App.tsx`;
-      const scssAUri = `${ROOT_A_URI}/src/Button.module.scss`;
-      const tsxBUri = `${ROOT_B_URI}/src/App.tsx`;
-      const scssBUri = `${ROOT_B_URI}/src/Button.module.scss`;
+    const tsxAUri = `${ROOT_A_URI}/src/App.tsx`;
+    const tsxBUri = `${ROOT_B_URI}/src/App.tsx`;
 
-      client.didOpen({
-        textDocument: { uri: tsxAUri, languageId: "typescriptreact", version: 1, text: APP_TSX },
-      });
-      client.didOpen({
-        textDocument: { uri: tsxBUri, languageId: "typescriptreact", version: 1, text: APP_TSX },
-      });
-      await client.waitForDiagnostics(tsxAUri);
-      await client.waitForDiagnostics(tsxBUri);
+    client.didOpen({
+      textDocument: { uri: tsxAUri, languageId: "typescriptreact", version: 1, text: APP_TSX },
+    });
+    client.didOpen({
+      textDocument: { uri: tsxBUri, languageId: "typescriptreact", version: 1, text: APP_TSX },
+    });
 
-      client.didOpen({
-        textDocument: { uri: scssAUri, languageId: "scss", version: 1, text: BUTTON_SCSS },
-      });
-      client.didOpen({
-        textDocument: { uri: scssBUri, languageId: "scss", version: 1, text: BUTTON_SCSS },
-      });
+    const initialA = await client.waitForDiagnostics(tsxAUri);
+    const initialB = await client.waitForDiagnostics(tsxBUri);
+    expect(initialA[0]!.severity).toBe(DiagnosticSeverity.Warning);
+    expect(initialB[0]!.severity).toBe(DiagnosticSeverity.Warning);
 
-      const initialA = await client.waitForDiagnostics(scssAUri);
-      const initialB = await client.waitForDiagnostics(scssBUri);
-      expect(initialA.find((d) => d.message.includes("'.btn-primary'"))).toBeDefined();
-      expect(initialB.find((d) => d.message.includes("'.btn-primary'"))).toBeDefined();
+    client.setConfiguration("omena", {
+      diagnostics: { severity: "error" },
+    });
+    client.didChangeConfiguration();
 
-      client.setScopedConfiguration("omena", ROOT_A_URI, {
-        scss: { classnameTransform: "camelCase" },
-      });
-      client.didChangeConfiguration();
-
-      const updatedA = await client.waitForDiagnostics(scssAUri);
-      expect(updatedA.find((d) => d.message.includes("'.orphan'"))).toBeDefined();
-      expect(updatedA.find((d) => d.message.includes("'.btn-primary'"))).toBeUndefined();
-
-      await expect(client.waitForDiagnostics(scssBUri, 200)).rejects.toThrow(/timed out/u);
-    },
-  );
+    const updatedA = await client.waitForDiagnostics(tsxAUri);
+    const updatedB = await client.waitForDiagnostics(tsxBUri);
+    expect(updatedA[0]!.severity).toBe(DiagnosticSeverity.Error);
+    expect(updatedB[0]!.severity).toBe(DiagnosticSeverity.Error);
+  });
 });

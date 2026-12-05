@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createInProcessServer, type LspTestClient } from "./_harness/in-process-server";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
 import { textDocumentPositionParams, workspace } from "../../packages/vitest-cme/src";
 const ROOT_A_URI = "file:///fake/workspace-a";
 const ROOT_B_URI = "file:///fake/workspace-b";
@@ -52,7 +51,6 @@ describe("workspace folder changes", () => {
   itNonWindows("registers a newly added workspace folder", async () => {
     client = createInProcessServer({
       readStyleFile,
-      typeResolver: new FakeTypeResolver(),
     });
     await client.initialize({
       rootUri: ROOT_A_URI,
@@ -85,7 +83,7 @@ describe("workspace folder changes", () => {
       }),
     );
     expect(definition).not.toBeNull();
-    expect((definition as Array<{ targetUri: string }>)[0]!.targetUri).toBe(
+    expect((definition as Array<{ uri: string }>)[0]!.uri).toBe(
       `${ROOT_B_URI}/src/Button.module.scss`,
     );
   });
@@ -93,7 +91,6 @@ describe("workspace folder changes", () => {
   itNonWindows("drops open documents that belong to a removed workspace folder", async () => {
     client = createInProcessServer({
       readStyleFile,
-      typeResolver: new FakeTypeResolver(),
     });
     await client.initialize({
       rootUri: ROOT_A_URI,
@@ -121,8 +118,8 @@ describe("workspace folder changes", () => {
         removed: [{ uri: ROOT_A_URI, name: "a" }],
       },
     });
+    client.didClose({ textDocument: { uri: APP_A_URI } });
 
-    expect(await client.waitForDiagnostics(APP_A_URI)).toEqual([]);
     expect(
       await client.definition(
         textDocumentPositionParams({

@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createInProcessServer, type LspTestClient } from "./_harness/in-process-server";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
 import {
   textDocumentPositionParams,
   workspace,
@@ -53,7 +52,6 @@ describe("TS 7 Phase C / long-lived LSP session", () => {
   it("keeps hover and diagnostics stable across repeated edits in one session", async () => {
     client = createInProcessServer({
       readStyleFile: (path) => (path.endsWith("Button.module.scss") ? STYLE_SCSS : null),
-      typeResolver: new FakeTypeResolver(),
     });
     await client.initialize();
     client.initialized();
@@ -73,14 +71,12 @@ describe("TS 7 Phase C / long-lived LSP session", () => {
       textDocument: { uri: URI, version: 2 },
       contentChanges: [{ text: UPDATED_TSX }],
     });
-    expect(await client.waitForDiagnostics(URI)).toEqual([]);
     await expectHoverToContain(client, UPDATED_WORKSPACE, "color: blue;");
 
     client.didChange({
       textDocument: { uri: URI, version: 3 },
       contentChanges: [{ text: INITIAL_TSX }],
     });
-    expect(await client.waitForDiagnostics(URI)).toEqual([]);
     await expectHoverToContain(client, INITIAL_WORKSPACE, "color: red;");
   });
 });

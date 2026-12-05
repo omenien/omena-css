@@ -16697,7 +16697,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/style/completion.rs",
-          "line": 368,
+          "line": 377,
           "function": "style_completion_documentation",
           "escapeId": "render-authored-helper",
           "evidence": "let _ = omena_syntax::ident::render_authored(&candidate.name, &mut candidate_name);",
@@ -16709,7 +16709,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/style/completion.rs",
-          "line": 460,
+          "line": 469,
           "function": "render_property_value_narrowings_markdown",
           "escapeId": "render-authored-helper",
           "evidence": "let _ = omena_syntax::ident::render_authored(&narrowing.property_name, &mut line);",
@@ -16721,7 +16721,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/style/completion.rs",
-          "line": 500,
+          "line": 509,
           "function": "render_abstract_property_value",
           "escapeId": "render-authored-helper",
           "evidence": "let _ = omena_syntax::ident::render_authored(custom_property_name, &mut rendered);",
@@ -16733,7 +16733,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/style/completion.rs",
-          "line": 640,
+          "line": 649,
           "function": "collect_omena_query_completion_candidates",
           "escapeId": "render-authored-helper",
           "evidence": "let _ = omena_syntax::ident::render_authored(&candidate.name, &mut candidate_name);",
@@ -18653,7 +18653,7 @@
           "reachingIdentitySinks": []
         }
       ],
-      "escapeSiteDigest": "sha256:e641e5a4836270a2d4c87e4f3d1310544aa52540c253671b19543dd39041afc3",
+      "escapeSiteDigest": "sha256:aba6cf4c462478c0f37e8b8f90237e39616e9388413495aac8ce83a79a18d0fd",
       "identityFlowCount": 16,
       "identityFlows": [
         {
@@ -19120,7 +19120,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/style/completion.rs",
-          "line": 368,
+          "line": 377,
           "function": "style_completion_documentation",
           "escapeId": "render-authored-helper",
           "sinkClass": "returned-to-emitter",
@@ -19130,7 +19130,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/style/completion.rs",
-          "line": 460,
+          "line": 469,
           "function": "render_property_value_narrowings_markdown",
           "escapeId": "render-authored-helper",
           "sinkClass": "returned-to-emitter",
@@ -19140,7 +19140,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/style/completion.rs",
-          "line": 500,
+          "line": 509,
           "function": "render_abstract_property_value",
           "escapeId": "render-authored-helper",
           "sinkClass": "returned-to-emitter",
@@ -19150,7 +19150,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/style/completion.rs",
-          "line": 640,
+          "line": 649,
           "function": "collect_omena_query_completion_candidates",
           "escapeId": "render-authored-helper",
           "sinkClass": "emitter-output",
@@ -19519,7 +19519,7 @@
           "derivation": "sink=witness; class=returned-to-emitter; function-return=TransformCascadeProofObligationV0"
         }
       ],
-      "writeIntoSiteDigest": "sha256:46733ecd772613dd423035bbe2c8bc5e3cb314facf0c57c40a4697f37b9f06dd",
+      "writeIntoSiteDigest": "sha256:b1b35a1126e6e48aab0d187c8649b2612369b4c073e2f8d915e276962276ea8f",
       "unresolvedCallEdges": [
         {
           "path": "rust/crates/omena-abstract-value/src/value_grammar.rs",
@@ -22555,7 +22555,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/completion.rs",
-              "line": 458,
+              "line": 467,
               "function": "render_property_value_narrowings_markdown",
               "operation": "carrier-field-spelling:closure-binder",
               "evidence": ".map(|narrowing| {",
@@ -22564,7 +22564,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/completion.rs",
-              "line": 635,
+              "line": 644,
               "function": "collect_omena_query_completion_candidates",
               "operation": "carrier-field-spelling:closure-binder",
               "evidence": "candidates.extend(summary.candidates.into_iter().filter_map(|candidate| {",
@@ -22573,7 +22573,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/completion.rs",
-              "line": 669,
+              "line": 678,
               "function": "collect_omena_query_completion_candidates",
               "operation": "carrier-field-spelling:closure-binder",
               "evidence": "candidates.sort_by_key(|candidate| {",
@@ -22582,7 +22582,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/completion.rs",
-              "line": 677,
+              "line": 686,
               "function": "collect_omena_query_completion_candidates",
               "operation": "carrier-field-spelling:closure-binder",
               "evidence": "candidates.dedup_by(|left, right| {",
@@ -25065,7 +25065,7 @@
               "reason": "A property-shaped String field with a spelling other than `name` is outside the carrier-source recognizer's field-name bound."
             }
           ],
-          "siteDigest": "sha256:0a884b8a0e362984b27f4bae15b488eedc34bf4cf278dd41aa5e915a0cefd773",
+          "siteDigest": "sha256:c35eb5b00b8cca0792cf97bf7e3ac89a4f7d1593f039ce38a51f84a72ab86771",
           "reason": "Carrier-source discovery is bound to a literal String field named `name` and direct `.name` or `Type { name }` reads. The /property|custom|declaration|reference|identity|selector|class|key/ regex governs only the `field-name-not-name` operation; match-arm, closure-binder, and explicit Deref field reads are separately counted lexical upper bounds, not affirmed non-property flows."
         },
         {
@@ -28605,7 +28605,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/document_events.rs",
-              "line": 163,
+              "line": 165,
               "function": "apply_text_document_content_change",
               "operation": "place-expression-receiver:replace_range",
               "evidence": ".text",
@@ -28614,7 +28614,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/document_events.rs",
-              "line": 315,
+              "line": 319,
               "function": "did_change_watched_files",
               "operation": "place-expression-receiver:push",
               "evidence": "state.watched_file_changes.push(LspWatchedFileChangeState {",
@@ -29253,7 +29253,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/state.rs",
-              "line": 1063,
+              "line": 1075,
               "function": "allocate_work_done_progress_request",
               "operation": "place-expression-receiver:insert",
               "evidence": "self.pending_server_progress_request_tokens",
@@ -29262,7 +29262,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/state.rs",
-              "line": 1097,
+              "line": 1109,
               "function": "document_mut",
               "operation": "place-expression-argument:&mut",
               "evidence": "pub(crate) fn document_mut(&mut self, uri: &str) -> Option<&mut LspTextDocumentState> {",
@@ -29271,7 +29271,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/state.rs",
-              "line": 1144,
+              "line": 1156,
               "function": "insert_open_document_uri",
               "operation": "place-expression-receiver:insert",
               "evidence": "self.open_document_uris.insert(file_id);",
@@ -29280,7 +29280,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/state.rs",
-              "line": 1164,
+              "line": 1176,
               "function": "insert_document",
               "operation": "place-expression-receiver:insert",
               "evidence": "self.documents.insert(file_id, Arc::new(document));",
@@ -35750,7 +35750,7 @@
               "reason": "A mutable argument is a field, index, dereference, or call-chain place rather than a bare binding or named alias."
             }
           ],
-          "siteDigest": "sha256:a1938538471e7fa614c47fd561f87a34f013e9cfa7d05e03c6456458ff1bd4c4",
+          "siteDigest": "sha256:6449566a6da8f24efef0054967471bc2d6055e7c2996302aa30c74818b1f6504",
           "reason": "The mutable-flow resolver follows bare bindings and named aliases. Index, field, call-chain, dereference, and other place-expression receivers or mutable arguments are a conservative product-closure upper bound that also includes type-annotation `&mut` fragments and pure temporaries."
         },
         {
@@ -40108,7 +40108,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/completion.rs",
-              "line": 635,
+              "line": 644,
               "function": "collect_omena_query_completion_candidates",
               "operation": "non-string-container-egress:Vec.into_iter",
               "evidence": "candidates.extend(summary.candidates.into_iter().filter_map(|candidate| {",
@@ -43860,7 +43860,7 @@
               "reason": "A known non-String container method can return an element or iterator, but container taint is not generally transferred to that scalar result."
             }
           ],
-          "siteDigest": "sha256:1745a22d078ac158facafaa43872b1b3e9daa2739727374d17ba4aebd35bf3c5",
+          "siteDigest": "sha256:b9db7190404f2a908d1fc25b30ab4ff85ddb5b88532a1742cfbceac6c1909d8b",
           "reason": "The flow engine tracks authored sources into known non-String containers but does not generally transfer a container source back into scalars returned by these egress methods."
         },
         {

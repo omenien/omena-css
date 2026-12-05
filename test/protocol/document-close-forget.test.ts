@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createInProcessServer, type LspTestClient } from "./_harness/in-process-server";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
-import type { FileTask } from "../../server/engine-core-ts/src/core/indexing/indexer-worker";
 
 const BUTTON_SCSS = `.btn { color: red; }
+.other { color: blue; }
 `;
 
 const APP_TSX = `import classNames from 'classnames/bind';
@@ -14,15 +13,13 @@ export function App() {
 }
 `;
 
-function emptyWorkspaceFileSupplier(): AsyncIterable<FileTask> {
-  return {
-    [Symbol.asyncIterator](): AsyncIterator<FileTask> {
-      return {
-        next: () => Promise.resolve({ done: true, value: undefined as never }),
-      };
-    },
-  };
+const OTHER_TSX = `import classNames from 'classnames/bind';
+import styles from './Button.module.scss';
+const cx = classNames.bind(styles);
+export function Other() {
+  return <div className={cx('other')}>hi</div>;
 }
+`;
 
 describe("document close forgets semantic reference contributions", () => {
   let client: LspTestClient | null = null;
@@ -35,23 +32,23 @@ describe("document close forgets semantic reference contributions", () => {
   it("closing a TSX file drops its semantic reference sites so SCSS unused-check re-flags the selector", async () => {
     client = createInProcessServer({
       readStyleFile: () => BUTTON_SCSS,
-      typeResolver: new FakeTypeResolver(),
-      fileSupplier: emptyWorkspaceFileSupplier,
     });
-    await client.initialize({
-      capabilities: {
-        workspace: {
-          codeLens: { refreshSupport: true },
-          didChangeWatchedFiles: { dynamicRegistration: true },
-          workspaceFolders: true,
-        },
-      },
-    });
+    await client.initialize();
     client.initialized();
-    await client.waitForDynamicWatcherRegistration();
 
     const SCSS_URI = "file:///fake/workspace/src/Button.module.scss";
     const TSX_URI = "file:///fake/workspace/src/App.tsx";
+    const OTHER_TSX_URI = "file:///fake/workspace/src/Other.tsx";
+
+    client.didOpen({
+      textDocument: {
+        uri: OTHER_TSX_URI,
+        languageId: "typescriptreact",
+        version: 1,
+        text: OTHER_TSX,
+      },
+    });
+    await client.waitForDiagnostics(OTHER_TSX_URI);
 
     client.didOpen({
       textDocument: { uri: TSX_URI, languageId: "typescriptreact", version: 1, text: APP_TSX },
@@ -62,21 +59,13 @@ describe("document close forgets semantic reference contributions", () => {
       textDocument: { uri: SCSS_URI, languageId: "scss", version: 1, text: BUTTON_SCSS },
     });
     const scssWhileTsxOpen = await client.waitForDiagnostics(SCSS_URI);
-    // TSX is open and references `.btn` — the unused check should
-    // NOT flag it.
     expect(scssWhileTsxOpen.find((d) => d.message.includes("'.btn'"))).toBeUndefined();
 
-    // Close the TSX file. The close handler must drop the workspace
-    // semantic contribution the TSX buffer owned — otherwise
-    // a subsequent unused-selector check on the SCSS file would
-    // keep seeing the closed cx() site and treat `.btn` as referenced.
     client.didClose({ textDocument: { uri: TSX_URI } });
 
-    // Touch the SCSS buffer to force a reschedule (onDidChangeContent
-    // fires with the same text, triggering scheduleScss).
     client.didChange({
       textDocument: { uri: SCSS_URI, version: 2 },
-      contentChanges: [{ text: BUTTON_SCSS }],
+      contentChanges: [{ text: `${BUTTON_SCSS}\n` }],
     });
     const scssAfterClose = await client.waitForDiagnostics(SCSS_URI);
     expect(scssAfterClose.find((d) => d.message.includes("'.btn'"))).toBeDefined();

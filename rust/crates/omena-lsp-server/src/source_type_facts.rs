@@ -209,7 +209,7 @@ pub(crate) fn refresh_source_type_fact_candidates_for_document(
         }
         let oracle_result = custom_oracle
             .collect_batch(
-                state.workspace_index_revision,
+                state.current_source_type_fact_oracle_generation(),
                 overlays.as_slice(),
                 &request,
                 &span_request,

@@ -152,13 +152,9 @@
             "scripts/check-diagnostics-single-family-egress.ts",
             "scripts/check-real-project-corpus.ts",
             "scripts/check-release-batch.ts",
-            "scripts/check-rust-checker-real-project-bounded.ts",
-            "scripts/check-rust-checker-source-missing-consumer-boundary.ts",
-            "scripts/check-rust-checker-style-recovery-consumer-boundary.ts",
             "scripts/check-rust-oss-corpus-farm-regressions.ts",
             "scripts/check-semantic-smoke.ts",
             "scripts/check-workspace.ts",
-            "scripts/lib/rust-shadow-family.ts",
             "scripts/oss-corpus-farm.ts",
             "test/unit/architecture/package-boundaries.test.ts",
             "test/unit/checker/checker-cli.test.ts"
@@ -174,10 +170,10 @@
         },
         "consumerCount": {
           "command": "git grep -l --fixed-strings 'server/checker-cli/src' -- scripts test packages server",
-          "value": 13,
+          "value": 9,
           "unit": "sourceConsumers",
           "sourceLines": 1810,
-          "response": "Thirteen current consumers make immediate deletion unsafe; the list is committed so migration progress is measurable."
+          "response": "Nine current consumers remain while migration to the Rust product CLI completes; the list is committed so migration progress is measurable."
         }
       }
     }

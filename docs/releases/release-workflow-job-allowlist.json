@@ -112,7 +112,7 @@
     {
       "workflow": "ci.yml",
       "job": "protocol-matrix",
-      "semanticDigest": "e11bfbb94436a64bdcc3860f5c468515033d29dd9430faaec6875db8423703ac"
+      "semanticDigest": "601198d6a90f09beb9539df783557887f4eecc64abe22b4db5a55d58c7aa4b87"
     },
     {
       "workflow": "ci.yml",
@@ -157,7 +157,7 @@
     {
       "workflow": "ci.yml",
       "job": "verify-native-linux",
-      "semanticDigest": "f0f8b58ab70835df07cde223a461557675bce4f02050d6944ac7b8ec0bb9fc8c"
+      "semanticDigest": "f7a1dde9e1ca8c591c92f33305ee9ebb2fcb47ab10cdf43ec2b50e8f49e55b0b"
     },
     {
       "workflow": "docs-pages.yml",
@@ -197,7 +197,7 @@
     {
       "workflow": "nightly-soak.yml",
       "job": "protocol-windows",
-      "semanticDigest": "e23fb0c6e7929d936036633f93dd42f52074722efc7a7a868e8a3ccc84f36fa3"
+      "semanticDigest": "e95ab227b39aaf4728a75157624fe186e1e1d9daf9b25819dd6da6459767271e"
     },
     {
       "workflow": "nightly-soak.yml",

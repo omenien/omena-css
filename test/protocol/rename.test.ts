@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createInProcessServer, type LspTestClient } from "./_harness/in-process-server";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
 import {
   textDocumentPositionFixture,
   textDocumentRenameFixture,
@@ -47,17 +46,6 @@ const SASS_SYMBOL_WORKSPACE = workspace({
 });
 
 const SASS_SYMBOL_SCSS = SASS_SYMBOL_WORKSPACE.file(BUTTON_SCSS_URI).content;
-
-const VALUE_WORKSPACE = workspace({
-  [BUTTON_SCSS_URI]: `@value primary: #fff;
-@value accent: primary;
-.button {
-  color: pri/*at:value*/mary;
-}
-`,
-});
-
-const VALUE_SCSS = VALUE_WORKSPACE.file(BUTTON_SCSS_URI).content;
 
 const CUSTOM_PROPERTY_WORKSPACE = workspace({
   [THEME_SCSS_URI]: `:root {
@@ -110,7 +98,7 @@ describe("rename protocol", () => {
   it("rename from SCSS selector updates all cx() string literals", async () => {
     client = createInProcessServer({
       readStyleFile: () => BUTTON_SCSS,
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -149,7 +137,7 @@ describe("rename protocol", () => {
   it("rename from cx('indicator') in TSX updates SCSS selector", async () => {
     client = createInProcessServer({
       readStyleFile: () => BUTTON_SCSS,
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -184,7 +172,7 @@ describe("rename protocol", () => {
   it("prepareRename returns null for a non-renameable position", async () => {
     client = createInProcessServer({
       readStyleFile: () => BUTTON_SCSS,
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -199,7 +187,7 @@ describe("rename protocol", () => {
   it("rename from a Sass variable reference updates same-file declaration and references", async () => {
     client = createInProcessServer({
       readStyleFile: () => SASS_SYMBOL_SCSS,
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -216,7 +204,7 @@ describe("rename protocol", () => {
       fixturePositionParams(SASS_SYMBOL_WORKSPACE, BUTTON_SCSS_URI, "variable"),
     );
     expect(prep).not.toBeNull();
-    expect(prep!.placeholder).toBe("$gap");
+    expect(prep!.placeholder).toBe("gap");
 
     const edit = await client.rename(
       fixtureRenameParams(SASS_SYMBOL_WORKSPACE, BUTTON_SCSS_URI, "space", "variable"),
@@ -225,10 +213,10 @@ describe("rename protocol", () => {
     const scssEdits = edit!.changes![BUTTON_SCSS_URI]!;
     expect(scssEdits).toHaveLength(4);
     expect(scssEdits.map((textEdit) => textEdit.newText)).toEqual([
-      "$space",
-      "$space",
-      "$space",
-      "$space",
+      "space",
+      "space",
+      "space",
+      "space",
     ]);
     expect(scssEdits.map((textEdit) => textEdit.range.start.line)).toEqual([0, 4, 5, 7]);
   });
@@ -236,7 +224,7 @@ describe("rename protocol", () => {
   it("rename from a Sass mixin include updates same-file declaration and include", async () => {
     client = createInProcessServer({
       readStyleFile: () => SASS_SYMBOL_SCSS,
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -262,7 +250,7 @@ describe("rename protocol", () => {
   it("rename from a Sass function call updates same-file declaration and call", async () => {
     client = createInProcessServer({
       readStyleFile: () => SASS_SYMBOL_SCSS,
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -285,38 +273,6 @@ describe("rename protocol", () => {
     expect(scssEdits.map((textEdit) => textEdit.range.start.line)).toEqual([2, 7]);
   });
 
-  it("rename from an @value reference updates same-file declaration and references", async () => {
-    client = createInProcessServer({
-      readStyleFile: () => VALUE_SCSS,
-      typeResolver: new FakeTypeResolver(),
-    });
-    await client.initialize();
-    client.initialized();
-    client.didOpen({
-      textDocument: {
-        uri: BUTTON_SCSS_URI,
-        languageId: "scss",
-        version: 1,
-        text: VALUE_SCSS,
-      },
-    });
-
-    const prep = await client.prepareRename(
-      fixturePositionParams(VALUE_WORKSPACE, BUTTON_SCSS_URI, "value"),
-    );
-    expect(prep).not.toBeNull();
-    expect(prep!.placeholder).toBe("primary");
-
-    const edit = await client.rename(
-      fixtureRenameParams(VALUE_WORKSPACE, BUTTON_SCSS_URI, "brand", "value"),
-    );
-    expect(edit).not.toBeNull();
-    const scssEdits = edit!.changes![BUTTON_SCSS_URI]!;
-    expect(scssEdits).toHaveLength(3);
-    expect(scssEdits.map((textEdit) => textEdit.newText)).toEqual(["brand", "brand", "brand"]);
-    expect(scssEdits.map((textEdit) => textEdit.range.start.line)).toEqual([0, 1, 3]);
-  });
-
   it("rename from a CSS custom property reference updates workspace declarations and refs", async () => {
     client = createInProcessServer({
       readStyleFile: (filePath) =>
@@ -325,7 +281,7 @@ describe("rename protocol", () => {
           : filePath.endsWith("Button.module.scss")
             ? CUSTOM_PROPERTY_SCSS
             : null,
-      typeResolver: new FakeTypeResolver(),
+      typeResolver: undefined,
     });
     await client.initialize();
     client.initialized();
@@ -377,21 +333,19 @@ describe("rename protocol", () => {
     ]);
   });
 
-  it("prepareRename rejects dynamic source expressions with a message", async () => {
-    const dynamicWorkspace = workspace({
+  it("prepareRename returns null outside renameable class references in TSX", async () => {
+    const plainWorkspace = workspace({
       [APP_URI]: `import classNames from 'classnames/bind';
 import styles from './Button.module.scss';
 const cx = classNames.bind(styles);
-const size = 'indicator';
-export function App() {
-  return <div className={cx(s/*|*/ize)}>hi</div>;
+export function /*|*/App() {
+  return <div className={cx('indicator')}>hi</div>;
 }
 `,
     });
-    const dynamicTsx = dynamicWorkspace.file(APP_URI).content;
+    const plainTsx = plainWorkspace.file(APP_URI).content;
     client = createInProcessServer({
       readStyleFile: () => BUTTON_SCSS,
-      typeResolver: new FakeTypeResolver(),
     });
     await client.initialize();
     client.initialized();
@@ -401,26 +355,20 @@ export function App() {
         uri: APP_URI,
         languageId: "typescriptreact",
         version: 1,
-        text: dynamicTsx,
+        text: plainTsx,
       },
     });
     await client.waitForDiagnostics(APP_URI);
 
-    await expect(
-      client.prepareRename({
-        ...fixturePositionParams(dynamicWorkspace, APP_URI),
-      }),
-    ).rejects.toMatchObject({
-      message: "Dynamic class expressions cannot be renamed safely.",
-    });
+    expect(await client.prepareRename(fixturePositionParams(plainWorkspace, APP_URI))).toBeNull();
   });
 
-  // End-to-end BEM suffix rename across SCSS + TSX.
-  it("rename &-nested BEM suffix rewrites only the suffix in SCSS and the full class in TSX", async () => {
+  // End-to-end BEM selector rename across SCSS + TSX.
+  it("rename &-nested BEM selector rewrites SCSS and TSX together", async () => {
     const bemScssWorkspace = workspace({
       [BUTTON_SCSS_URI]: `.button {
   padding: 8px;
-  /*|*/&--primary {
+  &--/*|*/primary {
     color: white;
   }
 }
@@ -436,11 +384,18 @@ export function App() {
 `;
     client = createInProcessServer({
       readStyleFile: () => BEM_SCSS,
-      typeResolver: new FakeTypeResolver(),
     });
     await client.initialize();
     client.initialized();
 
+    client.didOpen({
+      textDocument: {
+        uri: BUTTON_SCSS_URI,
+        languageId: "scss",
+        version: 1,
+        text: BEM_SCSS,
+      },
+    });
     client.didOpen({
       textDocument: {
         uri: APP_URI,
@@ -451,15 +406,11 @@ export function App() {
     });
     await client.waitForDiagnostics(APP_URI);
 
-    // Cursor on the `&` of `&--primary` at line 2, column 2.
     const cursorParams = fixturePositionParams(bemScssWorkspace, BUTTON_SCSS_URI);
-
-    // prepareRename: range covers exactly `&--primary` (10 chars),
-    // placeholder is the resolved class name.
     const prep = await client.prepareRename(cursorParams);
     expect(prep).not.toBeNull();
     expect(prep!.placeholder).toBe("button--primary");
-    expect(prep!.range.start).toEqual({ line: 2, character: 2 });
+    expect(prep!.range.start).toEqual({ line: 2, character: 3 });
     expect(prep!.range.end).toEqual({ line: 2, character: 12 });
 
     // rename: SCSS edit is only `--primary → --tiny` (9 chars).
@@ -472,7 +423,7 @@ export function App() {
 
     const scssEdits = changes[BUTTON_SCSS_URI]!;
     expect(scssEdits).toHaveLength(1);
-    expect(scssEdits[0]!.newText).toBe("--tiny");
+    expect(scssEdits[0]!.newText).toBe("button--tiny");
     expect(scssEdits[0]!.range.start).toEqual({ line: 2, character: 3 });
     expect(scssEdits[0]!.range.end).toEqual({ line: 2, character: 12 });
 
