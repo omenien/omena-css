@@ -83,18 +83,18 @@
   "exit": {
     "sourceRef": null,
     "domain": {
-      "trackedFileCount": 2825,
-      "textualFileCount": 2825,
+      "trackedFileCount": 2833,
+      "textualFileCount": 2833,
       "nulExcludedCount": 0,
       "bootstrapUntrackedFileCount": 0,
       "deletedTrackedFileCount": 0,
-      "fileListSha256": "12653fc69fe146830a906016f68f94cae5b9a98e4e429c691cdac85e4c5cf8eb"
+      "fileListSha256": "cfdeca9e9260b23f8ae95312b92ec608021117999bef5e422c751e558c85b426"
     },
-    "occurrenceCount": 1869,
+    "occurrenceCount": 1871,
     "dispositionCounts": {
       "claim": 63,
       "compat": 923,
-      "identityEscalation": 553,
+      "identityEscalation": 555,
       "governanceData": 330
     },
     "families": [
@@ -118,12 +118,12 @@
       },
       {
         "familyId": "f03",
-        "occurrenceCount": 555,
+        "occurrenceCount": 557,
         "claimCount": 6,
         "compatCount": 247,
-        "identityEscalationCount": 223,
+        "identityEscalationCount": 225,
         "governanceDataCount": 79,
-        "siteSetSha256": "c9732dc02ca88e4002c17a5886fb3b5cfaa9e4893cd9a437d40b032c13c5c7b8"
+        "siteSetSha256": "5b95b2e019e58797d66bfa45d79f7e551f1e32637377eedcdc17b843755cb9d5"
       },
       {
         "familyId": "f04",
@@ -132,7 +132,7 @@
         "compatCount": 265,
         "identityEscalationCount": 202,
         "governanceDataCount": 98,
-        "siteSetSha256": "edd9ee123cee77569e81b3618cf414cf154a7c5714a47321c477a0ea3d83476a"
+        "siteSetSha256": "6f44e03d0e5b578865267888ae13cdc9d575e52de11d10ae98b4cc2ab85dd1aa"
       },
       {
         "familyId": "f05",
@@ -141,7 +141,7 @@
         "compatCount": 191,
         "identityEscalationCount": 0,
         "governanceDataCount": 72,
-        "siteSetSha256": "d3b328b3966b9e6681de7df2619c6696d5986803c95fc49603cdb1f0d1c25613"
+        "siteSetSha256": "ba9f643513048de8442f9b0471a8afbae8d88332339e29021ec9c089e3d5a157"
       },
       {
         "familyId": "f06",
@@ -150,10 +150,10 @@
         "compatCount": 170,
         "identityEscalationCount": 128,
         "governanceDataCount": 58,
-        "siteSetSha256": "bba41a18b552a0e816b3053d1aabddf4d82257805ecd139d17e0905a27fe859a"
+        "siteSetSha256": "ad4cedb393a496351ae0080eba60677060a531efa9eb42909bec486929533ddd"
       }
     ],
-    "siteSetSha256": "40bae1e620b06679e206a50ec3c03acd98d6945d416a51285df2c3d4bb34356a",
+    "siteSetSha256": "3978dad335a26123d9200e42d02941c9ab9649c0ee06fd0fcde5fce57b2f82cb",
     "claimSiteSetSha256": "31d6e08c992c03b1189493c63b081a500aaf222f2f9428e82e501ca86f7fba36",
     "compatDeclarationSetSha256": "c0244e16276ed50a5ba34e3ac4baf38841dc7af7b355cf08bdff605de63d1dc9",
     "identityCrateSetSha256": "301477ffa6f128519a55a9aa55d336d35400f48ae4fd73cd66b4d2fcc60ae772",

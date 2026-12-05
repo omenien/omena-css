@@ -6557,6 +6557,64 @@
     },
     {
       "crate": "omena-tsgo-client",
+      "typeName": "TypeFactBackendKindV0",
+      "kind": "enum",
+      "sourcePath": "rust/crates/omena-tsgo-client/src/lib.rs",
+      "nonExhaustive": false,
+      "containerSerde": "rename_all = \"camelCase\"",
+      "members": [
+        {
+          "memberPath": "TsgoIpc",
+          "memberKind": "variant",
+          "rustName": "TsgoIpc",
+          "serializeKey": "tsgoIpc",
+          "deserializeKey": "tsgoIpc",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Ts7Ipc",
+          "memberKind": "variant",
+          "rustName": "Ts7Ipc",
+          "serializeKey": "ts7Ipc",
+          "deserializeKey": "ts7Ipc",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "TsrsIpc",
+          "memberKind": "variant",
+          "rustName": "TsrsIpc",
+          "serializeKey": "tsrsIpc",
+          "deserializeKey": "tsrsIpc",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "TsrsInProcess",
+          "memberKind": "variant",
+          "rustName": "TsrsInProcess",
+          "serializeKey": "tsrsInProcess",
+          "deserializeKey": "tsrsInProcess",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        }
+      ]
+    },
+    {
+      "crate": "omena-tsgo-client",
       "typeName": "TypeFactContractV0",
       "kind": "struct",
       "sourcePath": "rust/crates/omena-tsgo-client/src/lib.rs",
@@ -6618,6 +6676,40 @@
           "serializeKey": "projectMissBehavior",
           "deserializeKey": "projectMissBehavior",
           "typeExpression": "&'static str",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        }
+      ]
+    },
+    {
+      "crate": "omena-tsgo-client",
+      "typeName": "TypeFactDocumentOverlayV0",
+      "kind": "struct",
+      "sourcePath": "rust/crates/omena-tsgo-client/src/lib.rs",
+      "nonExhaustive": false,
+      "containerSerde": "rename_all = \"camelCase\"",
+      "members": [
+        {
+          "memberPath": "file_path",
+          "memberKind": "field",
+          "rustName": "file_path",
+          "serializeKey": "filePath",
+          "deserializeKey": "filePath",
+          "typeExpression": "String",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "content",
+          "memberKind": "field",
+          "rustName": "content",
+          "serializeKey": "content",
+          "deserializeKey": "content",
+          "typeExpression": "String",
           "optional": false,
           "flatten": false,
           "skipSerializing": false,
