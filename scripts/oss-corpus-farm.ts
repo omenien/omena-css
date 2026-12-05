@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { resolveUnmigratedScanRootForScanner } from "../packages/check-orchestrator/src/evidence/scan-surface-manifest";
-import { runCheckerCli } from "../server/checker-cli/src";
+import { runCheckerCli } from "./lib/run-omena-cli-checker";
 import { formatGeneratedJson } from "./generated-json";
 import { listLocalWorkspaceCorpusFiles } from "./lib/oss-corpus-local-workspace-files";
 

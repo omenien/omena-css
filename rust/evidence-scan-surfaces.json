@@ -2,7 +2,7 @@
   "schemaVersion": "0",
   "generatedBy": "pnpm omena-check evidence-surfaces --write",
   "detector": {
-    "fileCount": 99,
+    "fileCount": 94,
     "patternSha256": "3d142b359e06a0b85d1d9713cda4a6405e573a53f1eafb8d95f01ca3d4ddcf0d"
   },
   "resolverSha256": "96ff29a3b9af567b042806d6ae5d2694ae2529ba06365b1bbb1c026fb8445e8a",
@@ -34,7 +34,7 @@
   },
   "pathPlaneAuthority": {
     "modulePath": "packages/check-orchestrator/src/affected.ts",
-    "sha256": "96c8b3b523a7238fae2cb3ed58bf8b5e00513ce26c60407d87fe79edd6c298ed",
+    "sha256": "d4f99de56d11d5d617bf8d0bb7e15ec8218d682cca954e00f031b17ff29964d7",
     "rules": [
       {
         "priority": 0,
@@ -111,7 +111,7 @@
         "reason": "TypeScript or product integration path changed",
         "requiresFullCi": false,
         "matcher": {
-          "prefixes": ["client/", "server/", "shared/", "test/", "examples/", "scripts/"],
+          "prefixes": ["client/", "shared/", "test/", "examples/", "scripts/"],
           "suffixes": [".ts", ".tsx", ".js", ".mjs", ".cjs"]
         }
       },
@@ -236,11 +236,11 @@
       "scannerPath": "scripts/check-diagnostics-single-family-egress.ts",
       "disposition": "MIGRATED",
       "surfaceModulePath": "scripts/surfaces/scripts-check-diagnostics-single-family-egress.surface.ts",
-      "surfaceModuleSha256": "8e4c2f1753ea4464b0cefe044cdb6c66d7893c0f48d2a832c3085d85f0a7b307",
+      "surfaceModuleSha256": "9d311172efd985e4723ffd471da09f06bbe0e02e794145a5470d90e25ed1b744",
       "spec": {
         "scannerPath": "scripts/check-diagnostics-single-family-egress.ts",
         "mode": "workingTree",
-        "pathspecs": ["server/**", "packages/**", "rust/**", "scripts/**"],
+        "pathspecs": ["packages/**", "rust/**", "scripts/**"],
         "includeUntracked": false,
         "excludes": ["git-metadata", "personal-docs", "node-modules", "rust-build-output"]
       },
@@ -452,17 +452,9 @@
     },
     {
       "scannerPath": "scripts/check-provider-host-routing-boundary.ts",
-      "disposition": "MIGRATED",
-      "surfaceModulePath": "scripts/surfaces/scripts-check-provider-host-routing-boundary.surface.ts",
-      "surfaceModuleSha256": "1103d1e7c37c0badc70a6b46a2743d60a2d65553975ca9f1aef525923fbd36cf",
-      "spec": {
-        "scannerPath": "scripts/check-provider-host-routing-boundary.ts",
-        "mode": "workingTree",
-        "pathspecs": ["server/**"],
-        "includeUntracked": false,
-        "excludes": ["git-metadata", "personal-docs", "node-modules", "rust-build-output"]
-      },
-      "gateIds": ["editor/provider-host-routing-boundary"]
+      "disposition": "RETIRED",
+      "reason": "Legacy TypeScript LSP server (server/) has been retired after Rust omena-lsp-inproc cutover.",
+      "deletionVerifiedAtIntroduction": true
     },
     {
       "scannerPath": "scripts/check-release-print-sensitive-evidence.ts",
@@ -898,11 +890,11 @@
       "scannerPath": "scripts/check-rust-omena-lsp-server-boundary.ts",
       "disposition": "MIGRATED",
       "surfaceModulePath": "scripts/surfaces/scripts-check-rust-omena-lsp-server-boundary.surface.ts",
-      "surfaceModuleSha256": "219d58785c1e38f52d78108f8184d0713fc1d814de3732d96dcdcdc73807d884",
+      "surfaceModuleSha256": "1f01eca743047208b2f71de814dff021b51e24a1be79b1ff16487980ed1cc73c",
       "spec": {
         "scannerPath": "scripts/check-rust-omena-lsp-server-boundary.ts",
         "mode": "workingTree",
-        "pathspecs": ["rust/**", "server/**", "docs/**"],
+        "pathspecs": ["rust/**", "docs/**"],
         "includeUntracked": false,
         "excludes": ["git-metadata", "personal-docs", "node-modules", "rust-build-output"]
       },
@@ -1250,11 +1242,11 @@
       "scannerPath": "scripts/check-rust-omena-write-safety.ts",
       "disposition": "MIGRATED",
       "surfaceModulePath": "scripts/surfaces/scripts-check-rust-omena-write-safety.surface.ts",
-      "surfaceModuleSha256": "78098d0469ba9c6e6fd1a19fda335ea5581dac10bd792cf6e3da628586772464",
+      "surfaceModuleSha256": "93ec7a911af9b7854deefae2d83e2c82fc9ebe37dcabcf438dd8c77ff0b10ce9",
       "spec": {
         "scannerPath": "scripts/check-rust-omena-write-safety.ts",
         "mode": "workingTree",
-        "pathspecs": ["rust/**", "packages/**", "server/**"],
+        "pathspecs": ["rust/**", "packages/**"],
         "includeUntracked": false,
         "excludes": ["git-metadata", "personal-docs", "node-modules", "rust-build-output"]
       },
@@ -1338,27 +1330,19 @@
     },
     {
       "scannerPath": "scripts/check-rust-source-frontend-parity-ledger.ts",
-      "disposition": "MIGRATED",
-      "surfaceModulePath": "scripts/surfaces/scripts-check-rust-source-frontend-parity-ledger.surface.ts",
-      "surfaceModuleSha256": "2a97aef92e3335bf3475e136695a802793026b18a356057ff586ed4d3ade408d",
-      "spec": {
-        "scannerPath": "scripts/check-rust-source-frontend-parity-ledger.ts",
-        "mode": "workingTree",
-        "pathspecs": ["rust/**", "server/**"],
-        "includeUntracked": false,
-        "excludes": ["git-metadata", "personal-docs", "node-modules", "rust-build-output"]
-      },
-      "gateIds": ["rust/source-frontend/parity-ledger"]
+      "disposition": "RETIRED",
+      "reason": "Legacy TypeScript-vs-Rust source-frontend parity ledger retired with server/ removal.",
+      "deletionVerifiedAtIntroduction": true
     },
     {
       "scannerPath": "scripts/check-ts7-ts-api-surface-lock.ts",
       "disposition": "MIGRATED",
       "surfaceModulePath": "scripts/surfaces/scripts-check-ts7-ts-api-surface-lock.surface.ts",
-      "surfaceModuleSha256": "ef5c9f20fe657c5f6d741bbe7d9e4f02b150ab08b8d132eab096a050e4017591",
+      "surfaceModuleSha256": "a1750ce693d03c843fe79e683ec0f1b62ac52e46175a604b2b9f25cc7059135e",
       "spec": {
         "scannerPath": "scripts/check-ts7-ts-api-surface-lock.ts",
         "mode": "workingTree",
-        "pathspecs": ["shared/**", "server/**", "packages/**", "scripts/**"],
+        "pathspecs": ["shared/**", "packages/**", "scripts/**"],
         "includeUntracked": false,
         "excludes": ["git-metadata", "personal-docs", "node-modules", "rust-build-output"]
       },
@@ -1366,17 +1350,9 @@
     },
     {
       "scannerPath": "scripts/contract-parity-v2-fixture-selection.ts",
-      "disposition": "MIGRATED",
-      "surfaceModulePath": "scripts/surfaces/scripts-contract-parity-v2-fixture-selection.surface.ts",
-      "surfaceModuleSha256": "db0adc5fc306a36a41306f65da4e4e6101fb340a00c70e72ebbe20e5db422575",
-      "spec": {
-        "scannerPath": "scripts/contract-parity-v2-fixture-selection.ts",
-        "mode": "workingTree",
-        "pathspecs": ["test/_fixtures/contract-parity-v2/**"],
-        "includeUntracked": false,
-        "excludes": ["git-metadata", "personal-docs", "node-modules", "rust-build-output"]
-      },
-      "gateIds": []
+      "disposition": "RETIRED",
+      "reason": "Legacy TypeScript-vs-Rust contract-parity v2 fixture selector retired with server/ removal.",
+      "deletionVerifiedAtIntroduction": true
     },
     {
       "scannerPath": "scripts/coverage-gap-report.ts",
@@ -1531,31 +1507,15 @@
     },
     {
       "scannerPath": "scripts/prepare-tsgo-binary.mjs",
-      "disposition": "MIGRATED",
-      "surfaceModulePath": "scripts/surfaces/scripts-prepare-tsgo-binary.surface.ts",
-      "surfaceModuleSha256": "cd3a0f46b9161365ed8d11d66385d646b8bbbed8ad1c7d1b2bd744f236d3bbf5",
-      "spec": {
-        "scannerPath": "scripts/prepare-tsgo-binary.mjs",
-        "mode": "workingTree",
-        "pathspecs": ["node_modules/**"],
-        "includeUntracked": false,
-        "excludes": ["git-metadata", "personal-docs", "rust-build-output"]
-      },
-      "gateIds": ["core/build/tsgo-binary"]
+      "disposition": "RETIRED",
+      "reason": "VSIX no longer stages tsgo binaries after pure-Rust omena-lsp-inproc single-binary cutover.",
+      "deletionVerifiedAtIntroduction": true
     },
     {
       "scannerPath": "scripts/rename-selector.ts",
-      "disposition": "MIGRATED",
-      "surfaceModulePath": "scripts/surfaces/scripts-rename-selector.surface.ts",
-      "surfaceModuleSha256": "9fb2d00cad765e6f92996cdb594f7ceaba0730458d34019723600cfc14b4a04f",
-      "spec": {
-        "scannerPath": "scripts/rename-selector.ts",
-        "mode": "workingTree",
-        "pathspecs": ["**"],
-        "includeUntracked": false,
-        "excludes": ["git-metadata", "node-modules", "rust-build-output"]
-      },
-      "gateIds": []
+      "disposition": "RETIRED",
+      "reason": "Legacy TypeScript server rename-selector CLI helper retired with server/ removal.",
+      "deletionVerifiedAtIntroduction": true
     },
     {
       "scannerPath": "scripts/restore-native-binary-permissions.mjs",

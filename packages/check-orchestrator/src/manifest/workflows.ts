@@ -180,30 +180,6 @@ const GOVERNED_CI_LEAF_CLASSIFICATIONS: readonly GovernedLeafClassification[] = 
     criterion: "manual-tool-with-named-consumer",
   },
   {
-    id: "tooling/cme-checker-testkit-archetypes",
-    reason:
-      "Tooling helper gate retained for local orchestrator maintenance; canonical doctor/inventory gates run from verify CI.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "contract/parity-v1-golden",
-    reason:
-      "Contract fixture probe retained for manual compatibility checks outside the CI matrix.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "contract/parity-v1-smoke",
-    reason:
-      "Contract fixture probe retained for manual compatibility checks outside the CI matrix.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "contract/parity-v2-smoke",
-    reason:
-      "Contract fixture probe retained for manual compatibility checks outside the CI matrix.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
     id: "editor/editor-path-boundary",
     reason:
       "Editor/provider smoke probe retained for targeted manual diagnosis; product CI uses broader provider and extension-host gates.",
@@ -218,12 +194,6 @@ const GOVERNED_CI_LEAF_CLASSIFICATIONS: readonly GovernedLeafClassification[] = 
   {
     id: "tooling/omena-check",
     reason: "Check-orchestrator CLI entrypoint; workflow jobs validate the gates it runs.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "editor/provider-host-routing-boundary",
-    reason:
-      "Editor/provider smoke probe retained for targeted manual diagnosis; product CI uses broader provider and extension-host gates.",
     criterion: "manual-tool-with-named-consumer",
   },
   {
@@ -485,12 +455,6 @@ const GOVERNED_CI_LEAF_CLASSIFICATIONS: readonly GovernedLeafClassification[] = 
     criterion: "compat-alias-with-retirement-window",
   },
   {
-    id: "rust/omena-lsp-server/style-provider-parity",
-    reason:
-      "Rust subsystem probe retained for targeted manual diagnosis; canonical boundary/readiness bundles carry CI coverage.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
     id: "rust/omena-meta-macros-boundary",
     reason:
       "Rust subsystem probe retained for targeted manual diagnosis; canonical boundary/readiness bundles carry CI coverage.",
@@ -593,18 +557,6 @@ const GOVERNED_CI_LEAF_CLASSIFICATIONS: readonly GovernedLeafClassification[] = 
     criterion: "manual-tool-with-named-consumer",
   },
   {
-    id: "ts7/phase-a/decision-ready",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "ts7/phase-a/shadow-review",
-    reason:
-      "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
     id: "ts7/phase-b/readiness",
     reason:
       "Reviewed package-origin leaf retained for manual diagnosis outside the closed-world CI surface.",
@@ -662,12 +614,6 @@ const GOVERNED_CI_LEAF_CLASSIFICATIONS: readonly GovernedLeafClassification[] = 
     id: "tooling/update/check-inventory",
     reason:
       "Tooling helper gate retained for local orchestrator maintenance; canonical doctor/inventory gates run from verify CI.",
-    criterion: "manual-tool-with-named-consumer",
-  },
-  {
-    id: "contract/update:contract-parity-v1-golden",
-    reason:
-      "Contract fixture probe retained for manual compatibility checks outside the CI matrix.",
     criterion: "manual-tool-with-named-consumer",
   },
   {

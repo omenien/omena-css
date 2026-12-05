@@ -629,6 +629,7 @@ pub(crate) struct LspSourceSelectorOccurrenceDocumentKey {
     pub(crate) language_id: String,
     pub(crate) version: i64,
     pub(crate) text_hash: String,
+    pub(crate) source_type_fact_digest: Option<String>,
 }
 
 #[derive(Debug, Clone)]

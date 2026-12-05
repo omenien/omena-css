@@ -81,9 +81,7 @@ Binding, resolution, cascade, abstract values, diagnostics, and transform
 admission therefore sit above parser facts instead of being embedded in the
 lexer or duplicated in providers.
 
-The same rule still applies to the TypeScript compatibility layer. Source
-binding belongs in
-`server/engine-core-ts/src/core/binder/source-binder.ts`; providers consume its
+Source binding belongs in `rust/crates/omena-semantic`; providers consume its
 result rather than rebuilding import or selector meaning.
 
 ## One Owner Per Question
@@ -159,10 +157,8 @@ The direction is enforced by:
 
 - `scripts/check-rust-product-path-matrix.ts`
 - `scripts/check-rust-layer-dependency-exceptions.ts`
-- `test/unit/architecture/package-boundaries.test.ts`
 
-The TypeScript boundary test also prevents core packages from importing provider
-or runtime layers. An allowlist is a reviewed debt record, not permission to add
+An allowlist is a reviewed debt record, not permission to add
 an untracked cycle.
 
 ## Invalidation Is A Contract
@@ -188,7 +184,7 @@ gate-backed maps:
 
 - [Workspace session routing](docs/internals/workspace-session-routing.md)
 - [Crate boundary review](CONTRIBUTING.md#proposing-a-new-crate-boundary)
-- [Engine V2 contract IDL decisions](server/engine-core-ts/src/contracts/engine-v2-contract-idl-decisions.md)
+- [Engine V2 contract IDL decisions](contracts/engine-v2/decisions.md)
 
 ## Invariants As Absence
 

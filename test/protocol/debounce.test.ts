@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createInProcessServer, type LspTestClient } from "./_harness/in-process-server";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
 
 const BUTTON_TSX_V1 = `import classNames from 'classnames/bind';
 import styles from './Button.module.scss';
@@ -20,7 +19,6 @@ describe("diagnostics debounce", () => {
   it("coalesces rapid didChange events into a single diagnostic publish", async () => {
     client = createInProcessServer({
       readStyleFile: () => ".indicator { color: red; }",
-      typeResolver: new FakeTypeResolver(),
     });
     await client.initialize();
     client.initialized();

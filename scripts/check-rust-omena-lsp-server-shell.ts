@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { strict as assert } from "node:assert";
-import { buildServerCapabilities } from "../server/lsp-server/src/server-capabilities";
+import { buildServerCapabilities } from "./lib/lsp-server-capabilities";
 import { resolveOmenaLspServerInvocation } from "./omena-lsp-server-invocation";
 
 const initializeRequest = {

@@ -2,10 +2,6 @@
   "files": [],
   "references": [
     { "path": "./shared" },
-    { "path": "./server" },
-    { "path": "./server/lsp-server" },
-    { "path": "./server/engine-host-node" },
-    { "path": "./server/checker-cli" },
     { "path": "./packages/check-orchestrator" },
     { "path": "./packages/cme-checker" },
     { "path": "./packages/vitest-cme" },

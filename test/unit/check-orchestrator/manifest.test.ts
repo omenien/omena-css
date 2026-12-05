@@ -69,9 +69,6 @@ describe("check orchestrator manifest", () => {
     expect(
       resolveGateTarget(manifest, "rust/omena-lsp-server/sass-alias-diagnostics")?.scriptName,
     ).toBe("check:rust-omena-lsp-server-sass-alias-diagnostics");
-    expect(
-      resolveGateTarget(manifest, "rust/omena-lsp-server/style-provider-parity")?.scriptName,
-    ).toBe("check:rust-omena-lsp-server-style-provider-parity");
     expect(resolveGateTarget(manifest, "rust/omena-lsp-server/lane")?.scriptName).toBe(
       "check:rust-omena-lsp-server-lane",
     );
@@ -81,20 +78,11 @@ describe("check orchestrator manifest", () => {
     expect(resolveGateTarget(manifest, "ts7/phase-c/watch@tsgo")?.scriptName).toBe(
       "check:ts7-phase-c-watch-tsgo",
     );
-    expect(resolveGateTarget(manifest, "tsgo/release-batch")?.scriptName).toBe(
-      "check:release-batch-tsgo",
-    );
-    expect(resolveGateTarget(manifest, "tsgo/real-project-corpus")?.scriptName).toBe(
-      "check:real-project-corpus-tsgo",
-    );
     expect(resolveGateTarget(manifest, "tsgo/lsp-server-smoke")?.scriptName).toBe(
       "check:lsp-server-smoke-tsgo",
     );
     expect(resolveGateTarget(manifest, "tsgo/release/bundle")?.scriptName).toBe(
       "check:tsgo-release-bundle",
-    );
-    expect(resolveGateTarget(manifest, "editor/provider-host-routing-boundary")?.scriptName).toBe(
-      "check:provider-host-routing-boundary",
     );
     expect(resolveGateTarget(manifest, "tooling/orchestrator-doctor")?.scriptName).toBe(
       "check:orchestrator-doctor",
@@ -127,12 +115,6 @@ describe("check orchestrator manifest", () => {
         "check:rust-producer-boundary",
         "check:rust-theory-claim-levels",
       ]),
-    );
-
-    const phaseADecisionReady = resolveGateTarget(manifest, "ts7/phase-a/decision-ready");
-    expect(phaseADecisionReady?.kind).toBe("bundle");
-    expect(phaseADecisionReady?.referencedScripts).toEqual(
-      expect.arrayContaining(["check:ts7-phase-a-shadow-review", "check:ts7-phase-a-tsgo-lane"]),
     );
 
     const tsgoReleaseBundle = resolveGateTarget(manifest, "tsgo/release/bundle");
@@ -398,22 +380,16 @@ describe("check orchestrator manifest", () => {
     );
   });
 
-  it("runs contract parity v2 golden after the Linux NAPI build", () => {
-    expect(resolveGateTarget(manifest, "contract/parity-v2-golden")).toMatchObject({
-      origin: "package+declared",
-      ciTier: "verify",
-      ciGroup: "verify",
-    });
-
+  it("runs protocol tests after the Linux NAPI build", () => {
     const workflow = readFileSync(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8");
     const napiBuildIndex = workflow.indexOf("pnpm omena-check run core/build/omena-napi");
-    const parityGoldenIndex = workflow.indexOf(
-      "pnpm omena-check run contract/parity-v2-golden",
+    const protocolTestIndex = workflow.indexOf(
+      "pnpm omena-check run test/protocol",
       napiBuildIndex,
     );
 
     expect(napiBuildIndex).toBeGreaterThan(-1);
-    expect(parityGoldenIndex).toBeGreaterThan(napiBuildIndex);
+    expect(protocolTestIndex).toBeGreaterThan(napiBuildIndex);
   });
 
   it("surfaces declared replacements as preserved compatibility scripts", () => {

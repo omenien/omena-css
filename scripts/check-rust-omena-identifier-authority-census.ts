@@ -1544,14 +1544,14 @@ const egressZeroBranchSurfaces = [
   { surface: "omena facts --json", evidenceGate: "rust/omena-cli-json-output-census" },
   {
     surface: "style-hover-candidates",
-    evidenceGate: "rust/omena-lsp-server/style-provider-parity",
+    evidenceGate: "test/protocol",
   },
-  { surface: "N-API JSON fixtures", evidenceGate: "contract/parity-v2-golden" },
-  { surface: "WASM JSON fixtures", evidenceGate: "contract/parity-v2-golden" },
+  { surface: "N-API JSON fixtures", evidenceGate: "rust/omena-cross-surface-parity" },
+  { surface: "WASM JSON fixtures", evidenceGate: "rust/omena-cross-surface-parity" },
   { surface: "omena CLI text", evidenceGate: "rust/omena-cli-json-output-census" },
   {
     surface: "LSP wire payloads",
-    evidenceGate: "rust/omena-lsp-server/style-provider-parity",
+    evidenceGate: "test/protocol",
   },
 ] as const;
 assertZeroBranchEvidenceGatesRegistered(egressZeroBranchSurfaces);

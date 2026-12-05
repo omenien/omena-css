@@ -1,12 +1,7 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import type { EngineInputV2Json } from "../server/engine-core-ts/src/contracts/engine-v2-input-idl.generated";
-import { buildContractParitySnapshot } from "./contract-parity-runtime";
-import { OMENA_SEMANTIC_OBSERVATION_CORPUS } from "./omena-semantic-observation-corpus";
 import {
   runObservation,
-  runObservationContract,
   type TheoryObservationHarnessSummaryV0,
 } from "./omena-semantic-observation-runtime";
 
@@ -27,7 +22,7 @@ function range(startLine: number, startCharacter: number, endLine: number, endCh
   };
 }
 
-function sampleEngineInput(): EngineInputV2Json {
+function sampleEngineInput(): Record<string, unknown> {
   return {
     version: "2",
     workspace: {
@@ -150,60 +145,6 @@ void (async () => {
   process.stdout.write(
     `validated omena-semantic observation harness: blocked selectors=${blocked.selectorIdentity.rewriteBlockedSelectorCount} gaps=${blocked.blockingGaps.join(",")}\n`,
   );
-
-  for (const entry of OMENA_SEMANTIC_OBSERVATION_CORPUS) {
-    process.stdout.write(`== omena-semantic-observation-corpus:${entry.label} ==\n`);
-    // oxlint-disable-next-line eslint/no-await-in-loop
-    const snapshot = await buildContractParitySnapshot(entry.contract);
-    // oxlint-disable-next-line eslint/no-await-in-loop
-    const actual = await runObservation({
-      stylePath: entry.styleFilePath,
-      styleSource: readFileSync(entry.styleFilePath, "utf8"),
-      engineInput: snapshot.input,
-    });
-    // oxlint-disable-next-line eslint/no-await-in-loop
-    const contract = await runObservationContract({
-      stylePath: entry.styleFilePath,
-      styleSource: readFileSync(entry.styleFilePath, "utf8"),
-      engineInput: snapshot.input,
-    });
-
-    assert.equal(actual.product, "omena-semantic.theory-observation-harness");
-    assert.equal(actual.graphProduct, "omena-semantic.style-semantic-graph");
-    assert.equal(actual.selectorIdentity.status, entry.expected.selectorIdentityStatus);
-    assert.equal(actual.sourceEvidence.status, entry.expected.sourceEvidenceStatus);
-    assert.equal(actual.downstreamReadiness.status, entry.expected.downstreamReadinessStatus);
-    assert.ok(
-      actual.selectorIdentity.observedSelectorCount >= entry.expected.minSelectorCount,
-      `${entry.label}: expected at least ${entry.expected.minSelectorCount} selectors, got ${actual.selectorIdentity.observedSelectorCount}`,
-    );
-    assert.ok(
-      actual.sourceEvidence.expressionCount >= entry.expected.minExpressionCount,
-      `${entry.label}: expected at least ${entry.expected.minExpressionCount} expressions, got ${actual.sourceEvidence.expressionCount}`,
-    );
-    assert.equal(actual.sourceEvidence.cmeCoupled, true);
-    assert.equal(actual.couplingBoundary.cmeCoupledObservationCount, 2);
-    assert.equal(actual.couplingBoundary.splitRecommendation, "keep-integrated-observe-boundary");
-    assert.equal(contract.product, "omena-semantic.theory-observation-contract");
-    assert.equal(contract.observationProduct, actual.product);
-    assert.equal(contract.ready, entry.expected.ready);
-    assert.equal(contract.publishReady, entry.expected.publishReady);
-    assert.deepEqual(contract.publishBlockingGaps, entry.expected.publishBlockingGaps);
-    assert.deepEqual(contract.observationGaps, entry.expected.observationGaps);
-    assert.equal(contract.selectorIdentityStatus, actual.selectorIdentity.status);
-    assert.equal(contract.sourceEvidenceStatus, actual.sourceEvidence.status);
-    assert.equal(contract.downstreamReadinessStatus, actual.downstreamReadiness.status);
-    process.stdout.write(
-      [
-        "validated external observation corpus:",
-        `selectors=${actual.selectorIdentity.observedSelectorCount}`,
-        `expressions=${actual.sourceEvidence.expressionCount}`,
-        `status=${actual.downstreamReadiness.status}`,
-        `publishReady=${contract.publishReady}`,
-      ].join(" "),
-    );
-    process.stdout.write("\n\n");
-  }
 })().catch((error: unknown) => {
   console.error(error);
   process.exit(1);

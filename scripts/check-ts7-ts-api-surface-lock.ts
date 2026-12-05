@@ -143,9 +143,8 @@ function collectTsSymbols(source: string, localName: string): readonly string[] 
   return [...symbols].toSorted();
 }
 
-function isEngineCoreSource(filePath: string): boolean {
-  const relativePath = path.relative(repoRoot, filePath);
-  return relativePath.startsWith("server/engine-core-ts/src/");
+function isEngineCoreSource(_filePath: string): boolean {
+  return false;
 }
 
 function escapeRegExp(value: string): string {

@@ -5,7 +5,6 @@ import {
   emptySupplier,
   type LspTestClient,
 } from "./_harness/in-process-server";
-import { FakeTypeResolver } from "../_fixtures/fake-type-resolver";
 
 const BUTTON_SCSS = `
 .indicator { color: red; }
@@ -33,7 +32,6 @@ describe("SCSS unused selector diagnostics protocol", () => {
   it("publishes Unnecessary hint for selectors with zero references after indexing completes", async () => {
     client = createInProcessServer({
       readStyleFile: () => BUTTON_SCSS,
-      typeResolver: new FakeTypeResolver(),
       fileSupplier: emptySupplier,
     });
     await client.initialize();
@@ -91,7 +89,6 @@ export function App() {
 `;
     client = createInProcessServer({
       readStyleFile: () => DISK_SCSS,
-      typeResolver: new FakeTypeResolver(),
       fileSupplier: emptySupplier,
     });
     await client.initialize();
@@ -133,7 +130,6 @@ export function App(enabled: boolean) {
 `;
     client = createInProcessServer({
       readStyleFile: () => BUTTON_SCSS,
-      typeResolver: new FakeTypeResolver(),
       fileSupplier: emptySupplier,
     });
     await client.initialize();
@@ -175,7 +171,6 @@ export function App(enabled: boolean) {
     client = createInProcessServer({
       readStyleFile: (filePath) =>
         filePath.endsWith("Button.module.scss") ? COMPOSING_SCSS : null,
-      typeResolver: new FakeTypeResolver(),
       fileSupplier: emptySupplier,
     });
     await client.initialize();
@@ -218,7 +213,6 @@ export function App(enabled: boolean) {
         if (filePath.endsWith("Base.module.scss")) return BASE_SCSS;
         return null;
       },
-      typeResolver: new FakeTypeResolver(),
       fileSupplier: emptySupplier,
     });
     await client.initialize();
@@ -261,7 +255,6 @@ export function App(enabled: boolean) {
 `;
     client = createInProcessServer({
       readStyleFile: (filePath) => (filePath.endsWith("Button.module.scss") ? VALUE_SCSS : null),
-      typeResolver: new FakeTypeResolver(),
       fileSupplier: emptySupplier,
     });
     await client.initialize();
@@ -301,7 +294,6 @@ export function App(enabled: boolean) {
         if (filePath.endsWith("tokens.module.scss")) return TOKENS_SCSS;
         return null;
       },
-      typeResolver: new FakeTypeResolver(),
       fileSupplier: emptySupplier,
     });
     await client.initialize();
@@ -345,7 +337,6 @@ export function App(enabled: boolean) {
     client = createInProcessServer({
       readStyleFile: (filePath) =>
         filePath.endsWith("Button.module.scss") ? KEYFRAMES_SCSS : null,
-      typeResolver: new FakeTypeResolver(),
       fileSupplier: emptySupplier,
     });
     await client.initialize();
@@ -387,7 +378,6 @@ export function App(enabled: boolean) {
         if (filePath.endsWith("tokens.module.scss")) return TOKENS_SCSS;
         return null;
       },
-      typeResolver: new FakeTypeResolver(),
       fileSupplier: emptySupplier,
     });
     await client.initialize();
@@ -427,7 +417,6 @@ export function App(enabled: boolean) {
 `;
     client = createInProcessServer({
       readStyleFile: (filePath) => (filePath.endsWith("Button.module.scss") ? SASS_SCSS : null),
-      typeResolver: new FakeTypeResolver(),
       fileSupplier: emptySupplier,
     });
     await client.initialize();

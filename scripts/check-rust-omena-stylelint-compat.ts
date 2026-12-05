@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { isCheckerRuleCode } from "../server/engine-core-ts/src/core/checker/checker-rule-registry";
-
 interface CompatibilityCensus {
   readonly schemaVersion: "0";
   readonly product: "omena-cli.stylelint-compat-census";
@@ -49,8 +47,17 @@ assert.equal(census.pluginPeerRange, "^17.0.0");
 assert.equal(packageJson.peerDependencies.stylelint, census.pluginPeerRange);
 assert.equal(new Set(mappings.map(({ stylelintRule }) => stylelintRule)).size, mappings.length);
 assert.equal(new Set(mappings.map(({ omenaRule }) => omenaRule)).size, mappings.length);
+const rustCheckerSource = read("rust/crates/omena-checker/src/lib.rs");
+const rustRuleCodeBlock =
+  /impl OmenaCheckerRuleCodeV0 \{[\s\S]*?pub const fn as_str\(self\) -> &'static str \{([\s\S]*?)\n    \}/u.exec(
+    rustCheckerSource,
+  )?.[1];
+assert.ok(rustRuleCodeBlock, "missing OmenaCheckerRuleCodeV0::as_str in omena-checker");
+const rustCheckerRuleCodes = new Set(
+  [...rustRuleCodeBlock.matchAll(/=>\s*"([^"]+)"/gu)].map((match) => match[1]!),
+);
 for (const mapping of mappings) {
-  assert.ok(isCheckerRuleCode(mapping.omenaRule), `unknown Omena rule ${mapping.omenaRule}`);
+  assert.ok(rustCheckerRuleCodes.has(mapping.omenaRule), `unknown Omena rule ${mapping.omenaRule}`);
 }
 const mappedStylelintRules = census.mappings.map(({ stylelintRule }) => stylelintRule).toSorted();
 assert.deepEqual(mappedStylelintRules, pluginRules);

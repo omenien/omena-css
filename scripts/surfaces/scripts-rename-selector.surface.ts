@@ -1,9 +1,6 @@
-import { migratedScanSurface } from "../../packages/check-orchestrator/src/evidence/scan-surface";
+import { retiredScanSurface } from "../../packages/check-orchestrator/src/evidence/scan-surface";
 
-export default migratedScanSurface({
+export default retiredScanSurface({
   scannerPath: "scripts/rename-selector.ts",
-  mode: "workingTree",
-  pathspecs: ["**"],
-  includeUntracked: false,
-  excludes: ["git-metadata", "node-modules", "rust-build-output"],
+  reason: "Legacy TypeScript server rename-selector CLI helper retired with server/ removal.",
 });

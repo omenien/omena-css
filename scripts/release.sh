@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# Sync SERVER_VERSION in server/lsp-server/src/composition-root.ts with the
-# version in package.json. Call before `pnpm build` in release flow.
+# Print the active extension version from package.json.
+# The legacy TypeScript LSP server has been retired; Rust omena-lsp-server
+# versions are synchronized via Cargo workspace metadata.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 VERSION=$(node -p "require('./package.json').version")
 
-sed -i.bak -E "s/SERVER_VERSION = \"[^\"]+\"/SERVER_VERSION = \"$VERSION\"/" \
-  server/lsp-server/src/composition-root.ts
-rm server/lsp-server/src/composition-root.ts.bak
-
-echo "Synced SERVER_VERSION to $VERSION"
+echo "Extension version: $VERSION"

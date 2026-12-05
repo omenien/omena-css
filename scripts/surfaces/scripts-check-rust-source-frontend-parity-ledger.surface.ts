@@ -1,9 +1,6 @@
-import { migratedScanSurface } from "../../packages/check-orchestrator/src/evidence/scan-surface";
+import { retiredScanSurface } from "../../packages/check-orchestrator/src/evidence/scan-surface";
 
-export default migratedScanSurface({
+export default retiredScanSurface({
   scannerPath: "scripts/check-rust-source-frontend-parity-ledger.ts",
-  mode: "workingTree",
-  pathspecs: ["rust/**", "server/**"],
-  includeUntracked: false,
-  excludes: ["git-metadata", "personal-docs", "node-modules", "rust-build-output"],
+  reason: "Legacy TypeScript-vs-Rust source-frontend parity ledger retired with server/ removal.",
 });

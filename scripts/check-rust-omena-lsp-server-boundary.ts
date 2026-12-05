@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { strict as assert } from "node:assert";
-import { buildServerCapabilities } from "../server/lsp-server/src/server-capabilities";
+import { buildServerCapabilities } from "./lib/lsp-server-capabilities";
 import { readRustPackageMetadata } from "./rust-package-metadata";
 
 const evidenceScanSurface = resolveScanSurfaceForScanner(import.meta.url);
@@ -663,33 +663,6 @@ function readRustBoundarySummary(
 }
 
 function assertDefaultHostPathHasNoNodeWorkspaceResolver(root: string): void {
-  const coreTypeResolverSource = readRepoFile(
-    root,
-    "server/engine-core-ts/src/core/ts/type-resolver.ts",
-  );
-  assert.doesNotMatch(
-    coreTypeResolverSource,
-    /\bclass\s+WorkspaceTypeResolver\b/u,
-    "engine-core-ts must keep TypeResolver as a contract only, without the legacy sync workspace resolver implementation",
-  );
-  assert.doesNotMatch(
-    coreTypeResolverSource,
-    /\bcreateProgram\b/u,
-    "engine-core-ts TypeResolver contract must not expose synchronous ts.Program construction",
-  );
-
-  const typeBackendSource = readRepoFile(root, "server/engine-host-node/src/type-backend.ts");
-  assert.doesNotMatch(
-    typeBackendSource,
-    /\bWorkspaceTypeResolver\b/u,
-    "type-backend.ts must not import or construct WorkspaceTypeResolver on the default host path",
-  );
-  assert.doesNotMatch(
-    typeBackendSource,
-    /\bcreateDefaultProgram\b/u,
-    "type-backend.ts must not create a synchronous TypeScript program on the default host path",
-  );
-
   const extensionSource = readRepoFile(root, "client/src/extension.ts");
   assert.doesNotMatch(
     extensionSource,

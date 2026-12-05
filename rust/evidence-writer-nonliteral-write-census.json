@@ -3,12 +3,12 @@
   "generatedBy": "pnpm omena-check evidence-writers --write",
   "scope": {
     "pathspecs": ["scripts/**", "packages/check-orchestrator/src/**"],
-    "scannedScriptCount": 507,
-    "registryWriterScriptCount": 78,
-    "declaredWriterScriptCount": 32,
-    "broadWriterScriptCountWithNonLiteralSites": 121,
-    "broadNonLiteralWriteSiteCount": 324,
-    "unsweptRegistryWriterScriptCount": 46,
+    "scannedScriptCount": 471,
+    "registryWriterScriptCount": 70,
+    "declaredWriterScriptCount": 26,
+    "broadWriterScriptCountWithNonLiteralSites": 114,
+    "broadNonLiteralWriteSiteCount": 310,
+    "unsweptRegistryWriterScriptCount": 44,
     "unsweptRegistryWriterScriptsWithNonLiteralSites": 42,
     "unsweptRegistryNonLiteralWriteSiteCount": 71
   },
@@ -360,14 +360,6 @@
       "line": 122,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(sourceRoot, `Component${sourceSuffix}.tsx`)",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "374b35271a067c43378bff33651bef95f5ea57657ffc5739cabb5be2f5dbe8c3",
-      "writerScript": "scripts/check-cme-checker-testkit-archetypes.ts",
-      "line": 172,
-      "writeApi": "writeFileSync",
-      "writeExpression": "targetPath",
       "disposition": "outside-registry-writer"
     },
     {
@@ -2133,7 +2125,7 @@
     {
       "fingerprint": "09a1b0c1c722ef13e38563d0e24f27cf44253c5dc5019d48cbfca2ad00eb8af0",
       "writerScript": "scripts/check-rust-omenad-substrate-inventory.ts",
-      "line": 245,
+      "line": 240,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(repoRoot, snapshotPath)",
       "disposition": "unswept-registry-writer"
@@ -2171,14 +2163,6 @@
       "disposition": "declared-writer-sweep"
     },
     {
-      "fingerprint": "5c126595688b490155ad940d787e68a1c26137d22a48cbfa7376e4ccaa163202",
-      "writerScript": "scripts/check-rust-source-frontend-parity-ledger.ts",
-      "line": 397,
-      "writeApi": "writeFileSync",
-      "writeExpression": "absolutePath",
-      "disposition": "outside-registry-writer"
-    },
-    {
       "fingerprint": "3ba96854fb5109f8f9dc3d4038f8b24fd4c93606c5bf8051c51d48dd9259d6c1",
       "writerScript": "scripts/check-rust-two-tier-identity-contract.ts",
       "line": 112,
@@ -2201,22 +2185,6 @@
       "writeApi": "writeFileSync",
       "writeExpression": "reportPath",
       "disposition": "unswept-registry-writer"
-    },
-    {
-      "fingerprint": "f5b7f11f881732cdb7bb9b77c5a14910ecf392d4bb6506041edbe32a530b0670",
-      "writerScript": "scripts/check-type-fact-backend-parity.ts",
-      "line": 350,
-      "writeApi": "writeFileSync",
-      "writeExpression": "configPath",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "c07bb5205ff9f8f23ad721e9efbb8976c3d2181bdc07d6c02bd6a5d0234a232e",
-      "writerScript": "scripts/check-type-fact-backend-parity.ts",
-      "line": 354,
-      "writeApi": "writeFileSync",
-      "writeExpression": "filePath",
-      "disposition": "outside-registry-writer"
     },
     {
       "fingerprint": "ced16e245e1b60ce0f3c2fa2a384bccf2dcf914572888b1c5253a613d8f81b98",
@@ -2413,7 +2381,7 @@
     {
       "fingerprint": "67291b8761e102c2fc9937fac4c9e9803796f56558ffc0845919c42096858018",
       "writerScript": "scripts/generate-engine-v2-contract-idl.ts",
-      "line": 124,
+      "line": 83,
       "writeApi": "writeFileSync",
       "writeExpression": "absolutePath",
       "disposition": "declared-writer-sweep"
@@ -2421,7 +2389,7 @@
     {
       "fingerprint": "90a96dd86165c81bbdee8e27bd350928c0d8f90845b4e8969cf2868109a47d06",
       "writerScript": "scripts/generate-engine-v2-contract-idl.ts",
-      "line": 337,
+      "line": 238,
       "writeApi": "writeFileSync",
       "writeExpression": "tempFile",
       "disposition": "declared-writer-sweep"
@@ -2563,62 +2531,6 @@
       "disposition": "unswept-registry-writer"
     },
     {
-      "fingerprint": "c5c85a75994180b9589b4da7707f45b992c08478c81b43ab38e0aef3eabffa84",
-      "writerScript": "scripts/lib/query-consumer-family.ts",
-      "line": 317,
-      "writeApi": "writeFileSync",
-      "writeExpression": "path.join(srcDir, \"App.tsx\")",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "96ec99d284bfc33899044f8eabcf7d53b267d3a7b6a72339296a4c3561fb7a46",
-      "writerScript": "scripts/lib/query-consumer-family.ts",
-      "line": 327,
-      "writeApi": "writeFileSync",
-      "writeExpression": "path.join(srcDir, \"App.module.scss\")",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "6d640c4cc6af6ed51ed81ad9ea0bd3e1b568b6213b87bc36b38dcb1908048258",
-      "writerScript": "scripts/lib/query-consumer-family.ts",
-      "line": 328,
-      "writeApi": "writeFileSync",
-      "writeExpression": "path.join(srcDir, \"types.d.ts\")",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "8cc28a6fd8624cca64181819c59bc1b847a1620cc245cfbbf5aee4b7fd313fb9",
-      "writerScript": "scripts/lib/query-consumer-family.ts",
-      "line": 800,
-      "writeApi": "writeFileSync",
-      "writeExpression": "sourcePath",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "7a2b2b7377c0df854c89a02997497f50241e4b9ec4c3ebbc4327aa4a85eca00e",
-      "writerScript": "scripts/lib/query-consumer-family.ts",
-      "line": 801,
-      "writeApi": "writeFileSync",
-      "writeExpression": "stylePath",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "95ae33d6171f1eeaad12811f4f384d3183311de14e26a01d2ada5fd93fd5a8c7",
-      "writerScript": "scripts/lib/query-consumer-family.ts",
-      "line": 802,
-      "writeApi": "writeFileSync",
-      "writeExpression": "path.join(root, \"tsconfig.json\")",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "ff47f8de67210355e5eff42869549c918510b4fd567a658f72e4b4acade36b51",
-      "writerScript": "scripts/lib/query-consumer-family.ts",
-      "line": 803,
-      "writeApi": "writeFileSync",
-      "writeExpression": "path.join(root, \"types\", \"css-modules.d.ts\")",
-      "disposition": "outside-registry-writer"
-    },
-    {
       "fingerprint": "7f1975b72c8d2706d177e765f1f934bc88d1bab332b18a0f29cf7676b989f456",
       "writerScript": "scripts/measure-css-module-token-shapes.ts",
       "line": 242,
@@ -2723,14 +2635,6 @@
       "disposition": "outside-registry-writer"
     },
     {
-      "fingerprint": "f5e2f6ab281507bcba647011137a7cbc2b24acd65a7fe884f3258af1271a4778",
-      "writerScript": "scripts/prepare-tsgo-binary.mjs",
-      "line": 43,
-      "writeApi": "cpSync",
-      "writeExpression": "path.join(sourceLibDir, entry.name)",
-      "disposition": "outside-registry-writer"
-    },
-    {
       "fingerprint": "453689caeecacdb7702811542ca7a2ecba17b8abd7197fcea5b9cece79d88faa",
       "writerScript": "scripts/release-notes.ts",
       "line": 71,
@@ -2753,22 +2657,6 @@
       "writeApi": "writeFileSync",
       "writeExpression": "outputPath",
       "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "2f56ea9a5141c9f4224212736243021a728b64540f7eebbf4843b7753f9f2e11",
-      "writerScript": "scripts/update-contract-parity-v1-golden.ts",
-      "line": 22,
-      "writeApi": "writeFileSync",
-      "writeExpression": "fixturePath",
-      "disposition": "declared-writer-sweep"
-    },
-    {
-      "fingerprint": "5719d8dd5a5f5ce74f5aba548f58b4621aa098212ed13b332683b1df502c271c",
-      "writerScript": "scripts/update-contract-parity-v2-golden.ts",
-      "line": 30,
-      "writeApi": "writeFileSync",
-      "writeExpression": "fixturePath",
-      "disposition": "declared-writer-sweep"
     }
   ]
 }

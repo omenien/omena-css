@@ -7,7 +7,7 @@
   },
   "costSource": "static-enumeration-2026-08-18",
   "escapeHatch": {
-    "maxGateCount": 151,
+    "maxGateCount": 135,
     "owner": "check-orchestrator maintainers",
     "reviewedAt": "2026-12-04",
     "reviewAfter": "2027-03-04"
@@ -26,26 +26,12 @@
   },
   "governedLeafCriteria": {
     "compat-alias-with-retirement-window": 10,
-    "declared-none-or-manual": 57,
-    "manual-tool-with-named-consumer": 46,
+    "declared-none-or-manual": 53,
+    "manual-tool-with-named-consumer": 34,
     "research-evidence": 38
   },
-  "governedLeafCriteriaDigest": "99d0f3a6254e296b55b1a4a2293c5f370cb4f2422a48d954d82bed23e641da6d",
+  "governedLeafCriteriaDigest": "824895d93a81f565db77487d42ecc38a6b18012e6dce002f874a90c2f7ad1d59",
   "records": [
-    {
-      "gateId": "contract/parity-v2-golden",
-      "stage": "blocking",
-      "reviewedAt": "2026-12-04",
-      "reviewAfter": "2027-03-04",
-      "evidence": "static-enumeration-2026-08-18: CI cost review (research 00/01 poles + 150-run failure-yield sample); replaced by the cost-ledger successor when it lands"
-    },
-    {
-      "gateId": "contract/type-fact-backend-parity",
-      "stage": "blocking",
-      "reviewedAt": "2026-12-04",
-      "reviewAfter": "2027-03-04",
-      "evidence": "static-enumeration-2026-08-18: CI cost review (research 00/01 poles + 150-run failure-yield sample); replaced by the cost-ledger successor when it lands"
-    },
     {
       "gateId": "core/build/omena-napi",
       "stage": "blocking",
@@ -530,13 +516,6 @@
       "evidence": "static-enumeration-2026-08-18: CI cost review (research 00/01 poles + 150-run failure-yield sample); replaced by the cost-ledger successor when it lands"
     },
     {
-      "gateId": "rust/omena-lint-parity",
-      "stage": "blocking",
-      "reviewedAt": "2026-12-04",
-      "reviewAfter": "2027-03-04",
-      "evidence": "static-enumeration-2026-08-18: CI cost review (research 00/01 poles + 150-run failure-yield sample); replaced by the cost-ledger successor when it lands"
-    },
-    {
       "gateId": "rust/omena-lint-tier-census",
       "stage": "blocking",
       "reviewedAt": "2026-12-04",
@@ -1011,20 +990,6 @@
       "reviewedAt": "2026-12-04",
       "reviewAfter": "2027-03-04",
       "evidence": "Feature-isolation validation is mutation-sensitive and keeps verification reachability explicit without enabling host dependencies by default."
-    },
-    {
-      "gateId": "rust/source-frontend/cross-language",
-      "stage": "blocking",
-      "reviewedAt": "2026-12-04",
-      "reviewAfter": "2027-03-04",
-      "evidence": "static-enumeration-2026-08-18: CI cost review (research 00/01 poles + 150-run failure-yield sample); replaced by the cost-ledger successor when it lands"
-    },
-    {
-      "gateId": "rust/source-frontend/parity-ledger",
-      "stage": "blocking",
-      "reviewedAt": "2026-12-04",
-      "reviewAfter": "2027-03-04",
-      "evidence": "static-enumeration-2026-08-18: CI cost review (research 00/01 poles + 150-run failure-yield sample); replaced by the cost-ledger successor when it lands"
     },
     {
       "gateId": "rust/source-precision-ratchet",

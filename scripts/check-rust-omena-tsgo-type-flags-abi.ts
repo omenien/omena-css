@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { API } from "@typescript/native-preview/unstable/async";
 import { SyntaxKind } from "@typescript/native-preview/unstable/ast";
-import { buildTsgoTypeFactApiOptions } from "../server/engine-host-node/src/tsgo-type-fact-collector";
+import { buildTsgoTypeFactApiOptions } from "./lib/tsgo-type-fact-api-options";
 
 const repoRoot = process.cwd();
 const rustSourcePath = path.join(repoRoot, "rust/crates/omena-tsgo-client/src/lib.rs");

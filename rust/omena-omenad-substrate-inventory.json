@@ -107,10 +107,6 @@
         {
           "path": "rust/crates/engine-shadow-runner/src/main.rs",
           "symbol": "run_daemon"
-        },
-        {
-          "path": "server/engine-host-node/src/selected-query-backend.ts",
-          "symbol": "EngineShadowRunnerDaemon"
         }
       ]
     },

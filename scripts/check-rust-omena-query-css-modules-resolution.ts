@@ -32,10 +32,6 @@ const testSource = [
     "utf8",
   ),
 ].join("\n");
-const hostTypeSource = readFileSync(
-  path.join(root, "server/engine-host-node/src/style-semantic-graph-query-backend.ts"),
-  "utf8",
-);
 const readmeSource = readFileSync(path.join(root, "rust/crates/omena-query/README.md"), "utf8");
 
 for (const required of [
@@ -143,29 +139,6 @@ for (const required of [
   "transitive_icss",
 ]) {
   assert.ok(testSource.includes(required), `omena-query tests must cover ${required}`);
-}
-
-for (const required of [
-  "composesClosureEdges",
-  "valueClosureEdges",
-  "icssClosureEdges",
-  "graphClosureEdges",
-  "visibilityFilterNames",
-  "namespaceShowHideFilterReady",
-  "valueGraphClosureReady",
-  "icssExportImportClosureReady",
-  "crossFileSummary?: StyleSemanticGraphCrossFileSummaryV0",
-  "StyleSemanticGraphCrossFileSummaryEdgeV0",
-  "StyleSemanticGraphCrossFileSummaryEdgeKindCountV0",
-  "edgeKindCounts",
-  "fromPath",
-  "targetPath",
-  "linearProvenance",
-  "layerMarker",
-  "featureGate",
-  "semiringIdentifier",
-]) {
-  assert.ok(hostTypeSource.includes(required), `engine host type surface must expose ${required}`);
 }
 
 assert.match(

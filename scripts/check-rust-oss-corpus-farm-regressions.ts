@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { runCheckerCli } from "../server/checker-cli/src";
+import { runCheckerCli } from "./lib/run-omena-cli-checker";
 
 interface RegressionManifestV0 {
   readonly schemaVersion: string;

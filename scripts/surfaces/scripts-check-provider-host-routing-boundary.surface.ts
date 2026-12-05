@@ -1,9 +1,7 @@
-import { migratedScanSurface } from "../../packages/check-orchestrator/src/evidence/scan-surface";
+import { retiredScanSurface } from "../../packages/check-orchestrator/src/evidence/scan-surface";
 
-export default migratedScanSurface({
+export default retiredScanSurface({
   scannerPath: "scripts/check-provider-host-routing-boundary.ts",
-  mode: "workingTree",
-  pathspecs: ["server/**"],
-  includeUntracked: false,
-  excludes: ["git-metadata", "personal-docs", "node-modules", "rust-build-output"],
+  reason:
+    "Legacy TypeScript LSP server (server/) has been retired after Rust omena-lsp-inproc cutover.",
 });

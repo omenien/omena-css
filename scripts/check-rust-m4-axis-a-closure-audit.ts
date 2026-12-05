@@ -611,7 +611,6 @@ assertIncludes(
 );
 
 const cmeCheckerSource = read("packages/cme-checker/src/testkit.ts");
-const cmeCheckerGate = read("scripts/check-cme-checker-testkit-archetypes.ts");
 for (const marker of [
   'bundle: "source-missing"',
   'bundle: "style-unused"',
@@ -619,16 +618,6 @@ for (const marker of [
 ] as const) {
   assertIncludes(cmeCheckerSource, marker, `cme-checker testkit archetypes must retain ${marker}`);
 }
-assertIncludes(
-  cmeCheckerGate,
-  "parseFixtureWithOmenaTestkit",
-  "cme-checker archetype gate must consume omena-testkit fixture parsing",
-);
-assertIncludes(
-  cmeCheckerGate,
-  "assertCheckerCanonicalCandidateEqual",
-  "cme-checker archetype gate must compare canonical candidates",
-);
 
 const parserStyleFactsParity = read("scripts/check-rust-omena-parser-style-facts-parity.ts");
 for (const marker of [

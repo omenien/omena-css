@@ -4,8 +4,8 @@
   "scope": "internal-test-inventory-only",
   "regex": "(?:(?<![A-Za-z0-9_])_[A-Za-z][A-Za-z0-9-]*_[0-9]+(?![A-Za-z0-9_])|(?<=[.\"'`])_[A-Za-z0-9_-]{6}_[A-Za-z0-9_-]+(?![A-Za-z0-9_]))",
   "selectedFormatRegex": "^_[A-Za-z0-9_-]{6}_[A-Za-z0-9_-]+$",
-  "expectedSiteCount": 168,
-  "expectedFileCount": 24,
+  "expectedSiteCount": 163,
+  "expectedFileCount": 23,
   "wholeFileTestInternal": [
     "rust/crates/omena-abstract-value/src/tests.rs",
     "rust/crates/omena-cli/src/tests.rs",
@@ -19,7 +19,6 @@
     "scripts/check-vite-plugin-smoke.mjs",
     "scripts/fixtures/css-module-host-parity/cases.json",
     "test/unit/css-build-adapter/css-build-adapter.test.ts",
-    "test/unit/scss/classname-transform.test.ts",
     "test/unit/vite-plugin/vite-plugin.test.ts"
   ],
   "cfgTestRegions": [

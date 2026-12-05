@@ -3,10 +3,10 @@
   "generatedBy": "pnpm omena-check evidence-writers --write",
   "commandAuthority": {
     "modulePath": "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
-    "sha256": "99f00e16aeec601374277492565a1abbbd4b5c62e350b7f69763dd2519f71e72",
-    "declaredCommandCount": 27,
-    "declaredOutputCount": 76,
-    "declaredStaticWriteOutputCount": 69
+    "sha256": "a13ae25748119d47d1eee328e1ec204097d9135d3b81cbaf1d5f7808e29a550b",
+    "declaredCommandCount": 25,
+    "declaredOutputCount": 52,
+    "declaredStaticWriteOutputCount": 45
   },
   "artifacts": [
     {
@@ -109,6 +109,7 @@
         "RELEASING.md",
         "client/src/extension.ts",
         "contracts/engine-sdk-workflow/main.tsp",
+        "contracts/engine-v2/decisions.md",
         "docs/clients/neovim.md",
         "docs/clients/zed.md",
         "docs/internals/workspace-session-routing.md",
@@ -131,9 +132,7 @@
         "rust/crates/omena-cli/src/product_verb.rs",
         "rust/crates/omena-cli/verb-census.json",
         "rust/crates/omena-lsp-server/src/settings.rs",
-        "scripts/check-rust-omena-cli-verb-census.ts",
-        "server/engine-core-ts/src/contracts/engine-v2-contract-idl-decisions.md",
-        "server/engine-core-ts/src/core/binder/source-binder.ts"
+        "scripts/check-rust-omena-cli-verb-census.ts"
       ],
       "inputScannerPaths": ["scripts/check-docs-reference-surface.ts"],
       "inputArtifactPaths": [
@@ -276,6 +275,7 @@
         "RELEASING.md",
         "client/src/extension.ts",
         "contracts/engine-sdk-workflow/main.tsp",
+        "contracts/engine-v2/decisions.md",
         "docs/clients/neovim.md",
         "docs/clients/zed.md",
         "docs/internals/workspace-session-routing.md",
@@ -298,9 +298,7 @@
         "rust/crates/omena-cli/src/product_verb.rs",
         "rust/crates/omena-cli/verb-census.json",
         "rust/crates/omena-lsp-server/src/settings.rs",
-        "scripts/check-rust-omena-cli-verb-census.ts",
-        "server/engine-core-ts/src/contracts/engine-v2-contract-idl-decisions.md",
-        "server/engine-core-ts/src/core/binder/source-binder.ts"
+        "scripts/check-rust-omena-cli-verb-census.ts"
       ],
       "inputScannerPaths": ["scripts/check-docs-reference-surface.ts"],
       "inputArtifactPaths": [
@@ -349,6 +347,7 @@
         "RELEASING.md",
         "client/src/extension.ts",
         "contracts/engine-sdk-workflow/main.tsp",
+        "contracts/engine-v2/decisions.md",
         "docs/clients/neovim.md",
         "docs/clients/zed.md",
         "docs/internals/workspace-session-routing.md",
@@ -371,9 +370,7 @@
         "rust/crates/omena-cli/src/product_verb.rs",
         "rust/crates/omena-cli/verb-census.json",
         "rust/crates/omena-lsp-server/src/settings.rs",
-        "scripts/check-rust-omena-cli-verb-census.ts",
-        "server/engine-core-ts/src/contracts/engine-v2-contract-idl-decisions.md",
-        "server/engine-core-ts/src/core/binder/source-binder.ts"
+        "scripts/check-rust-omena-cli-verb-census.ts"
       ],
       "inputScannerPaths": ["scripts/check-docs-reference-surface.ts"],
       "inputArtifactPaths": [
@@ -455,6 +452,7 @@
         "RELEASING.md",
         "client/src/extension.ts",
         "contracts/engine-sdk-workflow/main.tsp",
+        "contracts/engine-v2/decisions.md",
         "docs/clients/neovim.md",
         "docs/clients/zed.md",
         "docs/internals/workspace-session-routing.md",
@@ -477,9 +475,7 @@
         "rust/crates/omena-cli/src/product_verb.rs",
         "rust/crates/omena-cli/verb-census.json",
         "rust/crates/omena-lsp-server/src/settings.rs",
-        "scripts/check-rust-omena-cli-verb-census.ts",
-        "server/engine-core-ts/src/contracts/engine-v2-contract-idl-decisions.md",
-        "server/engine-core-ts/src/core/binder/source-binder.ts"
+        "scripts/check-rust-omena-cli-verb-census.ts"
       ],
       "inputScannerPaths": ["scripts/check-docs-reference-surface.ts"],
       "inputArtifactPaths": [
@@ -529,6 +525,7 @@
         "RELEASING.md",
         "client/src/extension.ts",
         "contracts/engine-sdk-workflow/main.tsp",
+        "contracts/engine-v2/decisions.md",
         "docs/clients/neovim.md",
         "docs/clients/zed.md",
         "docs/internals/workspace-session-routing.md",
@@ -551,9 +548,7 @@
         "rust/crates/omena-cli/src/product_verb.rs",
         "rust/crates/omena-cli/verb-census.json",
         "rust/crates/omena-lsp-server/src/settings.rs",
-        "scripts/check-rust-omena-cli-verb-census.ts",
-        "server/engine-core-ts/src/contracts/engine-v2-contract-idl-decisions.md",
-        "server/engine-core-ts/src/core/binder/source-binder.ts"
+        "scripts/check-rust-omena-cli-verb-census.ts"
       ],
       "inputScannerPaths": ["scripts/check-docs-reference-surface.ts"],
       "inputArtifactPaths": [
@@ -601,6 +596,7 @@
         "RELEASING.md",
         "client/src/extension.ts",
         "contracts/engine-sdk-workflow/main.tsp",
+        "contracts/engine-v2/decisions.md",
         "docs/clients/neovim.md",
         "docs/clients/zed.md",
         "docs/internals/workspace-session-routing.md",
@@ -623,9 +619,7 @@
         "rust/crates/omena-cli/src/product_verb.rs",
         "rust/crates/omena-cli/verb-census.json",
         "rust/crates/omena-lsp-server/src/settings.rs",
-        "scripts/check-rust-omena-cli-verb-census.ts",
-        "server/engine-core-ts/src/contracts/engine-v2-contract-idl-decisions.md",
-        "server/engine-core-ts/src/core/binder/source-binder.ts"
+        "scripts/check-rust-omena-cli-verb-census.ts"
       ],
       "inputScannerPaths": ["scripts/check-docs-reference-surface.ts"],
       "inputArtifactPaths": [
@@ -673,6 +667,7 @@
         "RELEASING.md",
         "client/src/extension.ts",
         "contracts/engine-sdk-workflow/main.tsp",
+        "contracts/engine-v2/decisions.md",
         "docs/clients/neovim.md",
         "docs/clients/zed.md",
         "docs/internals/workspace-session-routing.md",
@@ -695,9 +690,7 @@
         "rust/crates/omena-cli/src/product_verb.rs",
         "rust/crates/omena-cli/verb-census.json",
         "rust/crates/omena-lsp-server/src/settings.rs",
-        "scripts/check-rust-omena-cli-verb-census.ts",
-        "server/engine-core-ts/src/contracts/engine-v2-contract-idl-decisions.md",
-        "server/engine-core-ts/src/core/binder/source-binder.ts"
+        "scripts/check-rust-omena-cli-verb-census.ts"
       ],
       "inputScannerPaths": ["scripts/check-docs-reference-surface.ts"],
       "inputArtifactPaths": [
@@ -752,6 +745,7 @@
         "RELEASING.md",
         "client/src/extension.ts",
         "contracts/engine-sdk-workflow/main.tsp",
+        "contracts/engine-v2/decisions.md",
         "docs/clients/neovim.md",
         "docs/clients/zed.md",
         "docs/internals/workspace-session-routing.md",
@@ -774,9 +768,7 @@
         "rust/crates/omena-cli/src/product_verb.rs",
         "rust/crates/omena-cli/verb-census.json",
         "rust/crates/omena-lsp-server/src/settings.rs",
-        "scripts/check-rust-omena-cli-verb-census.ts",
-        "server/engine-core-ts/src/contracts/engine-v2-contract-idl-decisions.md",
-        "server/engine-core-ts/src/core/binder/source-binder.ts"
+        "scripts/check-rust-omena-cli-verb-census.ts"
       ],
       "inputScannerPaths": ["scripts/check-docs-reference-surface.ts"],
       "inputArtifactPaths": [
@@ -1000,6 +992,7 @@
       "inputArtifactPaths": [],
       "writerGateIds": ["contract/external-corpus-envelope-contract-idl-generated"],
       "consumerPaths": [
+        "contracts/engine-v2/decisions.md",
         "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
         "scripts/check-js-bundler-host-no-regex-classmap.ts",
         "scripts/check-js-bundler-host-plugin-kind.ts",
@@ -1628,6 +1621,7 @@
         "RELEASING.md",
         "client/src/extension.ts",
         "contracts/engine-sdk-workflow/main.tsp",
+        "contracts/engine-v2/decisions.md",
         "docs/clients/neovim.md",
         "docs/clients/zed.md",
         "docs/internals/workspace-session-routing.md",
@@ -1650,9 +1644,7 @@
         "rust/crates/omena-cli/src/product_verb.rs",
         "rust/crates/omena-cli/verb-census.json",
         "rust/crates/omena-lsp-server/src/settings.rs",
-        "scripts/check-rust-omena-cli-verb-census.ts",
-        "server/engine-core-ts/src/contracts/engine-v2-contract-idl-decisions.md",
-        "server/engine-core-ts/src/core/binder/source-binder.ts"
+        "scripts/check-rust-omena-cli-verb-census.ts"
       ],
       "inputScannerPaths": ["scripts/check-docs-reference-surface.ts"],
       "inputArtifactPaths": [
@@ -1858,7 +1850,7 @@
         "rust/crates/omena-query/src/style/salsa_memo.rs",
         "scripts/generated-json.ts",
         "scripts/lib/oss-corpus-local-workspace-files.ts",
-        "server/checker-cli/src/index.ts"
+        "scripts/lib/run-omena-cli-checker.ts"
       ],
       "inputScannerPaths": ["scripts/oss-corpus-farm.ts"],
       "inputArtifactPaths": [],
@@ -1938,7 +1930,7 @@
         "rust/crates/omena-query/src/style/salsa_memo.rs",
         "scripts/generated-json.ts",
         "scripts/lib/oss-corpus-local-workspace-files.ts",
-        "server/checker-cli/src/index.ts"
+        "scripts/lib/run-omena-cli-checker.ts"
       ],
       "inputScannerPaths": ["scripts/oss-corpus-farm.ts"],
       "inputArtifactPaths": [],
@@ -1979,7 +1971,7 @@
         "rust/crates/omena-query/src/style/salsa_memo.rs",
         "scripts/generated-json.ts",
         "scripts/lib/oss-corpus-local-workspace-files.ts",
-        "server/checker-cli/src/index.ts"
+        "scripts/lib/run-omena-cli-checker.ts"
       ],
       "inputScannerPaths": ["scripts/oss-corpus-farm.ts"],
       "inputArtifactPaths": [],
@@ -2026,7 +2018,7 @@
         "rust/crates/omena-query/src/style/salsa_memo.rs",
         "scripts/generated-json.ts",
         "scripts/lib/oss-corpus-local-workspace-files.ts",
-        "server/checker-cli/src/index.ts"
+        "scripts/lib/run-omena-cli-checker.ts"
       ],
       "inputScannerPaths": ["scripts/oss-corpus-farm.ts"],
       "inputArtifactPaths": [],
@@ -2613,14 +2605,16 @@
         "scripts/check-engine-v2-contract-idl-decisions.ts",
         "scripts/check-engine-v2-contract-idl-toolchain.ts",
         "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
+        "scripts/generate-engine-v2-contract-idl.ts",
+        "test/unit/check-orchestrator/evidence-affected.test.ts"
       ],
       "consumerGateIds": [
         "contract/engine-v2-contract-idl-decisions",
         "contract/engine-v2-contract-idl-generated",
         "contract/engine-v2-contract-idl-toolchain",
         "contract/external-corpus-envelope-contract-idl-generated",
-        "rust/omena-cascade/property-metadata"
+        "rust/omena-cascade/property-metadata",
+        "tooling/evidence-affected-map"
       ]
     },
     {
@@ -3890,7 +3884,6 @@
         "scripts/check-packaged-omena-lsp-server-type-fact-protocol.ts",
         "scripts/check-packaged-selected-query-default.ts",
         "scripts/check-plugin-bundler-product-gate.mjs",
-        "scripts/check-provider-host-routing-boundary.ts",
         "scripts/check-release-print-sensitive-evidence.ts",
         "scripts/check-release-tag-grammar.ts",
         "scripts/check-rust-benchmark-ci-reachability.ts",
@@ -3951,9 +3944,7 @@
         "scripts/check-rust-proof-kernel.ts",
         "scripts/check-rust-ranked-set-loss-census.ts",
         "scripts/check-rust-sif-attestation-feature.ts",
-        "scripts/check-rust-source-frontend-parity-ledger.ts",
         "scripts/check-ts7-ts-api-surface-lock.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
         "scripts/coverage-gap-report.ts",
         "scripts/extract-rust-omena-diff-test-wpt-tier-zero.ts",
         "scripts/generate-rust-omena-value-grammar-corpus.ts",
@@ -3965,8 +3956,6 @@
         "scripts/measure-rust-omena-diagnostic-transition-attribution.ts",
         "scripts/merge-engine-shadow-runner-artifacts.mjs",
         "scripts/oss-corpus-farm.ts",
-        "scripts/prepare-tsgo-binary.mjs",
-        "scripts/rename-selector.ts",
         "scripts/restore-native-binary-permissions.mjs"
       ],
       "inputArtifactPaths": [
@@ -4295,8 +4284,7 @@
         ".github/CODEOWNERS",
         "scripts/check-rust-omena-cli-verb-census.ts",
         "scripts/check-rust-omena-config-schema-census.ts",
-        "scripts/check-rust-omena-debt-clock.ts",
-        "scripts/lib/query-consumer-family.ts"
+        "scripts/check-rust-omena-debt-clock.ts"
       ],
       "consumerGateIds": [
         "rust/omena-cli-verb-census",
@@ -4886,8 +4874,7 @@
         "rust/crates/omena-lsp-server/src/state.rs",
         "rust/crates/omena-napi/src/lib.rs",
         "rust/crates/omena-napi/src/sdk_workspace.rs",
-        "rust/crates/omena-query/src/sdk_workspace.rs",
-        "server/engine-host-node/src/selected-query-backend.ts"
+        "rust/crates/omena-query/src/sdk_workspace.rs"
       ],
       "inputScannerPaths": [],
       "inputArtifactPaths": [],
@@ -5356,21 +5343,16 @@
     },
     {
       "artifactPath": "rust/omena-source-frontend-parity-ledger.json",
-      "classification": "W3",
+      "classification": "W4",
       "writerNodeKind": "normal",
       "writerScripts": [],
-      "procedure": [
-        "hand-edit rust/omena-source-frontend-parity-ledger.json",
-        "run every consuming check listed by the orchestrator",
-        "review semantic diff",
-        "commit evidence"
-      ],
+      "disposition": "reviewer-retire-proposal",
       "inputPaths": [],
       "inputScannerPaths": [],
       "inputArtifactPaths": [],
       "writerGateIds": [],
-      "consumerPaths": ["scripts/check-rust-source-frontend-parity-ledger.ts"],
-      "consumerGateIds": ["rust/source-frontend/parity-ledger"]
+      "consumerPaths": [],
+      "consumerGateIds": []
     },
     {
       "artifactPath": "rust/omena-source-type-fact-shape-census.json",
@@ -5565,920 +5547,6 @@
         "scripts/check-release-print-sensitive-evidence.ts"
       ],
       "consumerGateIds": ["release/check/release-print-sensitive-evidence"]
-    },
-    {
-      "artifactPath": "server/engine-core-ts/src/contracts/engine-napi-boundary-idl.generated.ts",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "writeCommand": [
-        "node",
-        "--import",
-        "tsx",
-        "./scripts/generate-engine-v2-contract-idl.ts",
-        "--write"
-      ],
-      "inputPaths": [
-        "contracts/engine-napi/main.tsp",
-        "contracts/engine-sdk-workflow/main.tsp",
-        "contracts/engine-v2/main.tsp",
-        "contracts/external-corpus-envelope/main.tsp",
-        "contracts/parse-tree/main.tsp",
-        "contracts/property-metadata/main.tsp",
-        "package.json",
-        "scripts/property-metadata-registry.ts"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/external-corpus-envelope-contract-idl-generated"],
-      "consumerPaths": [
-        "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "consumerGateIds": [
-        "contract/engine-v2-contract-idl-generated",
-        "contract/external-corpus-envelope-contract-idl-generated",
-        "rust/omena-cascade/property-metadata"
-      ]
-    },
-    {
-      "artifactPath": "server/engine-core-ts/src/contracts/engine-sdk-workflow-idl.generated.ts",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "writeCommand": [
-        "node",
-        "--import",
-        "tsx",
-        "./scripts/generate-engine-v2-contract-idl.ts",
-        "--write"
-      ],
-      "inputPaths": [
-        "contracts/engine-napi/main.tsp",
-        "contracts/engine-sdk-workflow/main.tsp",
-        "contracts/engine-v2/main.tsp",
-        "contracts/external-corpus-envelope/main.tsp",
-        "contracts/parse-tree/main.tsp",
-        "contracts/property-metadata/main.tsp",
-        "package.json",
-        "scripts/property-metadata-registry.ts"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/external-corpus-envelope-contract-idl-generated"],
-      "consumerPaths": [
-        "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
-        "scripts/check-js-bundler-host-no-regex-classmap.ts",
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "consumerGateIds": [
-        "contract/engine-v2-contract-idl-generated",
-        "contract/external-corpus-envelope-contract-idl-generated",
-        "rust/omena-cascade/property-metadata",
-        "rust/omena-js-bundler-host-no-regex-classmap"
-      ]
-    },
-    {
-      "artifactPath": "server/engine-core-ts/src/contracts/engine-v2-input-idl.generated.ts",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "writeCommand": [
-        "node",
-        "--import",
-        "tsx",
-        "./scripts/generate-engine-v2-contract-idl.ts",
-        "--write"
-      ],
-      "inputPaths": [
-        "contracts/engine-napi/main.tsp",
-        "contracts/engine-sdk-workflow/main.tsp",
-        "contracts/engine-v2/main.tsp",
-        "contracts/external-corpus-envelope/main.tsp",
-        "contracts/parse-tree/main.tsp",
-        "contracts/property-metadata/main.tsp",
-        "package.json",
-        "scripts/property-metadata-registry.ts"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/external-corpus-envelope-contract-idl-generated"],
-      "consumerPaths": [
-        "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
-        "scripts/check-engine-v2-contract-idl-decisions.ts",
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts",
-        "test/unit/check-orchestrator/evidence-affected.test.ts"
-      ],
-      "consumerGateIds": [
-        "contract/engine-v2-contract-idl-decisions",
-        "contract/engine-v2-contract-idl-generated",
-        "contract/external-corpus-envelope-contract-idl-generated",
-        "rust/omena-cascade/property-metadata",
-        "tooling/evidence-affected-map"
-      ]
-    },
-    {
-      "artifactPath": "server/engine-core-ts/src/contracts/engine-v2-output-idl.generated.ts",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "writeCommand": [
-        "node",
-        "--import",
-        "tsx",
-        "./scripts/generate-engine-v2-contract-idl.ts",
-        "--write"
-      ],
-      "inputPaths": [
-        "contracts/engine-napi/main.tsp",
-        "contracts/engine-sdk-workflow/main.tsp",
-        "contracts/engine-v2/main.tsp",
-        "contracts/external-corpus-envelope/main.tsp",
-        "contracts/parse-tree/main.tsp",
-        "contracts/property-metadata/main.tsp",
-        "package.json",
-        "scripts/property-metadata-registry.ts"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/external-corpus-envelope-contract-idl-generated"],
-      "consumerPaths": [
-        "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "consumerGateIds": [
-        "contract/engine-v2-contract-idl-generated",
-        "contract/external-corpus-envelope-contract-idl-generated",
-        "rust/omena-cascade/property-metadata"
-      ]
-    },
-    {
-      "artifactPath": "server/engine-core-ts/src/contracts/external-corpus-envelope-idl.generated.ts",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "writeCommand": [
-        "node",
-        "--import",
-        "tsx",
-        "./scripts/generate-engine-v2-contract-idl.ts",
-        "--write"
-      ],
-      "inputPaths": [
-        "contracts/engine-napi/main.tsp",
-        "contracts/engine-sdk-workflow/main.tsp",
-        "contracts/engine-v2/main.tsp",
-        "contracts/external-corpus-envelope/main.tsp",
-        "contracts/parse-tree/main.tsp",
-        "contracts/property-metadata/main.tsp",
-        "package.json",
-        "scripts/property-metadata-registry.ts"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/external-corpus-envelope-contract-idl-generated"],
-      "consumerPaths": [
-        "package.json",
-        "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "consumerGateIds": [
-        "contract/engine-v2-contract-idl-generated",
-        "contract/external-corpus-envelope-contract-idl-generated",
-        "rust/omena-cascade/property-metadata"
-      ]
-    },
-    {
-      "artifactPath": "server/engine-core-ts/src/contracts/parse-tree-idl.generated.ts",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "writeCommand": [
-        "node",
-        "--import",
-        "tsx",
-        "./scripts/generate-engine-v2-contract-idl.ts",
-        "--write"
-      ],
-      "inputPaths": [
-        "contracts/engine-napi/main.tsp",
-        "contracts/engine-sdk-workflow/main.tsp",
-        "contracts/engine-v2/main.tsp",
-        "contracts/external-corpus-envelope/main.tsp",
-        "contracts/parse-tree/main.tsp",
-        "contracts/property-metadata/main.tsp",
-        "package.json",
-        "scripts/property-metadata-registry.ts"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/external-corpus-envelope-contract-idl-generated"],
-      "consumerPaths": [
-        "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "consumerGateIds": [
-        "contract/engine-v2-contract-idl-generated",
-        "contract/external-corpus-envelope-contract-idl-generated",
-        "rust/omena-cascade/property-metadata"
-      ]
-    },
-    {
-      "artifactPath": "server/engine-core-ts/src/contracts/property-metadata-idl.generated.ts",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "writeCommand": [
-        "node",
-        "--import",
-        "tsx",
-        "./scripts/generate-engine-v2-contract-idl.ts",
-        "--write"
-      ],
-      "inputPaths": [
-        "contracts/engine-napi/main.tsp",
-        "contracts/engine-sdk-workflow/main.tsp",
-        "contracts/engine-v2/main.tsp",
-        "contracts/external-corpus-envelope/main.tsp",
-        "contracts/parse-tree/main.tsp",
-        "contracts/property-metadata/main.tsp",
-        "package.json",
-        "scripts/property-metadata-registry.ts"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/external-corpus-envelope-contract-idl-generated"],
-      "consumerPaths": [
-        "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
-        "scripts/check-rust-omena-cascade-property-metadata.ts",
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "consumerGateIds": [
-        "contract/engine-v2-contract-idl-generated",
-        "contract/external-corpus-envelope-contract-idl-generated",
-        "rust/omena-cascade/property-metadata"
-      ]
-    },
-    {
-      "artifactPath": "server/engine-host-node/src/code-action-query-idl.generated.ts",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "writeCommand": [
-        "node",
-        "--import",
-        "tsx",
-        "./scripts/generate-engine-v2-contract-idl.ts",
-        "--write"
-      ],
-      "inputPaths": [
-        "contracts/engine-napi/main.tsp",
-        "contracts/engine-sdk-workflow/main.tsp",
-        "contracts/engine-v2/main.tsp",
-        "contracts/external-corpus-envelope/main.tsp",
-        "contracts/parse-tree/main.tsp",
-        "contracts/property-metadata/main.tsp",
-        "package.json",
-        "scripts/property-metadata-registry.ts"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/external-corpus-envelope-contract-idl-generated"],
-      "consumerPaths": [
-        "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "consumerGateIds": [
-        "contract/engine-v2-contract-idl-generated",
-        "contract/external-corpus-envelope-contract-idl-generated",
-        "rust/omena-cascade/property-metadata"
-      ]
-    },
-    {
-      "artifactPath": "server/engine-host-node/src/engine-output-v2-idl.generated.ts",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "writeCommand": [
-        "node",
-        "--import",
-        "tsx",
-        "./scripts/generate-engine-v2-contract-idl.ts",
-        "--write"
-      ],
-      "inputPaths": [
-        "contracts/engine-napi/main.tsp",
-        "contracts/engine-sdk-workflow/main.tsp",
-        "contracts/engine-v2/main.tsp",
-        "contracts/external-corpus-envelope/main.tsp",
-        "contracts/parse-tree/main.tsp",
-        "contracts/property-metadata/main.tsp",
-        "package.json",
-        "scripts/property-metadata-registry.ts"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/external-corpus-envelope-contract-idl-generated"],
-      "consumerPaths": [
-        "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "consumerGateIds": [
-        "contract/engine-v2-contract-idl-generated",
-        "contract/external-corpus-envelope-contract-idl-generated",
-        "rust/omena-cascade/property-metadata"
-      ]
-    },
-    {
-      "artifactPath": "server/engine-host-node/src/engine-query-v2-idl.generated.ts",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "writeCommand": [
-        "node",
-        "--import",
-        "tsx",
-        "./scripts/generate-engine-v2-contract-idl.ts",
-        "--write"
-      ],
-      "inputPaths": [
-        "contracts/engine-napi/main.tsp",
-        "contracts/engine-sdk-workflow/main.tsp",
-        "contracts/engine-v2/main.tsp",
-        "contracts/external-corpus-envelope/main.tsp",
-        "contracts/parse-tree/main.tsp",
-        "contracts/property-metadata/main.tsp",
-        "package.json",
-        "scripts/property-metadata-registry.ts"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/external-corpus-envelope-contract-idl-generated"],
-      "consumerPaths": [
-        "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "consumerGateIds": [
-        "contract/engine-v2-contract-idl-generated",
-        "contract/external-corpus-envelope-contract-idl-generated",
-        "rust/omena-cascade/property-metadata"
-      ]
-    },
-    {
-      "artifactPath": "server/engine-host-node/src/query-diagnostics-idl.generated.ts",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "writeCommand": [
-        "node",
-        "--import",
-        "tsx",
-        "./scripts/generate-engine-v2-contract-idl.ts",
-        "--write"
-      ],
-      "inputPaths": [
-        "contracts/engine-napi/main.tsp",
-        "contracts/engine-sdk-workflow/main.tsp",
-        "contracts/engine-v2/main.tsp",
-        "contracts/external-corpus-envelope/main.tsp",
-        "contracts/parse-tree/main.tsp",
-        "contracts/property-metadata/main.tsp",
-        "package.json",
-        "scripts/property-metadata-registry.ts"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/external-corpus-envelope-contract-idl-generated"],
-      "consumerPaths": [
-        "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
-        "scripts/check-diagnostics-single-family-egress.ts",
-        "scripts/engine-v2-contract-idl-files.ts",
-        "scripts/generate-engine-v2-contract-idl.ts"
-      ],
-      "consumerGateIds": [
-        "contract/engine-v2-contract-idl-generated",
-        "contract/external-corpus-envelope-contract-idl-generated",
-        "editor/diagnostics-single-family-egress",
-        "rust/omena-cascade/property-metadata"
-      ]
-    },
-    {
-      "artifactPath": "test/_fixtures/contract-parity-v2/source-char-inclusion-parity-v2.json",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/contract-parity-corpus-v2.ts",
-        "scripts/contract-parity-golden-corpus-v2.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
-        "scripts/update-contract-parity-v2-golden.ts"
-      ],
-      "writeCommand": ["node", "--import", "tsx", "./scripts/update-contract-parity-v2-golden.ts"],
-      "inputPaths": [
-        "packages/check-orchestrator/src/evidence/scan-surface-manifest.ts",
-        "scripts/contract-parity-corpus-v1.ts",
-        "scripts/contract-parity-runtime.ts",
-        "test/_fixtures/contract-parity/SourceCharInclusionParity.module.scss",
-        "test/_fixtures/contract-parity/SourceCharInclusionParity.tsx",
-        "test/_fixtures/contract-parity/SourceCompositeParity.module.scss",
-        "test/_fixtures/contract-parity/SourceCompositeParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixOverlapParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixOverlapParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.tsx",
-        "test/_fixtures/contract-parity/SourceUnicodeLengthParity.module.scss",
-        "test/_fixtures/contract-parity/SourceUnicodeLengthParity.tsx",
-        "test/_fixtures/contract-parity/TypeFactParity.module.scss",
-        "test/_fixtures/contract-parity/TypeFactParity.tsx"
-      ],
-      "inputScannerPaths": ["scripts/contract-parity-v2-fixture-selection.ts"],
-      "inputArtifactPaths": [
-        "server/engine-core-ts/src/contracts/engine-v2-input-idl.generated.ts"
-      ],
-      "writerGateIds": [],
-      "consumerPaths": ["packages/check-orchestrator/src/evidence/writer-command-authority.ts"],
-      "consumerGateIds": []
-    },
-    {
-      "artifactPath": "test/_fixtures/contract-parity-v2/source-composite-parity-v2.json",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/contract-parity-corpus-v2.ts",
-        "scripts/contract-parity-golden-corpus-v2.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
-        "scripts/update-contract-parity-v2-golden.ts"
-      ],
-      "writeCommand": ["node", "--import", "tsx", "./scripts/update-contract-parity-v2-golden.ts"],
-      "inputPaths": [
-        "packages/check-orchestrator/src/evidence/scan-surface-manifest.ts",
-        "scripts/contract-parity-corpus-v1.ts",
-        "scripts/contract-parity-runtime.ts",
-        "test/_fixtures/contract-parity/SourceCharInclusionParity.module.scss",
-        "test/_fixtures/contract-parity/SourceCharInclusionParity.tsx",
-        "test/_fixtures/contract-parity/SourceCompositeParity.module.scss",
-        "test/_fixtures/contract-parity/SourceCompositeParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixOverlapParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixOverlapParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.tsx",
-        "test/_fixtures/contract-parity/SourceUnicodeLengthParity.module.scss",
-        "test/_fixtures/contract-parity/SourceUnicodeLengthParity.tsx",
-        "test/_fixtures/contract-parity/TypeFactParity.module.scss",
-        "test/_fixtures/contract-parity/TypeFactParity.tsx"
-      ],
-      "inputScannerPaths": ["scripts/contract-parity-v2-fixture-selection.ts"],
-      "inputArtifactPaths": [
-        "server/engine-core-ts/src/contracts/engine-v2-input-idl.generated.ts"
-      ],
-      "writerGateIds": [],
-      "consumerPaths": ["packages/check-orchestrator/src/evidence/writer-command-authority.ts"],
-      "consumerGateIds": []
-    },
-    {
-      "artifactPath": "test/_fixtures/contract-parity-v2/source-prefix-suffix-overlap-parity-v2.json",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/contract-parity-corpus-v2.ts",
-        "scripts/contract-parity-golden-corpus-v2.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
-        "scripts/update-contract-parity-v2-golden.ts"
-      ],
-      "writeCommand": ["node", "--import", "tsx", "./scripts/update-contract-parity-v2-golden.ts"],
-      "inputPaths": [
-        "packages/check-orchestrator/src/evidence/scan-surface-manifest.ts",
-        "scripts/contract-parity-corpus-v1.ts",
-        "scripts/contract-parity-runtime.ts",
-        "test/_fixtures/contract-parity/SourceCharInclusionParity.module.scss",
-        "test/_fixtures/contract-parity/SourceCharInclusionParity.tsx",
-        "test/_fixtures/contract-parity/SourceCompositeParity.module.scss",
-        "test/_fixtures/contract-parity/SourceCompositeParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixOverlapParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixOverlapParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.tsx",
-        "test/_fixtures/contract-parity/SourceUnicodeLengthParity.module.scss",
-        "test/_fixtures/contract-parity/SourceUnicodeLengthParity.tsx",
-        "test/_fixtures/contract-parity/TypeFactParity.module.scss",
-        "test/_fixtures/contract-parity/TypeFactParity.tsx"
-      ],
-      "inputScannerPaths": ["scripts/contract-parity-v2-fixture-selection.ts"],
-      "inputArtifactPaths": [
-        "server/engine-core-ts/src/contracts/engine-v2-input-idl.generated.ts"
-      ],
-      "writerGateIds": [],
-      "consumerPaths": ["packages/check-orchestrator/src/evidence/writer-command-authority.ts"],
-      "consumerGateIds": []
-    },
-    {
-      "artifactPath": "test/_fixtures/contract-parity-v2/source-prefix-suffix-parity-v2.json",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/contract-parity-corpus-v2.ts",
-        "scripts/contract-parity-golden-corpus-v2.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
-        "scripts/update-contract-parity-v2-golden.ts"
-      ],
-      "writeCommand": ["node", "--import", "tsx", "./scripts/update-contract-parity-v2-golden.ts"],
-      "inputPaths": [
-        "packages/check-orchestrator/src/evidence/scan-surface-manifest.ts",
-        "scripts/contract-parity-corpus-v1.ts",
-        "scripts/contract-parity-runtime.ts",
-        "test/_fixtures/contract-parity/SourceCharInclusionParity.module.scss",
-        "test/_fixtures/contract-parity/SourceCharInclusionParity.tsx",
-        "test/_fixtures/contract-parity/SourceCompositeParity.module.scss",
-        "test/_fixtures/contract-parity/SourceCompositeParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixOverlapParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixOverlapParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.tsx",
-        "test/_fixtures/contract-parity/SourceUnicodeLengthParity.module.scss",
-        "test/_fixtures/contract-parity/SourceUnicodeLengthParity.tsx",
-        "test/_fixtures/contract-parity/TypeFactParity.module.scss",
-        "test/_fixtures/contract-parity/TypeFactParity.tsx"
-      ],
-      "inputScannerPaths": ["scripts/contract-parity-v2-fixture-selection.ts"],
-      "inputArtifactPaths": [
-        "server/engine-core-ts/src/contracts/engine-v2-input-idl.generated.ts"
-      ],
-      "writerGateIds": [],
-      "consumerPaths": ["packages/check-orchestrator/src/evidence/writer-command-authority.ts"],
-      "consumerGateIds": []
-    },
-    {
-      "artifactPath": "test/_fixtures/contract-parity-v2/source-unicode-length-parity-v2.json",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/contract-parity-corpus-v2.ts",
-        "scripts/contract-parity-golden-corpus-v2.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
-        "scripts/update-contract-parity-v2-golden.ts"
-      ],
-      "writeCommand": ["node", "--import", "tsx", "./scripts/update-contract-parity-v2-golden.ts"],
-      "inputPaths": [
-        "packages/check-orchestrator/src/evidence/scan-surface-manifest.ts",
-        "scripts/contract-parity-corpus-v1.ts",
-        "scripts/contract-parity-runtime.ts",
-        "test/_fixtures/contract-parity/SourceCharInclusionParity.module.scss",
-        "test/_fixtures/contract-parity/SourceCharInclusionParity.tsx",
-        "test/_fixtures/contract-parity/SourceCompositeParity.module.scss",
-        "test/_fixtures/contract-parity/SourceCompositeParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixOverlapParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixOverlapParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.tsx",
-        "test/_fixtures/contract-parity/SourceUnicodeLengthParity.module.scss",
-        "test/_fixtures/contract-parity/SourceUnicodeLengthParity.tsx",
-        "test/_fixtures/contract-parity/TypeFactParity.module.scss",
-        "test/_fixtures/contract-parity/TypeFactParity.tsx"
-      ],
-      "inputScannerPaths": ["scripts/contract-parity-v2-fixture-selection.ts"],
-      "inputArtifactPaths": [
-        "server/engine-core-ts/src/contracts/engine-v2-input-idl.generated.ts"
-      ],
-      "writerGateIds": [],
-      "consumerPaths": ["packages/check-orchestrator/src/evidence/writer-command-authority.ts"],
-      "consumerGateIds": []
-    },
-    {
-      "artifactPath": "test/_fixtures/contract-parity-v2/type-fact-parity-v2.json",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/contract-parity-corpus-v2.ts",
-        "scripts/contract-parity-golden-corpus-v2.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
-        "scripts/update-contract-parity-v2-golden.ts"
-      ],
-      "writeCommand": ["node", "--import", "tsx", "./scripts/update-contract-parity-v2-golden.ts"],
-      "inputPaths": [
-        "packages/check-orchestrator/src/evidence/scan-surface-manifest.ts",
-        "scripts/contract-parity-corpus-v1.ts",
-        "scripts/contract-parity-runtime.ts",
-        "test/_fixtures/contract-parity/SourceCharInclusionParity.module.scss",
-        "test/_fixtures/contract-parity/SourceCharInclusionParity.tsx",
-        "test/_fixtures/contract-parity/SourceCompositeParity.module.scss",
-        "test/_fixtures/contract-parity/SourceCompositeParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixOverlapParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixOverlapParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.tsx",
-        "test/_fixtures/contract-parity/SourceUnicodeLengthParity.module.scss",
-        "test/_fixtures/contract-parity/SourceUnicodeLengthParity.tsx",
-        "test/_fixtures/contract-parity/TypeFactParity.module.scss",
-        "test/_fixtures/contract-parity/TypeFactParity.tsx"
-      ],
-      "inputScannerPaths": ["scripts/contract-parity-v2-fixture-selection.ts"],
-      "inputArtifactPaths": [
-        "server/engine-core-ts/src/contracts/engine-v2-input-idl.generated.ts"
-      ],
-      "writerGateIds": [],
-      "consumerPaths": [
-        "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
-        "rust/crates/omena-engine-input-producers/src/lib.rs",
-        "rust/crates/omena-engine-input-producers/tests/engine_contract_v2_idl_generated.rs"
-      ],
-      "consumerGateIds": []
-    },
-    {
-      "artifactPath": "test/_fixtures/contract-parity/source-flow-parity.json",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/contract-parity-golden-corpus-v1.ts",
-        "scripts/lib/contract-parity-golden-family.ts",
-        "scripts/run-contract-parity-golden-family.ts",
-        "scripts/update-contract-parity-v1-golden.ts"
-      ],
-      "writeCommand": ["node", "--import", "tsx", "./scripts/update-contract-parity-v1-golden.ts"],
-      "inputPaths": [
-        "examples/src/scenarios/18-less-module/LessModule.module.less",
-        "scripts/contract-parity-corpus-v1.ts",
-        "scripts/contract-parity-golden-corpus-v2.ts",
-        "scripts/contract-parity-runtime.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
-        "test/_fixtures/contract-parity/SourceFlowParity.module.scss",
-        "test/_fixtures/contract-parity/SourceFlowParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.tsx",
-        "test/_fixtures/contract-parity/TypeFactParity.module.scss",
-        "test/_fixtures/contract-parity/TypeFactParity.tsx",
-        "test/_fixtures/semantic-smoke/ComposesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/KeyframesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/ValueSmoke.module.scss"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/update:contract-parity-v1-golden"],
-      "consumerPaths": ["packages/check-orchestrator/src/evidence/writer-command-authority.ts"],
-      "consumerGateIds": []
-    },
-    {
-      "artifactPath": "test/_fixtures/contract-parity/source-prefix-suffix-parity.json",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/contract-parity-golden-corpus-v1.ts",
-        "scripts/lib/contract-parity-golden-family.ts",
-        "scripts/run-contract-parity-golden-family.ts",
-        "scripts/update-contract-parity-v1-golden.ts"
-      ],
-      "writeCommand": ["node", "--import", "tsx", "./scripts/update-contract-parity-v1-golden.ts"],
-      "inputPaths": [
-        "examples/src/scenarios/18-less-module/LessModule.module.less",
-        "scripts/contract-parity-corpus-v1.ts",
-        "scripts/contract-parity-golden-corpus-v2.ts",
-        "scripts/contract-parity-runtime.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
-        "test/_fixtures/contract-parity/SourceFlowParity.module.scss",
-        "test/_fixtures/contract-parity/SourceFlowParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.tsx",
-        "test/_fixtures/contract-parity/TypeFactParity.module.scss",
-        "test/_fixtures/contract-parity/TypeFactParity.tsx",
-        "test/_fixtures/semantic-smoke/ComposesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/KeyframesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/ValueSmoke.module.scss"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/update:contract-parity-v1-golden"],
-      "consumerPaths": ["packages/check-orchestrator/src/evidence/writer-command-authority.ts"],
-      "consumerGateIds": []
-    },
-    {
-      "artifactPath": "test/_fixtures/contract-parity/style-composes-parity.json",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/contract-parity-golden-corpus-v1.ts",
-        "scripts/lib/contract-parity-golden-family.ts",
-        "scripts/run-contract-parity-golden-family.ts",
-        "scripts/update-contract-parity-v1-golden.ts"
-      ],
-      "writeCommand": ["node", "--import", "tsx", "./scripts/update-contract-parity-v1-golden.ts"],
-      "inputPaths": [
-        "examples/src/scenarios/18-less-module/LessModule.module.less",
-        "scripts/contract-parity-corpus-v1.ts",
-        "scripts/contract-parity-golden-corpus-v2.ts",
-        "scripts/contract-parity-runtime.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
-        "test/_fixtures/contract-parity/SourceFlowParity.module.scss",
-        "test/_fixtures/contract-parity/SourceFlowParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.tsx",
-        "test/_fixtures/contract-parity/TypeFactParity.module.scss",
-        "test/_fixtures/contract-parity/TypeFactParity.tsx",
-        "test/_fixtures/semantic-smoke/ComposesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/KeyframesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/ValueSmoke.module.scss"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/update:contract-parity-v1-golden"],
-      "consumerPaths": ["packages/check-orchestrator/src/evidence/writer-command-authority.ts"],
-      "consumerGateIds": []
-    },
-    {
-      "artifactPath": "test/_fixtures/contract-parity/style-keyframes-parity.json",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/contract-parity-golden-corpus-v1.ts",
-        "scripts/lib/contract-parity-golden-family.ts",
-        "scripts/run-contract-parity-golden-family.ts",
-        "scripts/update-contract-parity-v1-golden.ts"
-      ],
-      "writeCommand": ["node", "--import", "tsx", "./scripts/update-contract-parity-v1-golden.ts"],
-      "inputPaths": [
-        "examples/src/scenarios/18-less-module/LessModule.module.less",
-        "scripts/contract-parity-corpus-v1.ts",
-        "scripts/contract-parity-golden-corpus-v2.ts",
-        "scripts/contract-parity-runtime.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
-        "test/_fixtures/contract-parity/SourceFlowParity.module.scss",
-        "test/_fixtures/contract-parity/SourceFlowParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.tsx",
-        "test/_fixtures/contract-parity/TypeFactParity.module.scss",
-        "test/_fixtures/contract-parity/TypeFactParity.tsx",
-        "test/_fixtures/semantic-smoke/ComposesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/KeyframesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/ValueSmoke.module.scss"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/update:contract-parity-v1-golden"],
-      "consumerPaths": ["packages/check-orchestrator/src/evidence/writer-command-authority.ts"],
-      "consumerGateIds": []
-    },
-    {
-      "artifactPath": "test/_fixtures/contract-parity/style-less-parity.json",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/contract-parity-golden-corpus-v1.ts",
-        "scripts/lib/contract-parity-golden-family.ts",
-        "scripts/run-contract-parity-golden-family.ts",
-        "scripts/update-contract-parity-v1-golden.ts"
-      ],
-      "writeCommand": ["node", "--import", "tsx", "./scripts/update-contract-parity-v1-golden.ts"],
-      "inputPaths": [
-        "examples/src/scenarios/18-less-module/LessModule.module.less",
-        "scripts/contract-parity-corpus-v1.ts",
-        "scripts/contract-parity-golden-corpus-v2.ts",
-        "scripts/contract-parity-runtime.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
-        "test/_fixtures/contract-parity/SourceFlowParity.module.scss",
-        "test/_fixtures/contract-parity/SourceFlowParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.tsx",
-        "test/_fixtures/contract-parity/TypeFactParity.module.scss",
-        "test/_fixtures/contract-parity/TypeFactParity.tsx",
-        "test/_fixtures/semantic-smoke/ComposesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/KeyframesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/ValueSmoke.module.scss"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/update:contract-parity-v1-golden"],
-      "consumerPaths": ["packages/check-orchestrator/src/evidence/writer-command-authority.ts"],
-      "consumerGateIds": []
-    },
-    {
-      "artifactPath": "test/_fixtures/contract-parity/style-value-imports-parity.json",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/contract-parity-golden-corpus-v1.ts",
-        "scripts/lib/contract-parity-golden-family.ts",
-        "scripts/run-contract-parity-golden-family.ts",
-        "scripts/update-contract-parity-v1-golden.ts"
-      ],
-      "writeCommand": ["node", "--import", "tsx", "./scripts/update-contract-parity-v1-golden.ts"],
-      "inputPaths": [
-        "examples/src/scenarios/18-less-module/LessModule.module.less",
-        "scripts/contract-parity-corpus-v1.ts",
-        "scripts/contract-parity-golden-corpus-v2.ts",
-        "scripts/contract-parity-runtime.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
-        "test/_fixtures/contract-parity/SourceFlowParity.module.scss",
-        "test/_fixtures/contract-parity/SourceFlowParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.tsx",
-        "test/_fixtures/contract-parity/TypeFactParity.module.scss",
-        "test/_fixtures/contract-parity/TypeFactParity.tsx",
-        "test/_fixtures/semantic-smoke/ComposesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/KeyframesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/ValueSmoke.module.scss"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/update:contract-parity-v1-golden"],
-      "consumerPaths": ["packages/check-orchestrator/src/evidence/writer-command-authority.ts"],
-      "consumerGateIds": []
-    },
-    {
-      "artifactPath": "test/_fixtures/contract-parity/type-fact-parity.json",
-      "classification": "W1",
-      "writerNodeKind": "normal",
-      "freshReproductionRequired": true,
-      "writerScripts": [
-        "scripts/contract-parity-golden-corpus-v1.ts",
-        "scripts/lib/contract-parity-golden-family.ts",
-        "scripts/run-contract-parity-golden-family.ts",
-        "scripts/update-contract-parity-v1-golden.ts"
-      ],
-      "writeCommand": ["node", "--import", "tsx", "./scripts/update-contract-parity-v1-golden.ts"],
-      "inputPaths": [
-        "examples/src/scenarios/18-less-module/LessModule.module.less",
-        "scripts/contract-parity-corpus-v1.ts",
-        "scripts/contract-parity-golden-corpus-v2.ts",
-        "scripts/contract-parity-runtime.ts",
-        "scripts/contract-parity-v2-fixture-selection.ts",
-        "test/_fixtures/contract-parity/SourceFlowParity.module.scss",
-        "test/_fixtures/contract-parity/SourceFlowParity.tsx",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.module.scss",
-        "test/_fixtures/contract-parity/SourcePrefixSuffixParity.tsx",
-        "test/_fixtures/contract-parity/TypeFactParity.module.scss",
-        "test/_fixtures/contract-parity/TypeFactParity.tsx",
-        "test/_fixtures/semantic-smoke/ComposesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/KeyframesSmoke.module.scss",
-        "test/_fixtures/semantic-smoke/ValueSmoke.module.scss"
-      ],
-      "inputScannerPaths": [],
-      "inputArtifactPaths": [],
-      "writerGateIds": ["contract/update:contract-parity-v1-golden"],
-      "consumerPaths": ["packages/check-orchestrator/src/evidence/writer-command-authority.ts"],
-      "consumerGateIds": []
     }
   ],
   "notPreviewableInputs": [
@@ -7014,150 +6082,6 @@
       "kind": "toolchain-bytes",
       "detail": "formatter bytes from scripts/check-rust-omena-syntax-authority-raw-scan-census.ts",
       "gateIds": ["rust/omena-syntax-authority-raw-scan-census:update"]
-    },
-    {
-      "ownerId": "server/engine-core-ts/src/contracts/engine-napi-boundary-idl.generated.ts",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/generate-engine-v2-contract-idl.ts",
-      "gateIds": ["contract/external-corpus-envelope-contract-idl-generated"]
-    },
-    {
-      "ownerId": "server/engine-core-ts/src/contracts/engine-sdk-workflow-idl.generated.ts",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/generate-engine-v2-contract-idl.ts",
-      "gateIds": ["contract/external-corpus-envelope-contract-idl-generated"]
-    },
-    {
-      "ownerId": "server/engine-core-ts/src/contracts/engine-v2-input-idl.generated.ts",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/generate-engine-v2-contract-idl.ts",
-      "gateIds": ["contract/external-corpus-envelope-contract-idl-generated"]
-    },
-    {
-      "ownerId": "server/engine-core-ts/src/contracts/engine-v2-output-idl.generated.ts",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/generate-engine-v2-contract-idl.ts",
-      "gateIds": ["contract/external-corpus-envelope-contract-idl-generated"]
-    },
-    {
-      "ownerId": "server/engine-core-ts/src/contracts/external-corpus-envelope-idl.generated.ts",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/generate-engine-v2-contract-idl.ts",
-      "gateIds": ["contract/external-corpus-envelope-contract-idl-generated"]
-    },
-    {
-      "ownerId": "server/engine-core-ts/src/contracts/parse-tree-idl.generated.ts",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/generate-engine-v2-contract-idl.ts",
-      "gateIds": ["contract/external-corpus-envelope-contract-idl-generated"]
-    },
-    {
-      "ownerId": "server/engine-core-ts/src/contracts/property-metadata-idl.generated.ts",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/generate-engine-v2-contract-idl.ts",
-      "gateIds": ["contract/external-corpus-envelope-contract-idl-generated"]
-    },
-    {
-      "ownerId": "server/engine-host-node/src/code-action-query-idl.generated.ts",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/generate-engine-v2-contract-idl.ts",
-      "gateIds": ["contract/external-corpus-envelope-contract-idl-generated"]
-    },
-    {
-      "ownerId": "server/engine-host-node/src/engine-output-v2-idl.generated.ts",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/generate-engine-v2-contract-idl.ts",
-      "gateIds": ["contract/external-corpus-envelope-contract-idl-generated"]
-    },
-    {
-      "ownerId": "server/engine-host-node/src/engine-query-v2-idl.generated.ts",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/generate-engine-v2-contract-idl.ts",
-      "gateIds": ["contract/external-corpus-envelope-contract-idl-generated"]
-    },
-    {
-      "ownerId": "server/engine-host-node/src/query-diagnostics-idl.generated.ts",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/generate-engine-v2-contract-idl.ts",
-      "gateIds": ["contract/external-corpus-envelope-contract-idl-generated"]
-    },
-    {
-      "ownerId": "test/_fixtures/contract-parity-v2/source-char-inclusion-parity-v2.json",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/update-contract-parity-v2-golden.ts",
-      "gateIds": ["tooling/evidence-affected-map"]
-    },
-    {
-      "ownerId": "test/_fixtures/contract-parity-v2/source-composite-parity-v2.json",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/update-contract-parity-v2-golden.ts",
-      "gateIds": ["tooling/evidence-affected-map"]
-    },
-    {
-      "ownerId": "test/_fixtures/contract-parity-v2/source-prefix-suffix-overlap-parity-v2.json",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/update-contract-parity-v2-golden.ts",
-      "gateIds": ["tooling/evidence-affected-map"]
-    },
-    {
-      "ownerId": "test/_fixtures/contract-parity-v2/source-prefix-suffix-parity-v2.json",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/update-contract-parity-v2-golden.ts",
-      "gateIds": ["tooling/evidence-affected-map"]
-    },
-    {
-      "ownerId": "test/_fixtures/contract-parity-v2/source-unicode-length-parity-v2.json",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/update-contract-parity-v2-golden.ts",
-      "gateIds": ["tooling/evidence-affected-map"]
-    },
-    {
-      "ownerId": "test/_fixtures/contract-parity-v2/type-fact-parity-v2.json",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/update-contract-parity-v2-golden.ts",
-      "gateIds": ["tooling/evidence-affected-map"]
-    },
-    {
-      "ownerId": "test/_fixtures/contract-parity/source-flow-parity.json",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/update-contract-parity-v1-golden.ts",
-      "gateIds": ["contract/update:contract-parity-v1-golden"]
-    },
-    {
-      "ownerId": "test/_fixtures/contract-parity/source-prefix-suffix-parity.json",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/update-contract-parity-v1-golden.ts",
-      "gateIds": ["contract/update:contract-parity-v1-golden"]
-    },
-    {
-      "ownerId": "test/_fixtures/contract-parity/style-composes-parity.json",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/update-contract-parity-v1-golden.ts",
-      "gateIds": ["contract/update:contract-parity-v1-golden"]
-    },
-    {
-      "ownerId": "test/_fixtures/contract-parity/style-keyframes-parity.json",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/update-contract-parity-v1-golden.ts",
-      "gateIds": ["contract/update:contract-parity-v1-golden"]
-    },
-    {
-      "ownerId": "test/_fixtures/contract-parity/style-less-parity.json",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/update-contract-parity-v1-golden.ts",
-      "gateIds": ["contract/update:contract-parity-v1-golden"]
-    },
-    {
-      "ownerId": "test/_fixtures/contract-parity/style-value-imports-parity.json",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/update-contract-parity-v1-golden.ts",
-      "gateIds": ["contract/update:contract-parity-v1-golden"]
-    },
-    {
-      "ownerId": "test/_fixtures/contract-parity/type-fact-parity.json",
-      "kind": "toolchain-bytes",
-      "detail": "formatter bytes from scripts/update-contract-parity-v1-golden.ts",
-      "gateIds": ["contract/update:contract-parity-v1-golden"]
     }
   ]
 }

@@ -74,11 +74,11 @@ describe("consolidated CI graph (g131-S3)", () => {
     // loop to package alone must fail here).
     const ehsMisWired = jobs.map((job) =>
       job.name === "extension-host-smoke"
-        ? { ...job, needs: job.needs.filter((need) => need !== "build-output") }
+        ? { ...job, needs: job.needs.filter((need) => need !== "verify-core") }
         : job,
     );
     expect(orderingGoldenErrors(ehsMisWired)).toEqual([
-      "extension-host-smoke no longer waits on build-output",
+      "extension-host-smoke no longer waits on verify-core",
     ]);
     // Equivalent re-route: package waits on extension-host-smoke which waits
     // on all three leaves -> transitively ordered, golden stays GREEN.

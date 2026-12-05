@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { buildTsgoTypeFactApiOptions } from "../server/engine-host-node/src/tsgo-type-fact-collector";
+import { buildTsgoTypeFactApiOptions } from "./lib/tsgo-type-fact-api-options";
 
 interface OmenaTsgoClientBoundarySummary {
   readonly schemaVersion: string;

@@ -122,60 +122,6 @@
           "response": "Four consumers and substantial language-specific implementation make the physical boundary preferable to embedding the evaluator in the facade."
         }
       }
-    },
-    {
-      "id": "checker-cli-boundary",
-      "subject": {
-        "kind": "operationalCli",
-        "name": "server/checker-cli",
-        "sourceRoots": ["server/checker-cli/src"],
-        "measurementPaths": ["server/checker-cli"]
-      },
-      "decision": "revisit",
-      "decisionRationale": "The TypeScript checker CLI still drives internal corpus and bounded-checker workflows while the Rust product CLI owns user-facing lint, verify, and ci commands. Immediate retirement would remove exercised operational coverage; indefinite retention would duplicate command ownership.",
-      "revisitWhen": [
-        "all source consumers use the Rust CLI envelope or a shared library boundary",
-        "include-code, include-bundle, source-file, and style-file filters have parity coverage",
-        "the private @omena/checker shadow and testkit package is adjudicated independently"
-      ],
-      "measurements": {
-        "apiSurfaceStability": {
-          "command": "git rev-list --count 4098be1fc..HEAD -- server/checker-cli",
-          "value": 1,
-          "unit": "commits",
-          "response": "One operational entrypoint change was observed in the interval; the boundary remains operational rather than public, and consumer migration is the retirement gate."
-        },
-        "dependencyDirection": {
-          "command": "git grep -l --fixed-strings 'server/checker-cli/src' -- scripts test packages server",
-          "directDependencies": [],
-          "directConsumers": [
-            "scripts/check-diagnostics-single-family-egress.ts",
-            "scripts/check-real-project-corpus.ts",
-            "scripts/check-release-batch.ts",
-            "scripts/check-rust-oss-corpus-farm-regressions.ts",
-            "scripts/check-semantic-smoke.ts",
-            "scripts/check-workspace.ts",
-            "scripts/oss-corpus-farm.ts",
-            "test/unit/architecture/package-boundaries.test.ts",
-            "test/unit/checker/checker-cli.test.ts"
-          ],
-          "cycleCount": 0,
-          "response": "The operational entrypoint and the Rust product CLI are parallel consumers of the engine today. Consolidation requires consumer migration rather than a source move."
-        },
-        "buildCost": {
-          "command": "node --import tsx ./scripts/check-workspace.ts --help",
-          "warmSeconds": [0.38, 0.38, 0.38],
-          "medianWarmSeconds": 0.38,
-          "response": "Startup is inexpensive, so cost alone does not justify retirement. Ownership duplication and consumer parity are the decisive re-review conditions."
-        },
-        "consumerCount": {
-          "command": "git grep -l --fixed-strings 'server/checker-cli/src' -- scripts test packages server",
-          "value": 9,
-          "unit": "sourceConsumers",
-          "sourceLines": 1810,
-          "response": "Nine current consumers remain while migration to the Rust product CLI completes; the list is committed so migration progress is measurable."
-        }
-      }
     }
   ]
 }

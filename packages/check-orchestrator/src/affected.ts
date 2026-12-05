@@ -114,7 +114,7 @@ export const AFFECTED_PATH_RULES = [
     reason: "TypeScript or product integration path changed",
     requiresFullCi: false,
     matcher: {
-      prefixes: ["client/", "server/", "shared/", "test/", "examples/", "scripts/"],
+      prefixes: ["client/", "shared/", "test/", "examples/", "scripts/"],
       suffixes: [".ts", ".tsx", ".js", ".mjs", ".cjs"],
     },
   },

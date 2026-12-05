@@ -2397,30 +2397,18 @@ describe("writer registry portability", () => {
           ...outputAuthority,
           writeCallOutputPaths: outputAuthority.writeCallOutputPaths.filter(
             (outputPath) =>
-              outputPath !== "server/engine-core-ts/src/contracts/engine-v2-input-idl.generated.ts",
+              outputPath !==
+              "rust/crates/omena-engine-input-producers/src/engine_contract_v2_idl_generated.rs",
           ),
         }),
       ).toThrow(/independent static write output was not discovered/u);
       const idlDeclaration = EVIDENCE_WRITER_COMMAND_DECLARATIONS.find(
         (row) => row.commandId === "engine-v2-contract-idl-generated",
       )!;
-      expect(idlDeclaration.outputPaths).toHaveLength(18);
+      expect(idlDeclaration.outputPaths).toHaveLength(7);
       expect(
         idlDeclaration.outputPaths.every((outputPath) =>
           outputAuthority.writeCallOutputPaths.includes(outputPath),
-        ),
-      ).toBe(true);
-      const parityV1Declaration = EVIDENCE_WRITER_COMMAND_DECLARATIONS.find(
-        (row) => row.commandId === "contract-parity-v1-goldens",
-      )!;
-      const parityV2Declaration = EVIDENCE_WRITER_COMMAND_DECLARATIONS.find(
-        (row) => row.commandId === "contract-parity-v2-goldens",
-      )!;
-      expect(parityV1Declaration.outputPaths).toHaveLength(7);
-      expect(parityV2Declaration.outputPaths).toHaveLength(6);
-      expect(
-        [...parityV1Declaration.outputPaths, ...parityV2Declaration.outputPaths].every(
-          (outputPath) => outputAuthority.writeCallOutputPaths.includes(outputPath),
         ),
       ).toBe(true);
       const grammarDeclaration = EVIDENCE_WRITER_COMMAND_DECLARATIONS.find(

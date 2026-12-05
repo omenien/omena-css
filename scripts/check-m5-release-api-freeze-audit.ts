@@ -47,24 +47,9 @@ const publishWorkflow = read(".github/workflows/publish-extension.yml");
 
 const M5_AUDIT_TARGET = "release/check/release-m5-api-freeze-audit";
 const M5_AUDIT_SCRIPT = "check:release-m5-api-freeze-audit";
-const M5_CLASS_VALUE_MATRIX_TARGET = "release/check/release-m5-class-value-universe-matrix";
-const M5_CLASS_VALUE_MATRIX_SCRIPT = "check:release-m5-class-value-universe-matrix";
 const LAST_PUBLISHED_EXTENSION_VERSION = latestFormerReleaseVersion(changelog, packageJson.version);
 
 const dispositionTable: readonly ReleaseDisposition[] = [
-  {
-    surface: "ClassValueUniverseProviderV0",
-    disposition: "publicReleaseClaim",
-    evidence: [
-      "server/engine-core-ts/src/core/binder/class-value-universe-provider.ts",
-      "server/engine-core-ts/src/core/binder/vanilla-extract-recipe-plugin.ts",
-      "server/engine-core-ts/src/core/binder/cva-recipe-plugin.ts",
-      "test/unit/binder/binder-plugin.test.ts",
-      "test/unit/query/read-domain-class-references.test.ts",
-      "test/unit/abstract-value/selector-projection.test.ts",
-      "scripts/check-m5-class-value-universe-matrix.ts",
-    ],
-  },
   {
     surface: "LinearProvenanceV0<K>",
     disposition: "v0ApiFreezeCandidate",
@@ -115,7 +100,6 @@ const dispositionTable: readonly ReleaseDisposition[] = [
       "rust/crates/omena-testkit/src/boundary.rs",
       "rust/crates/omena-testkit/src/snapshot.rs",
       "scripts/check-rust-m4-axis-a-closure-audit.ts",
-      "scripts/check-cme-checker-testkit-archetypes.ts",
       "packages/cme-checker/src/testkit.ts",
     ],
   },
@@ -153,18 +137,12 @@ assertSemver(cargoWorkspaceVersion ?? "");
 assert.match(cargoToml, /^publish = true$/m);
 
 assertIncludes(packageJson.scripts[M5_AUDIT_SCRIPT], "check-m5-release-api-freeze-audit.ts");
-assertIncludes(
-  packageJson.scripts[M5_CLASS_VALUE_MATRIX_SCRIPT],
-  "check-m5-class-value-universe-matrix.ts",
-);
 assertIncludes(packageJson.scripts.package, "release/package/prepared");
-assertIncludes(packageJson.scripts["package:prepared"], M5_CLASS_VALUE_MATRIX_TARGET);
 assertIncludes(packageJson.scripts["package:prepared"], M5_AUDIT_TARGET);
 assertIncludes(packageJson.scripts["package:prepared"], "package-extension-vsix.ts");
 assertIncludes(packageJson.scripts["release:verify"], "release/release/verify");
 assertReleaseVerifyPlanIncludes(M5_AUDIT_TARGET);
 assertIncludes(read("scripts/package-extension-vsix.ts"), 'copyRequiredFile(".vscodeignore")');
-assertIncludes(publishScript, `pnpm ${M5_CLASS_VALUE_MATRIX_SCRIPT}`);
 assertIncludes(publishScript, `pnpm ${M5_AUDIT_SCRIPT}`);
 assertBefore(publishScript, "core/build/omena-napi", "pnpm test");
 assertBefore(publishWorkflow, "core/build/omena-napi", "./scripts/publish-extension.sh");
@@ -239,7 +217,6 @@ process.stdout.write(
       publishPath: {
         auditGate: M5_AUDIT_TARGET,
         preparedPackageGate: "release/package/prepared",
-        classValueUniverseMatrixGate: M5_CLASS_VALUE_MATRIX_TARGET,
         packagedTypeFactProtocolGate: "release/check/packaged-omena-lsp-server-type-fact-protocol",
         marketplacePublishInvoked: false,
         openVsxPublishInvoked: false,
@@ -327,27 +304,6 @@ function assertNoInternalMilestoneJargon(source: string): void {
 
 function assertEvidenceMarkers(): void {
   const markers: Record<string, readonly string[]> = {
-    "server/engine-core-ts/src/core/binder/class-value-universe-provider.ts": [
-      "V0 class-value universe substrate",
-      "not a public plugin ABI",
-      "export interface ClassValueUniverseProviderV0",
-    ],
-    "server/engine-core-ts/src/core/abstract-value/class-value-universe.ts": [
-      'kind: "reduced-product"',
-      "reducedProductClassValueUniverseV0",
-    ],
-    "server/engine-core-ts/src/core/binder/variant-recipe-universe.ts": [
-      "base",
-      "compoundVariants",
-      "defaultVariants",
-      "ClassValueUniverseProviderV0",
-    ],
-    "server/engine-core-ts/src/core/binder/vanilla-extract-recipe-plugin.ts": [
-      "vanillaExtractRecipeClassValueUniverseProviderV0",
-    ],
-    "server/engine-core-ts/src/core/binder/cva-recipe-plugin.ts": [
-      "cvaRecipeClassValueUniverseProviderV0",
-    ],
     "rust/crates/omena-abstract-value/src/types.rs": [
       "V0 freeze-candidate provenance contract",
       "not declare Cargo 1.0 API finality",
@@ -393,7 +349,6 @@ function assertEvidenceMarkers(): void {
       "omena-testkit",
       "cme-checker",
     ],
-    "scripts/check-cme-checker-testkit-archetypes.ts": ['schemaVersion: "0"', "omena-testkit"],
     "packages/cme-checker/src/testkit.ts": [
       "CmeCheckerTestkitArchetypeV0",
       "source-missing",

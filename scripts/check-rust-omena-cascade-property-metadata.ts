@@ -13,8 +13,6 @@ const generatedRustPath = "rust/crates/omena-cascade/src/property_metadata_idl_g
 const helperPath = "rust/crates/omena-cascade/src/property_metadata.rs";
 const computedValuePath = "rust/crates/omena-cascade/src/computed_value.rs";
 const generatorPath = "scripts/generate-engine-v2-contract-idl.ts";
-const generatedTypescriptPath =
-  "server/engine-core-ts/src/contracts/property-metadata-idl.generated.ts";
 const callerAdjudicationPath =
   "rust/crates/omena-spec-audit/data/property-metadata-caller-adjudication.json";
 
@@ -36,7 +34,6 @@ let generatedRustSource = read(generatedRustPath);
 const helperSource = read(helperPath);
 const computedValueSource = read(computedValuePath);
 const generatorSource = read(generatorPath);
-const generatedTypescriptSource = read(generatedTypescriptPath);
 const expectedRows = loadDerivedPropertyMetadataRows(repoRoot);
 const callerAdjudication = JSON.parse(
   read(callerAdjudicationPath),
@@ -61,14 +58,6 @@ assert.ok(
 assert.ok(
   !generatorSource.includes("const propertyMetadataRows = ["),
   "the generator must not keep a hand-authored property table",
-);
-assert.ok(
-  generatedTypescriptSource.includes("export interface CssPropertyMetadataV1Json"),
-  "TypeScript property metadata IDL must be generated",
-);
-assert.ok(
-  generatedTypescriptSource.includes("boundaryClassification: string"),
-  "TypeScript property metadata must carry boundary provenance",
 );
 assert.ok(
   generatedRustSource.includes("pub const CSS_PROPERTY_METADATA_V1"),

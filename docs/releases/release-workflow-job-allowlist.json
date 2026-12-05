@@ -2,7 +2,7 @@
   "schemaVersion": "0",
   "product": "release.non-publishing-workflow-jobs",
   "expectedEnvironmentProtection": true,
-  "entryCount": 58,
+  "entryCount": 57,
   "entries": [
     {
       "workflow": "_build-native-binaries.yml",
@@ -157,7 +157,7 @@
     {
       "workflow": "ci.yml",
       "job": "verify-native-linux",
-      "semanticDigest": "f7a1dde9e1ca8c591c92f33305ee9ebb2fcb47ab10cdf43ec2b50e8f49e55b0b"
+      "semanticDigest": "3812e3326e6f8469c7b2c20de638f31e6b4bc22148f7fa8c72da51b2196914aa"
     },
     {
       "workflow": "docs-pages.yml",
@@ -211,13 +211,8 @@
     },
     {
       "workflow": "nightly-soak.yml",
-      "job": "ts7-phase-a",
-      "semanticDigest": "16c1f5a7d067f870db68abd56fd6b47e31db42f7c1dfbf1115c02ed332af60fd"
-    },
-    {
-      "workflow": "nightly-soak.yml",
       "job": "tsgo-operational",
-      "semanticDigest": "e82cf78cedc71125a7cf8ebe49b57f433b1ecb122be5920ce9a6b0cc37f6a3d6"
+      "semanticDigest": "52fb0bbd79b71cb84c0bbc1cc8b4250af001ec6e8c2f5b240fd78094260d472f"
     },
     {
       "workflow": "nightly-soak.yml",

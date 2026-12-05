@@ -123,7 +123,7 @@ for (const seconds of [
 
 assert.deepEqual(
   manifest.reviews.map(({ id }) => id),
-  ["css-bundler-boundary", "scss-evaluator-boundary", "checker-cli-boundary"],
+  ["css-bundler-boundary", "scss-evaluator-boundary"],
 );
 
 const metadata = cargoMetadata();
@@ -133,11 +133,8 @@ for (const review of manifest.reviews) {
   validateReviewContract(review);
   validateSourceMeasurements(review);
   validateApiChurn(review, manifest.measurementBase);
-  if (review.subject.kind === "rustCrate") {
-    validateCargoBoundary(review, metadata, packageNames);
-  } else {
-    validateCheckerCliBoundary(review);
-  }
+  assert.equal(review.subject.kind, "rustCrate");
+  validateCargoBoundary(review, metadata, packageNames);
 }
 
 process.stdout.write(
@@ -286,12 +283,6 @@ function validateCargoBoundary(
   );
 }
 
-function validateCheckerCliBoundary(review: BoundaryReview): void {
-  const consumers = checkerCliConsumers();
-  assert.deepEqual(review.measurements.dependencyDirection.directConsumers, consumers);
-  assert.equal(review.measurements.consumerCount.value, consumers.length);
-}
-
 function cargoMetadata(): CargoMetadata {
   return JSON.parse(
     execFileSync(
@@ -300,30 +291,6 @@ function cargoMetadata(): CargoMetadata {
       { cwd: repoRoot, encoding: "utf8" },
     ),
   ) as CargoMetadata;
-}
-
-function checkerCliConsumers(): readonly string[] {
-  const output = execFileSync(
-    "git",
-    [
-      "grep",
-      "-l",
-      "--fixed-strings",
-      "server/checker-cli/src",
-      "--",
-      "scripts",
-      "test",
-      "packages",
-      "server",
-    ],
-    { cwd: repoRoot, encoding: "utf8" },
-  );
-  return output
-    .trim()
-    .split("\n")
-    .filter(Boolean)
-    .filter((entry) => entry !== "scripts/check-rust-omena-crate-boundary-reviews.ts")
-    .toSorted();
 }
 
 function countSourceLines(root: string): number {
@@ -365,7 +332,6 @@ function measureBuildCommands(): Record<string, readonly number[]> {
       "omena-scss-eval",
       "--quiet",
     ]),
-    "checker-cli": measure(["node", "--import", "tsx", "./scripts/check-workspace.ts", "--help"]),
   };
 }
 

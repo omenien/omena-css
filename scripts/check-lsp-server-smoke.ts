@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { resolveOmenaLspServerInvocation } from "./omena-lsp-server-invocation";
 import {
   createProtocolConnection,
   DefinitionRequest,
@@ -19,18 +20,32 @@ import {
 import { StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node";
 
 const REPO_ROOT = process.cwd();
-const SERVER_ENTRY = path.join(REPO_ROOT, "dist/server/server.js");
 const WORKSPACE_ROOT = path.join(REPO_ROOT, "test/_fixtures/lsp-stdio-smoke");
 const SOURCE_PATH = path.join(WORKSPACE_ROOT, "src/App.tsx");
 const SOURCE_TEXT = readFileSync(SOURCE_PATH, "utf8");
 const SOURCE_URI = pathToFileURL(SOURCE_PATH).toString();
 
-async function main(): Promise<void> {
-  if (!existsSync(SERVER_ENTRY)) {
-    throw new Error(`Built server not found at ${SERVER_ENTRY}. Run 'pnpm build' first.`);
+function resolveSmokeServerCommand(): {
+  readonly command: string;
+  readonly args: readonly string[];
+} {
+  const executable = process.platform === "win32" ? "omena-lsp-server.exe" : "omena-lsp-server";
+  const stagedBinary = path.join(
+    REPO_ROOT,
+    "dist/bin",
+    `${process.platform}-${process.arch}`,
+    executable,
+  );
+  if (existsSync(stagedBinary)) {
+    return { command: stagedBinary, args: [] };
   }
+  const invocation = resolveOmenaLspServerInvocation(REPO_ROOT);
+  return { command: invocation.command, args: invocation.args };
+}
 
-  const child = spawn(process.execPath, [SERVER_ENTRY, "--stdio"], {
+async function main(): Promise<void> {
+  const { command, args } = resolveSmokeServerCommand();
+  const child = spawn(command, [...args], {
     cwd: REPO_ROOT,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -58,7 +73,7 @@ async function main(): Promise<void> {
       connection.sendRequest<InitializeResult>(InitializeRequest.type, initializeParams()),
       "initialize",
     );
-    if (initResult.serverInfo?.name !== "omena-css") {
+    if (initResult.serverInfo?.name !== "omena-css-rust") {
       throw new Error(`Unexpected server name: ${initResult.serverInfo?.name ?? "<missing>"}`);
     }
 

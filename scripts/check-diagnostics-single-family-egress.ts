@@ -9,8 +9,6 @@ const ROOT = process.cwd();
 
 const FILES = {
   queryTypes: "rust/crates/omena-query/src/types.rs",
-  sourceProvider: "server/lsp-server/src/providers/diagnostics.ts",
-  styleProvider: "server/lsp-server/src/providers/scss-diagnostics.ts",
   eslintShared: "packages/eslint-plugin/lib/_shared.cjs",
   stylelintShared: "packages/stylelint-plugin/lib/_shared.cjs",
   oxlintPlugin: "packages/oxlint-plugin/index.cjs",
@@ -24,26 +22,12 @@ const FILES = {
   cliTests: "rust/crates/omena-cli/src/tests.rs",
   napi: "rust/crates/omena-napi/src/lib.rs",
   wasm: "rust/crates/omena-wasm/src/lib.rs",
-  checkerContracts: "server/engine-core-ts/src/core/checker/contracts.ts",
-  selectedQueryBackend: "server/engine-host-node/src/selected-query-backend.ts",
-  engineCoreTs: "server/engine-core-ts/src",
-  engineHostNode: "server/engine-host-node/src",
-  checkerCli: "server/checker-cli/src",
-  lspServerProviders: "server/lsp-server/src/providers",
   engineShadowRunner: "rust/crates/engine-shadow-runner/src",
   querySourceRefs: "rust/crates/omena-query/src/style/source_refs.rs",
   queryDynamicClassname: "rust/crates/omena-query/src/style/dynamic_classname.rs",
   queryStyleDiagnostics: "rust/crates/omena-query/src/style/diagnostics",
   queryStyleSourceUsage: "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
   querySourceSurfacesTests: "rust/crates/omena-query/src/tests/source_surfaces.rs",
-  // g131-S6: both consumer gates were relocated into the query-consumer
-  // family table; their bodies (the coverage surface this gate reads) live
-  // in the one file now.
-  sourceConsumerGate: "scripts/lib/query-consumer-family.ts",
-  styleConsumerGate: "scripts/lib/query-consumer-family.ts",
-  sourceProviderTests: "test/unit/providers/diagnostics.test.ts",
-  styleProviderTests: "test/unit/providers/scss-diagnostics.test.ts",
-  queryDiagnosticsIdl: "server/engine-host-node/src/query-diagnostics-idl.generated.ts",
 } as const;
 
 const SOURCE_DIAGNOSTIC_CODE_PAIRS = [
@@ -63,11 +47,6 @@ const STYLE_DIAGNOSTIC_CODE_PAIRS = [
   ["missingKeyframes", "missing-keyframes"],
   ["missingCustomProperty", "missing-custom-property"],
   ["missingSassSymbol", "missing-sass-symbol"],
-] as const;
-
-const CHECKER_DIAGNOSTIC_CODE_PAIRS = [
-  ...SOURCE_DIAGNOSTIC_CODE_PAIRS,
-  ...STYLE_DIAGNOSTIC_CODE_PAIRS,
 ] as const;
 
 const REQUIRED_ADAPTER_EGRESS_CLOSURE = [
@@ -94,13 +73,6 @@ const ADAPTER_EGRESS_CLOSURE = [
   ["cme-checker", "shadow-only"],
   ["vitest-cme", "test-only"],
   ["lsp-editor", "rust-query-owned+ts-current-honest-downgrade"],
-] as const;
-
-const LEGACY_QUERY_MERGE_TOKENS = [
-  "QUERY_TO_CHECKER_DIAGNOSTIC_CODE",
-  "mergeQueryDiagnosticWithCheckerData",
-  "mergeQueryOwnedSourceDiagnostics",
-  "mergeQueryOwnedStyleDiagnostics",
 ] as const;
 
 const ESLINT_LEGACY_FALLBACK_TOKENS = [
@@ -147,10 +119,6 @@ function main(): void {
   assertCheckerCodeMirror();
   assertFullAdapterEgressClosure();
   assertRustQueryDiagnosticProducerCoverage();
-  assertLspProviderQueryDiagnosticCoverage();
-  assertLspMergedOutputSnapshotOracleCoverage();
-  assertLspSelectedQueryDiagnostics();
-  assertLspTypescriptCurrentHonestDowngrade();
   assertQueryDiagnosticsShapeLock();
   assertCliNapiWasmQueryDiagnostics();
   assertLintPluginCliDiagnostics();
@@ -162,7 +130,7 @@ function main(): void {
   process.stdout.write(
     [
       "diagnostics single-family egress ok:",
-      "lsp=rust-query-owned+ts-current-honest-downgrade",
+      "lsp=rust-omena-lsp-server",
       "cli=omena-query",
       "napi=omena-query",
       "wasm=omena-query",
@@ -178,9 +146,6 @@ function main(): void {
       "closure=10",
       "shape-lock=cli-napi-wasm",
       "checker-code-mirror=13",
-      "lsp-provider-code-coverage=13",
-      "lsp-merged-output-snapshot-oracle=13",
-      "query-diagnostics-idl=generated",
       "legacy-plugin-fallback=absent",
     ].join(" ") + "\n",
   );
@@ -200,18 +165,8 @@ function assertFullAdapterEgressClosure(): void {
 }
 
 function assertCheckerCodeMirror(): void {
-  const checkerContracts = readRepoFile(FILES.checkerContracts);
   const eslint = readRepoFile(FILES.eslintShared);
   const stylelint = readRepoFile(FILES.stylelintShared);
-  const checkerCodes = [...checkerContracts.matchAll(/readonly code: "([^"]+)"/gu)].map(
-    (match) => match[1],
-  );
-  assert.deepEqual(
-    checkerCodes.toSorted(),
-    CHECKER_DIAGNOSTIC_CODE_PAIRS.map(([, checkerCode]) => checkerCode).toSorted(),
-    `${FILES.checkerContracts} must declare the 13 mirrored checker diagnostic codes`,
-  );
-
   assertExactDiagnosticMap(
     eslint,
     "OMENA_QUERY_SOURCE_DIAGNOSTIC_CODE_MAP",
@@ -235,11 +190,7 @@ function assertRustQueryDiagnosticProducerCoverage(): void {
     readRepoTree(FILES.queryStyleDiagnostics),
     readRepoFile(FILES.queryStyleSourceUsage),
   ].join("\n");
-  const provenanceEvidence = [
-    readRepoFile(FILES.querySourceSurfacesTests),
-    readRepoFile(FILES.sourceConsumerGate),
-    readRepoFile(FILES.styleConsumerGate),
-  ].join("\n");
+  const provenanceEvidence = readRepoFile(FILES.querySourceSurfacesTests);
 
   for (const [queryCode] of SOURCE_DIAGNOSTIC_CODE_PAIRS) {
     assertIncludes(sourceProducers, `"${queryCode}"`, "omena-query source producers");
@@ -267,213 +218,6 @@ function assertRustQueryDiagnosticProducerCoverage(): void {
     "omena-checker.rule-registry",
     "omena-query diagnostic provenance gates",
   );
-}
-
-function assertLspProviderQueryDiagnosticCoverage(): void {
-  const sourceProviderTests = readRepoFile(FILES.sourceProviderTests);
-  const styleProviderTests = readRepoFile(FILES.styleProviderTests);
-
-  assertIncludes(
-    sourceProviderTests,
-    "snapshots the selected-query source merged-output oracle for every diagnostic code",
-    FILES.sourceProviderTests,
-  );
-  assertIncludes(sourceProviderTests, "stableDiagnosticSnapshot", FILES.sourceProviderTests);
-  assertIncludes(sourceProviderTests, "toMatchInlineSnapshot", FILES.sourceProviderTests);
-  assertIncludes(
-    sourceProviderTests,
-    "selectedQuerySourceMergedOutputReferenceDiagnostics",
-    FILES.sourceProviderTests,
-  );
-  assertIncludes(
-    sourceProviderTests,
-    "expect(stableDiagnosticSnapshot(diagnostics)).toEqual",
-    FILES.sourceProviderTests,
-  );
-  assertIncludes(
-    sourceProviderTests,
-    "does not fall back to checker diagnostics in the selected-query source path",
-    FILES.sourceProviderTests,
-  );
-  assertIncludes(
-    styleProviderTests,
-    "snapshots the selected-query style merged-output oracle for every diagnostic code",
-    FILES.styleProviderTests,
-  );
-  assertIncludes(styleProviderTests, "stableDiagnosticSnapshot", FILES.styleProviderTests);
-  assertIncludes(styleProviderTests, "toMatchInlineSnapshot", FILES.styleProviderTests);
-  assertIncludes(
-    styleProviderTests,
-    "selectedQueryStyleMergedOutputReferenceDiagnostics",
-    FILES.styleProviderTests,
-  );
-  assertIncludes(
-    styleProviderTests,
-    "expect(stableDiagnosticSnapshot(diagnostics)).toEqual",
-    FILES.styleProviderTests,
-  );
-  for (const token of [
-    "createModuleFile",
-    "createSelector",
-    "createValue",
-    "createKeyframes",
-    "createCustomProperty",
-    "createSassSymbol",
-  ]) {
-    assertIncludes(styleProviderTests, token, FILES.styleProviderTests);
-  }
-  for (const [queryCode] of SOURCE_DIAGNOSTIC_CODE_PAIRS) {
-    assertIncludes(sourceProviderTests, `"${queryCode}"`, FILES.sourceProviderTests);
-  }
-  for (const [queryCode] of STYLE_DIAGNOSTIC_CODE_PAIRS) {
-    assertIncludes(styleProviderTests, `"${queryCode}"`, FILES.styleProviderTests);
-  }
-}
-
-function assertLspMergedOutputSnapshotOracleCoverage(): void {
-  const sourceProviderTests = readRepoFile(FILES.sourceProviderTests);
-  const styleProviderTests = readRepoFile(FILES.styleProviderTests);
-
-  assertIncludes(
-    sourceProviderTests,
-    "expect(stableDiagnosticSnapshot(diagnostics)).toMatchInlineSnapshot",
-    FILES.sourceProviderTests,
-  );
-  assertIncludes(
-    styleProviderTests,
-    "expect(stableDiagnosticSnapshot(diagnostics)).toMatchInlineSnapshot",
-    FILES.styleProviderTests,
-  );
-  assertIncludes(
-    sourceProviderTests,
-    "selectedQuerySourceMergedOutputReferenceDiagnostics(queryCodes)",
-    FILES.sourceProviderTests,
-  );
-  assertIncludes(
-    styleProviderTests,
-    "selectedQueryStyleMergedOutputReferenceDiagnostics(queryCodes)",
-    FILES.styleProviderTests,
-  );
-
-  for (const [queryCode] of SOURCE_DIAGNOSTIC_CODE_PAIRS) {
-    assertIncludes(sourceProviderTests, `"code": "${queryCode}"`, FILES.sourceProviderTests);
-  }
-  for (const [queryCode] of STYLE_DIAGNOSTIC_CODE_PAIRS) {
-    assertIncludes(styleProviderTests, `"code": "${queryCode}"`, FILES.styleProviderTests);
-  }
-
-  for (const [source, label] of [
-    [sourceProviderTests, FILES.sourceProviderTests],
-    [styleProviderTests, FILES.styleProviderTests],
-  ] as const) {
-    assertIncludes(source, "omena-query-checker-orchestrator.product-diagnostic-gate", label);
-    assertIncludes(source, "omena-checker.rule-registry", label);
-    assertIncludes(source, '"querySeverity":', label);
-    assertIncludes(source, '"provenance":', label);
-  }
-
-  for (const token of [
-    '"precision":',
-    '"revisionAxis": "OmenaQuerySourceDiagnosticsForFileV0.input"',
-    '"createSelector":',
-    '"createModuleFile":',
-  ]) {
-    assertIncludes(sourceProviderTests, token, FILES.sourceProviderTests);
-  }
-
-  for (const token of [
-    '"createModuleFile":',
-    '"createSelector":',
-    '"createValue":',
-    '"createKeyframes":',
-    '"createCustomProperty":',
-    '"createSassSymbol":',
-  ]) {
-    assertIncludes(styleProviderTests, token, FILES.styleProviderTests);
-  }
-}
-
-function assertLspSelectedQueryDiagnostics(): void {
-  const sourceProvider = readRepoFile(FILES.sourceProvider);
-  const styleProvider = readRepoFile(FILES.styleProvider);
-  const queryDiagnosticsIdl = readRepoFile(FILES.queryDiagnosticsIdl);
-
-  assertNone(sourceProvider, LEGACY_QUERY_MERGE_TOKENS, FILES.sourceProvider);
-  assertNone(styleProvider, LEGACY_QUERY_MERGE_TOKENS, FILES.styleProvider);
-  assertIncludes(
-    queryDiagnosticsIdl,
-    "OmenaQuerySourceDiagnosticsForFileV0Json",
-    FILES.queryDiagnosticsIdl,
-  );
-  assertIncludes(
-    queryDiagnosticsIdl,
-    "OmenaQueryStyleDiagnosticsForFileV0Json",
-    FILES.queryDiagnosticsIdl,
-  );
-  assertIncludes(sourceProvider, "OmenaQuerySourceDiagnosticsForFileV0Json", FILES.sourceProvider);
-  assertIncludes(styleProvider, "OmenaQueryStyleDiagnosticsForFileV0Json", FILES.styleProvider);
-  assertNotIncludes(sourceProvider, "interface QuerySourceDiagnostic", FILES.sourceProvider);
-  assertNotIncludes(styleProvider, "interface QueryStyleDiagnostic", FILES.styleProvider);
-
-  assertIncludes(
-    sourceProvider,
-    "SELECTED_QUERY_RUNNER_COMMANDS.sourceDiagnosticsForFile",
-    FILES.sourceProvider,
-  );
-  assertIncludes(sourceProvider, "diagnostic.precision", FILES.sourceProvider);
-  assertIncludes(
-    styleProvider,
-    "SELECTED_QUERY_RUNNER_COMMANDS.styleDiagnosticsForFile",
-    FILES.styleProvider,
-  );
-  assertIncludes(
-    sourceProvider,
-    "const selectedBackendKind = resolveSelectedQueryBackendKind();",
-    FILES.sourceProvider,
-  );
-  assertIncludes(
-    sourceProvider,
-    'if (!rustRunner && selectedBackendKind === "rust-selected-query")',
-    FILES.sourceProvider,
-  );
-  assertIncludes(sourceProvider, "return [];", FILES.sourceProvider);
-  assertIncludes(
-    styleProvider,
-    "const selectedBackendKind = resolveSelectedQueryBackendKind(runtimeDeps?.env);",
-    FILES.styleProvider,
-  );
-  assertIncludes(styleProvider, "const hasStyleQueryRuntimeInputs = Boolean(", FILES.styleProvider);
-  assertIncludes(styleProvider, "!hasStyleQueryRuntimeInputs", FILES.styleProvider);
-  assertIncludes(styleProvider, "return [];", FILES.styleProvider);
-  assertNotIncludes(
-    sourceProvider,
-    '.filter((diagnostic) => diagnostic.code !== "missing-module")',
-    FILES.sourceProvider,
-  );
-  assertIncludes(sourceProvider, "findMissingModuleCreateFileData", FILES.sourceProvider);
-}
-
-function assertLspTypescriptCurrentHonestDowngrade(): void {
-  const sourceProvider = readRepoFile(FILES.sourceProvider);
-  const styleProvider = readRepoFile(FILES.styleProvider);
-  const selectedQueryBackend = readRepoFile(FILES.selectedQueryBackend);
-
-  assertIncludes(sourceProvider, "resolveSourceDiagnosticFindings(", FILES.sourceProvider);
-  assertIncludes(sourceProvider, "resolveSourceDiagnosticFindingsAsync(", FILES.sourceProvider);
-  assertIncludes(sourceProvider, "formatCheckerFinding(finding", FILES.sourceProvider);
-  assertIncludes(sourceProvider, "finding satisfies never", FILES.sourceProvider);
-
-  assertIncludes(styleProvider, "resolveStyleDiagnosticFindings(", FILES.styleProvider);
-  assertIncludes(styleProvider, "resolveStyleDiagnosticFindingsAsync(", FILES.styleProvider);
-  assertIncludes(styleProvider, "formatCheckerFinding(finding", FILES.styleProvider);
-  assertIncludes(styleProvider, "finding satisfies never", FILES.styleProvider);
-
-  assertIncludes(
-    selectedQueryBackend,
-    '? "rust-selected-query"\n      : "typescript-current"',
-    FILES.selectedQueryBackend,
-  );
-  assertIncludes(selectedQueryBackend, ': "typescript-current";', FILES.selectedQueryBackend);
 }
 
 function assertQueryDiagnosticsShapeLock(): void {
@@ -613,10 +357,6 @@ function assertComparatorAndTestAdapters(): void {
 
 function assertCheckerFindingCensus(): void {
   const files = [
-    ...readRepoTextFiles(FILES.engineCoreTs, [".ts"]),
-    ...readRepoTextFiles(FILES.engineHostNode, [".ts"]),
-    ...readRepoTextFiles(FILES.checkerCli, [".ts"]),
-    ...readRepoTextFiles(FILES.lspServerProviders, [".ts"]),
     ...readRepoTextFiles("packages/cme-checker/src", [".ts"]),
     ...readRepoTextFiles("packages/vitest-cme/src", [".ts"]),
     ...readRepoTextFiles(FILES.engineShadowRunner, [".rs"]),
@@ -637,23 +377,6 @@ function assertCheckerFindingCensus(): void {
 }
 
 function classifyCheckerFindingPath(relativePath: string): string | null {
-  if (
-    relativePath.startsWith("server/lsp-server/src/providers/diagnostics.ts") ||
-    relativePath.startsWith("server/lsp-server/src/providers/scss-diagnostics.ts") ||
-    relativePath.startsWith("server/engine-host-node/src/source-diagnostics-query.ts") ||
-    relativePath.startsWith("server/engine-host-node/src/style-diagnostics-query.ts") ||
-    relativePath.startsWith("server/engine-host-node/src/checker-host/") ||
-    relativePath.startsWith("server/engine-host-node/src/engine-") ||
-    relativePath.startsWith("server/engine-host-node/src/historical/") ||
-    relativePath.startsWith("server/engine-core-ts/src/core/checker/") ||
-    relativePath.startsWith("server/engine-core-ts/src/checker-surface/") ||
-    relativePath.startsWith("server/engine-core-ts/src/contracts/") ||
-    relativePath.startsWith("server/engine-core-ts/src/engine-") ||
-    relativePath.startsWith("server/engine-core-ts/src/historical/") ||
-    relativePath.startsWith("server/checker-cli/src/")
-  ) {
-    return "honest-downgrade-twin";
-  }
   if (
     relativePath.startsWith("packages/cme-checker/src/") ||
     relativePath.startsWith("rust/crates/engine-shadow-runner/src/")

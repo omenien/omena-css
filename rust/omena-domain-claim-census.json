@@ -83,12 +83,12 @@
   "exit": {
     "sourceRef": null,
     "domain": {
-      "trackedFileCount": 2817,
-      "textualFileCount": 2817,
+      "trackedFileCount": 2419,
+      "textualFileCount": 2419,
       "nulExcludedCount": 0,
       "bootstrapUntrackedFileCount": 0,
       "deletedTrackedFileCount": 0,
-      "fileListSha256": "86ebee1f00e299f638eef6a0c1f6e46436fda43ca951900d4f1d2e27580090a4"
+      "fileListSha256": "c750a4e73d4e6a736ce69906a09798d429f3213d640b8f36e2815f68b58460be"
     },
     "occurrenceCount": 1871,
     "dispositionCounts": {
@@ -123,7 +123,7 @@
         "compatCount": 247,
         "identityEscalationCount": 225,
         "governanceDataCount": 79,
-        "siteSetSha256": "184cc8bcb5107dd2b16a44e912e5f1247379da1599dab93fb0f25fbf2815f649"
+        "siteSetSha256": "49b8b3f29385379dfcf861bcf45fcd49adb5e272812091100ab7d7454338f907"
       },
       {
         "familyId": "f04",
@@ -132,7 +132,7 @@
         "compatCount": 265,
         "identityEscalationCount": 202,
         "governanceDataCount": 98,
-        "siteSetSha256": "77ed1bd6cc7aaddb504ae866be88594b11fdbaa638d713775d2589112e786193"
+        "siteSetSha256": "39a6d293eff050257636ea9b12f5db74423eaa13619a787fa2f4cca3c4e24899"
       },
       {
         "familyId": "f05",
@@ -150,10 +150,10 @@
         "compatCount": 170,
         "identityEscalationCount": 128,
         "governanceDataCount": 58,
-        "siteSetSha256": "72616ef0732e60c5e3351a74e0ef76491a38b86309eaec1a67548ed880d11bd6"
+        "siteSetSha256": "e884a0535a55d271f1d75105d65a625cb3dead6699c576c73334382c3a972b23"
       }
     ],
-    "siteSetSha256": "b98b09268c1eefa35d6036e29ae02bbc4133ad3bb24840ef10471eca96137957",
+    "siteSetSha256": "9cbea0297f65b6a891753f45be84d71364a73def6ec23b392d63075e8af53ba9",
     "claimSiteSetSha256": "7e25d9832a0ad526240234318fc4d633c51959ec511b9283ff3470dd1cda3a33",
     "compatDeclarationSetSha256": "c0244e16276ed50a5ba34e3ac4baf38841dc7af7b355cf08bdff605de63d1dc9",
     "identityCrateSetSha256": "301477ffa6f128519a55a9aa55d336d35400f48ae4fd73cd66b4d2fcc60ae772",

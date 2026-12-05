@@ -381,8 +381,8 @@ function verifyArchitectureCodemap(): number {
     "the codemap must not cite binder-builder.ts",
   );
   assert.ok(
-    architecture.includes("server/engine-core-ts/src/core/binder/source-binder.ts"),
-    "the codemap must cite the current source binder",
+    architecture.includes("rust/crates/omena-semantic"),
+    "the codemap must cite the current Rust semantic source binder",
   );
 
   const productPathMatrix = readJson<{
@@ -400,7 +400,7 @@ function verifyArchitectureCodemap(): number {
 
   for (const requiredDoc of [
     "docs/internals/workspace-session-routing.md",
-    "server/engine-core-ts/src/contracts/engine-v2-contract-idl-decisions.md",
+    "contracts/engine-v2/decisions.md",
   ]) {
     assert.equal(
       architecture.split(requiredDoc).length - 1,

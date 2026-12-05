@@ -19,24 +19,13 @@ function assertDoesNotMatch(file: string, content: string, pattern: RegExp): voi
   assert.ok(!pattern.test(content), `${file} must not match ${pattern}`);
 }
 
-const decisionDocPath = "server/engine-core-ts/src/contracts/engine-v2-contract-idl-decisions.md";
-const coreContractPath = "server/engine-core-ts/src/contracts/engine-v2.ts";
-const generatedInputContractPath =
-  "server/engine-core-ts/src/contracts/engine-v2-input-idl.generated.ts";
-const hostOutputPath = "server/engine-host-node/src/engine-output-v2.ts";
-const engineQueryPath = "server/engine-host-node/src/engine-query-v2.ts";
-const codeActionQueryPath = "server/engine-host-node/src/code-action-query.ts";
+const decisionDocPath = "contracts/engine-v2/decisions.md";
 const rustInputPath = "rust/crates/omena-engine-input-producers/src/lib.rs";
 const generatedRustInputPath =
   "rust/crates/omena-engine-input-producers/src/engine_contract_v2_idl_generated.rs";
 const shadowRunnerPath = "rust/crates/engine-shadow-runner/src/main.rs";
 
 const decisionDoc = read(decisionDocPath);
-const coreContract = read(coreContractPath);
-const generatedInputContract = read(generatedInputContractPath);
-const hostOutput = read(hostOutputPath);
-const engineQuery = read(engineQueryPath);
-const codeActionQuery = read(codeActionQueryPath);
 const rustInput = read(rustInputPath);
 const generatedRustInput = read(generatedRustInputPath);
 const shadowRunner = read(shadowRunnerPath);
@@ -68,17 +57,6 @@ assertDoesNotMatch(decisionDocPath, decisionDoc, /Current drift to resolve/u);
 for (const generatedFile of engineV2ContractIdlGeneratedFiles) {
   assert.ok(fs.existsSync(path.join(repoRoot, generatedFile)), `${generatedFile} must exist`);
 }
-
-assertIncludes(coreContractPath, coreContract, "export type EngineInputV2");
-assertIncludes(coreContractPath, coreContract, "readonly workspace: EngineWorkspaceV1");
-assertIncludes(generatedInputContractPath, generatedInputContract, "readonly provenance?: string");
-assertIncludes(coreContractPath, coreContract, "export type QueryResultV2");
-assertIncludes(coreContractPath, coreContract, "export type EngineOutputV2");
-assertIncludes(
-  coreContractPath,
-  coreContract,
-  "readonly rewritePlans: readonly TextRewritePlan<unknown>[]",
-);
 
 assertIncludes(rustInputPath, rustInput, "pub struct EngineInputV2");
 assertIncludes(
@@ -135,28 +113,6 @@ assertIncludes(generatedRustInputPath, generatedRustInput, "pub struct TypeFactE
 assertIncludes(generatedRustInputPath, generatedRustInput, "pub struct StringTypeFactsV2Json");
 assertIncludes(generatedRustInputPath, generatedRustInput, "pub provenance: Option<String>");
 
-assertIncludes(hostOutputPath, hostOutput, "export interface BuildEngineOutputV2Options");
-assertIncludes(hostOutputPath, hostOutput, "export function buildEngineOutputV2");
-assertIncludes(
-  hostOutputPath,
-  hostOutput,
-  "readonly rewritePlans?: readonly TextRewritePlan<unknown>[]",
-);
-
-assertIncludes(engineQueryPath, engineQuery, "export interface BuildSelectedQueryResultsV2Options");
-assertIncludes(engineQueryPath, engineQuery, "): readonly QueryResultV2[]");
-assertIncludes(engineQueryPath, engineQuery, "ExpressionSemanticsQueryResultV2");
-assertIncludes(engineQueryPath, engineQuery, "SourceExpressionResolutionQueryResultV2");
-assertIncludes(engineQueryPath, engineQuery, "SelectorUsageQueryResultV2");
-
-assertIncludes(codeActionQueryPath, codeActionQuery, "OmenaQueryCodeActionPlanV0Json");
-assertIncludes(
-  codeActionQueryPath,
-  codeActionQuery,
-  "export type CodeActionPlanKind = CodeActionPlanKindJson",
-);
-assertIncludes(codeActionQueryPath, codeActionQuery, "export type CodeActionPlan");
-
 assertIncludes(shadowRunnerPath, shadowRunner, "EngineOutputV2Json as EngineOutputV2");
 assertIncludes(shadowRunnerPath, shadowRunner, "QueryResultV2Json as QueryResultV2");
 assertDoesNotMatch(shadowRunnerPath, shadowRunner, /struct EngineOutputV2\s*\{/);
@@ -171,15 +127,7 @@ process.stdout.write(
       generatedFileCount: engineV2ContractIdlGeneratedFiles.length,
       engineInputTypeCount: visitedInputTypes.size,
       engineInputOpaqueValueCount: 0,
-      checkedSurfaces: [
-        coreContractPath,
-        hostOutputPath,
-        engineQueryPath,
-        codeActionQueryPath,
-        rustInputPath,
-        generatedRustInputPath,
-        shadowRunnerPath,
-      ],
+      checkedSurfaces: [rustInputPath, generatedRustInputPath, shadowRunnerPath],
     },
     null,
     2,

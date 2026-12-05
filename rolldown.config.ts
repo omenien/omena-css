@@ -15,17 +15,4 @@ export default defineConfig([
       minify: true,
     },
   },
-  {
-    input: { server: "server/lsp-server/src/server.ts" },
-    tsconfig: "server/lsp-server/tsconfig.json",
-    platform: "node",
-    output: {
-      dir: "dist/server",
-      format: "cjs",
-      entryFileNames: "[name].js",
-      sourcemap: "hidden",
-      sourcemapExcludeSources: true,
-      minify: true,
-    },
-  },
 ]);

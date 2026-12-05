@@ -397,7 +397,12 @@ fn source_selector_occurrence_read_set(
             ))
     });
     definitions.dedup();
-    let dependency_digest = workspace_occurrence_dependency_digest(&definitions);
+    let dependency_digest =
+        if let Some(type_fact_digest) = source_type_fact_occurrence_digest(document) {
+            workspace_occurrence_dependency_digest(&(&definitions, &type_fact_digest))
+        } else {
+            workspace_occurrence_dependency_digest(&definitions)
+        };
     let dependency_document_uris = target_uris
         .iter()
         .map(|target_uri| {
@@ -486,6 +491,20 @@ fn occurrence_documents<'a>(
         .collect()
 }
 
+fn source_type_fact_occurrence_digest(document: &LspTextDocumentState) -> Option<String> {
+    if document.source_type_fact_selector_references.is_empty()
+        && document
+            .source_type_fact_retired_prefix_references
+            .is_empty()
+    {
+        return None;
+    }
+    workspace_occurrence_dependency_digest(&(
+        &document.source_type_fact_selector_references,
+        &document.source_type_fact_retired_prefix_references,
+    ))
+}
+
 fn occurrence_document_key(
     document: &LspTextDocumentState,
 ) -> LspSourceSelectorOccurrenceDocumentKey {
@@ -495,6 +514,7 @@ fn occurrence_document_key(
         language_id: document.language_id.clone(),
         version: document.version,
         text_hash: document.text_hash.clone(),
+        source_type_fact_digest: source_type_fact_occurrence_digest(document),
     }
 }
 

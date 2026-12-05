@@ -17,10 +17,7 @@ const sourceDirectoryScopes = [
   "rust/crates/omena-query/src/",
   "rust/crates/omena-wasm/src/",
 ] as const;
-const exactSourcePaths = new Set([
-  "contracts/engine-sdk-workflow/main.tsp",
-  "server/engine-core-ts/src/contracts/engine-sdk-workflow-idl.generated.ts",
-]);
+const exactSourcePaths = new Set(["contracts/engine-sdk-workflow/main.tsp"]);
 const targets = gitTrackedFiles().filter(isAuditedExportPlaneSource).toSorted();
 const sources: SourceEntry[] = targets.map((relativePath) => ({
   relativePath,
@@ -105,11 +102,6 @@ const semanticTransportAnchors = [
       "pub class_exports: BTreeMap<String, String>",
       "pub value_exports: BTreeMap<String, String>",
     ],
-  },
-  {
-    id: "typescript-generated-contract-families",
-    relativePath: "server/engine-core-ts/src/contracts/engine-sdk-workflow-idl.generated.ts",
-    needles: ["readonly classExports: RecordStringJson", "readonly valueExports: RecordStringJson"],
   },
   {
     id: "adapter-generated-contract-families",
