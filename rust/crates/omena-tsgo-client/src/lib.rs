@@ -681,6 +681,19 @@ impl TsgoTypeFactRpcClientV0 {
         self.request("initialize", None)
     }
 
+    fn create_snapshot_internal(
+        &mut self,
+        config_path: &str,
+    ) -> Result<TsgoJsonRpcOutboundRequestV0, serde_json::Error> {
+        self.request(
+            "createSnapshot",
+            Some(serde_json::json!({
+                "openProject": config_path,
+                "openProjects": [config_path],
+            })),
+        )
+    }
+
     pub fn update_snapshot(
         &mut self,
         config_path: &str,
@@ -1412,6 +1425,29 @@ where
         }
     }
 
+    fn open_initial_snapshot(
+        &mut self,
+        workspace_root: &str,
+        config_path: &str,
+    ) -> Result<serde_json::Value, TsgoJsonRpcProviderErrorV0> {
+        let snapshot_request = self.rpc_client.update_snapshot(config_path)?;
+        let snapshot_result = match self.send_result(workspace_root, &snapshot_request) {
+            Ok(result) => result,
+            Err(TsgoJsonRpcProviderErrorV0::RpcError { .. }) => {
+                // TypeScript 7.1 (`tsc --api` and `tsrs --api`) split initial
+                // snapshot creation into `createSnapshot`.
+                let create_request = self.rpc_client.create_snapshot_internal(config_path)?;
+                self.send_result(workspace_root, &create_request)?
+            }
+            Err(other) => return Err(other),
+        };
+        snapshot_result
+            .get("snapshot")
+            .filter(|handle| handle.is_string() || handle.is_number())
+            .ok_or(TsgoJsonRpcProviderErrorV0::MissingSnapshot)
+            .cloned()
+    }
+
     fn collect_type_facts_once(
         &mut self,
         request: &TsgoTypeFactRequestV0,
@@ -1422,16 +1458,10 @@ where
         let initialize_request = self.rpc_client.initialize()?;
         self.send_result(request.workspace_root.as_str(), &initialize_request)?;
 
-        let snapshot_request = self
-            .rpc_client
-            .update_snapshot(request.config_path.as_str())?;
-        let snapshot_result =
-            self.send_result(request.workspace_root.as_str(), &snapshot_request)?;
-        let snapshot = snapshot_result
-            .get("snapshot")
-            .filter(|handle| handle.is_string() || handle.is_number())
-            .ok_or(TsgoJsonRpcProviderErrorV0::MissingSnapshot)?
-            .clone();
+        let snapshot = self.open_initial_snapshot(
+            request.workspace_root.as_str(),
+            request.config_path.as_str(),
+        )?;
 
         let collection_result =
             self.collect_type_facts_for_snapshot(request, &snapshot, cancellation);
@@ -1453,16 +1483,10 @@ where
         ensure_tsgo_request_not_cancelled(cancellation, "beforeBatch")?;
         let initialize_request = self.rpc_client.initialize()?;
         self.send_result(request.workspace_root.as_str(), &initialize_request)?;
-        let snapshot_request = self
-            .rpc_client
-            .update_snapshot(request.config_path.as_str())?;
-        let snapshot_result =
-            self.send_result(request.workspace_root.as_str(), &snapshot_request)?;
-        let snapshot = snapshot_result
-            .get("snapshot")
-            .filter(|handle| handle.is_string() || handle.is_number())
-            .ok_or(TsgoJsonRpcProviderErrorV0::MissingSnapshot)?
-            .clone();
+        let snapshot = self.open_initial_snapshot(
+            request.workspace_root.as_str(),
+            request.config_path.as_str(),
+        )?;
 
         let type_fact_entries =
             self.collect_type_facts_for_snapshot(request, &snapshot, cancellation);
@@ -3343,5 +3367,86 @@ mod tests {
             self.calls.set(next_call);
             next_call >= self.cancel_on_call
         }
+    }
+
+    #[test]
+    fn falls_back_to_ts71_create_snapshot_when_update_snapshot_returns_rpc_error()
+    -> Result<(), Box<dyn std::error::Error>> {
+        #[derive(Debug, Default)]
+        struct Ts71OnlyTransport {
+            methods: Vec<String>,
+        }
+        impl TsgoJsonRpcProviderTransportV0 for Ts71OnlyTransport {
+            fn send_json_rpc_request(
+                &mut self,
+                _workspace_root: &str,
+                request: &TsgoJsonRpcOutboundRequestV0,
+            ) -> Result<Option<serde_json::Value>, TsgoJsonRpcIoErrorV0> {
+                let Self { methods } = self;
+                methods.push(request.method.clone());
+                let envelope = match request.method.as_str() {
+                    "initialize" => json!({"jsonrpc": "2.0", "id": request.id, "result": {}}),
+                    "updateSnapshot" => json!({
+                        "jsonrpc": "2.0",
+                        "id": request.id,
+                        "error": {"code": -32602, "message": "updateSnapshot requires parent snapshot; use createSnapshot"}
+                    }),
+                    "createSnapshot" => {
+                        json!({"jsonrpc": "2.0", "id": request.id, "result": {"snapshot": "snap-71"}})
+                    }
+                    "getDefaultProjectForFile" => {
+                        json!({"jsonrpc": "2.0", "id": request.id, "result": {"id": "proj-71"}})
+                    }
+                    "getTypeAtPosition" => json!({
+                        "jsonrpc": "2.0",
+                        "id": request.id,
+                        "result": {"flags": 128, "value": "primary"}
+                    }),
+                    "release" => json!({"jsonrpc": "2.0", "id": request.id, "result": {}}),
+                    other => {
+                        return Err(TsgoJsonRpcIoErrorV0::Io(io::Error::other(format!(
+                            "unexpected rpc method: {other}"
+                        ))));
+                    }
+                };
+                Ok(Some(envelope))
+            }
+
+            fn recover_workspace(
+                &mut self,
+                _workspace_root: &str,
+            ) -> Result<bool, TsgoJsonRpcIoErrorV0> {
+                Ok(true)
+            }
+        }
+
+        let mut provider = TsgoJsonRpcTypeFactProviderV0::new(Ts71OnlyTransport::default());
+        let request = TsgoTypeFactRequestV0 {
+            workspace_root: "/workspace".to_string(),
+            config_path: "/workspace/tsconfig.json".to_string(),
+            targets: vec![TsgoTypeFactTargetV0 {
+                file_path: "/workspace/src/Button.tsx".to_string(),
+                expression_id: "expr-ts71".to_string(),
+                position: 42,
+            }],
+        };
+        let entries = provider
+            .collect_type_facts(&request)
+            .map_err(|err| format!("ts71 fallback failed: {err:?}"))?;
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].resolved_type.kind, "union");
+        assert_eq!(entries[0].resolved_type.values, vec!["primary".to_string()]);
+        assert_eq!(
+            provider.into_transport().methods,
+            vec![
+                "initialize",
+                "updateSnapshot",
+                "createSnapshot",
+                "getDefaultProjectForFile",
+                "getTypeAtPosition",
+                "release",
+            ]
+        );
+        Ok(())
     }
 }
