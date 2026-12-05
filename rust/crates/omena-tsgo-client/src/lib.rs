@@ -1430,13 +1430,19 @@ where
         workspace_root: &str,
         config_path: &str,
     ) -> Result<serde_json::Value, TsgoJsonRpcProviderErrorV0> {
-        let snapshot_request = self.rpc_client.update_snapshot(config_path)?;
+        let snapshot_request = {
+            let Self { rpc_client, .. } = self;
+            rpc_client.update_snapshot(config_path)?
+        };
         let snapshot_result = match self.send_result(workspace_root, &snapshot_request) {
             Ok(result) => result,
             Err(TsgoJsonRpcProviderErrorV0::RpcError { .. }) => {
                 // TypeScript 7.1 (`tsc --api` and `tsrs --api`) split initial
                 // snapshot creation into `createSnapshot`.
-                let create_request = self.rpc_client.create_snapshot_internal(config_path)?;
+                let create_request = {
+                    let Self { rpc_client, .. } = self;
+                    rpc_client.create_snapshot_internal(config_path)?
+                };
                 self.send_result(workspace_root, &create_request)?
             }
             Err(other) => return Err(other),

@@ -13,6 +13,6 @@ Isolated Cargo workspace (`publish = false`, Rust `1.100.0`) that links `oxc-pro
 ```bash
 cargo +1.100.0 test --manifest-path rust/inproc-host/Cargo.toml
 cargo +1.100.0 build --release --manifest-path rust/inproc-host/Cargo.toml -p omena-lsp-inproc
-node --import tsx ./scripts/check-tsrs-inproc-parity.ts
+node --import tsx ./scripts/verify-tsrs-inproc-parity.ts
 OMENA_LSP_SERVER_SOURCE=rust/inproc-host/target/release/omena-lsp-inproc node ./scripts/prepare-omena-lsp-server.mjs
 ```

@@ -846,25 +846,21 @@ pub trait LspQueryReadView {
     }
 }
 
-type LspCustomTypeFactOracleFn = dyn FnMut(
-        u64,
-        &[omena_tsgo_client::TypeFactDocumentOverlayV0],
-        &omena_tsgo_client::TsgoTypeFactRequestV0,
-        &omena_tsgo_client::TsgoSpanTypeFactRequestV0,
-    ) -> Result<
-        omena_tsgo_client::TsgoTypeFactCollectionResultV0,
-        omena_tsgo_client::TsgoJsonRpcProviderErrorV0,
-    > + Send;
+type LspCustomTypeFactOracleFn = Box<
+    dyn FnMut(
+            u64,
+            &[omena_tsgo_client::TypeFactDocumentOverlayV0],
+            &omena_tsgo_client::TsgoTypeFactRequestV0,
+            &omena_tsgo_client::TsgoSpanTypeFactRequestV0,
+        ) -> Result<
+            omena_tsgo_client::TsgoTypeFactCollectionResultV0,
+            omena_tsgo_client::TsgoJsonRpcProviderErrorV0,
+        > + Send,
+>;
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub(crate) struct LspCustomTypeFactOracleHandle {
-    callback: Arc<Mutex<Box<LspCustomTypeFactOracleFn>>>,
-}
-
-impl std::fmt::Debug for LspCustomTypeFactOracleHandle {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("LspCustomTypeFactOracleHandle")
-    }
+    callback: Arc<Mutex<Box<dyn std::any::Any + Send>>>,
 }
 
 impl LspCustomTypeFactOracleHandle {
@@ -878,14 +874,22 @@ impl LspCustomTypeFactOracleHandle {
         omena_tsgo_client::TsgoTypeFactCollectionResultV0,
         omena_tsgo_client::TsgoJsonRpcProviderErrorV0,
     > {
-        let mut guard = self.callback.lock().map_err(|_| {
+        let Self { callback } = self;
+        let mut guard = callback.lock().map_err(|_| {
             omena_tsgo_client::TsgoJsonRpcProviderErrorV0::Io(
                 omena_tsgo_client::TsgoJsonRpcIoErrorV0::Io(std::io::Error::other(
                     "custom type-fact oracle handle lock poisoned",
                 )),
             )
         })?;
-        guard(snapshot_id, overlays, request, span_request)
+        let Some(func) = guard.downcast_mut::<LspCustomTypeFactOracleFn>() else {
+            return Err(omena_tsgo_client::TsgoJsonRpcProviderErrorV0::Io(
+                omena_tsgo_client::TsgoJsonRpcIoErrorV0::Io(std::io::Error::other(
+                    "custom type-fact oracle handle type mismatch",
+                )),
+            ));
+        };
+        func(snapshot_id, overlays, request, span_request)
     }
 }
 
@@ -1011,24 +1015,24 @@ impl LspShellState {
         oracle: Arc<Mutex<dyn omena_tsgo_client::SourceTypeFactOracleV0>>,
     ) {
         self.invalidate_sdk_snapshots_before_owner_mutation();
-        let handle = LspCustomTypeFactOracleHandle {
-            callback: Arc::new(Mutex::new(Box::new(
-                move |snapshot_id, overlays, request, span_request| {
-                    let mut guard = oracle.lock().map_err(|_| {
-                        omena_tsgo_client::TsgoJsonRpcProviderErrorV0::Io(
-                            omena_tsgo_client::TsgoJsonRpcIoErrorV0::Io(std::io::Error::other(
-                                "custom type-fact oracle lock poisoned",
-                            )),
-                        )
-                    })?;
-                    guard.sync_overlay_documents(snapshot_id, overlays);
-                    guard.collect_type_facts_batch(
-                        request,
-                        span_request,
-                        &omena_tsgo_client::TsgoNeverCancelledTokenV0,
+        let boxed_fn: LspCustomTypeFactOracleFn =
+            Box::new(move |snapshot_id, overlays, request, span_request| {
+                let mut guard = oracle.lock().map_err(|_| {
+                    omena_tsgo_client::TsgoJsonRpcProviderErrorV0::Io(
+                        omena_tsgo_client::TsgoJsonRpcIoErrorV0::Io(std::io::Error::other(
+                            "custom type-fact oracle lock poisoned",
+                        )),
                     )
-                },
-            ))),
+                })?;
+                guard.sync_overlay_documents(snapshot_id, overlays);
+                guard.collect_type_facts_batch(
+                    request,
+                    span_request,
+                    &omena_tsgo_client::TsgoNeverCancelledTokenV0,
+                )
+            });
+        let handle = LspCustomTypeFactOracleHandle {
+            callback: Arc::new(Mutex::new(Box::new(boxed_fn))),
         };
         self.custom_type_fact_oracle = Some(handle);
     }
