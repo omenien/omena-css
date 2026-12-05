@@ -50,11 +50,14 @@ proptest! {
     #[test]
     fn module_canonical_id_round_trips_source_uri(path in virtual_style_path()) {
         let module = canonicalize_module_id_v0(path.clone());
-        let round_trip = canonicalize_module_id_v0(module.canonical_id.clone());
+        let round_trip = canonicalize_module_id_v0(module.canonical_id());
+        let dotted_variant = path.replacen("/virtual-workspace/", "/virtual-workspace/sub/.././", 1);
+        let collapsed = canonicalize_module_id_v0(dotted_variant);
 
-        prop_assert_eq!(module.canonical_id.as_str(), path.as_str());
-        prop_assert_eq!(round_trip.canonical_id, module.canonical_id);
-        prop_assert_eq!(round_trip.source_uri, module.source_uri);
+        prop_assert_eq!(module.canonical_id(), path.as_str());
+        prop_assert_eq!(round_trip.canonical_id(), module.canonical_id());
+        prop_assert_eq!(round_trip.source_uri(), module.source_uri());
+        prop_assert_eq!(collapsed.canonical_id(), module.canonical_id());
     }
 }
 

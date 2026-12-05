@@ -37,7 +37,7 @@ pub fn emit_frame_aware_diagnostic(
     let diagnostic_instance_id = diagnostic_instance_id.into();
     let module_ids = modules
         .iter()
-        .map(|module| module.canonical_id.clone())
+        .map(|module| module.canonical_id().to_string())
         .collect::<Vec<_>>();
     let frame =
         derive_frame_for_diagnostic(code.as_str(), diagnostic_instance_id.clone(), module_ids);

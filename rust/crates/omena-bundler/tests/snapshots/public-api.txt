@@ -36,7 +36,9 @@ impl core::convert::From<omena_bundler::LinkedEmissionMaterializationErrorV0> fo
 impl core::convert::From<omena_bundler::LinkedEmissionMaterializationErrorV0> for omena_bundler::LinkedEmissionItemMaterializationErrorV0
 impl core::default::Default for omena_bundler::TransformBundleReachabilityAnalysisV0
 impl omena_bundler::EmissionOrderingPolicyV0
+impl omena_bundler::LinkedEmissionWrapperContextV0
 impl omena_bundler::LinkedStylesheetRuleV0
+impl omena_bundler::OccurrenceAdjacencyGraphV0
 impl omena_bundler::TransformBundleDependencyResolutionV0
 impl omena_bundler::TransformBundleEdgeKind
 impl omena_bundler::TransformBundleEmissionAdmissionV0
@@ -66,14 +68,18 @@ pub enum omena_bundler::EmissionCycleClassV0
 pub enum omena_bundler::EmissionCyclePolicyV0
 pub enum omena_bundler::EmissionOrderingPolicyV0
 pub enum omena_bundler::LinkedEmissionMaterializationErrorV0
+pub enum omena_bundler::LinkedEmissionSegmentRefusalReasonV0
 pub enum omena_bundler::TransformBundleAssetUrlKind
 pub enum omena_bundler::TransformBundleChunkKind
 pub enum omena_bundler::TransformBundleEdgeKind
 pub enum omena_bundler::TransformBundleLinkErrorV0
 pub fn omena_bundler::LinkedEmissionItemMaterializationErrorV0::from(omena_bundler::LinkedEmissionMaterializationErrorV0) -> Self
 pub fn omena_bundler::LinkedEmissionItemMaterializationErrorV0::from(omena_bundler::LinkedEmissionMaterializationErrorV0) -> Self
+pub fn omena_bundler::LinkedEmissionWrapperContextV0::from_occurrence_context(&omena_parser::closed_world::contract::ImportOccurrenceContextV0) -> Self
+pub fn omena_bundler::LinkedEmissionWrapperContextV0::wrap_css(&self, &str) -> alloc::string::String
 pub fn omena_bundler::LinkedStylesheetRuleV0::cascade_key_with_global_source_order(&self, omena_cascade::model::CascadeLevel, omena_cascade::model::LayerOrdinal, bool, u32, omena_cascade::model::Specificity, omena_cascade::model::ModuleRank) -> (omena_cascade::model::CascadeKey, omena_cascade::model::OpenWorldTieEvidence)
 pub fn omena_bundler::LinkerInputV0::eq(&self, &Self) -> bool
+pub fn omena_bundler::OccurrenceAdjacencyGraphV0::edges_for(&self, &omena_parser::closed_world::contract::ModuleInstanceKeyV0) -> &[omena_bundler::OccurrenceAdjacencyEdgeV0]
 pub fn omena_bundler::TransformBundleDependencyResolutionV0::attempted(alloc::vec::Vec<&'static str>, &'static str, usize, core::option::Option<omena_parser::closed_world::contract::ModuleInstanceKeyV0>) -> Self
 pub fn omena_bundler::TransformBundleDependencyResolutionV0::never_attempted(alloc::vec::Vec<&'static str>) -> Self
 pub fn omena_bundler::TransformBundleEmissionAdmissionV0::into_parts(self) -> (bool, core::result::Result<omena_bundler::LinkedStylesheetWithEmissionItemsV0, omena_bundler::TransformBundleLinkErrorV0>)
@@ -109,6 +115,7 @@ pub fn omena_bundler::TransformBundleSemanticReachabilityInputV0::has_reachable_
 pub fn omena_bundler::TransformBundleSemanticReachabilityInputV0::new(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn omena_bundler::TransformBundleSemanticReachabilityInputV0::unanalyzed(impl core::convert::Into<alloc::string::String>, omena_bundler::TransformBundleReachabilityUnanalyzedCauseV0) -> Self
 pub fn omena_bundler::TransformBundleTransformedModuleV0::new(omena_parser::closed_world::contract::ModuleInstanceKeyV0, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn omena_bundler::build_occurrence_aware_adjacency_v0(&[omena_bundler::TransformBundleModuleInputV0]) -> omena_bundler::OccurrenceAdjacencyGraphV0
 pub fn omena_bundler::compare_omena_transform_bundle_emission_policies<P: core::convert::AsRef<str>>(&[P], &[omena_bundler::TransformBundleModuleInputV0]) -> core::result::Result<omena_bundler::EmissionPolicyDifferentialReportV0, omena_bundler::TransformBundleLinkErrorV0>
 pub fn omena_bundler::evaluate_omena_transform_bundle_projection_emission_admission_with_resolved_dependencies_and_options<P: core::convert::AsRef<str>>(&[P], &omena_bundler::TransformBundleLinkerProjectionV0, &omena_bundler::TransformBundleEmissionItemProjectionV0, &[omena_bundler::TransformBundleResolvedDependencyV0], &[omena_parser::closed_world::contract::ClosedWorldModuleMetadataV0], omena_bundler::TransformBundleLinkOptionsV0) -> omena_bundler::TransformBundleEmissionAdmissionV0
 pub fn omena_bundler::link_legacy_path_inferred_bundle<P: core::convert::AsRef<str>>(&[P], &omena_bundler::TransformBundleLinkerProjectionV0, &omena_bundler::TransformBundleEmissionItemProjectionV0, &[omena_bundler::TransformBundleResolvedDependencyV0], &[omena_parser::closed_world::contract::ClosedWorldModuleMetadataV0], omena_bundler::EmissionOrderingPolicyV0) -> core::result::Result<omena_bundler::LinkedStylesheetWithEmissionItemsV0, omena_bundler::TransformBundleLinkErrorV0>
@@ -123,6 +130,7 @@ pub fn omena_bundler::link_resolved_bundle<P: core::convert::AsRef<str>>(&[P], &
 pub fn omena_bundler::link_stylesheet_from_projection(&[&str], &[omena_bundler::LinkerInputV0]) -> core::result::Result<omena_bundler::LinkedStylesheetV0, omena_bundler::TransformBundleLinkErrorV0>
 pub fn omena_bundler::link_stylesheet_from_projection_with_options(&[&str], &[omena_bundler::LinkerInputV0], omena_bundler::TransformBundleLinkOptionsV0) -> core::result::Result<omena_bundler::LinkedStylesheetV0, omena_bundler::TransformBundleLinkErrorV0>
 pub fn omena_bundler::link_stylesheet_from_projection_with_resolved_dependencies_and_options(&[&str], &[omena_bundler::LinkerInputV0], &[omena_bundler::TransformBundleResolvedDependencyV0], omena_bundler::TransformBundleLinkOptionsV0) -> core::result::Result<omena_bundler::LinkedStylesheetV0, omena_bundler::TransformBundleLinkErrorV0>
+pub fn omena_bundler::materialize_linked_emission_segments_v0(&omena_parser::closed_world::contract::ModuleInstanceKeyV0, &[omena_bundler::TransformBundleModuleInputV0]) -> core::result::Result<omena_bundler::LinkedEmissionSegmentPlanV0, omena_bundler::LinkedEmissionSegmentRefusalReasonV0>
 pub fn omena_bundler::materialize_omena_transform_bundle_linked_stylesheet(&omena_bundler::LinkedStylesheetV0, &[omena_bundler::TransformBundleTransformedModuleV0]) -> core::result::Result<omena_bundler::LinkedEmissionArtifactV0, omena_bundler::LinkedEmissionMaterializationErrorV0>
 pub fn omena_bundler::materialize_omena_transform_bundle_linked_stylesheet_with_emission_items(&omena_bundler::LinkedStylesheetWithEmissionItemsV0, &[omena_bundler::TransformBundleTransformedModuleV0]) -> core::result::Result<omena_bundler::LinkedEmissionArtifactV0, omena_bundler::LinkedEmissionItemMaterializationErrorV0>
 pub fn omena_bundler::normalize_omena_transform_bundle_path(&str) -> alloc::string::String
@@ -281,6 +289,26 @@ pub omena_bundler::LinkedEmissionOrderEntryRegionV0::generated_end: usize
 pub omena_bundler::LinkedEmissionOrderEntryRegionV0::generated_start: usize
 pub omena_bundler::LinkedEmissionOrderEntryRegionV0::global_order_index: u32
 pub omena_bundler::LinkedEmissionOrderEntryRegionV0::module_instance: omena_parser::closed_world::contract::ModuleInstanceKeyV0
+pub omena_bundler::LinkedEmissionSegmentPlanV0::interleaved_module_transition_count: usize
+pub omena_bundler::LinkedEmissionSegmentPlanV0::output_css: alloc::string::String
+pub omena_bundler::LinkedEmissionSegmentPlanV0::segments: alloc::vec::Vec<omena_bundler::LinkedEmissionSegmentV0>
+pub omena_bundler::LinkedEmissionSegmentRefusalReasonV0::AnonymousLayerReopen
+pub omena_bundler::LinkedEmissionSegmentRefusalReasonV0::MissingEntrypoint
+pub omena_bundler::LinkedEmissionSegmentRefusalReasonV0::NamespaceSensitiveRule
+pub omena_bundler::LinkedEmissionSegmentRefusalReasonV0::UnresolvedOccurrenceCycle
+pub omena_bundler::LinkedEmissionSegmentV0::generated_end: usize
+pub omena_bundler::LinkedEmissionSegmentV0::generated_start: usize
+pub omena_bundler::LinkedEmissionSegmentV0::generated_text: alloc::string::String
+pub omena_bundler::LinkedEmissionSegmentV0::module_instance: omena_parser::closed_world::contract::ModuleInstanceKeyV0
+pub omena_bundler::LinkedEmissionSegmentV0::occurrence: core::option::Option<omena_parser::closed_world::contract::ImportOccurrenceIdV0>
+pub omena_bundler::LinkedEmissionSegmentV0::segment_index: usize
+pub omena_bundler::LinkedEmissionSegmentV0::source_range_end: usize
+pub omena_bundler::LinkedEmissionSegmentV0::source_range_start: usize
+pub omena_bundler::LinkedEmissionSegmentV0::wrapper_context: omena_bundler::LinkedEmissionWrapperContextV0
+pub omena_bundler::LinkedEmissionWrapperContextV0::anonymous_layer: bool
+pub omena_bundler::LinkedEmissionWrapperContextV0::layer: core::option::Option<alloc::string::String>
+pub omena_bundler::LinkedEmissionWrapperContextV0::media: core::option::Option<alloc::string::String>
+pub omena_bundler::LinkedEmissionWrapperContextV0::supports: core::option::Option<alloc::string::String>
 pub omena_bundler::LinkedStylesheetRuleV0::global_order_index: u32
 pub omena_bundler::LinkedStylesheetRuleV0::module_instance: omena_parser::closed_world::contract::ModuleInstanceKeyV0
 pub omena_bundler::LinkedStylesheetRuleV0::range_end: u32
@@ -317,6 +345,12 @@ pub omena_bundler::LinkerRuleV0::range_end: u32
 pub omena_bundler::LinkerRuleV0::range_start: u32
 pub omena_bundler::LinkerRuleV0::selector_kind: omena_parser::facts::selectors::ParsedSelectorFactKind
 pub omena_bundler::LinkerRuleV0::selector_name: alloc::string::String
+pub omena_bundler::OccurrenceAdjacencyEdgeV0::occurrence: omena_parser::closed_world::contract::ImportOccurrenceIdV0
+pub omena_bundler::OccurrenceAdjacencyEdgeV0::source_specifier: alloc::string::String
+pub omena_bundler::OccurrenceAdjacencyEdgeV0::target: core::option::Option<omena_parser::closed_world::contract::ModuleInstanceKeyV0>
+pub omena_bundler::OccurrenceAdjacencyGraphV0::collapsed_once_edge_count: usize
+pub omena_bundler::OccurrenceAdjacencyGraphV0::module_edges: alloc::collections::btree::map::BTreeMap<omena_parser::closed_world::contract::ModuleInstanceKeyV0, alloc::vec::Vec<omena_bundler::OccurrenceAdjacencyEdgeV0>>
+pub omena_bundler::OccurrenceAdjacencyGraphV0::preserved_occurrence_edge_count: usize
 pub omena_bundler::TransformBundleAssetUrlKind::AbsolutePath
 pub omena_bundler::TransformBundleAssetUrlKind::Data
 pub omena_bundler::TransformBundleAssetUrlKind::External
@@ -452,11 +486,16 @@ pub struct omena_bundler::GlobalRuleOrderV0
 pub struct omena_bundler::LinkedEmissionArtifactV0
 pub struct omena_bundler::LinkedEmissionModuleRegionV0
 pub struct omena_bundler::LinkedEmissionOrderEntryRegionV0
+pub struct omena_bundler::LinkedEmissionSegmentPlanV0
+pub struct omena_bundler::LinkedEmissionSegmentV0
+pub struct omena_bundler::LinkedEmissionWrapperContextV0
 pub struct omena_bundler::LinkedStylesheetRuleV0
 pub struct omena_bundler::LinkedStylesheetV0
 pub struct omena_bundler::LinkerDependencyEdgeV0
 pub struct omena_bundler::LinkerInputV0
 pub struct omena_bundler::LinkerRuleV0
+pub struct omena_bundler::OccurrenceAdjacencyEdgeV0
+pub struct omena_bundler::OccurrenceAdjacencyGraphV0
 pub struct omena_bundler::TransformBundleAssetUrlRewriteSummaryV0
 pub struct omena_bundler::TransformBundleAssetUrlV0
 pub struct omena_bundler::TransformBundleChunkV0

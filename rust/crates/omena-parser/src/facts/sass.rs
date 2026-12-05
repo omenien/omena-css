@@ -7,7 +7,6 @@ use cstree::text::{TextRange, TextSize};
 use omena_syntax::{StyleDialect, SyntaxKind};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[cfg(test)]
 use crate::ParseResult;
 use crate::{
     Token, containing_at_rule_header_name, css_module_value_source_name,
@@ -543,6 +542,329 @@ pub enum ParsedSassModuleEdgeFactKind {
     Use,
     Forward,
     Import,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedImportOccurrenceFactV0 {
+    pub source: String,
+    pub occurrence: crate::closed_world::ImportOccurrenceIdV0,
+    pub is_top_level: bool,
+}
+
+pub fn collect_import_occurrence_facts_from_cst(
+    text: &str,
+    parsed: &ParseResult,
+    importer: &crate::closed_world::ModuleInstanceKeyV0,
+) -> Vec<ParsedImportOccurrenceFactV0> {
+    let sink = StyleFactSink::from_cst(text, parsed);
+    let dialect = sink.dialect();
+    let mut facts = Vec::new();
+    let mut ordinal = 0u32;
+
+    for node in sink.nodes().filter(|node| {
+        matches!(
+            node.kind,
+            SyntaxKind::ScssUseRule | SyntaxKind::ScssForwardRule | SyntaxKind::ImportRule
+        )
+    }) {
+        let tokens = sink.node_tokens(node);
+        let mut index = 0usize;
+        while index < tokens.len() {
+            let token = tokens[index];
+            let current_index = index;
+            index += 1;
+            if token.kind != SyntaxKind::AtKeyword {
+                continue;
+            }
+            let Some(kind) = sass_module_edge_kind(token.text) else {
+                continue;
+            };
+            let start = skip_trivia_tokens(tokens, current_index + 1, tokens.len());
+            let end = css_module_value_statement_end(tokens, start);
+            match kind {
+                ParsedSassModuleEdgeFactKind::Use | ParsedSassModuleEdgeFactKind::Forward => {
+                    let Some(source_index) = next_non_trivia_token_index_until(tokens, start, end)
+                    else {
+                        continue;
+                    };
+                    let source_token = tokens[source_index];
+                    if !matches!(source_token.kind, SyntaxKind::String | SyntaxKind::Url) {
+                        continue;
+                    }
+                    let occ_dialect = if kind == ParsedSassModuleEdgeFactKind::Use {
+                        crate::closed_world::ImportOccurrenceDialectV0::SassUse
+                    } else {
+                        crate::closed_world::ImportOccurrenceDialectV0::SassForward
+                    };
+                    let occurrence = crate::closed_world::ImportOccurrenceIdV0::new(
+                        importer.clone(),
+                        u32::from(source_token.range.start()),
+                        u32::from(source_token.range.end()),
+                        ordinal,
+                        occ_dialect,
+                        crate::closed_world::ImportOccurrenceContextV0::default(),
+                    );
+                    ordinal = ordinal.saturating_add(1);
+                    facts.push(ParsedImportOccurrenceFactV0 {
+                        source: css_module_value_source_name(source_token),
+                        occurrence,
+                        is_top_level: node.is_top_level,
+                    });
+                }
+                ParsedSassModuleEdgeFactKind::Import => {
+                    let mut less_options = Vec::new();
+                    let mut cursor = start;
+                    if dialect == crate::StyleDialect::Less
+                        && let Some(open_index) =
+                            next_non_trivia_token_index_until(tokens, cursor, end)
+                        && tokens[open_index].kind == SyntaxKind::LeftParen
+                    {
+                        let mut depth = 0usize;
+                        let mut close_index = open_index;
+                        let mut scan = open_index;
+                        while scan < end {
+                            let token = tokens[scan];
+                            match token.kind {
+                                SyntaxKind::LeftParen => depth += 1,
+                                SyntaxKind::RightParen => {
+                                    depth = depth.saturating_sub(1);
+                                    if depth == 0 {
+                                        close_index = scan;
+                                        break;
+                                    }
+                                }
+                                SyntaxKind::Ident if depth == 1 => {
+                                    if let Some(option) = canonical_less_import_option(token.text) {
+                                        less_options.push(option.to_string());
+                                    }
+                                }
+                                _ => {}
+                            }
+                            scan += 1;
+                        }
+                        if close_index > open_index {
+                            cursor = close_index + 1;
+                        }
+                    }
+
+                    let mut scan_index = cursor;
+                    while scan_index < end {
+                        let source_token = tokens[scan_index];
+                        if !matches!(source_token.kind, SyntaxKind::String | SyntaxKind::Url) {
+                            scan_index += 1;
+                            continue;
+                        }
+                        let mut item_end = end;
+                        let mut paren_depth = 0usize;
+                        let mut probe = scan_index + 1;
+                        while probe < end {
+                            let token = tokens[probe];
+                            match token.kind {
+                                SyntaxKind::LeftParen => paren_depth += 1,
+                                SyntaxKind::RightParen => {
+                                    paren_depth = paren_depth.saturating_sub(1)
+                                }
+                                SyntaxKind::Comma if paren_depth == 0 => {
+                                    item_end = probe;
+                                    break;
+                                }
+                                _ => {}
+                            }
+                            probe += 1;
+                        }
+                        let context = parse_import_occurrence_context_tokens(
+                            tokens,
+                            scan_index + 1,
+                            item_end,
+                            less_options.clone(),
+                        );
+                        let occ_dialect = classify_import_occurrence_dialect(dialect, &context);
+                        let occurrence = crate::closed_world::ImportOccurrenceIdV0::new(
+                            importer.clone(),
+                            u32::from(source_token.range.start()),
+                            u32::from(source_token.range.end()),
+                            ordinal,
+                            occ_dialect,
+                            context,
+                        );
+                        ordinal = ordinal.saturating_add(1);
+                        facts.push(ParsedImportOccurrenceFactV0 {
+                            source: css_module_value_source_name(source_token),
+                            occurrence,
+                            is_top_level: node.is_top_level,
+                        });
+                        scan_index = item_end + 1;
+                    }
+                }
+            }
+        }
+    }
+
+    facts
+}
+
+fn canonical_less_import_option(text: &str) -> Option<&'static str> {
+    if matches_ignore_ascii_case(text, &["multiple"]) {
+        Some("multiple")
+    } else if matches_ignore_ascii_case(text, &["once"]) {
+        Some("once")
+    } else if matches_ignore_ascii_case(text, &["reference"]) {
+        Some("reference")
+    } else if matches_ignore_ascii_case(text, &["inline"]) {
+        Some("inline")
+    } else if matches_ignore_ascii_case(text, &["less"]) {
+        Some("less")
+    } else if matches_ignore_ascii_case(text, &["css"]) {
+        Some("css")
+    } else if matches_ignore_ascii_case(text, &["optional"]) {
+        Some("optional")
+    } else {
+        None
+    }
+}
+
+fn classify_import_occurrence_dialect(
+    dialect: crate::StyleDialect,
+    context: &crate::closed_world::ImportOccurrenceContextV0,
+) -> crate::closed_world::ImportOccurrenceDialectV0 {
+    match dialect {
+        crate::StyleDialect::Css => crate::closed_world::ImportOccurrenceDialectV0::CssImport,
+        crate::StyleDialect::Less => {
+            let mut has_multiple = false;
+            for option in &context.less_options {
+                if option == "multiple" {
+                    has_multiple = true;
+                    break;
+                }
+            }
+            if has_multiple {
+                crate::closed_world::ImportOccurrenceDialectV0::LessImportMultiple
+            } else {
+                crate::closed_world::ImportOccurrenceDialectV0::LessImportOnce
+            }
+        }
+        crate::StyleDialect::Scss | crate::StyleDialect::Sass => {
+            if context.layer.is_some()
+                || context.anonymous_layer
+                || context.supports.is_some()
+                || context.media.is_some()
+            {
+                crate::closed_world::ImportOccurrenceDialectV0::SassPlainCssImport
+            } else {
+                crate::closed_world::ImportOccurrenceDialectV0::SassImport
+            }
+        }
+    }
+}
+
+fn parse_import_occurrence_context_tokens(
+    tokens: &[Token<'_>],
+    start: usize,
+    end: usize,
+    less_options: Vec<String>,
+) -> crate::closed_world::ImportOccurrenceContextV0 {
+    let mut layer = None;
+    let mut anonymous_layer = false;
+    let mut supports = None;
+    let mut media_tokens = String::new();
+    let mut index = start;
+    while index < end {
+        let token = tokens[index];
+        if matches!(token.kind, SyntaxKind::Whitespace | SyntaxKind::Comment) {
+            index += 1;
+            continue;
+        }
+        if token.kind == SyntaxKind::Ident
+            && matches_ignore_ascii_case(token.text, &["layer"])
+            && layer.is_none()
+            && !anonymous_layer
+        {
+            if let Some(next_idx) = next_non_trivia_token_index_until(tokens, index + 1, end)
+                && tokens[next_idx].kind == SyntaxKind::LeftParen
+            {
+                let (inner, after) = collect_balanced_parens_text(tokens, next_idx, end);
+                let trimmed = inner.trim();
+                if trimmed.is_empty() {
+                    anonymous_layer = true;
+                } else {
+                    layer = Some(trimmed.to_string());
+                }
+                index = after;
+                continue;
+            }
+            anonymous_layer = true;
+            index += 1;
+            continue;
+        }
+        if token.kind == SyntaxKind::Ident
+            && matches_ignore_ascii_case(token.text, &["supports"])
+            && supports.is_none()
+            && let Some(next_idx) = next_non_trivia_token_index_until(tokens, index + 1, end)
+            && tokens[next_idx].kind == SyntaxKind::LeftParen
+        {
+            let (inner, after) = collect_balanced_parens_text(tokens, next_idx, end);
+            let trimmed = inner.trim();
+            if !trimmed.is_empty() {
+                supports = Some(trimmed.to_string());
+            }
+            index = after;
+            continue;
+        }
+        if !media_tokens.is_empty() {
+            media_tokens.push(' ');
+        }
+        media_tokens.push_str(token.text);
+        index += 1;
+    }
+    let media = {
+        let trimmed = media_tokens.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    };
+    crate::closed_world::ImportOccurrenceContextV0 {
+        layer,
+        anonymous_layer,
+        supports,
+        media,
+        less_options,
+    }
+}
+
+fn collect_balanced_parens_text(
+    tokens: &[Token<'_>],
+    open_index: usize,
+    end: usize,
+) -> (String, usize) {
+    let mut depth = 0usize;
+    let mut inner = String::new();
+    let mut scan = open_index;
+    while scan < end {
+        let token = tokens[scan];
+        match token.kind {
+            SyntaxKind::LeftParen => {
+                if depth > 0 {
+                    inner.push_str(token.text);
+                }
+                depth += 1;
+            }
+            SyntaxKind::RightParen => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return (inner, scan + 1);
+                }
+                inner.push_str(token.text);
+            }
+            _ if depth > 0 => {
+                inner.push_str(token.text);
+            }
+            _ => {}
+        }
+        scan += 1;
+    }
+    (inner, end)
 }
 
 #[cfg(test)]

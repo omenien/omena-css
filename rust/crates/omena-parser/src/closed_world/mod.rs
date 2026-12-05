@@ -10,8 +10,10 @@ pub use contract::{
     ClosedWorldInterfaceHashEntryV0, ClosedWorldInterfaceHashSetV0, ClosedWorldLinkedModuleV0,
     ClosedWorldModuleMetadataV0, ClosedWorldModuleReachabilityEvidenceV0,
     ClosedWorldReachabilityBitsetParityReportV0, ClosedWorldSourcePrecisionSummaryV0,
-    ConfigurationHashV0, ModuleIdV0, ModuleInstanceKeyV0, ModuleQualifiedSymbolSetV0,
-    OpenWorldSnapshotV0, ReachabilityIndexV0,
+    ConfigurationHashV0, ImportDialectSemanticsV0, ImportOccurrenceContextV0,
+    ImportOccurrenceDependencyV0, ImportOccurrenceDialectV0, ImportOccurrenceIdV0, ModuleIdErrorV0,
+    ModuleIdV0, ModuleInstanceKeyV0, ModuleQualifiedSymbolSetV0, OpenWorldSnapshotV0,
+    ReachabilityIndexV0, canonicalize_module_id_str_v0,
 };
 
 #[cfg(test)]

@@ -10,6 +10,8 @@
 mod carrier_hygiene_assertions;
 mod emission_items;
 mod emission_order;
+mod occurrence_adjacency;
+mod segment_materialization;
 
 pub use emission_items::{
     EmissionItemFactCategoryV0, EmissionItemInputV0, EmissionItemKindV0, EmissionItemOrderKeyV0,
@@ -20,6 +22,13 @@ pub use emission_items::{
 pub use emission_order::{
     EmissionCycleClassV0, EmissionCycleDialectV0, EmissionCycleGroupV0, EmissionCyclePolicyV0,
     EmissionDependencyFactV0, EmissionOrderKeyV0, EmissionOrderingPolicyV0, EmissionPlanV0,
+};
+pub use occurrence_adjacency::{
+    OccurrenceAdjacencyEdgeV0, OccurrenceAdjacencyGraphV0, build_occurrence_aware_adjacency_v0,
+};
+pub use segment_materialization::{
+    LinkedEmissionSegmentPlanV0, LinkedEmissionSegmentRefusalReasonV0, LinkedEmissionSegmentV0,
+    LinkedEmissionWrapperContextV0, materialize_linked_emission_segments_v0,
 };
 
 use omena_cascade::{

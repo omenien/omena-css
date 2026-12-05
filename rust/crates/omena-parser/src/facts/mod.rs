@@ -246,10 +246,10 @@ pub(crate) use icss::{
     collect_icss_import_edge_facts_from_sink,
 };
 pub use sass::{
-    ParsedExtendTargetFact, ParsedExtendTargetFactKind, ParsedSassCallableParameterFact,
-    ParsedSassCallableSignatureFact, ParsedSassIncludeFact, ParsedSassModuleEdgeFact,
-    ParsedSassModuleEdgeFactKind, ParsedSassPlaceholderDefinitionFact, ParsedSassSymbolFact,
-    ParsedSassSymbolFactKind,
+    ParsedExtendTargetFact, ParsedExtendTargetFactKind, ParsedImportOccurrenceFactV0,
+    ParsedSassCallableParameterFact, ParsedSassCallableSignatureFact, ParsedSassIncludeFact,
+    ParsedSassModuleEdgeFact, ParsedSassModuleEdgeFactKind, ParsedSassPlaceholderDefinitionFact,
+    ParsedSassSymbolFact, ParsedSassSymbolFactKind, collect_import_occurrence_facts_from_cst,
 };
 pub(crate) use sass::{
     collect_extend_target_facts_from_sink, collect_sass_include_facts_from_sink,

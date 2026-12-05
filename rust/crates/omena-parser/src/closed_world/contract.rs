@@ -1,22 +1,135 @@
 //! Closed-world contract types: module identity, instance keys, linked-module
 //! facts, reachability, and the sealed bundle exposed to consumers.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt::Formatter};
 
 use omena_syntax::ident::AuthoredPropertyTextV0;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de};
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModuleIdErrorV0 {
+    Empty,
+    ContainsNullByte,
+    NotCanonical { raw: String, canonical: String },
+}
+
+impl std::fmt::Display for ModuleIdErrorV0 {
+    #[allow(elided_lifetimes_in_paths)]
+    fn fmt(&self, formatter: &mut Formatter) -> std::fmt::Result {
+        match self {
+            Self::Empty => write!(formatter, "module id cannot be empty"),
+            Self::ContainsNullByte => write!(formatter, "module id cannot contain NUL bytes"),
+            Self::NotCanonical { raw, canonical } => write!(
+                formatter,
+                "module id {raw:?} is not canonical (expected {canonical:?})"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ModuleIdErrorV0 {}
+
+pub fn canonicalize_module_id_str_v0(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let (scheme, remainder) = if let Some(rest) = trimmed.strip_prefix("file://") {
+        ("file://", rest)
+    } else if let Some(rest) = trimmed.strip_prefix("pkg:") {
+        ("pkg:", rest)
+    } else if let Some(rest) = trimmed.strip_prefix("sass:") {
+        ("sass:", rest)
+    } else {
+        ("", trimmed)
+    };
+    let normalized_slashes = remainder.replace('\\', "/");
+    let has_leading_slash = normalized_slashes.starts_with('/');
+    let mut stack: Vec<&str> = Vec::new();
+    for segment in normalized_slashes.split('/') {
+        if segment.is_empty() || segment == "." {
+            continue;
+        }
+        if segment == ".." {
+            if !stack.is_empty() && stack[stack.len() - 1] != ".." {
+                stack.truncate(stack.len() - 1);
+                continue;
+            }
+            if !has_leading_slash {
+                stack.push("..");
+            }
+            continue;
+        }
+        stack.push(segment);
+    }
+    let joined = stack.join("/");
+    let body = if has_leading_slash {
+        format!("/{joined}")
+    } else {
+        joined
+    };
+    if scheme.is_empty() {
+        body
+    } else {
+        format!("{scheme}{body}")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModuleIdV0(String);
 
 impl ModuleIdV0 {
     pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
+        let raw = value.into();
+        let canonical = canonicalize_module_id_str_v0(raw.as_str());
+        if canonical.is_empty() {
+            Self(raw)
+        } else {
+            Self(canonical)
+        }
+    }
+
+    pub fn from_resolved_canonical(canonical_path: impl Into<String>) -> Self {
+        Self::new(canonical_path)
+    }
+
+    pub fn try_parse_canonical(raw: &str) -> Result<Self, ModuleIdErrorV0> {
+        if raw.is_empty() {
+            return Err(ModuleIdErrorV0::Empty);
+        }
+        if raw.bytes().any(|byte| byte == 0) {
+            return Err(ModuleIdErrorV0::ContainsNullByte);
+        }
+        let canonical = canonicalize_module_id_str_v0(raw);
+        if canonical.is_empty() {
+            return Err(ModuleIdErrorV0::Empty);
+        }
+        if canonical.as_str() != raw {
+            return Err(ModuleIdErrorV0::NotCanonical {
+                raw: raw.to_string(),
+                canonical,
+            });
+        }
+        Ok(Self(canonical))
+    }
+
+    pub fn is_canonical_str(raw: &str) -> bool {
+        Self::try_parse_canonical(raw).is_ok()
     }
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for ModuleIdV0 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        Self::try_parse_canonical(raw.as_str()).map_err(de::Error::custom)
     }
 }
 
@@ -82,6 +195,130 @@ impl ModuleInstanceKeyV0 {
     pub fn configuration(&self) -> &ConfigurationHashV0 {
         &self.configuration
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImportDialectSemanticsV0 {
+    Occurrence,
+    Once,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImportOccurrenceDialectV0 {
+    CssImport,
+    LessImportOnce,
+    LessImportMultiple,
+    SassUse,
+    SassForward,
+    SassImport,
+    SassPlainCssImport,
+}
+
+impl ImportOccurrenceDialectV0 {
+    pub const fn semantics(self) -> ImportDialectSemanticsV0 {
+        match self {
+            Self::CssImport
+            | Self::LessImportMultiple
+            | Self::SassImport
+            | Self::SassPlainCssImport => ImportDialectSemanticsV0::Occurrence,
+            Self::LessImportOnce | Self::SassUse | Self::SassForward => {
+                ImportDialectSemanticsV0::Once
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportOccurrenceContextV0 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
+    #[serde(default)]
+    pub anonymous_layer: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supports: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub less_options: Vec<String>,
+}
+
+impl ImportOccurrenceContextV0 {
+    pub fn is_unqualified(&self) -> bool {
+        self.layer.is_none()
+            && !self.anonymous_layer
+            && self.supports.is_none()
+            && self.media.is_none()
+            && self.less_options.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportOccurrenceIdV0 {
+    importer: ModuleInstanceKeyV0,
+    range_start: u32,
+    range_end: u32,
+    ordinal: u32,
+    dialect: ImportOccurrenceDialectV0,
+    context: ImportOccurrenceContextV0,
+}
+
+impl ImportOccurrenceIdV0 {
+    pub fn new(
+        importer: ModuleInstanceKeyV0,
+        range_start: u32,
+        range_end: u32,
+        ordinal: u32,
+        dialect: ImportOccurrenceDialectV0,
+        context: ImportOccurrenceContextV0,
+    ) -> Self {
+        Self {
+            importer,
+            range_start,
+            range_end,
+            ordinal,
+            dialect,
+            context,
+        }
+    }
+
+    pub fn importer(&self) -> &ModuleInstanceKeyV0 {
+        &self.importer
+    }
+
+    pub const fn range_start(&self) -> u32 {
+        self.range_start
+    }
+
+    pub const fn range_end(&self) -> u32 {
+        self.range_end
+    }
+
+    pub const fn ordinal(&self) -> u32 {
+        self.ordinal
+    }
+
+    pub const fn dialect(&self) -> ImportOccurrenceDialectV0 {
+        self.dialect
+    }
+
+    pub const fn semantics(&self) -> ImportDialectSemanticsV0 {
+        self.dialect.semantics()
+    }
+
+    pub fn context(&self) -> &ImportOccurrenceContextV0 {
+        &self.context
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportOccurrenceDependencyV0 {
+    pub occurrence: ImportOccurrenceIdV0,
+    pub target: ModuleInstanceKeyV0,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -800,4 +1037,36 @@ pub enum ClosedWorldBundleBuildErrorV0 {
         module: ModuleInstanceKeyV0,
         dependency: ModuleInstanceKeyV0,
     },
+}
+
+#[cfg(test)]
+mod module_id_tests {
+    use super::*;
+
+    #[test]
+    fn module_id_normalizes_equivalent_spellings_and_rejects_uncanonical_deserialization()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let canonical = ModuleIdV0::new("src/styles/app.module.css");
+        let dotted = ModuleIdV0::new("./src/other/../styles/./app.module.css");
+        let backslash = ModuleIdV0::new(r"src\styles\app.module.css");
+        assert_eq!(canonical, dotted);
+        assert_eq!(canonical, backslash);
+        assert_eq!(canonical.as_str(), "src/styles/app.module.css");
+
+        let serialized = serde_json::to_string(&canonical)?;
+        let roundtrip: ModuleIdV0 = serde_json::from_str(serialized.as_str())?;
+        assert_eq!(roundtrip, canonical);
+
+        assert!(serde_json::from_str::<ModuleIdV0>("\"\"").is_err());
+        assert!(serde_json::from_str::<ModuleIdV0>("\"src/../app.module.css\"").is_err());
+        assert!(serde_json::from_str::<ModuleIdV0>("\"src\\\\app.module.css\"").is_err());
+        assert!(serde_json::from_str::<ModuleIdV0>("\"src/a\\u0000b.css\"").is_err());
+        assert!(ModuleIdV0::is_canonical_str(
+            "file:///workspace/a.module.css"
+        ));
+        assert!(!ModuleIdV0::is_canonical_str(
+            "file:///workspace/sub/../a.module.css"
+        ));
+        Ok(())
+    }
 }

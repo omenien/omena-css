@@ -36,6 +36,7 @@ mod observation;
 mod sass_module_graph;
 mod selector_identity;
 mod selector_references;
+mod semantic_graph;
 mod source_evidence;
 mod types;
 
@@ -108,6 +109,10 @@ pub use selector_identity::{
 pub use selector_references::{
     SelectorEditableDirectReferenceSiteV0, SelectorReferenceEngineSummaryV0,
     SelectorReferenceSiteV0, SelectorReferenceSummaryV0, summarize_selector_reference_engine,
+};
+pub use semantic_graph::{
+    SemanticEdgeIdV0, SemanticEdgeKindV0, SemanticEdgeV0, SemanticGraphErrorV0, SemanticGraphV0,
+    SemanticNodeIdV0, SemanticNodeV0,
 };
 pub use source_evidence::{
     BindingOriginEvidenceV0, CertaintyReasonEvidenceV0, ReferenceSiteIdentityEvidenceV0,

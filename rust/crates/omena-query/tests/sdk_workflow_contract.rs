@@ -1025,3 +1025,47 @@ fn resident_workspace_clone_shares_memo_cache_and_invalidates_on_revision_bump()
     assert_eq!(workspace.resident_cache_hit_count(), 1);
     Ok(())
 }
+
+#[test]
+fn five_carrier_identity_spine_enforces_sealing_and_canonical_collapse() {
+    // 1. ModuleCanonicalIdV0 (sealed resolver canonical identity with lexical normalization)
+    let resolved_a =
+        omena_resolver::canonicalize_module_id_v0("/workspace/src/./styles/../styles/a.module.css");
+    let resolved_b =
+        omena_resolver::canonicalize_module_id_v0("/workspace/src/styles/a.module.css");
+    assert_eq!(resolved_a.canonical_id(), resolved_b.canonical_id());
+    assert_eq!(
+        resolved_a.canonical_id(),
+        "/workspace/src/styles/a.module.css"
+    );
+
+    // 2. ModuleIdV0 & ModuleInstanceKeyV0 (validated canonical construction + serde rejection)
+    let mod_from_resolver =
+        omena_parser::ModuleIdV0::from_resolved_canonical(resolved_a.canonical_id());
+    let mod_from_raw =
+        omena_parser::ModuleIdV0::new("/workspace/src/./styles/../styles/a.module.css");
+    assert_eq!(mod_from_resolver, mod_from_raw);
+    assert!(serde_json::from_str::<omena_parser::ModuleIdV0>(r#""src/../escape.css""#).is_err());
+    assert!(serde_json::from_str::<omena_parser::ModuleIdV0>(r#""a\\b.css""#).is_err());
+    assert!(serde_json::from_str::<omena_parser::ModuleIdV0>(r#""""#).is_err());
+    let instance_key = omena_parser::ModuleInstanceKeyV0::unconfigured(mod_from_resolver.clone());
+    assert_eq!(instance_key.module(), &mod_from_resolver);
+
+    // 3. SelectorCanonicalIdentityV0 (sealed semantic class identity)
+    let boundary = omena_semantic::summarize_omena_parser_style_semantic_boundary_from_source(
+        "src/button.module.css",
+        ".button { color: red; }",
+    );
+    assert_eq!(
+        boundary.selector_identity_engine.canonical_ids[0].canonical_id(),
+        "selector:button"
+    );
+
+    // 4. SemanticNodeIdV0 cross-snapshot rejection (snapshot-local arena brand)
+    let mut g1 = omena_semantic::SemanticGraphV0::new(101);
+    let n1 = g1.intern_module(mod_from_resolver.clone());
+    let g2 = omena_semantic::SemanticGraphV0::new(202);
+    assert_ne!(g1.snapshot_id(), g2.snapshot_id());
+    assert!(g1.node(n1).is_ok());
+    assert!(g2.node(n1).is_err());
+}
