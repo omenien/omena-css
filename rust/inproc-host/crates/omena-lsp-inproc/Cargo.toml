@@ -1,0 +1,13 @@
+[package]
+name = "omena-lsp-inproc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Single-binary Rust Omena LSP server with in-process oxc-project/tsrs TypeScript 7.1 type checking"
+
+[dependencies]
+omena-lsp-server = { path = "../../../crates/omena-lsp-server" }
+omena-tsrs-inproc = { path = "../omena-tsrs-inproc" }
+serde_json = "1.0"

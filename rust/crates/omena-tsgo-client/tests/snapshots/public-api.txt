@@ -24,8 +24,11 @@ impl omena_tsgo_client::TsgoJsonRpcProviderTransportV0 for omena_tsgo_client::Ts
 impl omena_tsgo_client::TsgoSpanTypeFactRequestV0
 impl omena_tsgo_client::TsgoSpanTypeFactResultEntryV0
 impl omena_tsgo_client::TsgoSpanTypeFactTargetV0
+impl omena_tsgo_client::TsgoTypeFactCollectionResultV0
 impl omena_tsgo_client::TsgoTypeFactRpcClientV0
 impl omena_tsgo_client::TsgoWorkspaceProcessPoolV0
+impl<TTransport> omena_tsgo_client::SourceTypeFactOracleV0 for omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport> where TTransport: omena_tsgo_client::TsgoJsonRpcProviderTransportV0 + core::marker::Send + core::fmt::Debug
+impl<TTransport> omena_tsgo_client::SourceTypeFactOracleV0 for omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport> where TTransport: omena_tsgo_client::TsgoJsonRpcProviderTransportV0 + core::marker::Send + core::fmt::Debug
 impl<TTransport> omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport> where TTransport: omena_tsgo_client::TsgoJsonRpcProviderTransportV0
 pub const omena_tsgo_client::TSGO_EXACT_DOMAIN_MEMBER_LIMIT_V0: usize
 pub const omena_tsgo_client::TSGO_SPAN_TYPE_FACT_REASON_EXACT_FINITE_DOMAIN_V0: &str
@@ -51,6 +54,11 @@ pub enum omena_tsgo_client::ProviderUnresolvedDisciplineV0
 pub enum omena_tsgo_client::TsgoJsonRpcFrameErrorV0
 pub enum omena_tsgo_client::TsgoJsonRpcIoErrorV0
 pub enum omena_tsgo_client::TsgoJsonRpcProviderErrorV0
+pub enum omena_tsgo_client::TypeFactBackendKindV0
+pub fn omena_tsgo_client::SourceTypeFactOracleV0::collect_type_facts_batch(&mut self, &omena_tsgo_client::TsgoTypeFactRequestV0, &omena_tsgo_client::TsgoSpanTypeFactRequestV0, &dyn omena_tsgo_client::TsgoCancellationTokenV0) -> core::result::Result<omena_tsgo_client::TsgoTypeFactCollectionResultV0, omena_tsgo_client::TsgoJsonRpcProviderErrorV0>
+pub fn omena_tsgo_client::SourceTypeFactOracleV0::engine_fingerprint(&self) -> &str
+pub fn omena_tsgo_client::SourceTypeFactOracleV0::provider_id(&self) -> &'static str
+pub fn omena_tsgo_client::SourceTypeFactOracleV0::sync_overlay_documents(&mut self, u64, &[omena_tsgo_client::TypeFactDocumentOverlayV0])
 pub fn omena_tsgo_client::TsgoCancellationTokenV0::is_cancelled(&self) -> bool
 pub fn omena_tsgo_client::TsgoJsonRpcFrameErrorV0::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub fn omena_tsgo_client::TsgoJsonRpcIoErrorV0::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -65,11 +73,19 @@ pub fn omena_tsgo_client::TsgoJsonRpcProviderErrorV0::is_recoverable(&self) -> b
 pub fn omena_tsgo_client::TsgoJsonRpcProviderTransportV0::recover_workspace(&mut self, &str) -> core::result::Result<bool, omena_tsgo_client::TsgoJsonRpcIoErrorV0>
 pub fn omena_tsgo_client::TsgoJsonRpcProviderTransportV0::send_json_rpc_request(&mut self, &str, &omena_tsgo_client::TsgoJsonRpcOutboundRequestV0) -> core::result::Result<core::option::Option<serde_json::value::Value>, omena_tsgo_client::TsgoJsonRpcIoErrorV0>
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::collect_type_facts(&mut self, &omena_tsgo_client::TsgoTypeFactRequestV0) -> core::result::Result<alloc::vec::Vec<omena_tsgo_client::TsgoTypeFactResultEntryV0>, omena_tsgo_client::TsgoJsonRpcProviderErrorV0>
+pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::collect_type_facts_batch(&mut self, &omena_tsgo_client::TsgoTypeFactRequestV0, &omena_tsgo_client::TsgoSpanTypeFactRequestV0, &dyn omena_tsgo_client::TsgoCancellationTokenV0) -> core::result::Result<omena_tsgo_client::TsgoTypeFactCollectionResultV0, omena_tsgo_client::TsgoJsonRpcProviderErrorV0>
+pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::collect_type_facts_batch(&mut self, &omena_tsgo_client::TsgoTypeFactRequestV0, &omena_tsgo_client::TsgoSpanTypeFactRequestV0, &dyn omena_tsgo_client::TsgoCancellationTokenV0) -> core::result::Result<omena_tsgo_client::TsgoTypeFactCollectionResultV0, omena_tsgo_client::TsgoJsonRpcProviderErrorV0>
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::collect_type_facts_with_policy(&mut self, &omena_tsgo_client::TsgoTypeFactRequestV0, omena_tsgo_client::TsgoProviderRetryPolicyV0) -> core::result::Result<alloc::vec::Vec<omena_tsgo_client::TsgoTypeFactResultEntryV0>, omena_tsgo_client::TsgoJsonRpcProviderErrorV0>
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::collect_type_facts_with_policy_and_cancellation(&mut self, &omena_tsgo_client::TsgoTypeFactRequestV0, omena_tsgo_client::TsgoProviderRetryPolicyV0, &dyn omena_tsgo_client::TsgoCancellationTokenV0) -> core::result::Result<alloc::vec::Vec<omena_tsgo_client::TsgoTypeFactResultEntryV0>, omena_tsgo_client::TsgoJsonRpcProviderErrorV0>
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::collect_type_facts_with_span_targets(&mut self, &omena_tsgo_client::TsgoTypeFactRequestV0, &omena_tsgo_client::TsgoSpanTypeFactRequestV0) -> core::result::Result<omena_tsgo_client::TsgoTypeFactCollectionResultV0, omena_tsgo_client::TsgoJsonRpcProviderErrorV0>
+pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::engine_fingerprint(&self) -> &str
+pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::engine_fingerprint(&self) -> &str
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::into_transport(self) -> TTransport
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::new(TTransport) -> Self
+pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::provider_id(&self) -> &'static str
+pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::provider_id(&self) -> &'static str
+pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::sync_overlay_documents(&mut self, u64, &[omena_tsgo_client::TypeFactDocumentOverlayV0])
+pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::sync_overlay_documents(&mut self, u64, &[omena_tsgo_client::TypeFactDocumentOverlayV0])
 pub fn omena_tsgo_client::TsgoNeverCancelledTokenV0::is_cancelled(&self) -> bool
 pub fn omena_tsgo_client::TsgoNeverCancelledTokenV0::is_cancelled(&self) -> bool
 pub fn omena_tsgo_client::TsgoProviderRetryPolicyV0::default() -> Self
@@ -77,6 +93,7 @@ pub fn omena_tsgo_client::TsgoSpanTypeFactRequestV0::new(alloc::string::String, 
 pub fn omena_tsgo_client::TsgoSpanTypeFactResultEntryV0::refused(alloc::string::String, alloc::string::String, &'static str, bool, usize, usize) -> Self
 pub fn omena_tsgo_client::TsgoSpanTypeFactResultEntryV0::resolved(alloc::string::String, alloc::string::String, &'static str, usize, omena_tsgo_client::TsgoResolvedTypeV0) -> Self
 pub fn omena_tsgo_client::TsgoSpanTypeFactTargetV0::new(alloc::string::String, alloc::string::String, u32, u32) -> Self
+pub fn omena_tsgo_client::TsgoTypeFactCollectionResultV0::new(alloc::vec::Vec<omena_tsgo_client::TsgoTypeFactResultEntryV0>, alloc::vec::Vec<omena_tsgo_client::TsgoSpanTypeFactResultEntryV0>) -> Self
 pub fn omena_tsgo_client::TsgoTypeFactRpcClientV0::get_default_project_for_file(&mut self, &str, &str) -> core::result::Result<omena_tsgo_client::TsgoJsonRpcOutboundRequestV0, serde_json::error::Error>
 pub fn omena_tsgo_client::TsgoTypeFactRpcClientV0::get_source_file(&mut self, &str, &str, &str) -> core::result::Result<omena_tsgo_client::TsgoJsonRpcOutboundRequestV0, serde_json::error::Error>
 pub fn omena_tsgo_client::TsgoTypeFactRpcClientV0::get_type_at_exact_span(&mut self, &str, &str, &str) -> core::result::Result<omena_tsgo_client::TsgoJsonRpcOutboundRequestV0, serde_json::error::Error>
@@ -97,9 +114,11 @@ pub fn omena_tsgo_client::TsgoWorkspaceProcessPoolV0::send_json_rpc_request(&mut
 pub fn omena_tsgo_client::TsgoWorkspaceProcessPoolV0::send_json_rpc_request(&mut self, &str, &omena_tsgo_client::TsgoJsonRpcOutboundRequestV0) -> core::result::Result<core::option::Option<serde_json::value::Value>, omena_tsgo_client::TsgoJsonRpcIoErrorV0>
 pub fn omena_tsgo_client::TsgoWorkspaceProcessPoolV0::shutdown_all(&mut self) -> std::io::error::Result<usize>
 pub fn omena_tsgo_client::TsgoWorkspaceProcessPoolV0::shutdown_workspace(&mut self, &str) -> std::io::error::Result<bool>
+pub fn omena_tsgo_client::build_ts7_process_command(&str, &str, core::option::Option<usize>) -> omena_tsgo_client::TsgoProcessCommandV0
 pub fn omena_tsgo_client::build_tsgo_api_args(&str, core::option::Option<usize>) -> alloc::vec::Vec<alloc::string::String>
 pub fn omena_tsgo_client::build_tsgo_process_command(&str, &str, core::option::Option<usize>) -> omena_tsgo_client::TsgoProcessCommandV0
 pub fn omena_tsgo_client::build_tsgo_type_fact_result_entry(&omena_tsgo_client::TsgoTypeFactTargetV0, &serde_json::value::Value, &[serde_json::value::Value]) -> omena_tsgo_client::TsgoTypeFactResultEntryV0
+pub fn omena_tsgo_client::build_tsrs_process_command(&str, &str, core::option::Option<usize>) -> omena_tsgo_client::TsgoProcessCommandV0
 pub fn omena_tsgo_client::drain_tsgo_json_rpc_frames(&mut alloc::vec::Vec<u8>) -> core::result::Result<alloc::vec::Vec<serde_json::value::Value>, omena_tsgo_client::TsgoJsonRpcFrameErrorV0>
 pub fn omena_tsgo_client::encode_tsgo_json_rpc_message(&serde_json::value::Value) -> core::result::Result<alloc::vec::Vec<u8>, serde_json::error::Error>
 pub fn omena_tsgo_client::encode_tsgo_json_rpc_request(u64, &str, core::option::Option<serde_json::value::Value>) -> core::result::Result<alloc::vec::Vec<u8>, serde_json::error::Error>
@@ -236,11 +255,17 @@ pub omena_tsgo_client::TsgoWorkspaceProcessSnapshotV0::reused: bool
 pub omena_tsgo_client::TsgoWorkspaceProcessSnapshotV0::running: bool
 pub omena_tsgo_client::TsgoWorkspaceProcessSnapshotV0::schema_version: &'static str
 pub omena_tsgo_client::TsgoWorkspaceProcessSnapshotV0::workspace_root: alloc::string::String
+pub omena_tsgo_client::TypeFactBackendKindV0::Ts7Ipc
+pub omena_tsgo_client::TypeFactBackendKindV0::TsgoIpc
+pub omena_tsgo_client::TypeFactBackendKindV0::TsrsInProcess
+pub omena_tsgo_client::TypeFactBackendKindV0::TsrsIpc
 pub omena_tsgo_client::TypeFactContractV0::input_contract: &'static str
 pub omena_tsgo_client::TypeFactContractV0::output_contract: &'static str
 pub omena_tsgo_client::TypeFactContractV0::project_miss_behavior: &'static str
 pub omena_tsgo_client::TypeFactContractV0::target_identity: alloc::vec::Vec<&'static str>
 pub omena_tsgo_client::TypeFactContractV0::unresolved_behavior: &'static str
+pub omena_tsgo_client::TypeFactDocumentOverlayV0::content: alloc::string::String
+pub omena_tsgo_client::TypeFactDocumentOverlayV0::file_path: alloc::string::String
 pub omena_tsgo_client::WorkspaceProcessPolicyV0::default_checker_workers: usize
 pub omena_tsgo_client::WorkspaceProcessPolicyV0::max_workspace_processes: usize
 pub omena_tsgo_client::WorkspaceProcessPolicyV0::process_scope: &'static str
@@ -268,6 +293,8 @@ pub struct omena_tsgo_client::TsgoWorkspaceProcessConfigV0
 pub struct omena_tsgo_client::TsgoWorkspaceProcessPoolV0
 pub struct omena_tsgo_client::TsgoWorkspaceProcessSnapshotV0
 pub struct omena_tsgo_client::TypeFactContractV0
+pub struct omena_tsgo_client::TypeFactDocumentOverlayV0
 pub struct omena_tsgo_client::WorkspaceProcessPolicyV0
+pub trait omena_tsgo_client::SourceTypeFactOracleV0: core::marker::Send + core::fmt::Debug
 pub trait omena_tsgo_client::TsgoCancellationTokenV0
 pub trait omena_tsgo_client::TsgoJsonRpcProviderTransportV0

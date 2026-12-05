@@ -895,6 +895,8 @@ pub struct LspShellState {
     pub(crate) open_document_uris: BTreeSet<LspFileId>,
     pub(crate) workspace_runtime_registry: WorkspaceRuntimeRegistry,
     pub(crate) tsgo_workspace_process_pool: TsgoWorkspaceProcessPoolV0,
+    pub(crate) custom_type_fact_oracle:
+        Option<Arc<Mutex<dyn omena_tsgo_client::SourceTypeFactOracleV0>>>,
     pub(crate) watched_file_changes: Vec<LspWatchedFileChangeState>,
     pub(crate) swept_legacy_cache_roots: BTreeSet<PathBuf>,
     pub(crate) client_supports_work_done_progress: bool,
@@ -957,6 +959,22 @@ impl LspShellState {
         self.invalidate_sdk_snapshots_before_owner_mutation();
         self.resolution.cache_storage =
             crate::cache_root::LspCacheStorageConfigV0::standalone(cache_dir);
+    }
+
+    /// Injects a custom in-process `SourceTypeFactOracleV0` (such as
+    /// `TsrsInProcessTypeFactOracleV0` from the distribution host), bypassing
+    /// child-process IPC for source type-fact resolution.
+    pub fn set_custom_type_fact_oracle(
+        &mut self,
+        oracle: Arc<Mutex<dyn omena_tsgo_client::SourceTypeFactOracleV0>>,
+    ) {
+        self.invalidate_sdk_snapshots_before_owner_mutation();
+        self.custom_type_fact_oracle = Some(oracle);
+    }
+
+    pub fn clear_custom_type_fact_oracle(&mut self) {
+        self.invalidate_sdk_snapshots_before_owner_mutation();
+        self.custom_type_fact_oracle = None;
     }
 
     pub fn document_count(&self) -> usize {

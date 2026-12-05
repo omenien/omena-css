@@ -197,6 +197,63 @@ pub(crate) fn refresh_source_type_fact_candidates_for_document(
         return;
     }
 
+    if let Some(custom_oracle) = state.custom_type_fact_oracle.clone() {
+        let mut overlays = Vec::new();
+        for doc in std::collections::BTreeMap::values(&state.documents) {
+            if let Some(path) = crate::protocol::file_uri_to_path(doc.uri.as_str()) {
+                overlays.push(omena_tsgo_client::TypeFactDocumentOverlayV0 {
+                    file_path: path.to_string_lossy().to_string(),
+                    content: doc.text.clone(),
+                });
+            }
+        }
+        let oracle_result = match custom_oracle.lock() {
+            Ok(mut guard) => {
+                guard.sync_overlay_documents(state.workspace_index_revision, overlays.as_slice());
+                guard
+                    .collect_type_facts_batch(
+                        &request,
+                        &span_request,
+                        &omena_tsgo_client::TsgoNeverCancelledTokenV0,
+                    )
+                    .map(|res| (res.type_fact_entries, res.span_type_fact_entries))
+                    .ok()
+            }
+            Err(_) => None,
+        };
+        let Some((entries, span_entries)) = oracle_result else {
+            apply_tsgo_provider_unavailable_with_cached_legacy(
+                state,
+                uri,
+                type_fact_targets.as_slice(),
+                span_type_fact_targets.as_slice(),
+                cached_entries.as_deref(),
+                TSGO_PROVIDER_REQUEST_FAILED,
+            );
+            return;
+        };
+        if let Some(cache_key) = cache_key {
+            cache_source_type_fact_results(
+                state,
+                &document,
+                cache_key.as_str(),
+                entries.as_slice(),
+                span_targets_digest
+                    .as_deref()
+                    .map(|digest| (digest, span_entries.as_slice())),
+                &cache_context,
+            );
+        }
+        apply_source_type_fact_results_to_document_with_span(
+            state,
+            uri,
+            entries.as_slice(),
+            span_entries.as_slice(),
+            span_type_fact_targets.as_slice(),
+        );
+        return;
+    }
+
     let Some(tsgo_command) = tsgo_process_command_for_workspace(request.workspace_root.as_str())
     else {
         apply_tsgo_provider_unavailable_with_cached_legacy(
@@ -1791,6 +1848,27 @@ fn tsgo_process_command_for_workspace(
 }
 
 fn resolve_tsgo_binary_path() -> Option<PathBuf> {
+    let preferred_backend = std::env::var("OMENA_TYPE_FACT_BACKEND").ok();
+    if matches!(preferred_backend.as_deref(), Some("tsrs"))
+        && let Ok(path) = std::env::var("OMENA_TSRS_PATH")
+        && !path.is_empty()
+    {
+        let path = PathBuf::from(path);
+        if path.exists() {
+            return Some(path);
+        }
+    }
+    if matches!(
+        preferred_backend.as_deref(),
+        Some("ts7" | "tsc" | "tsc-workspace")
+    ) && let Ok(path) = std::env::var("OMENA_TSC_PATH")
+        && !path.is_empty()
+    {
+        let path = PathBuf::from(path);
+        if path.exists() {
+            return Some(path);
+        }
+    }
     if let Ok(path) = std::env::var("OMENA_TSGO_PATH")
         && !path.is_empty()
     {
@@ -1799,14 +1877,38 @@ fn resolve_tsgo_binary_path() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    let binary_name = if cfg!(windows) { "tsgo.exe" } else { "tsgo" };
-    let sibling = std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(|parent| parent.join(binary_name)));
-    if let Some(path) = sibling
-        && path.exists()
+    let candidate_names: &[&str] = match preferred_backend.as_deref() {
+        Some("tsrs") => {
+            if cfg!(windows) {
+                &["tsrs.exe", "tsgo.exe", "tsc.exe"]
+            } else {
+                &["tsrs", "tsgo", "tsc"]
+            }
+        }
+        Some("ts7" | "tsc" | "tsc-workspace") => {
+            if cfg!(windows) {
+                &["tsc.exe", "tsgo.exe", "tsrs.exe"]
+            } else {
+                &["tsc", "tsgo", "tsrs"]
+            }
+        }
+        _ => {
+            if cfg!(windows) {
+                &["tsgo.exe", "tsrs.exe", "tsc.exe"]
+            } else {
+                &["tsgo", "tsrs", "tsc"]
+            }
+        }
+    };
+    if let Ok(exe_path) = std::env::current_exe()
+        && let Some(parent) = exe_path.parent()
     {
-        return Some(path);
+        for binary_name in candidate_names {
+            let sibling = parent.join(binary_name);
+            if sibling.exists() {
+                return Some(sibling);
+            }
+        }
     }
     None
 }
@@ -3451,6 +3553,153 @@ export function Badge({ size }: BadgeProps) {
                 })
                 .unwrap_or(false),
             "unknown precision diagnostic must record the tsgo downgrade provenance: {unknown}",
+        );
+
+        let _ = std::fs::remove_dir_all(&workspace_root);
+        Ok(())
+    }
+
+    #[derive(Debug, Default)]
+    struct MockInProcessTypeFactOracle {
+        synced_overlay_paths: Vec<String>,
+        batch_call_count: usize,
+    }
+
+    impl omena_tsgo_client::SourceTypeFactOracleV0 for MockInProcessTypeFactOracle {
+        fn provider_id(&self) -> &'static str {
+            "tsrs-inproc"
+        }
+
+        fn engine_fingerprint(&self) -> &str {
+            "inproc:tsrs-mock"
+        }
+
+        fn sync_overlay_documents(
+            &mut self,
+            _snapshot_id: u64,
+            overlays: &[omena_tsgo_client::TypeFactDocumentOverlayV0],
+        ) {
+            self.synced_overlay_paths = overlays
+                .iter()
+                .map(|overlay| overlay.file_path.clone())
+                .collect();
+        }
+
+        fn collect_type_facts_batch(
+            &mut self,
+            request: &TsgoTypeFactRequestV0,
+            span_request: &TsgoSpanTypeFactRequestV0,
+            _cancellation: &dyn omena_tsgo_client::TsgoCancellationTokenV0,
+        ) -> Result<
+            omena_tsgo_client::TsgoTypeFactCollectionResultV0,
+            omena_tsgo_client::TsgoJsonRpcProviderErrorV0,
+        > {
+            self.batch_call_count += 1;
+            let type_fact_entries = request
+                .targets
+                .iter()
+                .map(|target| TsgoTypeFactResultEntryV0 {
+                    file_path: target.file_path.clone(),
+                    expression_id: target.expression_id.clone(),
+                    resolved_type: TsgoResolvedTypeV0 {
+                        kind: "union",
+                        values: vec!["primary".to_string(), "ghost".to_string()],
+                    },
+                })
+                .collect();
+            let span_type_fact_entries = span_request
+                .targets
+                .iter()
+                .map(|target| {
+                    TsgoSpanTypeFactResultEntryV0::resolved(
+                        target.file_path.clone(),
+                        target.expression_id.clone(),
+                        omena_tsgo_client::TSGO_SPAN_TYPE_FACT_REASON_EXACT_FINITE_DOMAIN_V0,
+                        2,
+                        TsgoResolvedTypeV0 {
+                            kind: "union",
+                            values: vec!["primary".to_string(), "ghost".to_string()],
+                        },
+                    )
+                })
+                .collect();
+            Ok(omena_tsgo_client::TsgoTypeFactCollectionResultV0::new(
+                type_fact_entries,
+                span_type_fact_entries,
+            ))
+        }
+    }
+
+    #[test]
+    fn in_process_type_fact_oracle_syncs_overlays_and_resolves_without_child_process() -> TestResult
+    {
+        let workspace_root =
+            std::env::temp_dir().join(format!("omena-inproc-oracle-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&workspace_root);
+        std::fs::create_dir_all(workspace_root.join("src"))?;
+        std::fs::write(
+            workspace_root.join("tsconfig.json"),
+            r#"{"compilerOptions":{}}"#,
+        )?;
+        let style_path = workspace_root.join("src/Button.module.css");
+        let source_path = workspace_root.join("src/Button.tsx");
+        std::fs::write(
+            &style_path,
+            ".primary { color: red; }\n.ghost { color: blue; }\n",
+        )?;
+        let tsx_text = "import styles from './Button.module.css';\nexport function Btn({ variant }: { variant: 'primary' | 'ghost' }) { return <button className={styles[variant]} />; }\n";
+        std::fs::write(&source_path, tsx_text)?;
+
+        let workspace_uri = path_to_file_uri(&workspace_root);
+        let style_uri = path_to_file_uri(&style_path);
+        let source_uri = path_to_file_uri(&source_path);
+        let mut state = initialized_source_type_fact_test_state(workspace_uri.as_str());
+        let oracle =
+            std::sync::Arc::new(std::sync::Mutex::new(MockInProcessTypeFactOracle::default()));
+        state.set_custom_type_fact_oracle(oracle.clone());
+
+        let _ = handle_lsp_message(
+            &mut state,
+            json!({
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {
+                        "uri": style_uri,
+                        "languageId": "css",
+                        "version": 1,
+                        "text": ".primary { color: red; }\n.ghost { color: blue; }\n"
+                    }
+                }
+            }),
+        );
+        let _ = handle_lsp_message(
+            &mut state,
+            json!({
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": {
+                    "textDocument": {
+                        "uri": source_uri,
+                        "languageId": "typescriptreact",
+                        "version": 1,
+                        "text": tsx_text
+                    }
+                }
+            }),
+        );
+
+        let guard = oracle.lock().map_err(|_| "oracle lock poisoned")?;
+        assert!(
+            guard.batch_call_count >= 1,
+            "in-process oracle must be called directly without spawning tsgo"
+        );
+        assert!(
+            guard
+                .synced_overlay_paths
+                .iter()
+                .any(|p| p.ends_with("Button.tsx")),
+            "unsaved/open TSX overlay must be synced into the in-process oracle"
         );
 
         let _ = std::fs::remove_dir_all(&workspace_root);

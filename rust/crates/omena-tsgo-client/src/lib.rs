@@ -300,6 +300,18 @@ pub struct TsgoTypeFactCollectionResultV0 {
     pub span_type_fact_entries: Vec<TsgoSpanTypeFactResultEntryV0>,
 }
 
+impl TsgoTypeFactCollectionResultV0 {
+    pub fn new(
+        type_fact_entries: Vec<TsgoTypeFactResultEntryV0>,
+        span_type_fact_entries: Vec<TsgoSpanTypeFactResultEntryV0>,
+    ) -> Self {
+        Self {
+            type_fact_entries,
+            span_type_fact_entries,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TsgoResolvedTypeV0 {
@@ -428,10 +440,88 @@ pub trait TsgoJsonRpcProviderTransportV0 {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TypeFactDocumentOverlayV0 {
+    pub file_path: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TypeFactBackendKindV0 {
+    TsgoIpc,
+    Ts7Ipc,
+    TsrsIpc,
+    TsrsInProcess,
+}
+
+/// Pluggable type-fact oracle boundary consumed by `omena-lsp-server`,
+/// `omena-cli`, and `@omena/napi` hosts.
+///
+/// Publishable `crates.io` binaries use the built-in `--api` IPC provider
+/// (`TsgoJsonRpcTypeFactProviderV0`, speaking TypeScript 7.1 `tsc --api`,
+/// legacy `tsgo --api`, or `tsrs --api`), while first-party distribution hosts
+/// inject an in-process Rust `tsrs` oracle (`TsrsInProcessTypeFactOracleV0`)
+/// with zero child processes and zero IPC serialization.
+pub trait SourceTypeFactOracleV0: Send + fmt::Debug {
+    fn provider_id(&self) -> &'static str;
+
+    fn engine_fingerprint(&self) -> &str;
+
+    fn sync_overlay_documents(
+        &mut self,
+        _snapshot_id: u64,
+        _overlays: &[TypeFactDocumentOverlayV0],
+    ) {
+    }
+
+    fn collect_type_facts_batch(
+        &mut self,
+        request: &TsgoTypeFactRequestV0,
+        span_request: &TsgoSpanTypeFactRequestV0,
+        cancellation: &dyn TsgoCancellationTokenV0,
+    ) -> Result<TsgoTypeFactCollectionResultV0, TsgoJsonRpcProviderErrorV0>;
+}
+
 #[derive(Debug)]
 pub struct TsgoJsonRpcTypeFactProviderV0<TTransport> {
     transport: TTransport,
     rpc_client: TsgoTypeFactRpcClientV0,
+}
+
+impl<TTransport> SourceTypeFactOracleV0 for TsgoJsonRpcTypeFactProviderV0<TTransport>
+where
+    TTransport: TsgoJsonRpcProviderTransportV0 + Send + fmt::Debug,
+{
+    fn provider_id(&self) -> &'static str {
+        TSGO_TYPE_ORACLE_PROVIDER_ID_V0
+    }
+
+    fn engine_fingerprint(&self) -> &str {
+        "ipc:tsgo-api"
+    }
+
+    fn collect_type_facts_batch(
+        &mut self,
+        request: &TsgoTypeFactRequestV0,
+        span_request: &TsgoSpanTypeFactRequestV0,
+        cancellation: &dyn TsgoCancellationTokenV0,
+    ) -> Result<TsgoTypeFactCollectionResultV0, TsgoJsonRpcProviderErrorV0> {
+        if span_request.targets.is_empty() {
+            let entries = self.collect_type_facts_with_policy_and_cancellation(
+                request,
+                TsgoProviderRetryPolicyV0::default(),
+                cancellation,
+            )?;
+            Ok(TsgoTypeFactCollectionResultV0 {
+                type_fact_entries: entries,
+                span_type_fact_entries: Vec::new(),
+            })
+        } else {
+            self.collect_type_facts_with_span_targets_once(request, span_request, cancellation)
+        }
+    }
 }
 
 pub fn summarize_omena_tsgo_client_boundary() -> OmenaTsgoClientBoundarySummaryV0 {
@@ -943,6 +1033,33 @@ pub fn build_tsgo_process_command(
 ) -> TsgoProcessCommandV0 {
     TsgoProcessCommandV0 {
         command: tsgo_path.to_string(),
+        args: build_tsgo_api_args(workspace_root, checkers),
+        cwd: workspace_root.to_string(),
+    }
+}
+
+/// Builds a `--api` IPC command targeting official TypeScript 7.1 `tsc`.
+pub fn build_ts7_process_command(
+    tsc_path: &str,
+    workspace_root: &str,
+    checkers: Option<usize>,
+) -> TsgoProcessCommandV0 {
+    TsgoProcessCommandV0 {
+        command: tsc_path.to_string(),
+        args: build_tsgo_api_args(workspace_root, checkers),
+        cwd: workspace_root.to_string(),
+    }
+}
+
+/// Builds a `--api` IPC command targeting `oxc-project/tsrs` (which emulates
+/// the TypeScript 7 `--api` wire protocol via `tsrs_api_codec`).
+pub fn build_tsrs_process_command(
+    tsrs_path: &str,
+    workspace_root: &str,
+    checkers: Option<usize>,
+) -> TsgoProcessCommandV0 {
+    TsgoProcessCommandV0 {
+        command: tsrs_path.to_string(),
         args: build_tsgo_api_args(workspace_root, checkers),
         cwd: workspace_root.to_string(),
     }
