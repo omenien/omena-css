@@ -78,7 +78,7 @@ const fixtures = (JSON.parse(fs.readFileSync(fixturePath, "utf8")) as readonly P
   applyFixtureFault,
 );
 const cliPath = path.join(rustRoot, "target/debug/omena");
-const boundaryRunnerPath = path.join(rustRoot, "target/debug/engine-shadow-runner");
+const boundaryRunnerPath = path.join(rustRoot, "target/debug/omena-query-harness");
 
 main().catch((error: unknown) => {
   console.error(error);
@@ -98,7 +98,9 @@ async function main() {
     "-p",
     "omena-cli",
     "-p",
-    "engine-shadow-runner",
+    "omena-diff-test",
+    "--bin",
+    "omena-query-harness",
   ]);
 
   const outcomes = [];

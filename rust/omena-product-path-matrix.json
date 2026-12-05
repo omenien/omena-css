@@ -3,17 +3,6 @@
   "product": "omena-css.product-path-matrix",
   "entries": [
     {
-      "crate": "engine-shadow-runner",
-      "role": "I",
-      "surface": "check-evidence",
-      "entrypoints": ["internal query transform and demand-sliced verification harness"],
-      "evidence": [
-        "rust/crates/engine-shadow-runner/src/main.rs",
-        "scripts/check-rust-omena-query-transform-plan.ts"
-      ],
-      "gates": ["rust/omena-query/transform-plan"]
-    },
-    {
       "crate": "engine-style-parser",
       "role": "I",
       "surface": "legacy-oracle",

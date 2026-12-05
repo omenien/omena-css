@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // FROZEN, shrink-only allow-list of non-omena package names. Do NOT add to this.
-const ENGINE_ALLOWLIST = new Set(["engine-shadow-runner", "engine-style-parser"]);
+const ENGINE_ALLOWLIST = new Set(["engine-style-parser"]);
 
 interface CargoPackage {
   readonly name: string;
@@ -117,7 +117,7 @@ const staleAllowlist = [...ENGINE_ALLOWLIST].filter((name) => !present.has(name)
     !name.startsWith("omena-") && !ENGINE_ALLOWLIST.has(name);
   assert.equal(partitionStray("omena-parser"), false, "self-test: omena-* member is not a stray");
   assert.equal(
-    partitionStray("engine-shadow-runner"),
+    partitionStray("engine-style-parser"),
     false,
     "self-test: a frozen allow-list member is not a stray",
   );
@@ -131,12 +131,12 @@ const staleAllowlist = [...ENGINE_ALLOWLIST].filter((name) => !present.has(name)
   const isOffBrand = (pkg: { name: string; publish: readonly string[] | null }): boolean =>
     isPublishable(pkg) && !pkg.name.startsWith("omena-");
   assert.equal(
-    isOffBrand({ name: "engine-shadow-runner", publish: [] }),
+    isOffBrand({ name: "engine-style-parser", publish: [] }),
     false,
     "self-test: a non-publishable [I] holdout is not off-brand",
   );
   assert.equal(
-    isOffBrand({ name: "engine-shadow-runner", publish: null }),
+    isOffBrand({ name: "engine-style-parser", publish: null }),
     true,
     "self-test: a publishable non-omena member IS off-brand",
   );

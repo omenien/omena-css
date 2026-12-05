@@ -17,7 +17,7 @@ if (!existsSync(artifactsRoot)) {
 
 const archives = findArchives(artifactsRoot);
 if (archives.length === 0) {
-  console.log("No engine-shadow-runner artifact archives found; skipping runner artifact merge.");
+  console.log("No omena-native artifact archives found; skipping runner artifact merge.");
   process.exit(0);
 }
 
@@ -29,7 +29,7 @@ for (const archive of archives) {
   });
 }
 
-console.log(`Merged ${archives.length} engine-shadow-runner artifact archive(s).`);
+console.log(`Merged ${archives.length} omena-native artifact archive(s).`);
 
 function findArchives(root) {
   const results = [];
@@ -39,7 +39,7 @@ function findArchives(root) {
       results.push(...findArchives(entryPath));
       continue;
     }
-    if (entry.isFile() && /^engine-shadow-runner-.+\.tgz$/u.test(entry.name)) {
+    if (entry.isFile() && /^(?:omena-native|engine-shadow-runner)-.+\.tgz$/u.test(entry.name)) {
       results.push(entryPath);
     }
   }

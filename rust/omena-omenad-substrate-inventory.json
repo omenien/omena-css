@@ -105,8 +105,8 @@
       "disposition": "extract-and-reuse",
       "evidence": [
         {
-          "path": "rust/crates/engine-shadow-runner/src/main.rs",
-          "symbol": "run_daemon"
+          "path": "rust/crates/omena-lsp-server/src/bin/omena-lsp-server.rs",
+          "symbol": "main"
         }
       ]
     },

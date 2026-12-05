@@ -13,7 +13,7 @@ const surfaces = [
   "rust/crates/omena-napi/src/lib.rs",
   "rust/crates/omena-wasm/src/lib.rs",
   "rust/crates/omena-query/src/sdk_workspace.rs",
-  "rust/crates/engine-shadow-runner/src/main.rs",
+  "rust/crates/omena-diff-test/src/bin/omena-query-harness.rs",
 ] as const;
 
 const surfaceEvidence = surfaces.map((relativePath) => {
@@ -103,7 +103,9 @@ const runner = spawnSync(
     "--manifest-path",
     "rust/Cargo.toml",
     "-p",
-    "engine-shadow-runner",
+    "omena-diff-test",
+    "--bin",
+    "omena-query-harness",
     "--",
     "source-diagnostics-for-file",
   ],

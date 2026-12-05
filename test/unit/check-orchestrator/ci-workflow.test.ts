@@ -45,7 +45,7 @@ jobs:
     continue-on-error: true
     steps:
       - if: \${{ matrix.shard == 'semantic-analysis' }}
-        run: cargo build -p engine-shadow-runner
+        run: cargo build -p omena-diff-test --bin omena-query-harness
       - name: multi-line body
         run: |
           set -euo pipefail

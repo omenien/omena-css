@@ -633,16 +633,11 @@ fn summarizes_query_boundary_over_producer_fragments() {
         .iter()
         .map(|decision| (decision.consumer, decision.surface, decision.decision))
         .collect::<BTreeSet<_>>();
-    assert_eq!(style_completion_decisions.len(), 6);
+    assert_eq!(style_completion_decisions.len(), 5);
     assert!(style_completion_decisions.contains(&(
         "omena-lsp-server",
         "textDocument/completion",
         "adoptWorkspaceVisibleSassSymbols",
-    )));
-    assert!(style_completion_decisions.contains(&(
-        "engine-shadow-runner",
-        "completion-at",
-        "adoptWorkspaceVisibleSassSymbolsWhenStylesProvided",
     )));
     assert!(style_completion_decisions.contains(&(
         "server/lsp-server",

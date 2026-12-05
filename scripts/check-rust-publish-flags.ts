@@ -14,8 +14,8 @@ import { fileURLToPath } from "node:url";
  *
  *   publish == false  IFF  (role == "I")  OR  (crate is a known npm-only product)
  *
- *   - [I] internal crates (diff-test / benchmarks / engine-shadow-runner /
- *     engine-style-parser) are never published anywhere.
+ *   - [I] internal crates (diff-test / benchmarks / engine-style-parser) are
+ *     never published anywhere.
  *   - npm-only products (omena-napi) ship to npm via @napi-rs, not crates.io, so
  *     they are publish = false on the cargo side even though their role is [P].
  *   - EVERY other member (R1 / R2 / U / S / the crates.io products cli, wasm,

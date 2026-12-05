@@ -184,7 +184,7 @@ const probes: readonly CapabilityProbe[] = [
     capability: "resident-process-transport",
     disposition: "extract-and-reuse",
     sources: [
-      source("rust/crates/engine-shadow-runner/src/main.rs", "run_daemon", /fn run_daemon\s*\(/),
+      source("rust/crates/omena-lsp-server/src/bin/omena-lsp-server.rs", "main", /fn main\s*\(/),
     ],
   },
   {

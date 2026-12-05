@@ -875,6 +875,13 @@ assert.deepEqual(
 const sourceRoots = ["rust/crates"] as const;
 const authorityInventoryDecreaseReviews = [
   {
+    previousSiteCount: 731,
+    currentSiteCount: 730,
+    disposition: "reviewed-retired-shadow-runner",
+    reason:
+      "Retiring the internal engine-shadow-runner crate removes one shadow-only property-authority site while raw-string identity and identity-shaped residual counts remain zero.",
+  },
+  {
     previousSiteCount: 732,
     currentSiteCount: 729,
     disposition: "reviewed-cfg-test-inventory-mask",

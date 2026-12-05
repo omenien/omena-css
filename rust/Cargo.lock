@@ -1343,22 +1343,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 
 [[package]]
-name = "engine-shadow-runner"
-version = "0.5.0"
-dependencies = [
- "omena-abstract-value",
- "omena-cascade",
- "omena-checker",
- "omena-engine-input-producers",
- "omena-ensemble",
- "omena-query",
- "omena-resolver",
- "omena-streaming-ifds",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "engine-style-parser"
 version = "0.5.0"
 dependencies = [
@@ -2762,6 +2746,7 @@ dependencies = [
  "omena-benchmarks",
  "omena-bundler",
  "omena-cascade",
+ "omena-checker",
  "omena-cross-file-summary",
  "omena-engine-input-producers",
  "omena-evidence-graph",

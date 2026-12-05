@@ -443,12 +443,6 @@ fn style_completion_consumer_decisions() -> Vec<OmenaQueryStyleCompletionConsume
             rationale: "The Rust LSP owns workspace state and can route style completion through the memoized workspace substrate.",
         },
         OmenaQueryStyleCompletionConsumerDecisionV0 {
-            consumer: "engine-shadow-runner",
-            surface: "completion-at",
-            decision: "adoptWorkspaceVisibleSassSymbolsWhenStylesProvided",
-            rationale: "The selected-query runner already accepts a styles corpus for completion-at and now forwards it to the workspace entry.",
-        },
-        OmenaQueryStyleCompletionConsumerDecisionV0 {
             consumer: "server/lsp-server",
             surface: "style-completion-query",
             decision: "staySingleFilePayload",

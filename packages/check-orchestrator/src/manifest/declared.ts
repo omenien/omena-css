@@ -825,7 +825,7 @@ export const DECLARED_CHECK_GATES = [
   },
   declaredClosurePackageGate("rust/omena-query/core-contract", "bundle", "rust"),
   declaredClosurePackageGate("rust/omena-query/transform-contract", "bundle", "rust"),
-  declaredClosurePackageGate("rust/omena-query/runtime-contract", "bundle", "rust"),
+  declaredClosurePackageGate("rust/omena-query/runtime-contract", "gate", "rust"),
   declaredClosurePackageGate("rust/omena-lsp-server/boundary", "bundle", "rust"),
   declaredClosurePackageGate("rust/omena-lsp-server/query-read-boundary", "gate", "rust"),
   {

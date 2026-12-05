@@ -68,13 +68,6 @@
   ],
   "cascadeKeyProducers": [
     {
-      "path": "rust/crates/engine-shadow-runner/src/main.rs",
-      "symbol": "replica_ensemble_definite_outcome",
-      "occurrence": 1,
-      "disposition": "fixture",
-      "scopeProximitySource": "constantZero"
-    },
-    {
       "path": "rust/crates/omena-bundler/src/lib.rs",
       "symbol": "LinkedStylesheetRuleV0::cascade_key_with_global_source_order",
       "occurrence": 1,

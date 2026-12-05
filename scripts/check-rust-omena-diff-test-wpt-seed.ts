@@ -661,7 +661,7 @@ function runOmenaTransformBatch(
 
   const output = JSON.parse(result.stdout) as TransformExecuteBatchSummaryV0;
   assert.equal(output.schemaVersion, "0");
-  assert.equal(output.product, "engine-shadow-runner.transform-execute-batch");
+  assert.equal(output.product, "omena-query-harness.transform-execute-batch");
   assert.equal(output.caseCount, cases.length);
   return output;
 }
@@ -700,7 +700,9 @@ function prepareEngineShadowRunner(): string {
       "--manifest-path",
       "rust/Cargo.toml",
       "-p",
-      "engine-shadow-runner",
+      "omena-diff-test",
+      "--bin",
+      "omena-query-harness",
       ...profileArgs,
     ],
     { cwd: repoRoot, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 },
@@ -717,7 +719,7 @@ function prepareEngineShadowRunner(): string {
   const executable = path.join(
     targetDirectory,
     profile,
-    process.platform === "win32" ? "engine-shadow-runner.exe" : "engine-shadow-runner",
+    process.platform === "win32" ? "omena-query-harness.exe" : "omena-query-harness",
   );
   assert.ok(existsSync(executable), `engine-shadow-runner build output is missing: ${executable}`);
   return executable;

@@ -9,7 +9,7 @@ on:
       artifact-prefix:
         type: string
         required: false
-        default: engine-shadow-runner
+        default: omena-native
       retention-days:
         type: number
         required: false

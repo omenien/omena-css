@@ -2,7 +2,6 @@
   "schemaVersion": "0",
   "product": "omena-syntax.line-index-authority-baseline",
   "workspaceMemberManifestPaths": [
-    "rust/crates/engine-shadow-runner/Cargo.toml",
     "rust/crates/engine-style-parser/Cargo.toml",
     "rust/crates/omena-abstract-value/Cargo.toml",
     "rust/crates/omena-benchmarks/Cargo.toml",

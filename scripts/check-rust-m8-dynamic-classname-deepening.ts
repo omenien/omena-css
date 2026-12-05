@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
 const packageJson = readFileSync("package.json", "utf8");
-const runnerSource = readFileSync("rust/crates/engine-shadow-runner/src/main.rs", "utf8");
+const runnerSource = readFileSync(
+  "rust/crates/omena-diff-test/src/bin/omena-query-harness.rs",
+  "utf8",
+);
 
 assert.ok(
   packageJson.includes("check:rust-m8-dynamic-classname-deepening"),
@@ -11,7 +14,7 @@ assert.ok(
 );
 assert.ok(
   runnerSource.includes("omena-checker-k-limited-flow-m-tier-evaluations"),
-  "engine-shadow-runner must expose k-limited flow M-tier checker evaluations",
+  "omena-query-harness must expose k-limited flow M-tier checker evaluations",
 );
 assert.ok(
   runnerSource.includes("analyze_k_limited_call_site_flows"),
@@ -87,7 +90,9 @@ function runKLimitedFlowEvaluation(maxContextDepth: number): KLimitedFlowSummary
       "--manifest-path",
       "rust/Cargo.toml",
       "-p",
-      "engine-shadow-runner",
+      "omena-diff-test",
+      "--bin",
+      "omena-query-harness",
       "--quiet",
       "--",
       "omena-checker-k-limited-flow-m-tier-evaluations",
@@ -102,7 +107,7 @@ function runKLimitedFlowEvaluation(maxContextDepth: number): KLimitedFlowSummary
   assert.equal(
     result.status,
     0,
-    `engine-shadow-runner k-limited flow command failed\nstdout=${result.stdout}\nstderr=${result.stderr}`,
+    `omena-query-harness k-limited flow command failed\nstdout=${result.stdout}\nstderr=${result.stderr}`,
   );
   return JSON.parse(result.stdout) as KLimitedFlowSummary;
 }

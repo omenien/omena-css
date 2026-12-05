@@ -1522,7 +1522,7 @@ function validateCascadeKeyProducerCensus(): {
     sources.set(producerPath, changed);
   }
   if (args.has("--inject-cascade-key-producer-removal")) {
-    const producerPath = "rust/crates/engine-shadow-runner/src/main.rs";
+    const producerPath = "rust/crates/omena-categorical/src/lib.rs";
     const source = sources.get(producerPath);
     assert.ok(source, `missing fixture producer ${producerPath}`);
     const changed = source.replace("key: CascadeKey {", "key: RemovedCascadeRecord {");
@@ -1889,10 +1889,7 @@ function classifyCascadeKeyProducerDisposition(
   if (file === "rust/crates/omena-cascade/src/fuzz.rs" || symbol.startsWith("generated_")) {
     return "generated";
   }
-  if (
-    file === "rust/crates/engine-shadow-runner/src/main.rs" ||
-    file === "rust/crates/omena-categorical/src/lib.rs"
-  ) {
+  if (file === "rust/crates/omena-categorical/src/lib.rs") {
     return "fixture";
   }
   if (

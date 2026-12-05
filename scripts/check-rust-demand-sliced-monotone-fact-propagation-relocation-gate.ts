@@ -13,7 +13,7 @@ const SETTLE_SOAK_PRODUCT = "omena-streaming-ifds.settle-soak-report";
 const GATE_PRODUCT = "omena-streaming-ifds.relocation-gate";
 const SANCTIONED_DEMAND_SWITCHES = [
   {
-    file: "rust/crates/engine-shadow-runner/src/main.rs",
+    file: "rust/crates/omena-diff-test/src/bin/omena-query-harness.rs",
     argument: "demand_route_green",
   },
 ] as const;
@@ -389,7 +389,9 @@ function runSettleSoakArtifact(): { readonly bytes: string; readonly source: str
       "--manifest-path",
       "rust/Cargo.toml",
       "-p",
-      "engine-shadow-runner",
+      "omena-diff-test",
+      "--bin",
+      "omena-query-harness",
       "--quiet",
       "--",
       "omena-checker-demand-sliced-monotone-fact-propagation-settle-soak",
@@ -404,11 +406,11 @@ function runSettleSoakArtifact(): { readonly bytes: string; readonly source: str
   assert.equal(
     result.status,
     0,
-    `engine-shadow-runner settle soak command failed\nstdout=${result.stdout}\nstderr=${result.stderr}`,
+    `omena-query-harness settle soak command failed\nstdout=${result.stdout}\nstderr=${result.stderr}`,
   );
   return {
     bytes: result.stdout,
-    source: "engine-shadow-runner",
+    source: "omena-query-harness",
   };
 }
 
@@ -452,7 +454,7 @@ function relocationApprovalArtifactVerdict(
     artifact.slope?.source === "slope-report" &&
     artifact.slope.product === SLOPE_PRODUCT &&
     artifact.slope.artifactSha256 === currentArtifacts.slopeArtifactSha256 &&
-    artifact.settle?.source === "engine-shadow-runner" &&
+    artifact.settle?.source === "omena-query-harness" &&
     artifact.settle.product === SETTLE_SOAK_PRODUCT &&
     artifact.settle.artifactSha256 === currentArtifacts.settleArtifactSha256 &&
     artifact.verdictKind === "bound" &&
@@ -514,7 +516,9 @@ function runRunner(inputVerdicts: {
       "--manifest-path",
       "rust/Cargo.toml",
       "-p",
-      "engine-shadow-runner",
+      "omena-diff-test",
+      "--bin",
+      "omena-query-harness",
       "--quiet",
       "--",
       "omena-checker-demand-sliced-monotone-fact-propagation-evaluations",
@@ -529,7 +533,7 @@ function runRunner(inputVerdicts: {
   assert.equal(
     result.status,
     0,
-    `engine-shadow-runner demand-sliced monotone fact propagation command failed\nstdout=${result.stdout}\nstderr=${result.stderr}`,
+    `omena-query-harness demand-sliced monotone fact propagation command failed\nstdout=${result.stdout}\nstderr=${result.stderr}`,
   );
   return parseJson<RunnerSummary>(result.stdout, "runner summary");
 }
@@ -598,7 +602,9 @@ function collectSwitchAuthorizationCensus(options: {
     (call) => normalizeCallArgument(call.argument) !== "false" && !isSanctionedDemandSwitch(call),
   );
   assert.ok(
-    sanctioned.some((call) => call.file === "rust/crates/engine-shadow-runner/src/main.rs"),
+    sanctioned.some(
+      (call) => call.file === "rust/crates/omena-diff-test/src/bin/omena-query-harness.rs",
+    ),
     "runner readiness pass-through must be present in the switch census",
   );
   return { sanctioned, unsanctioned };

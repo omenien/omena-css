@@ -33,7 +33,7 @@ type DifferentialClassification =
 
 interface MinifyDifferentialBatchV0 {
   readonly schemaVersion: "0";
-  readonly product: "engine-shadow-runner.minify-differential-batch";
+  readonly product: "omena-query-harness.minify-differential-batch";
   readonly caseCount: number;
   readonly results: readonly MinifyDifferentialResultV0[];
 }
@@ -519,7 +519,7 @@ const lightningOutputs = fixtures.map((fixture, index) => ({
 }));
 const batch = runMinifyDifferentialBatch(lightningOutputs);
 assert.equal(batch.schemaVersion, "0");
-assert.equal(batch.product, "engine-shadow-runner.minify-differential-batch");
+assert.equal(batch.product, "omena-query-harness.minify-differential-batch");
 assert.equal(batch.caseCount, fixtures.length);
 assert.equal(batch.results.length, fixtures.length * 2);
 
@@ -631,7 +631,9 @@ function runMinifyDifferentialBatch(
       "--manifest-path",
       "rust/Cargo.toml",
       "-p",
-      "engine-shadow-runner",
+      "omena-diff-test",
+      "--bin",
+      "omena-query-harness",
       "--",
       "minify-differential-batch",
     ],

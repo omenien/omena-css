@@ -7,7 +7,7 @@ const evidenceScanSurface = resolveScanSurfaceForScanner(import.meta.url);
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const binRoot = path.join(repoRoot, "dist", "bin");
-const executableNames = new Set(["engine-shadow-runner", "omena-lsp-server", "tsgo"]);
+const executableNames = new Set(["omena-lsp-server"]);
 
 let restored = 0;
 

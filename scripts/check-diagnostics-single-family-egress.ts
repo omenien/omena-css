@@ -22,7 +22,6 @@ const FILES = {
   cliTests: "rust/crates/omena-cli/src/tests.rs",
   napi: "rust/crates/omena-napi/src/lib.rs",
   wasm: "rust/crates/omena-wasm/src/lib.rs",
-  engineShadowRunner: "rust/crates/engine-shadow-runner/src",
   querySourceRefs: "rust/crates/omena-query/src/style/source_refs.rs",
   queryDynamicClassname: "rust/crates/omena-query/src/style/dynamic_classname.rs",
   queryStyleDiagnostics: "rust/crates/omena-query/src/style/diagnostics",
@@ -359,7 +358,6 @@ function assertCheckerFindingCensus(): void {
   const files = [
     ...readRepoTextFiles("packages/cme-checker/src", [".ts"]),
     ...readRepoTextFiles("packages/vitest-cme/src", [".ts"]),
-    ...readRepoTextFiles(FILES.engineShadowRunner, [".rs"]),
   ];
   const matches = files.filter(({ source }) =>
     CHECKER_FINDING_CENSUS_TOKENS.some((token) => source.includes(token)),
@@ -377,10 +375,7 @@ function assertCheckerFindingCensus(): void {
 }
 
 function classifyCheckerFindingPath(relativePath: string): string | null {
-  if (
-    relativePath.startsWith("packages/cme-checker/src/") ||
-    relativePath.startsWith("rust/crates/engine-shadow-runner/src/")
-  ) {
+  if (relativePath.startsWith("packages/cme-checker/src/")) {
     return "shadow-harness";
   }
   if (relativePath.startsWith("packages/vitest-cme/src/")) {

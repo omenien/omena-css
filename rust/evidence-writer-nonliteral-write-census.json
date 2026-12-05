@@ -3,7 +3,7 @@
   "generatedBy": "pnpm omena-check evidence-writers --write",
   "scope": {
     "pathspecs": ["scripts/**", "packages/check-orchestrator/src/**"],
-    "scannedScriptCount": 471,
+    "scannedScriptCount": 468,
     "registryWriterScriptCount": 70,
     "declaredWriterScriptCount": 26,
     "broadWriterScriptCountWithNonLiteralSites": 114,
@@ -445,7 +445,7 @@
     {
       "fingerprint": "e7a85f6a5a84c8fcdd30f0d9f6a8b502f08890036ad103f42c4936543c8554d6",
       "writerScript": "scripts/check-js-bundler-host-parity.ts",
-      "line": 133,
+      "line": 135,
       "writeApi": "writeFileSync",
       "writeExpression": "filePath",
       "disposition": "outside-registry-writer"
@@ -453,7 +453,7 @@
     {
       "fingerprint": "c813366036fd9eab801fc4e3ab5bd2953a4d1ab8af7ae758e3a6e29bbd2e7aa6",
       "writerScript": "scripts/check-js-bundler-host-parity.ts",
-      "line": 267,
+      "line": 269,
       "writeApi": "writeFileSync",
       "writeExpression": "runtimePath",
       "disposition": "outside-registry-writer"
@@ -461,7 +461,7 @@
     {
       "fingerprint": "2aad501b53f1e1de0e19f37f1b6ff20114bf7d536c77c59260ed7844d1a5bc92",
       "writerScript": "scripts/check-js-bundler-host-parity.ts",
-      "line": 429,
+      "line": 431,
       "writeApi": "writeFileSync",
       "writeExpression": "consumerPath",
       "disposition": "outside-registry-writer"
@@ -725,7 +725,7 @@
     {
       "fingerprint": "17da065919935d4b5acc916e9fcc40c93fa49bc0d41916ed2eeaa05abe310c99",
       "writerScript": "scripts/check-rust-omena-bundler-adapter-pass-authority.ts",
-      "line": 157,
+      "line": 159,
       "writeApi": "writeFileSync",
       "writeExpression": "rawStylePath",
       "disposition": "outside-registry-writer"
@@ -1437,7 +1437,7 @@
     {
       "fingerprint": "a48acbc63088f31f0c7e83f3cbeec5b0690fd00aa18d6b70da2057717796bae2",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.ts",
-      "line": 2090,
+      "line": 2097,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "declared-writer-sweep"

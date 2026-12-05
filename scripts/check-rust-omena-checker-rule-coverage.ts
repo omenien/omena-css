@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
 const packageJsonSource = readFileSync("package.json", "utf8");
-const runnerSource = readFileSync("rust/crates/engine-shadow-runner/src/main.rs", "utf8");
+const runnerSource = readFileSync(
+  "rust/crates/omena-diff-test/src/bin/omena-query-harness.rs",
+  "utf8",
+);
 
 /**
  * @deprecated Compatibility owner: omena-checker maintainers. Removal condition:
@@ -74,7 +77,7 @@ assert.ok(
 );
 assert.ok(
   runnerSource.includes("omena-checker-rule-enforcement-coverage"),
-  "engine-shadow-runner must expose omena-checker rule enforcement coverage",
+  "omena-query-harness must expose omena-checker rule enforcement coverage",
 );
 
 const coverage = readRuleCoverage();
@@ -113,7 +116,7 @@ process.stdout.write(
     `productDiagnosticGate=${coverage.productDiagnosticGateRuleCount}`,
     `directEvaluator=${coverage.directEvaluatorRuleCount}`,
     `mechanismEvaluator=${coverage.mechanismEvaluatorRuleCount}`,
-    "runner=engine-shadow-runner",
+    "runner=omena-query-harness",
   ].join(" "),
 );
 process.stdout.write("\n");
@@ -126,7 +129,9 @@ function readRuleCoverage(): RuleCoverageSummary {
       "--manifest-path",
       "rust/Cargo.toml",
       "-p",
-      "engine-shadow-runner",
+      "omena-diff-test",
+      "--bin",
+      "omena-query-harness",
       "--quiet",
       "--",
       "omena-checker-rule-enforcement-coverage",
@@ -140,7 +145,7 @@ function readRuleCoverage(): RuleCoverageSummary {
   assert.equal(
     result.status,
     0,
-    `engine-shadow-runner rule coverage command failed\nstdout=${result.stdout}\nstderr=${result.stderr}`,
+    `omena-query-harness rule coverage command failed\nstdout=${result.stdout}\nstderr=${result.stderr}`,
   );
   return JSON.parse(result.stdout) as RuleCoverageSummary;
 }

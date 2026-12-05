@@ -74,7 +74,7 @@
     {
       "familyId": "f03",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 38051,
+      "line": 35984,
       "lineSha256": "058ea29a62e6ddadb1f1bc25f265c3d9d0def6d3539492c62092b7ff6a811f38",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded data-flow construction."
@@ -82,7 +82,7 @@
     {
       "familyId": "f03",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 42911,
+      "line": 40844,
       "lineSha256": "cd71927fcce3f7f6690f28edc2948bcaf771a6f74e2bf6f46e4e7798bcfc3863",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded data-flow construction."
@@ -90,7 +90,7 @@
     {
       "familyId": "f04",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 38393,
+      "line": 36326,
       "lineSha256": "68793e1baca21c34e00c156efdf1d616982270cd82797a21c6adf603422955da",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production witness function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded categorical construction."
@@ -98,7 +98,7 @@
     {
       "familyId": "f04",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 38395,
+      "line": 36328,
       "lineSha256": "c1c84d5f0d8214c88e5a0f0867fac75a525642b178b75cd7845cc38ef290fe0a",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production call evidence verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded categorical construction."
@@ -106,7 +106,7 @@
     {
       "familyId": "f05",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 22154,
+      "line": 20231,
       "lineSha256": "97edbd77332e1dd8881af03bc142bc1e9f94f4b757921ef949282217f046343d",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production summary function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded mathematical construction."
@@ -114,7 +114,7 @@
     {
       "familyId": "f05",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 22156,
+      "line": 20233,
       "lineSha256": "9d0a29bb67492646bd1ccac53928566d6b7820f5ccb66812267752eec14aa418",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production call evidence verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded mathematical construction."
@@ -122,7 +122,7 @@
     {
       "familyId": "f06",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 33433,
+      "line": 31501,
       "lineSha256": "eea0d0fdf823c22f651964dd6789616799ead916fd5136fd5f4c6a31f9e1acd0",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production gate function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded multiscale construction."
@@ -674,17 +674,6 @@
     },
     {
       "familyId": "f03",
-      "sourcePath": "rust/crates/engine-shadow-runner/src/main.rs",
-      "declarations": [
-        "LEGACY_PROPAGATION_EVALUATIONS_COMMAND_V0",
-        "LEGACY_PROPAGATION_EVALUATIONS_PRODUCT_V0",
-        "LEGACY_PROPAGATION_SETTLE_SOAK_COMMAND_V0"
-      ],
-      "owner": "engine-shadow-runner maintainers",
-      "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
-    },
-    {
-      "familyId": "f03",
       "sourcePath": "rust/crates/omena-checker/src/lib.rs",
       "declarations": [
         "canonical_rule_code_into_compatibility_v0",
@@ -867,16 +856,6 @@
       "familyId": "f03",
       "sourcePath": "scripts/check-rust-omena-checker-rule-coverage.ts",
       "declarations": ["LEGACY_DEMAND_PROPAGATION_RULE_CODE_V0"],
-      "owner": "omena-checker maintainers",
-      "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
-    },
-    {
-      "familyId": "f03",
-      "sourcePath": "scripts/check-rust-omena-checker-runner-boundary.ts",
-      "declarations": [
-        "COMPATIBILITY_PROPAGATION_EVALUATIONS_COMMAND_V0",
-        "COMPATIBILITY_PROPAGATION_EVALUATIONS_PRODUCT_V0"
-      ],
       "owner": "omena-checker maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -1380,30 +1359,6 @@
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
     {
-      "familyId": "f05",
-      "sourcePath": "scripts/check-rust-omena-checker-runner-boundary.ts",
-      "declarations": ["LEGACY_AGGREGATION_ROLE_V0"],
-      "owner": "omena-checker maintainers",
-      "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
-    },
-    {
-      "familyId": "f06",
-      "sourcePath": "rust/crates/engine-shadow-runner/src/main.rs",
-      "declarations": [
-        "evaluate_omena_checker_rg_flow_rules",
-        "LEGACY_MULTISCALE_EVALUATIONS_COMMAND_V0",
-        "LEGACY_MULTISCALE_EVALUATIONS_PRODUCT_V0",
-        "OmenaCheckerCompatibilityCouplingEvaluationRunnerOutputV0",
-        "OmenaCheckerRgFlowCouplingInputV0",
-        "OmenaCheckerRgFlowCouplingSpaceInputV0",
-        "OmenaCheckerRgFlowEvaluationV0",
-        "OmenaCheckerRgFlowInputV0",
-        "summarize_compatibility_checker_coupling_evaluations_v0"
-      ],
-      "owner": "engine-shadow-runner maintainers",
-      "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
-    },
-    {
       "familyId": "f06",
       "sourcePath": "rust/crates/omena-checker/src/lib.rs",
       "declarations": [
@@ -1523,18 +1478,6 @@
       "familyId": "f06",
       "sourcePath": "scripts/check-rust-omena-checker-rule-coverage.ts",
       "declarations": ["LEGACY_MULTISCALE_HEURISTIC_RULE_CODE_V0"],
-      "owner": "omena-checker maintainers",
-      "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
-    },
-    {
-      "familyId": "f06",
-      "sourcePath": "scripts/check-rust-omena-checker-runner-boundary.ts",
-      "declarations": [
-        "COMPATIBILITY_MULTISCALE_EVALUATIONS_COMMAND_V0",
-        "COMPATIBILITY_MULTISCALE_EVALUATIONS_PRODUCT_V0",
-        "LEGACY_MULTISCALE_COMMAND_STATUS_V0",
-        "LEGACY_MULTISCALE_RULE_CODE_V0"
-      ],
       "owner": "omena-checker maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     }

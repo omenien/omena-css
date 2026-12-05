@@ -2,7 +2,7 @@
   "schemaVersion": "0",
   "generatedBy": "pnpm omena-check evidence-surfaces --write",
   "detector": {
-    "fileCount": 94,
+    "fileCount": 93,
     "patternSha256": "3d142b359e06a0b85d1d9713cda4a6405e573a53f1eafb8d95f01ca3d4ddcf0d"
   },
   "resolverSha256": "96ff29a3b9af567b042806d6ae5d2694ae2529ba06365b1bbb1c026fb8445e8a",
@@ -1066,17 +1066,9 @@
     },
     {
       "scannerPath": "scripts/check-rust-omena-resolver-runner-boundary.ts",
-      "disposition": "MIGRATED",
-      "surfaceModulePath": "scripts/surfaces/scripts-check-rust-omena-resolver-runner-boundary.surface.ts",
-      "surfaceModuleSha256": "c0437c302fe8cd2c99978ed14fc830dcf71b9b0f4540995e12d96a06774793c6",
-      "spec": {
-        "scannerPath": "scripts/check-rust-omena-resolver-runner-boundary.ts",
-        "mode": "workingTree",
-        "pathspecs": ["rust/**"],
-        "includeUntracked": false,
-        "excludes": ["git-metadata", "personal-docs", "node-modules", "rust-build-output"]
-      },
-      "gateIds": ["rust/omena-resolver/runner-boundary"]
+      "disposition": "RETIRED",
+      "reason": "Retired with engine-shadow-runner removal in Wave 2 Phase 5.2B.",
+      "deletionVerifiedAtIntroduction": true
     },
     {
       "scannerPath": "scripts/check-rust-omena-response-surface-split-census.ts",

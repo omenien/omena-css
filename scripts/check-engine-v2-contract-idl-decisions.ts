@@ -23,12 +23,10 @@ const decisionDocPath = "contracts/engine-v2/decisions.md";
 const rustInputPath = "rust/crates/omena-engine-input-producers/src/lib.rs";
 const generatedRustInputPath =
   "rust/crates/omena-engine-input-producers/src/engine_contract_v2_idl_generated.rs";
-const shadowRunnerPath = "rust/crates/engine-shadow-runner/src/main.rs";
 
 const decisionDoc = read(decisionDocPath);
 const rustInput = read(rustInputPath);
 const generatedRustInput = read(generatedRustInputPath);
-const shadowRunner = read(shadowRunnerPath);
 
 for (const expected of [
   "workspace",
@@ -113,11 +111,6 @@ assertIncludes(generatedRustInputPath, generatedRustInput, "pub struct TypeFactE
 assertIncludes(generatedRustInputPath, generatedRustInput, "pub struct StringTypeFactsV2Json");
 assertIncludes(generatedRustInputPath, generatedRustInput, "pub provenance: Option<String>");
 
-assertIncludes(shadowRunnerPath, shadowRunner, "EngineOutputV2Json as EngineOutputV2");
-assertIncludes(shadowRunnerPath, shadowRunner, "QueryResultV2Json as QueryResultV2");
-assertDoesNotMatch(shadowRunnerPath, shadowRunner, /struct EngineOutputV2\s*\{/);
-assertDoesNotMatch(shadowRunnerPath, shadowRunner, /enum QueryResultV2\s*\{/);
-
 process.stdout.write(
   `${JSON.stringify(
     {
@@ -127,7 +120,7 @@ process.stdout.write(
       generatedFileCount: engineV2ContractIdlGeneratedFiles.length,
       engineInputTypeCount: visitedInputTypes.size,
       engineInputOpaqueValueCount: 0,
-      checkedSurfaces: [rustInputPath, generatedRustInputPath, shadowRunnerPath],
+      checkedSurfaces: [rustInputPath, generatedRustInputPath],
     },
     null,
     2,

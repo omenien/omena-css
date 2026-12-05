@@ -13,11 +13,20 @@ const generatedPassFeatureBindingCount = countTomlRepeatedTables(
 );
 const engineShadowRunnerBinary = path.resolve(
   "rust/target/debug",
-  process.platform === "win32" ? "engine-shadow-runner.exe" : "engine-shadow-runner",
+  process.platform === "win32" ? "omena-query-harness.exe" : "omena-query-harness",
 );
 const engineShadowRunnerBuild = spawnSync(
   "cargo",
-  ["build", "--quiet", "--manifest-path", "rust/Cargo.toml", "-p", "engine-shadow-runner"],
+  [
+    "build",
+    "--quiet",
+    "--manifest-path",
+    "rust/Cargo.toml",
+    "-p",
+    "omena-diff-test",
+    "--bin",
+    "omena-query-harness",
+  ],
   {
     cwd: process.cwd(),
     encoding: "utf8",
