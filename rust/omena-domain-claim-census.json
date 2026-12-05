@@ -83,12 +83,12 @@
   "exit": {
     "sourceRef": null,
     "domain": {
-      "trackedFileCount": 2820,
-      "textualFileCount": 2820,
+      "trackedFileCount": 2821,
+      "textualFileCount": 2821,
       "nulExcludedCount": 0,
       "bootstrapUntrackedFileCount": 0,
       "deletedTrackedFileCount": 0,
-      "fileListSha256": "cabc9c90a26b710dd6a7e077a9f08bc57018a5bac0d3c1a0293e61b392e4db9b"
+      "fileListSha256": "f274ce838cd04dfb87541baf95b50effb813300605da137d0684f34e2cd29b58"
     },
     "occurrenceCount": 1869,
     "dispositionCounts": {
@@ -123,7 +123,7 @@
         "compatCount": 247,
         "identityEscalationCount": 223,
         "governanceDataCount": 79,
-        "siteSetSha256": "7152b04592359a3bd13e44c58fbc19bab1c6708dc1864ffaef6d42742d88fef4"
+        "siteSetSha256": "ff6c471ffb5bcdd97e56e1613fcc4dc79cbaab1d9449a0376d4e7b84d3ea7357"
       },
       {
         "familyId": "f04",
@@ -153,7 +153,7 @@
         "siteSetSha256": "600c9cc63952f2786bdaebcf4896e4ea925e5c3f6f35eaf861b450531d4f4170"
       }
     ],
-    "siteSetSha256": "f39d24bf2348b1e774a67abec9ad8dbf05e49703ebb90998adf0b0593b093110",
+    "siteSetSha256": "d4c30548055711e521765d94391d40766e8cc37bf6c87b8d1ee77fa19a89da92",
     "claimSiteSetSha256": "ed14f8da399b48db235315af6c98c0054cdee1a25dc76a7bdda27e78fde3659c",
     "compatDeclarationSetSha256": "c0244e16276ed50a5ba34e3ac4baf38841dc7af7b355cf08bdff605de63d1dc9",
     "identityCrateSetSha256": "301477ffa6f128519a55a9aa55d336d35400f48ae4fd73cd66b4d2fcc60ae772",

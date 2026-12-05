@@ -1617,6 +1617,7 @@ function printHelp(): void {
   pnpm omena-check inventory [--check|--write]
   pnpm omena-check evidence-surfaces [--check|--write]
   pnpm omena-check evidence-writers [--check|--write]
+  pnpm omena-check sync-censuses [fast|rust|public-surface|all] [--dry] [--accept-inventory-change]
   pnpm omena-check probe [profile] [--dry|--json]
   pnpm omena-check affected [--base=<git-ref>] [--json]
   pnpm omena-check affected --evidence [--base=<git-ref>] [--check|--write] [--preview] [--json]
@@ -1660,6 +1661,17 @@ async function dispatch(): Promise<void> {
     case "evidence-writers":
       runEvidenceWritersCommand(parsedArgs);
       break;
+    case "sync-censuses": {
+      const { resolveSyncCensusesProfile, runSyncCensuses } = await import("./sync-censuses");
+      const profile = resolveSyncCensusesProfile(parsedArgs.target);
+      runSyncCensuses({
+        rootDir: manifest.rootDir,
+        profile,
+        dryRun: parsedArgs.dryRun,
+        acceptInventoryChange: process.argv.includes("--accept-inventory-change"),
+      });
+      break;
+    }
     case "ci-workflow":
       runCiWorkflowCommand(parsedArgs);
       break;

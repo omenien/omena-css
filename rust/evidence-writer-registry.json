@@ -2903,6 +2903,7 @@
       "inputArtifactPaths": [],
       "writerGateIds": [],
       "consumerPaths": [
+        "packages/check-orchestrator/src/cli/sync-censuses.ts",
         "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
         "rust/omena-domain-claim-rename-map.json",
         "scripts/check-rust-omena-query-public-surface.ts",
@@ -4338,20 +4339,39 @@
     },
     {
       "artifactPath": "rust/omena-domain-claim-rename-map.json",
-      "classification": "W3",
+      "classification": "W2",
       "writerNodeKind": "normal",
-      "writerScripts": [],
-      "procedure": [
-        "hand-edit rename map",
-        "run domain claim census",
-        "review diff",
-        "commit evidence"
+      "writerScripts": ["packages/check-orchestrator/src/cli/sync-censuses.ts"],
+      "writeCommand": [
+        "node",
+        "--import",
+        "tsx",
+        "./packages/check-orchestrator/src/cli/sync-censuses.ts",
+        "--write"
       ],
-      "inputPaths": [],
+      "inputPaths": [
+        "scripts/check-docs-reference-surface.ts",
+        "scripts/check-rust-domain-claim-census.ts",
+        "scripts/check-rust-omena-bundler-public-surface.ts",
+        "scripts/check-rust-omena-cross-surface-parity.ts",
+        "scripts/check-rust-omena-identifier-authority-census.ts",
+        "scripts/check-rust-omena-keyword-case-authority-census.ts",
+        "scripts/check-rust-omena-query-public-surface.ts",
+        "scripts/check-rust-omena-reactive-public-surface.ts",
+        "scripts/check-rust-omena-resolver-identity-index-callers.ts",
+        "scripts/check-rust-omena-response-surface-split-census.ts",
+        "scripts/check-rust-omena-sdk-error-mapping-census.ts",
+        "scripts/check-rust-omena-sdk-workflow-parity.ts",
+        "scripts/check-rust-omena-source-type-fact-shape-census.ts",
+        "scripts/check-rust-omena-style-resolution-authority.ts",
+        "scripts/check-rust-omena-syntax-authority-raw-scan-census.ts",
+        "scripts/check-rust-two-tier-identity-contract.ts"
+      ],
       "inputScannerPaths": [],
       "inputArtifactPaths": [],
       "writerGateIds": [],
       "consumerPaths": [
+        "packages/check-orchestrator/src/cli/sync-censuses.ts",
         "scripts/check-rust-domain-claim-census.ts",
         "scripts/check-rust-omena-query-dead-reexports.ts"
       ],
@@ -4546,6 +4566,7 @@
       ],
       "writerGateIds": ["rust/omena-syntax-authority-raw-scan-census:update"],
       "consumerPaths": [
+        "packages/check-orchestrator/src/cli/sync-censuses.ts",
         "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
         "rust/omena-domain-claim-rename-map.json",
         "scripts/check-rust-omena-identifier-authority-census.selftest.mjs",
@@ -4617,7 +4638,10 @@
       "inputScannerPaths": ["scripts/check-rust-omena-keyword-case-authority-census.ts"],
       "inputArtifactPaths": [],
       "writerGateIds": ["rust/omena-keyword-case-authority-census:update"],
-      "consumerPaths": ["scripts/check-rust-omena-keyword-case-authority-census.ts"],
+      "consumerPaths": [
+        "packages/check-orchestrator/src/cli/sync-censuses.ts",
+        "scripts/check-rust-omena-keyword-case-authority-census.ts"
+      ],
       "consumerGateIds": [
         "rust/omena-keyword-case-authority-census",
         "rust/omena-keyword-case-authority-census:update"
@@ -5172,6 +5196,7 @@
       "inputArtifactPaths": ["rust/crates/omena-query/src/sdk_workflow_contract_idl_generated.rs"],
       "writerGateIds": [],
       "consumerPaths": [
+        "packages/check-orchestrator/src/cli/sync-censuses.ts",
         "rust/omena-domain-claim-rename-map.json",
         "scripts/check-rust-domain-claim-census.ts",
         "scripts/check-rust-omena-response-surface-split-census.ts"
@@ -6901,6 +6926,12 @@
       "ownerId": "rust/omena-domain-claim-census.json",
       "kind": "toolchain-bytes",
       "detail": "formatter bytes from scripts/check-rust-domain-claim-census.ts",
+      "gateIds": ["tooling/evidence-affected-map"]
+    },
+    {
+      "ownerId": "rust/omena-domain-claim-rename-map.json",
+      "kind": "toolchain-bytes",
+      "detail": "formatter bytes from packages/check-orchestrator/src/cli/sync-censuses.ts",
       "gateIds": ["tooling/evidence-affected-map"]
     },
     {

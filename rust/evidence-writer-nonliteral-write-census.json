@@ -3,12 +3,12 @@
   "generatedBy": "pnpm omena-check evidence-writers --write",
   "scope": {
     "pathspecs": ["scripts/**", "packages/check-orchestrator/src/**"],
-    "scannedScriptCount": 524,
-    "registryWriterScriptCount": 77,
+    "scannedScriptCount": 525,
+    "registryWriterScriptCount": 78,
     "declaredWriterScriptCount": 32,
     "broadWriterScriptCountWithNonLiteralSites": 124,
     "broadNonLiteralWriteSiteCount": 329,
-    "unsweptRegistryWriterScriptCount": 45,
+    "unsweptRegistryWriterScriptCount": 46,
     "unsweptRegistryWriterScriptsWithNonLiteralSites": 42,
     "unsweptRegistryNonLiteralWriteSiteCount": 71
   },
@@ -2661,7 +2661,7 @@
     {
       "fingerprint": "6f66304254b743c4202692016e7005b572b278fc4dbe9dbf9f52189cd54e150d",
       "writerScript": "scripts/measure-rust-omena-diagnostic-transition-attribution.ts",
-      "line": 168,
+      "line": 176,
       "writeApi": "writeFileSync",
       "writeExpression": "probePath",
       "disposition": "outside-registry-writer"
