@@ -3,7 +3,7 @@
   "generatedBy": "pnpm omena-check evidence-writers --write",
   "scope": {
     "pathspecs": ["scripts/**", "packages/check-orchestrator/src/**"],
-    "scannedScriptCount": 526,
+    "scannedScriptCount": 525,
     "registryWriterScriptCount": 78,
     "declaredWriterScriptCount": 32,
     "broadWriterScriptCountWithNonLiteralSites": 124,
@@ -2757,7 +2757,7 @@
     {
       "fingerprint": "2064b87e8fa2397484bd7f0b76c7d5c70596d7397ef79f0a97e5fcbf399e6656",
       "writerScript": "scripts/prepare-omena-lsp-server.mjs",
-      "line": 22,
+      "line": 23,
       "writeApi": "copyFileSync",
       "writeExpression": "sourcePath",
       "disposition": "outside-registry-writer"

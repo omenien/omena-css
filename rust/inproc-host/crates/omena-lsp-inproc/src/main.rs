@@ -321,4 +321,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&workspace_root);
         Ok(())
     }
+
+    #[test]
+    fn backend_routing_selects_inproc_tsrs_by_default_and_honors_workspace_opt_out() {
+        let default_state = build_inproc_lsp_state_for_backend(None);
+        let tsrs_state = build_inproc_lsp_state_for_backend(Some("tsrs"));
+        let workspace_tsc_state = build_inproc_lsp_state_for_backend(Some("tsc-workspace"));
+        let workspace_tsgo_state = build_inproc_lsp_state_for_backend(Some("tsgo-workspace"));
+        let disabled_state = build_inproc_lsp_state_for_backend(Some("disabled"));
+
+        assert!(format!("{default_state:?}").contains("LspCustomTypeFactOracleHandle"));
+        assert!(format!("{tsrs_state:?}").contains("LspCustomTypeFactOracleHandle"));
+        assert!(!format!("{workspace_tsc_state:?}").contains("LspCustomTypeFactOracleHandle"));
+        assert!(!format!("{workspace_tsgo_state:?}").contains("LspCustomTypeFactOracleHandle"));
+        assert!(!format!("{disabled_state:?}").contains("LspCustomTypeFactOracleHandle"));
+    }
 }

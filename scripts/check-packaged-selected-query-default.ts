@@ -2,11 +2,6 @@ import { resolveScanSurfaceForScanner } from "../packages/check-orchestrator/src
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import {
-  buildTsgoProbeInvocation,
-  resolveTsgoBinaryPathForEnv,
-} from "../server/engine-host-node/src/tsgo-probe-type-resolver";
-import { buildTsgoTypeFactApiOptions } from "../server/engine-host-node/src/tsgo-type-fact-collector";
-import {
   resolveLspServerRuntimeSelection,
   resolveOmenaLspServerPath,
 } from "../client/src/lsp-server-runtime-config";
@@ -25,32 +20,18 @@ const vsixFile = vsixFiles[0]!;
 const vsixPath = path.join(repoRoot, vsixFile);
 const entries = readVsixEntries(vsixPath);
 const platformDir = `${process.platform}-${process.arch}`;
-const legacyShadowRunnerBinaryName =
-  process.platform === "win32" ? "engine-shadow-runner.exe" : "engine-shadow-runner";
-const tsgoBinaryName = process.platform === "win32" ? "tsgo.exe" : "tsgo";
 const omenaLspServerBinaryName =
   process.platform === "win32" ? "omena-lsp-server.exe" : "omena-lsp-server";
-const minimumTsgoTargets = Number.parseInt(process.env.OMENA_PACKAGED_TSGO_MIN_TARGETS ?? "1", 10);
 const minimumOmenaLspServerTargets = Number.parseInt(
   process.env.OMENA_PACKAGED_LSP_SERVER_MIN_TARGETS ?? "1",
   10,
 );
-const requiredTsgoPlatforms = (process.env.OMENA_PACKAGED_TSGO_REQUIRED_PLATFORMS ?? "")
-  .split(",")
-  .map((value) => value.trim())
-  .filter(Boolean);
 const requiredOmenaLspServerPlatforms = (
   process.env.OMENA_PACKAGED_LSP_SERVER_REQUIRED_PLATFORMS ?? ""
 )
   .split(",")
   .map((value) => value.trim())
   .filter(Boolean);
-
-if (!Number.isInteger(minimumTsgoTargets) || minimumTsgoTargets < 1) {
-  throw new Error(
-    `OMENA_PACKAGED_TSGO_MIN_TARGETS must be a positive integer, got ${process.env.OMENA_PACKAGED_TSGO_MIN_TARGETS}`,
-  );
-}
 
 if (!Number.isInteger(minimumOmenaLspServerTargets) || minimumOmenaLspServerTargets < 1) {
   throw new Error(
@@ -62,32 +43,17 @@ for (const entry of [
   "extension/package.json",
   "extension/dist/client/extension.js",
   `extension/dist/bin/${platformDir}/${omenaLspServerBinaryName}`,
-  `extension/dist/bin/${platformDir}/${tsgoBinaryName}`,
-  `extension/dist/bin/${platformDir}/lib.d.ts`,
 ]) {
   assertEntry(entries, entry);
 }
 
-const tsgoTargets = readPackagedTsgoTargets(entries);
 const omenaLspServerTargets = readPackagedOmenaLspServerTargets(entries);
-if (tsgoTargets.length < minimumTsgoTargets) {
-  throw new Error(
-    `Expected at least ${minimumTsgoTargets} packaged tsgo target(s), found ${tsgoTargets.length}: ${tsgoTargets.join(", ")}`,
-  );
-}
 if (omenaLspServerTargets.length < minimumOmenaLspServerTargets) {
   throw new Error(
     `Expected at least ${minimumOmenaLspServerTargets} packaged omena-lsp-server target(s), found ${omenaLspServerTargets.length}: ${omenaLspServerTargets.join(", ")}`,
   );
 }
 
-for (const platform of requiredTsgoPlatforms) {
-  if (!tsgoTargets.some((target) => target.startsWith(`${platform}-`))) {
-    throw new Error(
-      `VSIX is missing packaged tsgo for required platform ${platform}; found ${tsgoTargets.join(", ")}`,
-    );
-  }
-}
 for (const platform of requiredOmenaLspServerPlatforms) {
   if (!omenaLspServerTargets.some((target) => target.startsWith(`${platform}-`))) {
     throw new Error(
@@ -98,8 +64,16 @@ for (const platform of requiredOmenaLspServerPlatforms) {
 
 for (const entry of entries) {
   if (/^extension\/dist\/bin\/[^/]+\/engine-shadow-runner(?:\.exe)?$/u.test(entry)) {
+    throw new Error(`VSIX unexpectedly bundles retired legacy shadow runner: ${entry}`);
+  }
+  if (/^extension\/dist\/bin\/[^/]+\/tsgo(?:\.exe)?$/u.test(entry)) {
     throw new Error(
-      `VSIX unexpectedly bundles retired legacy ${legacyShadowRunnerBinaryName}: ${entry}`,
+      `VSIX unexpectedly bundles external tsgo binary (superseded by in-process tsrs): ${entry}`,
+    );
+  }
+  if (/^extension\/dist\/bin\/[^/]+\/lib(?:\.[^/]+)?\.d\.ts$/u.test(entry)) {
+    throw new Error(
+      `VSIX unexpectedly bundles external TypeScript lib.*.d.ts files (embedded in tsrs_vfs): ${entry}`,
     );
   }
 }
@@ -124,11 +98,6 @@ const fileExists = (filePath: string): boolean => {
   return entries.has(`extension/${toPosixPath(relative)}`);
 };
 const packagedEnv = { OMENA_PROJECT_ROOT: packagedRoot } as NodeJS.ProcessEnv;
-
-const packagedTsgoPath = resolveTsgoBinaryPathForEnv(packagedEnv, fileExists);
-if (!fileExists(packagedTsgoPath)) {
-  throw new Error(`VSIX file set did not satisfy packaged tsgo detection: ${packagedTsgoPath}`);
-}
 
 const packagedOmenaLspServerPath = resolveOmenaLspServerPath(packagedRoot, packagedEnv, fileExists);
 if (!packagedOmenaLspServerPath || !fileExists(packagedOmenaLspServerPath)) {
@@ -155,31 +124,8 @@ if (
   );
 }
 
-const tsgoInvocation = buildTsgoProbeInvocation(
-  packagedRoot,
-  path.join(packagedRoot, "tsconfig.json"),
-  packagedEnv,
-  fileExists,
-);
-if (!tsgoInvocation || tsgoInvocation.command !== packagedTsgoPath) {
-  throw new Error(
-    `Expected packaged tsgo probe invocation to use ${packagedTsgoPath}, got ${
-      tsgoInvocation?.command ?? "null"
-    }`,
-  );
-}
-
-const tsgoTypeFactApiOptions = buildTsgoTypeFactApiOptions(packagedRoot, packagedEnv, fileExists);
-if (tsgoTypeFactApiOptions.tsserverPath !== packagedTsgoPath) {
-  throw new Error(
-    `Expected packaged tsgo type-fact API to use ${packagedTsgoPath}, got ${
-      tsgoTypeFactApiOptions.tsserverPath ?? "unset"
-    }`,
-  );
-}
-
 console.log(
-  `Packaged runtime default ok: ${vsixFile} -> lsp=${packagedLspRuntime.runtime} lspTargets=${omenaLspServerTargets.join(",")} tsgoTargets=${tsgoTargets.join(",")}`,
+  `Packaged single-binary runtime default ok: ${vsixFile} -> lsp=${packagedLspRuntime.runtime} (in-process tsrs) lspTargets=${omenaLspServerTargets.join(",")}`,
 );
 
 function readVsixEntries(filePath: string): ReadonlySet<string> {
@@ -188,15 +134,6 @@ function readVsixEntries(filePath: string): ReadonlySet<string> {
     encoding: "utf8",
   });
   return new Set(output.split(/\r?\n/u).filter(Boolean));
-}
-
-function readPackagedTsgoTargets(vsixEntries: ReadonlySet<string>): readonly string[] {
-  const targetDirs = new Set<string>();
-  for (const entry of vsixEntries) {
-    const match = /^extension\/dist\/bin\/([^/]+)\/tsgo(?:\.exe)?$/u.exec(entry);
-    if (match) targetDirs.add(match[1]!);
-  }
-  return [...targetDirs].toSorted();
 }
 
 function readPackagedOmenaLspServerTargets(vsixEntries: ReadonlySet<string>): readonly string[] {

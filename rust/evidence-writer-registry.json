@@ -3890,7 +3890,6 @@
         "scripts/check-packaged-engine-shadow-runner-matrix.mjs",
         "scripts/check-packaged-omena-lsp-server-type-fact-protocol.ts",
         "scripts/check-packaged-selected-query-default.ts",
-        "scripts/check-packaged-tsgo-binary.mjs",
         "scripts/check-plugin-bundler-product-gate.mjs",
         "scripts/check-provider-host-routing-boundary.ts",
         "scripts/check-release-print-sensitive-evidence.ts",

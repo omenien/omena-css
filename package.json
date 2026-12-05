@@ -36,9 +36,9 @@
   "scripts": {
     "prepare": "lefthook install",
     "clean": "rm -rf dist",
-    "build": "pnpm omena-check run core/clean && rolldown -c rolldown.config.ts && pnpm omena-check run core/build/omena-lsp-server && pnpm omena-check run core/build/tsgo-binary",
+    "build": "pnpm omena-check run core/clean && rolldown -c rolldown.config.ts && pnpm omena-check run core/build/omena-lsp-server",
     "build:engine-shadow-runner": "cargo build --manifest-path rust/Cargo.toml -p engine-shadow-runner --release && node ./scripts/prepare-engine-shadow-runner.mjs",
-    "build:omena-lsp-server": "cargo build --manifest-path rust/Cargo.toml -p omena-lsp-server --release && node ./scripts/prepare-omena-lsp-server.mjs",
+    "build:omena-lsp-server": "cd rust/inproc-host && cargo build -p omena-lsp-inproc --release && cd ../.. && node ./scripts/prepare-omena-lsp-server.mjs",
     "build:tsgo-binary": "node ./scripts/prepare-tsgo-binary.mjs",
     "build:omena-wasm": "wasm-pack build rust/crates/omena-wasm --scope omena --target bundler --out-dir pkg && node ./scripts/finalize-omena-wasm-pkg.mjs",
     "build:omena-napi": "node --import tsx ./scripts/build-omena-napi.ts",
@@ -405,7 +405,7 @@
     "check:rust-omena-lsp-server-reactive-shadow-parity": "node --import tsx ./scripts/check-rust-omena-lsp-server-reactive-shadow-parity.ts",
     "check:rust-omena-lsp-server-provider-parity": "node --import tsx ./scripts/check-rust-omena-lsp-server-style-provider-parity.ts && node --import tsx ./scripts/check-rust-omena-lsp-server-examples-regression.ts",
     "check:rust-omena-lsp-server-parser-consumer": "node --import tsx ./scripts/check-rust-omena-lsp-server-parser-consumer.ts",
-    "check:rust-omena-lsp-server-type-fact-protocol": "pnpm omena-check run core/build/omena-lsp-server && pnpm omena-check run core/build/tsgo-binary && node --import tsx ./scripts/check-rust-omena-lsp-server-type-fact-protocol.ts",
+    "check:rust-omena-lsp-server-type-fact-protocol": "pnpm omena-check run core/build/omena-lsp-server && node --import tsx ./scripts/check-rust-omena-lsp-server-type-fact-protocol.ts",
     "check:rust-omena-lsp-server-runtime-loop": "node --import tsx ./scripts/check-rust-omena-lsp-server-runtime-loop.ts",
     "check:rust-omena-lsp-server-external-sif-runtime": "node --import tsx ./scripts/check-rust-omena-lsp-server-external-sif-runtime.ts",
     "check:rust-omena-lsp-server-diagnostics-coalescing": "node --import tsx ./scripts/check-rust-omena-lsp-server-diagnostics-coalescing.ts",
@@ -559,7 +559,6 @@
     "check:rust-phase-2-swap-readiness": "pnpm omena-check run editor/provider-host-routing-boundary && pnpm omena-check run rust/omena-lsp-server/lane && pnpm omena-check run rust/selected-query/default-candidate && pnpm omena-check run rust/lsp-runtime-loop && pnpm omena-check run rust/checker/release-gate-shadow",
     "check:packaged-engine-shadow-runner": "node ./scripts/check-packaged-engine-shadow-runner.mjs",
     "check:packaged-engine-shadow-runner-matrix": "node ./scripts/check-packaged-engine-shadow-runner-matrix.mjs",
-    "check:packaged-tsgo-binary": "node ./scripts/check-packaged-tsgo-binary.mjs",
     "check:packaged-selected-query-default": "node --import tsx ./scripts/check-packaged-selected-query-default.ts",
     "check:packaged-omena-lsp-server-type-fact-protocol": "node --import tsx ./scripts/check-packaged-omena-lsp-server-type-fact-protocol.ts",
     "check:packaged-omena-napi-crossplatform": "node ./scripts/check-packaged-omena-napi-crossplatform.mjs",
@@ -601,7 +600,7 @@
     "check": "pnpm omena-check run tooling/tool-pin-coherence && pnpm omena-check run core/lint && pnpm omena-check run core/format/check && pnpm omena-check run core/typecheck",
     "check:tool-pin-coherence": "node --import tsx ./scripts/check-tool-pin-coherence.ts",
     "package": "pnpm omena-check run core/build && pnpm omena-check run release/package/prepared",
-    "package:prepared": "rm -f ./*.vsix && pnpm omena-check run release/check/release-m5-class-value-universe-matrix && pnpm omena-check run release/check/release-m5-api-freeze-audit && pnpm omena-check run ts7/ts-api-surface-lock && node ./scripts/merge-engine-shadow-runner-artifacts.mjs && node ./scripts/restore-native-binary-permissions.mjs && pnpm omena-check run release/check/packaged-tsgo-binary && rm -rf dist/server && node --import tsx ./scripts/package-extension-vsix.ts --no-dependencies && pnpm omena-check run release/check/packaged-selected-query-default && pnpm omena-check run release/check/packaged-omena-lsp-server-type-fact-protocol",
+    "package:prepared": "rm -f ./*.vsix && pnpm omena-check run release/check/release-m5-class-value-universe-matrix && pnpm omena-check run release/check/release-m5-api-freeze-audit && pnpm omena-check run ts7/ts-api-surface-lock && node ./scripts/merge-engine-shadow-runner-artifacts.mjs && node ./scripts/restore-native-binary-permissions.mjs && rm -rf dist/server && node --import tsx ./scripts/package-extension-vsix.ts --no-dependencies && pnpm omena-check run release/check/packaged-selected-query-default && pnpm omena-check run release/check/packaged-omena-lsp-server-type-fact-protocol",
     "version-packages": "changeset version && ./scripts/release.sh",
     "release:verify": "pnpm omena-check bundle release/release/verify",
     "release:publish": "./scripts/publish-extension.sh",
@@ -765,11 +764,12 @@
         "omena.typeFactBackend": {
           "type": "string",
           "enum": [
-            "tsgo",
+            "tsrs",
+            "tsc-workspace",
             "tsgo-workspace"
           ],
-          "default": "tsgo",
-          "markdownDescription": "Type-fact backend used by the language server. `tsgo` uses the extension-bundled TS 7 native compiler and does not build a synchronous current-TS program on the LSP request path. `tsgo-workspace` uses `pnpm exec tsgo` in the user workspace."
+          "default": "tsrs",
+          "markdownDescription": "Type-fact backend used by the language server. `tsrs` uses the in-process Rust TypeScript 7.1 type checker (`oxc-project/tsrs`) compiled directly into `omena-lsp-server` with zero child processes. `tsc-workspace` and `tsgo-workspace` opt in to invoking the workspace-installed TypeScript 7 compiler from `node_modules/.bin`."
         },
         "omena.lspServerRuntime": {
           "type": "string",

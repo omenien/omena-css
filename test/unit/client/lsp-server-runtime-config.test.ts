@@ -103,12 +103,12 @@ describe("client LSP server runtime config", () => {
       "/repo",
     );
     const options = buildThinClientServerOptions(endpoint, {
-      OMENA_TYPE_FACT_BACKEND: "tsgo",
+      OMENA_TYPE_FACT_BACKEND: "tsrs",
     } as NodeJS.ProcessEnv);
 
     expect(options.run.command).toBe("/repo/dist/bin/darwin-arm64/omena-lsp-server");
     expect(options.run.options.cwd).toBe("/repo");
-    expect(options.run.options.env.OMENA_TYPE_FACT_BACKEND).toBe("tsgo");
+    expect(options.run.options.env.OMENA_TYPE_FACT_BACKEND).toBe("tsrs");
     expect(options.debug).toEqual(options.run);
   });
 

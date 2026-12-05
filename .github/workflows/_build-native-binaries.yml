@@ -33,10 +33,15 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: ./.github/actions/setup-pnpm
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # immutable revision; upstream v1 is a moving tag
+        with:
+          toolchain: "1.100.0"
       - uses: ./.github/actions/cache-rust
-      - run: cargo build --manifest-path rust/Cargo.toml -p omena-lsp-server --release
+        with:
+          shared-key: cme-inproc-host
+          workspaces: rust/inproc-host -> target
+      - run: cargo build --manifest-path rust/inproc-host/Cargo.toml -p omena-lsp-inproc --release
       - run: node ./scripts/prepare-omena-lsp-server.mjs
-      - run: node ./scripts/prepare-tsgo-binary.mjs
       - id: target
         shell: bash
         env:

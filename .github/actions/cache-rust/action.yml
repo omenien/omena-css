@@ -9,12 +9,16 @@ inputs:
     description: Whether to cache target directories.
     required: false
     default: "true"
+  workspaces:
+    description: Cargo workspace-to-target mapping for Swatinem/rust-cache.
+    required: false
+    default: "rust -> target"
 runs:
   using: composite
   steps:
     - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       with:
-        workspaces: rust -> target
+        workspaces: ${{ inputs.workspaces }}
         shared-key: ${{ inputs.shared-key }}
         cache-targets: ${{ inputs.cache-targets }}
     # g131-S4: sccache rides BEHIND the OMENA_SCCACHE=on switch (workflow env,

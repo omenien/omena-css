@@ -721,7 +721,7 @@ function assertDefaultHostPathHasNoNodeWorkspaceResolver(root: string): void {
   assert.doesNotMatch(
     typeFactConfigSource,
     /typescript-current|OMENA_TYPE_FACT_MAX_SYNC_PROGRAM_FILES|readTypeFactMaxSyncProgramFilesSetting/u,
-    "client type-fact config must expose only tsgo-backed product modes",
+    "client type-fact config must expose only native in-process tsrs and workspace TS7 opt-in modes",
   );
 
   const packageJson = JSON.parse(readRepoFile(root, "package.json")) as {
@@ -764,8 +764,8 @@ function assertDefaultHostPathHasNoNodeWorkspaceResolver(root: string): void {
     | undefined;
   assert.deepEqual(
     typeFactBackend?.enum,
-    ["tsgo", "tsgo-workspace"],
-    "package settings must expose only tsgo-backed type fact backends",
+    ["tsrs", "tsc-workspace", "tsgo-workspace"],
+    "package settings must expose in-process tsrs default plus explicit workspace TS7 modes",
   );
 }
 

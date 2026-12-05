@@ -2,7 +2,7 @@
   "schemaVersion": "0",
   "generatedBy": "pnpm omena-check evidence-surfaces --write",
   "detector": {
-    "fileCount": 102,
+    "fileCount": 101,
     "patternSha256": "3d142b359e06a0b85d1d9713cda4a6405e573a53f1eafb8d95f01ca3d4ddcf0d"
   },
   "resolverSha256": "96ff29a3b9af567b042806d6ae5d2694ae2529ba06365b1bbb1c026fb8445e8a",
@@ -440,17 +440,9 @@
     },
     {
       "scannerPath": "scripts/check-packaged-tsgo-binary.mjs",
-      "disposition": "MIGRATED",
-      "surfaceModulePath": "scripts/surfaces/scripts-check-packaged-tsgo-binary.surface.ts",
-      "surfaceModuleSha256": "0b4764bc7da30dbba5c6f85825b4a4922e439c9fc84882534b6263df228f67fd",
-      "spec": {
-        "scannerPath": "scripts/check-packaged-tsgo-binary.mjs",
-        "mode": "workingTree",
-        "pathspecs": ["dist/bin/**"],
-        "includeUntracked": false,
-        "excludes": ["git-metadata", "personal-docs", "node-modules", "rust-build-output"]
-      },
-      "gateIds": ["release/check/packaged-tsgo-binary"]
+      "disposition": "RETIRED",
+      "reason": "VSIX no longer bundles tsgo or lib.d.ts after pure-Rust omena-lsp-inproc single-binary cutover.",
+      "deletionVerifiedAtIntroduction": true
     },
     {
       "scannerPath": "scripts/check-plugin-bundler-product-gate.mjs",

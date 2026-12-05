@@ -175,7 +175,6 @@ export const SCOPE_DEFINITIONS: readonly ScopeDefinition[] = [
       scriptName.startsWith("check:real-project-corpus") ||
       scriptName === "check:packaged-engine-shadow-runner" ||
       scriptName === "check:packaged-engine-shadow-runner-matrix" ||
-      scriptName === "check:packaged-tsgo-binary" ||
       scriptName === "check:packaged-selected-query-default" ||
       scriptName === "check:packaged-omena-lsp-server-type-fact-protocol" ||
       scriptName === "check:packaged-omena-napi-crossplatform" ||

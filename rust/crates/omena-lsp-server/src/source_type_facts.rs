@@ -492,10 +492,11 @@ fn source_type_fact_cache_context(
         request.workspace_root.as_str(),
         request.config_path.as_str(),
     );
-    let tsgo_binary_fingerprint = resolve_tsgo_binary_path()
-        .as_deref()
-        .map(source_type_fact_tsgo_binary_fingerprint)
-        .unwrap_or_else(|| "unavailable:tsgo-binary".to_string());
+    let tsgo_binary_fingerprint =
+        resolve_tsgo_binary_path(Some(Path::new(request.workspace_root.as_str())))
+            .as_deref()
+            .map(source_type_fact_tsgo_binary_fingerprint)
+            .unwrap_or_else(|| "unavailable:tsgo-binary".to_string());
     let mut project_by_file = request
         .targets
         .iter()
@@ -1832,7 +1833,7 @@ fn find_tsconfig_for_workspace(workspace_root: &Path) -> Option<PathBuf> {
 fn tsgo_process_command_for_workspace(
     workspace_root: &str,
 ) -> Option<omena_tsgo_client::TsgoProcessCommandV0> {
-    let tsgo_path = resolve_tsgo_binary_path()?;
+    let tsgo_path = resolve_tsgo_binary_path(Some(Path::new(workspace_root)))?;
     Some(build_tsgo_process_command(
         tsgo_path.to_string_lossy().as_ref(),
         workspace_root,
@@ -1842,8 +1843,11 @@ fn tsgo_process_command_for_workspace(
     ))
 }
 
-fn resolve_tsgo_binary_path() -> Option<PathBuf> {
+fn resolve_tsgo_binary_path(workspace_root: Option<&Path>) -> Option<PathBuf> {
     let preferred_backend = std::env::var("OMENA_TYPE_FACT_BACKEND").ok();
+    if matches!(preferred_backend.as_deref(), Some("disabled")) {
+        return None;
+    }
     if matches!(preferred_backend.as_deref(), Some("tsrs"))
         && let Ok(path) = std::env::var("OMENA_TSRS_PATH")
         && !path.is_empty()
@@ -1870,6 +1874,38 @@ fn resolve_tsgo_binary_path() -> Option<PathBuf> {
         let path = PathBuf::from(path);
         if path.exists() {
             return Some(path);
+        }
+    }
+    let workspace_opt_in = matches!(
+        preferred_backend.as_deref(),
+        Some("tsc-workspace" | "tsgo-workspace")
+    ) || std::env::var("OMENA_TSGO_RESOLUTION").ok().as_deref()
+        == Some("workspace");
+    if workspace_opt_in && let Some(root) = workspace_root {
+        let workspace_bins: &[&str] = match preferred_backend.as_deref() {
+            Some("tsc-workspace" | "tsc" | "ts7") => {
+                if cfg!(windows) {
+                    &["tsc.cmd", "tsc.exe", "tsgo.cmd", "tsgo.exe"]
+                } else {
+                    &["tsc", "tsgo"]
+                }
+            }
+            _ => {
+                if cfg!(windows) {
+                    &["tsgo.cmd", "tsgo.exe", "tsc.cmd", "tsc.exe"]
+                } else {
+                    &["tsgo", "tsc"]
+                }
+            }
+        };
+        for ancestor in root.ancestors() {
+            let bin_dir = ancestor.join("node_modules").join(".bin");
+            for binary_name in workspace_bins {
+                let candidate = bin_dir.join(binary_name);
+                if candidate.exists() {
+                    return Some(candidate);
+                }
+            }
         }
     }
     let candidate_names: &[&str] = match preferred_backend.as_deref() {

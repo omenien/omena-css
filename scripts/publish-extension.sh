@@ -36,7 +36,6 @@ pnpm test
 pnpm build
 node ./scripts/merge-engine-shadow-runner-artifacts.mjs
 node ./scripts/restore-native-binary-permissions.mjs
-pnpm check:packaged-tsgo-binary
 
 rm -f ./*.vsix
 node --import tsx ./scripts/package-extension-vsix.ts "${PACKAGE_ARGS[@]}"
