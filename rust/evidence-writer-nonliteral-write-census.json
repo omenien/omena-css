@@ -3,7 +3,7 @@
   "generatedBy": "pnpm omena-check evidence-writers --write",
   "scope": {
     "pathspecs": ["scripts/**", "packages/check-orchestrator/src/**"],
-    "scannedScriptCount": 525,
+    "scannedScriptCount": 526,
     "registryWriterScriptCount": 78,
     "declaredWriterScriptCount": 32,
     "broadWriterScriptCountWithNonLiteralSites": 124,
