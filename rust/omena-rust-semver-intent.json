@@ -720,7 +720,7 @@
             },
             {
               "sourcePath": "rust/crates/omena-query/src/source.rs",
-              "needles": ["usize::from(capture.is_none())", "Some(\"noFlowCapture\")"]
+              "needles": ["usize::from(!is_complete)", "Some(\"noFlowCapture\")"]
             }
           ]
         },
