@@ -79,6 +79,7 @@
         "rust/closure-fast-aggregation-complete",
         "rust/omena-reactive/public-surface-clean",
         "rust/product-test-coverage-classguard",
+        "test/test",
         "tooling/ci-cost-ledger",
         "tooling/ci-workflow",
         "tooling/evidence-affected-map",
@@ -247,6 +248,7 @@
         "rust/omena-custom-property-fixed-point-formalization",
         "rust/omena-query/css-modules-resolution",
         "rust/omena-syntax/extraction-decision",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -319,6 +321,7 @@
         "docs/reference-surface",
         "docs/reference-surface:update",
         "docs/site-contracts",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -390,6 +393,7 @@
       "consumerGateIds": [
         "docs/reference-surface",
         "docs/reference-surface:update",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -424,6 +428,7 @@
         "docs/reference-surface:update",
         "docs/site-contracts",
         "rust/crate-documentation",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -497,6 +502,7 @@
         "docs/reference-surface",
         "docs/reference-surface:update",
         "docs/site-contracts",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -568,6 +574,7 @@
       "consumerGateIds": [
         "docs/reference-surface",
         "docs/reference-surface:update",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -639,6 +646,7 @@
       "consumerGateIds": [
         "docs/reference-surface",
         "docs/reference-surface:update",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -717,6 +725,7 @@
         "docs/reference-surface",
         "docs/reference-surface:update",
         "docs/site-contracts",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -791,6 +800,7 @@
         "docs/reference-surface",
         "docs/reference-surface:update",
         "docs/version-strings",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -840,6 +850,7 @@
       "consumerGateIds": [
         "rust/omena-syntax-authority-raw-scan-census",
         "rust/omena-syntax-authority-raw-scan-census:update",
+        "test/test",
         "tooling/ci-cost-ledger",
         "tooling/ci-workflow",
         "tooling/evidence-affected-map",
@@ -899,6 +910,7 @@
         "test/unit/check-orchestrator/evidence-affected.test.ts"
       ],
       "consumerGateIds": [
+        "test/test",
         "tooling/ci-cost-ledger",
         "tooling/ci-workflow",
         "tooling/evidence-affected-map",
@@ -944,7 +956,6 @@
         "rust/evidence-writer-nonliteral-write-census.json",
         "scripts/check-rust-benchmark-ci-reachability.ts",
         "scripts/check-rust-closure-fast-aggregation-complete.ts",
-        "scripts/check-rust-omena-identifier-authority-census.selftest.mjs",
         "scripts/check-rust-product-test-coverage-classguard.ts",
         "test/unit/check-orchestrator/ci-workflow.test.ts",
         "test/unit/check-orchestrator/consolidated-graph.test.ts",
@@ -955,9 +966,8 @@
       "consumerGateIds": [
         "rust/benchmark/ci-reachability",
         "rust/closure-fast-aggregation-complete",
-        "rust/omena-identifier-authority-matrix",
-        "rust/omena-identifier-authority-mutations",
         "rust/product-test-coverage-classguard",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -1039,7 +1049,11 @@
         "scripts/check-rust-contract-shape-census.ts",
         "test/unit/check-orchestrator/evidence-affected.test.ts"
       ],
-      "consumerGateIds": ["rust/contract-shape-census", "tooling/evidence-affected-map"]
+      "consumerGateIds": [
+        "rust/contract-shape-census",
+        "test/test",
+        "tooling/evidence-affected-map"
+      ]
     },
     {
       "artifactPath": "rust/census-instrument-s0.json",
@@ -1097,7 +1111,11 @@
         "scripts/check-rust-omena-value-grammar-differential.ts",
         "test/unit/check-orchestrator/evidence-affected.test.ts"
       ],
-      "consumerGateIds": ["rust/omena-value-grammar-differential", "tooling/evidence-affected-map"]
+      "consumerGateIds": [
+        "rust/omena-value-grammar-differential",
+        "test/test",
+        "tooling/evidence-affected-map"
+      ]
     },
     {
       "artifactPath": "rust/crates/omena-abstract-value/data/closed-world-keyword-closure-certificate.json",
@@ -1133,7 +1151,11 @@
         "scripts/check-rust-omena-value-grammar-differential.ts",
         "test/unit/check-orchestrator/evidence-affected.test.ts"
       ],
-      "consumerGateIds": ["rust/omena-value-grammar-differential", "tooling/evidence-affected-map"]
+      "consumerGateIds": [
+        "rust/omena-value-grammar-differential",
+        "test/test",
+        "tooling/evidence-affected-map"
+      ]
     },
     {
       "artifactPath": "rust/crates/omena-abstract-value/tests/fixtures/value-grammar-real-declarations.json",
@@ -1167,6 +1189,7 @@
       "consumerGateIds": [
         "rust/omena-value-grammar-corpus:update",
         "rust/omena-value-grammar-differential",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -1202,7 +1225,7 @@
         "scripts/lib/parser-edit-slope-gate.ts",
         "test/unit/check-orchestrator/evidence-affected.test.ts"
       ],
-      "consumerGateIds": ["tooling/evidence-affected-map"]
+      "consumerGateIds": ["test/test", "tooling/evidence-affected-map"]
     },
     {
       "artifactPath": "rust/crates/omena-benchmarks/baselines/wpt-case-count-baseline-v0.json",
@@ -1230,6 +1253,7 @@
       "consumerGateIds": [
         "rust/omena-diff-test-wpt-perf",
         "rust/omena-diff-test-wpt-perf-record",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -1454,6 +1478,7 @@
         "rust/omena-reactive/public-surface-clean",
         "rust/omena-reactive/public-surface:update",
         "rust/published-crate-surface-register",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -1593,6 +1618,7 @@
         "rust/omena-reactive/public-surface-clean",
         "rust/omena-reactive/public-surface:update",
         "rust/published-crate-surface-register",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -1757,6 +1783,7 @@
         "rust/omena-custom-property-fixed-point-formalization",
         "rust/omena-query/css-modules-resolution",
         "rust/omena-syntax/extraction-decision",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -1784,7 +1811,11 @@
         "scripts/check-rust-omena-cli-json-output-census.ts",
         "test/unit/check-orchestrator/evidence-affected.test.ts"
       ],
-      "consumerGateIds": ["rust/omena-cli-json-output-census", "tooling/evidence-affected-map"]
+      "consumerGateIds": [
+        "rust/omena-cli-json-output-census",
+        "test/test",
+        "tooling/evidence-affected-map"
+      ]
     },
     {
       "artifactPath": "rust/crates/omena-cli/write-safety-census.json",
@@ -1900,6 +1931,7 @@
       "consumerGateIds": [
         "rust/omena-bundler/linked-emission-byte-differential",
         "rust/omena-linked-emission-coverage-census:update",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -1941,6 +1973,7 @@
       ],
       "consumerGateIds": [
         "rust/omena-source-type-fact-shape-census",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -1988,6 +2021,7 @@
         "rust/oss-corpus-farm-determinism",
         "rust/oss-corpus-farm:update",
         "rust/ranked-set-loss-census",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -2023,10 +2057,8 @@
       "writerGateIds": ["rust/oss-corpus-farm:update"],
       "consumerPaths": [
         ".github/workflows/ci-probe.yml",
-        ".github/workflows/ci.yml",
         ".github/workflows/nightly-soak.yml",
         ".github/workflows/sif-keyless-attestation.yml",
-        "packages/check-orchestrator/ci-workflow.json",
         "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
         "rust/crates/omena-cli/src/tests.rs",
         "rust/crates/omena-diff-test/oss-corpus-farm/manifest.json",
@@ -2056,6 +2088,7 @@
         "rust/oss-corpus-farm-determinism",
         "rust/oss-corpus-farm:update",
         "rust/precision-floor",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -2435,6 +2468,7 @@
         "rust/omena-diff-test-wpt-extraction:update",
         "rust/omena-diff-test-wpt-extractor",
         "rust/omena-diff-test-wpt-generator",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -2564,6 +2598,7 @@
         "rust/oss-corpus-farm-regressions",
         "rust/oss-corpus-farm:update",
         "rust/ranked-set-loss-census",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -2612,6 +2647,7 @@
         "contract/engine-v2-contract-idl-toolchain",
         "contract/external-corpus-envelope-contract-idl-generated",
         "rust/omena-cascade/property-metadata",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -2821,6 +2857,7 @@
         "rust/omena-reactive/public-surface-clean",
         "rust/omena-reactive/public-surface:update",
         "rust/published-crate-surface-register",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -2907,6 +2944,7 @@
         "rust/omena-query/public-surface-all-features",
         "rust/omena-query/public-surface:update",
         "rust/omena-query/visibility-experiment",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -2987,6 +3025,7 @@
         "rust/omena-reactive/public-surface-clean",
         "rust/omena-reactive/public-surface:update",
         "rust/published-crate-surface-register",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -3032,6 +3071,7 @@
         "rust/omena-query/public-surface",
         "rust/omena-query/public-surface-all-features",
         "rust/omena-query/public-surface:update",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -3109,6 +3149,7 @@
         "rust/omena-reactive/public-surface-clean",
         "rust/omena-reactive/public-surface:update",
         "rust/published-crate-surface-register",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -3296,6 +3337,7 @@
         "contract/external-corpus-envelope-contract-idl-generated",
         "rust/omena-cascade/property-metadata",
         "rust/omena-value-grammar-corpus:update",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -3327,7 +3369,11 @@
         "scripts/generate-rust-omena-spec-audit-webref-grammar.ts",
         "test/unit/check-orchestrator/evidence-affected.test.ts"
       ],
-      "consumerGateIds": ["rust/omena-spec-audit-webref-grammar", "tooling/evidence-affected-map"]
+      "consumerGateIds": [
+        "rust/omena-spec-audit-webref-grammar",
+        "test/test",
+        "tooling/evidence-affected-map"
+      ]
     },
     {
       "artifactPath": "rust/crates/omena-syntax/tests/snapshots/line-index-authority-baseline.json",
@@ -3458,6 +3504,7 @@
         "rust/omena-reactive/public-surface-clean",
         "rust/omena-reactive/public-surface:update",
         "rust/published-crate-surface-register",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -3498,6 +3545,7 @@
         "rust/m4-axis-a-closure-audit",
         "rust/omena-transform-target/generated-compat",
         "rust/omena-transform-target/generated-compat:update",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -3534,6 +3582,7 @@
       "consumerGateIds": [
         "rust/omena-transform-target/generated-compat",
         "rust/omena-transform-target/generated-compat:update",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -3577,6 +3626,7 @@
         "rust/omena-query/transform-plan",
         "rust/omena-transform-target/generated-compat",
         "rust/omena-transform-target/generated-compat:update",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -3642,6 +3692,7 @@
         "rust/omena-reactive/public-surface-clean",
         "rust/omena-reactive/public-surface:update",
         "rust/published-crate-surface-register",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -3707,6 +3758,7 @@
         "rust/omena-reactive/public-surface-clean",
         "rust/omena-reactive/public-surface:update",
         "rust/published-crate-surface-register",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -3754,7 +3806,7 @@
         "rust/evidence-writer-nonliteral-write-census.json",
         "test/unit/check-orchestrator/evidence-affected.test.ts"
       ],
-      "consumerGateIds": ["tooling/evidence-affected-map"]
+      "consumerGateIds": ["test/test", "tooling/evidence-affected-map"]
     },
     {
       "artifactPath": "rust/evidence-writer-nonliteral-write-census.json",
@@ -3823,7 +3875,7 @@
         "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
         "test/unit/check-orchestrator/evidence-affected.test.ts"
       ],
-      "consumerGateIds": ["tooling/evidence-affected-map"]
+      "consumerGateIds": ["test/test", "tooling/evidence-affected-map"]
     },
     {
       "artifactPath": "rust/evidence-writer-registry.json",
@@ -3989,7 +4041,7 @@
         "rust/evidence-writer-nonliteral-write-census.json",
         "test/unit/check-orchestrator/evidence-affected.test.ts"
       ],
-      "consumerGateIds": ["tooling/evidence-affected-map"]
+      "consumerGateIds": ["test/test", "tooling/evidence-affected-map"]
     },
     {
       "artifactPath": "rust/feature-resolved-product-reachability.json",
@@ -4093,6 +4145,7 @@
         "release/check/release-crate-registry-state",
         "release/rehearsal/crate-dry-run",
         "rust/published-crate-surface-register",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -4128,6 +4181,7 @@
       "consumerGateIds": [
         "rust/omena-cross-surface-parity",
         "rust/omena-cross-surface-parity-full",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -4437,7 +4491,11 @@
         "scripts/check-rust-omena-ffi-boundary-typing-census.ts",
         "test/unit/check-orchestrator/evidence-affected.test.ts"
       ],
-      "consumerGateIds": ["rust/omena-ffi-boundary-typing-census", "tooling/evidence-affected-map"]
+      "consumerGateIds": [
+        "rust/omena-ffi-boundary-typing-census",
+        "test/test",
+        "tooling/evidence-affected-map"
+      ]
     },
     {
       "artifactPath": "rust/omena-fs-acquisition-census.json",
@@ -4561,6 +4619,7 @@
         "rust/omena-identifier-authority-mutations",
         "rust/omena-syntax-authority-raw-scan-census",
         "rust/omena-syntax-authority-raw-scan-census:update",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -4661,6 +4720,7 @@
       "consumerGateIds": [
         "rust/omena-bundler/linked-emission-byte-differential",
         "rust/omena-linked-emission-coverage-census:update",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -5050,6 +5110,7 @@
       "consumerGateIds": [
         "rust/omena-cascade/layer-rank-construction",
         "rust/published-crate-surface-register",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -5244,7 +5305,11 @@
         "scripts/check-rust-contract-shape-census.ts",
         "test/unit/check-orchestrator/evidence-affected.test.ts"
       ],
-      "consumerGateIds": ["rust/contract-shape-census", "tooling/evidence-affected-map"]
+      "consumerGateIds": [
+        "rust/contract-shape-census",
+        "test/test",
+        "tooling/evidence-affected-map"
+      ]
     },
     {
       "artifactPath": "rust/omena-sdk-error-mapping-census.json",
@@ -5285,6 +5350,7 @@
         "rust/omena-cross-surface-parity",
         "rust/omena-cross-surface-parity-full",
         "rust/omena-sdk-error-mapping-census",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },
@@ -5521,6 +5587,7 @@
       "consumerGateIds": [
         "release/check/release-print-sensitive-evidence",
         "rust/product-surface-boundary-reviews",
+        "test/test",
         "tooling/evidence-affected-map"
       ]
     },

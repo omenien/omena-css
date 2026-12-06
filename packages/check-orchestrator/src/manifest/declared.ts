@@ -657,7 +657,7 @@ export const DECLARED_CHECK_GATES = [
     scope: "rust",
     packageTarget: "rust/demand-sliced-monotone-fact-propagation-relocation-gate-bound",
     tags: ["rust", "demand-sliced-monotone-fact-propagation", "benchmark"],
-    ciTier: "verify",
+    ciTier: "scheduled",
     ciGroup: "benchmark-gates",
   },
   {
@@ -958,10 +958,10 @@ export const DECLARED_CHECK_GATES = [
     scope: "rust",
     packageTarget: "rust/omena-identifier-authority-mutations",
     tags: ["verify", "rust", "identity-authority"],
-    ciTier: "verify",
-    ciGroup: "verify",
+    ciTier: "scheduled",
+    ciGroup: "scheduled",
     ciReason:
-      "Runs authored-text identity mutation, laundering, and disclosed-control arms independently of the immutable census check.",
+      "Runs authored-text identity mutation, laundering, and disclosed-control arms nightly with 3-partition hard escalation while push CI runs the clean census and generated matrix.",
     timeoutMinutes: 35,
   },
   {
@@ -1074,8 +1074,8 @@ export const DECLARED_CHECK_GATES = [
     scope: "rust",
     packageTarget: "check:rust-precision-exercise",
     tags: ["rust-workspace", "precision", "mutation"],
-    ciTier: "rust-workspace",
-    ciGroup: "rust-workspace",
+    ciTier: "scheduled",
+    ciGroup: "scheduled",
     timeoutMinutes: 15,
   },
   {

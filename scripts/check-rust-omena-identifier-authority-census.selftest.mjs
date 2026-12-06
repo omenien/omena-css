@@ -52,22 +52,19 @@ if (
   );
 }
 
-const ciWorkflowRegistry = JSON.parse(
-  readFileSync(path.join(repoRoot, "packages/check-orchestrator/ci-workflow.json"), "utf8"),
+const nightlySoakWorkflow = readFileSync(
+  path.join(repoRoot, ".github/workflows/nightly-soak.yml"),
+  "utf8",
 );
-const mutationWorkflowJob = ciWorkflowRegistry.jobs?.find(
-  (job) => job.name === "rust-identifier-authority-mutations",
-);
-const mutationWorkflowBlock = mutationWorkflowJob?.block?.join("\n") ?? "";
 const requiredMutationPartitionWiring = [
   "      matrix:\n        partition: [0, 1, 2]",
   `      ${mutationPartitionCountVariable}: 3`,
   `      ${mutationPartitionIndexVariable}: \${{ matrix.partition }}`,
-  "          name: rust-identifier-authority-mutations-summary-${{ matrix.partition }}",
+  "pnpm omena-check run rust/omena-identifier-authority-mutations --summary",
 ];
 for (const wiring of requiredMutationPartitionWiring) {
-  if (!mutationWorkflowBlock.includes(wiring)) {
-    throw new Error(`authority mutation workflow partition wiring is absent: ${wiring}`);
+  if (!nightlySoakWorkflow.includes(wiring)) {
+    throw new Error(`authority mutation nightly workflow partition wiring is absent: ${wiring}`);
   }
 }
 
@@ -1198,87 +1195,41 @@ if (!generatedMatrixOnly) {
 }
 const redFailures = failures;
 
-const generatedTempRoot = mkdtempSync(path.join(tmpdir(), "omena-identifier-matrix-"));
-const generatedManifestPath = path.join(generatedTempRoot, "manifest.json");
-const generatedManifest = generatedMatrixManifest();
-writeFileSync(generatedManifestPath, `${JSON.stringify(generatedManifest)}\n`);
-const orPatternCompile = spawnSync(
-  "rustc",
-  [
-    "--edition=2024",
-    "--crate-type=lib",
-    "-o",
-    path.join(generatedTempRoot, "or-pattern-fixture.rlib"),
-    "-",
-  ],
-  {
-    cwd: repoRoot,
-    encoding: "utf8",
-    input:
-      "fn valid_or_pattern<'a>(carrier: &'a u8, carriers: &[u8], property: &'a u8) -> &'a u8 { match (Some(carrier), Some(carrier)) { (Some(bound), _) | (_, Some(bound)) if carriers.is_empty() => bound, _ => property } }\n",
-  },
-);
-const orPatternCompiled = orPatternCompile.status === 0;
-if (!orPatternCompiled) {
-  failures += 1;
-  process.stderr.write(`${orPatternCompile.stdout ?? ""}${orPatternCompile.stderr ?? ""}`);
-}
-process.stdout.write(
-  `${orPatternCompiled ? "ok  " : "FAIL"} generated or-pattern fixture compiles without E0408\n`,
-);
-const generatedResult = spawnSync(
-  "node",
-  ["--import", "tsx", identifierChecker, "--generated-fixture-only"],
-  {
-    cwd: repoRoot,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      OMENA_IDENTIFIER_AUTHORITY_GENERATED_FIXTURE_MANIFEST: generatedManifestPath,
-    },
-    maxBuffer: 16 * 1024 * 1024,
-  },
-);
-const generatedOutput = `${generatedResult.stdout ?? ""}\n${generatedResult.stderr ?? ""}`;
-const generatedFullProductCount = Number(
-  generatedOutput.match(/generatedFullProductCellCount=(\d+)/u)?.[1] ?? "0",
-);
-const generatedEscapeCoveringCount = Number(
-  generatedOutput.match(/generatedEscapeCoveringCellCount=(\d+)/u)?.[1] ?? "0",
-);
-const generatedPairFamilyCount = Number(
-  generatedOutput.match(/generatedPairFamilies=(\d+)\/6/u)?.[1] ?? "0",
-);
-const generatedPassed =
-  orPatternCompiled &&
-  generatedResult.status === 0 &&
-  generatedFullProductCount === generatedManifest.fullProductCells.length &&
-  generatedEscapeCoveringCount === generatedManifest.escapeCoveringCells.length &&
-  generatedPairFamilyCount === 6;
-if (!generatedPassed) {
-  failures += 1;
-  process.stderr.write(generatedOutput);
-}
-process.stdout.write(
-  `${generatedPassed ? "ok  " : "FAIL"} generated paired-detector authored matrix: ${generatedFullProductCount}/${generatedManifest.fullProductCells.length} full-product cells + ${generatedEscapeCoveringCount}/${generatedManifest.escapeCoveringCells.length} escape covering cells; ${generatedPairFamilyCount}/6 pair families; ${generatedOrigins.length} origins x ${generatedComparisonGrammars.length} comparisons x ${generatedPositions.length} positions; ${generatedEscapeGrammars.length} entry-derived escapes\n`,
-);
-const generatedMutationCases = [
-  [
-    "OMENA_IDENTIFIER_AUTHORITY_TEST_DELETE_PAIRED_DETECTOR_FOR_LOOP_ARM",
-    "generated_property_full_0_8_0: no authored origin arm fired",
-  ],
-  [
-    "OMENA_IDENTIFIER_AUTHORITY_TEST_DELETE_PAIRED_DETECTOR_ARGUMENT_RETURN_ARM",
-    "generated_property_full_0_0_49: no comparison arm fired",
-  ],
-  [
-    "OMENA_IDENTIFIER_AUTHORITY_TEST_DELETE_ENTRY_POINT_ID",
-    "serialization entry point has no escape id or the escape grammar shrank",
-  ],
-];
+const runGeneratedMatrixHere = generatedMatrixOnly || mutationPartitionCount === 1;
+let generatedFullProductCount = 0;
+let generatedEscapeCoveringCount = 0;
+let generatedPassed = true;
 let generatedMutationFailures = 0;
-for (const [variable, receipt] of generatedMutationCases) {
-  const mutation = spawnSync(
+const generatedManifest = runGeneratedMatrixHere ? generatedMatrixManifest() : null;
+if (runGeneratedMatrixHere && generatedManifest) {
+  const generatedTempRoot = mkdtempSync(path.join(tmpdir(), "omena-identifier-matrix-"));
+  const generatedManifestPath = path.join(generatedTempRoot, "manifest.json");
+  writeFileSync(generatedManifestPath, `${JSON.stringify(generatedManifest)}\n`);
+  const orPatternCompile = spawnSync(
+    "rustc",
+    [
+      "--edition=2024",
+      "--crate-type=lib",
+      "-o",
+      path.join(generatedTempRoot, "or-pattern-fixture.rlib"),
+      "-",
+    ],
+    {
+      cwd: repoRoot,
+      encoding: "utf8",
+      input:
+        "fn valid_or_pattern<'a>(carrier: &'a u8, carriers: &[u8], property: &'a u8) -> &'a u8 { match (Some(carrier), Some(carrier)) { (Some(bound), _) | (_, Some(bound)) if carriers.is_empty() => bound, _ => property } }\n",
+    },
+  );
+  const orPatternCompiled = orPatternCompile.status === 0;
+  if (!orPatternCompiled) {
+    failures += 1;
+    process.stderr.write(`${orPatternCompile.stdout ?? ""}${orPatternCompile.stderr ?? ""}`);
+  }
+  process.stdout.write(
+    `${orPatternCompiled ? "ok  " : "FAIL"} generated or-pattern fixture compiles without E0408\n`,
+  );
+  const generatedResult = spawnSync(
     "node",
     ["--import", "tsx", identifierChecker, "--generated-fixture-only"],
     {
@@ -1286,26 +1237,78 @@ for (const [variable, receipt] of generatedMutationCases) {
       encoding: "utf8",
       env: {
         ...process.env,
-        [variable]: "1",
         OMENA_IDENTIFIER_AUTHORITY_GENERATED_FIXTURE_MANIFEST: generatedManifestPath,
       },
       maxBuffer: 16 * 1024 * 1024,
     },
   );
-  const output = `${mutation.stdout ?? ""}\n${mutation.stderr ?? ""}`;
-  const passed = mutation.status !== 0 && output.includes(receipt);
-  if (!passed) {
+  const generatedOutput = `${generatedResult.stdout ?? ""}\n${generatedResult.stderr ?? ""}`;
+  generatedFullProductCount = Number(
+    generatedOutput.match(/generatedFullProductCellCount=(\d+)/u)?.[1] ?? "0",
+  );
+  generatedEscapeCoveringCount = Number(
+    generatedOutput.match(/generatedEscapeCoveringCellCount=(\d+)/u)?.[1] ?? "0",
+  );
+  const generatedPairFamilyCount = Number(
+    generatedOutput.match(/generatedPairFamilies=(\d+)\/6/u)?.[1] ?? "0",
+  );
+  generatedPassed =
+    orPatternCompiled &&
+    generatedResult.status === 0 &&
+    generatedFullProductCount === generatedManifest.fullProductCells.length &&
+    generatedEscapeCoveringCount === generatedManifest.escapeCoveringCells.length &&
+    generatedPairFamilyCount === 6;
+  if (!generatedPassed) {
     failures += 1;
-    generatedMutationFailures += 1;
-    process.stderr.write(output);
+    process.stderr.write(generatedOutput);
   }
   process.stdout.write(
-    `${passed ? "ok  " : "FAIL"} ${variable} RED names ${JSON.stringify(receipt)}\n`,
+    `${generatedPassed ? "ok  " : "FAIL"} generated paired-detector authored matrix: ${generatedFullProductCount}/${generatedManifest.fullProductCells.length} full-product cells + ${generatedEscapeCoveringCount}/${generatedManifest.escapeCoveringCells.length} escape covering cells; ${generatedPairFamilyCount}/6 pair families; ${generatedOrigins.length} origins x ${generatedComparisonGrammars.length} comparisons x ${generatedPositions.length} positions; ${generatedEscapeGrammars.length} entry-derived escapes\n`,
   );
-}
-rmSync(generatedTempRoot, { recursive: true, force: true });
-if (generatedMatrixOnly) {
-  process.exit(generatedPassed && generatedMutationFailures === 0 ? 0 : 1);
+  const generatedMutationCases = [
+    [
+      "OMENA_IDENTIFIER_AUTHORITY_TEST_DELETE_PAIRED_DETECTOR_FOR_LOOP_ARM",
+      "generated_property_full_0_8_0: no authored origin arm fired",
+    ],
+    [
+      "OMENA_IDENTIFIER_AUTHORITY_TEST_DELETE_PAIRED_DETECTOR_ARGUMENT_RETURN_ARM",
+      "generated_property_full_0_0_49: no comparison arm fired",
+    ],
+    [
+      "OMENA_IDENTIFIER_AUTHORITY_TEST_DELETE_ENTRY_POINT_ID",
+      "serialization entry point has no escape id or the escape grammar shrank",
+    ],
+  ];
+  for (const [variable, receipt] of generatedMutationCases) {
+    const mutation = spawnSync(
+      "node",
+      ["--import", "tsx", identifierChecker, "--generated-fixture-only"],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          [variable]: "1",
+          OMENA_IDENTIFIER_AUTHORITY_GENERATED_FIXTURE_MANIFEST: generatedManifestPath,
+        },
+        maxBuffer: 16 * 1024 * 1024,
+      },
+    );
+    const output = `${mutation.stdout ?? ""}\n${mutation.stderr ?? ""}`;
+    const passed = mutation.status !== 0 && output.includes(receipt);
+    if (!passed) {
+      failures += 1;
+      generatedMutationFailures += 1;
+      process.stderr.write(output);
+    }
+    process.stdout.write(
+      `${passed ? "ok  " : "FAIL"} ${variable} RED names ${JSON.stringify(receipt)}\n`,
+    );
+  }
+  rmSync(generatedTempRoot, { recursive: true, force: true });
+  if (generatedMatrixOnly) {
+    process.exit(generatedPassed && generatedMutationFailures === 0 ? 0 : 1);
+  }
 }
 
 const exactLaunderingPassed = !exactLaunderingAssigned || exactLaunderingResult?.passed === true;
@@ -1354,7 +1357,10 @@ const partitionPrefix =
   mutationPartitionCount === 1
     ? ""
     : `partition ${mutationPartitionIndex + 1}/${mutationPartitionCount}: `;
+const generatedSummary = generatedManifest
+  ? `${generatedPassed ? `${generatedFullProductCount + generatedEscapeCoveringCount}/${generatedManifest.fullProductCells.length + generatedManifest.escapeCoveringCells.length}` : `0/${generatedManifest.fullProductCells.length + generatedManifest.escapeCoveringCells.length}`} generated matrix cells with 6/6 pair families`
+  : "generated matrix delegated to rust-identifier-authority-matrix";
 process.stdout.write(
-  `\n${partitionPrefix}${assignedRedCaseCount - redFailures}/${assignedRedCaseCount} assigned injected RED mutation arms (${redCases.length} total); ${generatedPassed ? `${generatedFullProductCount + generatedEscapeCoveringCount}/${generatedManifest.fullProductCells.length + generatedManifest.escapeCoveringCells.length}` : `0/${generatedManifest.fullProductCells.length + generatedManifest.escapeCoveringCells.length}`} generated matrix cells with 6/6 pair families; exact laundering ${exactLaunderingAssigned ? (exactLaunderingPassed ? "1/1" : "0/1") : "delegated"}; escape laundering ${escapeLaunderingPassedCount}/${assignedEscapeLaunderingCount} assigned; disclosed GREEN control ${disclosedControlAssigned ? (blindSpotDisclosed ? "1/1" : "0/1") : "delegated"}\n`,
+  `\n${partitionPrefix}${assignedRedCaseCount - redFailures}/${assignedRedCaseCount} assigned injected RED mutation arms (${redCases.length} total); ${generatedSummary}; exact laundering ${exactLaunderingAssigned ? (exactLaunderingPassed ? "1/1" : "0/1") : "delegated"}; escape laundering ${escapeLaunderingPassedCount}/${assignedEscapeLaunderingCount} assigned; disclosed GREEN control ${disclosedControlAssigned ? (blindSpotDisclosed ? "1/1" : "0/1") : "delegated"}\n`,
 );
 process.exit(failures === 0 ? 0 : 1);

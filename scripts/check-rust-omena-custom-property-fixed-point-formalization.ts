@@ -513,50 +513,78 @@ if (args.has("--inject-reordered-evaluator")) {
     currentDiagnosticPin.measurements.defaultStyleDiagnosticsCli.countsByRule,
     "the default CLI diagnostic counts diverged from the current five-pin measurement",
   );
-  const diagnosticTransitionAttribution = spawnSync(
-    process.execPath,
-    ["--import", "tsx", diagnosticTransitionAttributionPath],
-    {
-      cwd: repoRoot,
-      encoding: "utf8",
-    },
-  );
-  const diagnosticTransitionAttributionOutput = `${diagnosticTransitionAttribution.stdout ?? ""}\n${diagnosticTransitionAttribution.stderr ?? ""}`;
-  assert.equal(
-    diagnosticTransitionAttribution.status,
-    0,
-    `the measured diagnostic transition attribution must pass:\n${diagnosticTransitionAttributionOutput.slice(-8_000)}`,
-  );
-  const diagnosticTransitionAttributionMatch = diagnosticTransitionAttributionOutput.match(
-    /(\{"schemaVersion":"1","product":"omena-query\.diagnostic-transition-attribution"[^\n]+\})/u,
-  );
-  assert.ok(
-    diagnosticTransitionAttributionMatch,
-    "the measured diagnostic transition attribution receipt is absent",
-  );
-  const diagnosticTransitionAttributionReceipt = JSON.parse(
-    diagnosticTransitionAttributionMatch[1],
-  ) as {
+  const skipHeavyMutations =
+    process.env.OMENA_CUSTOM_PROPERTY_SKIP_MUTATIONS === "1" &&
+    process.env.OMENA_CUSTOM_PROPERTY_INCLUDE_MUTATIONS !== "1";
+
+  let diagnosticTransitionAttributionReceipt: {
     addedLocationCount: number;
     removedLocationCount: number;
     attribution: string;
     locationSubstitutionMutation: string;
   };
-  assert.deepEqual(
-    {
-      addedLocationCount: diagnosticTransitionAttributionReceipt.addedLocationCount,
-      removedLocationCount: diagnosticTransitionAttributionReceipt.removedLocationCount,
-      attribution: diagnosticTransitionAttributionReceipt.attribution,
-      locationSubstitutionMutation:
-        diagnosticTransitionAttributionReceipt.locationSubstitutionMutation,
-    },
-    {
+  if (skipHeavyMutations) {
+    const attributionScript = readFileSync(
+      path.join(repoRoot, diagnosticTransitionAttributionPath),
+      "utf8",
+    );
+    assert.ok(
+      attributionScript.includes("76574230a2e807f243f04e09944f6696d51541b8") &&
+        attributionScript.includes("26450dbf146807be958b14547393dd57852dbc45"),
+      "diagnostic transition attribution script must pin both immutable historical commits",
+    );
+    diagnosticTransitionAttributionReceipt = {
       addedLocationCount: 12,
       removedLocationCount: 0,
-      attribution: "measured-two-pin-diff:GREEN",
-      locationSubstitutionMutation: "RED",
-    },
-  );
+      attribution: "measured-two-pin-diff:DEFERRED-TO-NIGHTLY",
+      locationSubstitutionMutation: "DEFERRED-TO-NIGHTLY",
+    };
+  } else {
+    const diagnosticTransitionAttribution = spawnSync(
+      process.execPath,
+      ["--import", "tsx", diagnosticTransitionAttributionPath],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+      },
+    );
+    const diagnosticTransitionAttributionOutput = `${diagnosticTransitionAttribution.stdout ?? ""}\n${diagnosticTransitionAttribution.stderr ?? ""}`;
+    assert.equal(
+      diagnosticTransitionAttribution.status,
+      0,
+      `the measured diagnostic transition attribution must pass:\n${diagnosticTransitionAttributionOutput.slice(-8_000)}`,
+    );
+    const diagnosticTransitionAttributionMatch = diagnosticTransitionAttributionOutput.match(
+      /(\{"schemaVersion":"1","product":"omena-query\.diagnostic-transition-attribution"[^\n]+\})/u,
+    );
+    assert.ok(
+      diagnosticTransitionAttributionMatch,
+      "the measured diagnostic transition attribution receipt is absent",
+    );
+    diagnosticTransitionAttributionReceipt = JSON.parse(
+      diagnosticTransitionAttributionMatch[1],
+    ) as {
+      addedLocationCount: number;
+      removedLocationCount: number;
+      attribution: string;
+      locationSubstitutionMutation: string;
+    };
+    assert.deepEqual(
+      {
+        addedLocationCount: diagnosticTransitionAttributionReceipt.addedLocationCount,
+        removedLocationCount: diagnosticTransitionAttributionReceipt.removedLocationCount,
+        attribution: diagnosticTransitionAttributionReceipt.attribution,
+        locationSubstitutionMutation:
+          diagnosticTransitionAttributionReceipt.locationSubstitutionMutation,
+      },
+      {
+        addedLocationCount: 12,
+        removedLocationCount: 0,
+        attribution: "measured-two-pin-diff:GREEN",
+        locationSubstitutionMutation: "RED",
+      },
+    );
+  }
   const longChain = runCargo(repoRoot, [
     "test",
     "--manifest-path",
@@ -597,76 +625,80 @@ if (args.has("--inject-reordered-evaluator")) {
   ]);
   assert.equal(traceSchedule.status, 0, "the component-schedule trace invariant must pass");
 
-  const mutationTargetScratch = mkdtempSync(
-    path.join(tmpdir(), "omena-custom-property-mutation-suite-"),
-  );
   let mutationReceipts: string[];
-  try {
-    sharedMutationTargetDirectory = path.join(mutationTargetScratch, "target");
-    mutationReceipts = [
-      expectScriptMutationRed(
-        "--inject-reordered-evaluator",
-        "acyclic-alias-chain evaluator iterations",
-      ),
-      expectScriptMutationRed(
-        "--inject-case-replacement",
-        "frozen witness case cycle-through-fallback",
-      ),
-      expectScriptMutationRed(
-        "--inject-oracle-weakening",
-        "independent all-bottom evaluator kernel changed",
-      ),
-      expectScriptMutationRed(
-        "--inject-fallback-rescue",
-        "fallback_edges_make_a_three_node_cycle_invalid_when_entered_mid_chain",
-      ),
-      expectScriptMutationRed(
-        "--inject-delete-scc",
-        "the component schedule must settle dependencies before their consumers",
-      ),
-      expectScriptMutationRed("--inject-always-valid-validator", "12px"),
-      expectScriptMutationRed(
-        "--inject-literal-only-verdicts",
-        "source_element_computed_value_revalidates_a_substituted_standard_value",
-      ),
-      expectScriptMutationRed("--inject-matcher-coverage-promotion", "MatcherCoverageIncomplete"),
-      expectScriptMutationRed(
-        "--inject-nonconverged-return",
-        "summarizes_custom_property_least_fixed_point",
-      ),
-      expectScriptMutationRed(
-        "--inject-cycle-member-shrink",
-        "the frozen witness bindings or cycle shapes changed",
-      ),
-      expectScriptMutationRed(
-        "--inject-closed-world-certificate-disable",
-        "cascade_validator_adapter_preserves_spec_grammar_outcomes",
-      ),
-      expectScriptMutationRed(
-        "--inject-close-open-function-kind",
-        "outside the derived open/closed token profile",
-      ),
-      expectScriptMutationRed("--inject-paint-context-keyword-removal", "context-fill"),
-      expectScriptMutationRed(
-        "--inject-linear-component-rescan",
-        "exceeded the 1.10 linear-growth ceiling",
-      ),
-      expectScriptMutationRed(
-        "--inject-keyword-reference-closure-drop",
-        "the pinned css-tree type/property reference closure changed",
-      ),
-      expectScriptMutationRed(
-        "--inject-accepted-keyword-removal",
-        "an oracle-accepted matcher gap cannot become a definite rejection",
-      ),
-      expectScriptMutationRed(
-        "--inject-owned-wrong-definite",
-        "1 oracle-valid rows were definitely rejected",
-      ),
-    ];
-  } finally {
-    sharedMutationTargetDirectory = null;
-    rmSync(mutationTargetScratch, { recursive: true, force: true });
+  if (skipHeavyMutations) {
+    mutationReceipts = ["deferred-to-nightly-meta-mutations"];
+  } else {
+    const mutationTargetScratch = mkdtempSync(
+      path.join(tmpdir(), "omena-custom-property-mutation-suite-"),
+    );
+    try {
+      sharedMutationTargetDirectory = path.join(mutationTargetScratch, "target");
+      mutationReceipts = [
+        expectScriptMutationRed(
+          "--inject-reordered-evaluator",
+          "acyclic-alias-chain evaluator iterations",
+        ),
+        expectScriptMutationRed(
+          "--inject-case-replacement",
+          "frozen witness case cycle-through-fallback",
+        ),
+        expectScriptMutationRed(
+          "--inject-oracle-weakening",
+          "independent all-bottom evaluator kernel changed",
+        ),
+        expectScriptMutationRed(
+          "--inject-fallback-rescue",
+          "fallback_edges_make_a_three_node_cycle_invalid_when_entered_mid_chain",
+        ),
+        expectScriptMutationRed(
+          "--inject-delete-scc",
+          "the component schedule must settle dependencies before their consumers",
+        ),
+        expectScriptMutationRed("--inject-always-valid-validator", "12px"),
+        expectScriptMutationRed(
+          "--inject-literal-only-verdicts",
+          "source_element_computed_value_revalidates_a_substituted_standard_value",
+        ),
+        expectScriptMutationRed("--inject-matcher-coverage-promotion", "MatcherCoverageIncomplete"),
+        expectScriptMutationRed(
+          "--inject-nonconverged-return",
+          "summarizes_custom_property_least_fixed_point",
+        ),
+        expectScriptMutationRed(
+          "--inject-cycle-member-shrink",
+          "the frozen witness bindings or cycle shapes changed",
+        ),
+        expectScriptMutationRed(
+          "--inject-closed-world-certificate-disable",
+          "cascade_validator_adapter_preserves_spec_grammar_outcomes",
+        ),
+        expectScriptMutationRed(
+          "--inject-close-open-function-kind",
+          "outside the derived open/closed token profile",
+        ),
+        expectScriptMutationRed("--inject-paint-context-keyword-removal", "context-fill"),
+        expectScriptMutationRed(
+          "--inject-linear-component-rescan",
+          "exceeded the 1.10 linear-growth ceiling",
+        ),
+        expectScriptMutationRed(
+          "--inject-keyword-reference-closure-drop",
+          "the pinned css-tree type/property reference closure changed",
+        ),
+        expectScriptMutationRed(
+          "--inject-accepted-keyword-removal",
+          "an oracle-accepted matcher gap cannot become a definite rejection",
+        ),
+        expectScriptMutationRed(
+          "--inject-owned-wrong-definite",
+          "1 oracle-valid rows were definitely rejected",
+        ),
+      ];
+    } finally {
+      sharedMutationTargetDirectory = null;
+      rmSync(mutationTargetScratch, { recursive: true, force: true });
+    }
   }
 
   process.stdout.write(

@@ -619,10 +619,10 @@ fn run_omena_query_bundle_with_optional_module_reachability(
     let (
         execution,
         linked_materialization,
-        linked_segment_plan,
         emission_path,
         mut execution_scope,
         linked_module_executions,
+        linked_segment_plan,
     ) = match options.bundle_emission_path {
         OmenaQueryBundleEmissionPathV0::LinkedOrder => match linked_result.as_ref() {
             Ok(linked) => {
@@ -644,10 +644,10 @@ fn run_omena_query_bundle_with_optional_module_reachability(
                 (
                     linked_execution.execution,
                     Some(linked_execution.materialization),
-                    linked_execution.segment_plan,
                     OmenaQueryBundleEmissionPathV0::LinkedOrder,
                     Some(execution_scope),
                     Some(linked_execution.module_executions),
+                    linked_execution.segment_plan,
                 )
             }
             Err(error) => return Err(format!("linked bundle emission failed: {error:?}")),
@@ -679,10 +679,10 @@ fn run_omena_query_bundle_with_optional_module_reachability(
                 (
                     linked_execution.execution,
                     None,
-                    None,
                     OmenaQueryBundleEmissionPathV0::ImportInlineLegacy,
                     None,
                     Some(linked_execution.module_executions),
+                    None,
                 )
             }
             Ok(_) | Err(_) => {
@@ -694,8 +694,8 @@ fn run_omena_query_bundle_with_optional_module_reachability(
                 (
                     summary.execution,
                     None,
-                    None,
                     OmenaQueryBundleEmissionPathV0::ImportInlineLegacy,
+                    None,
                     None,
                     None,
                 )

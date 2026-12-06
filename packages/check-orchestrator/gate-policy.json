@@ -15,14 +15,7 @@
   "lanes": {
     "bundles": ["rust/closure-fast", "rust/contracts", "rust/product-test-contracts"],
     "singles": ["plugin/consumers", "rust/product-test-execution", "rust/workspace"],
-    "ciJobs": [
-      "rust-contracts",
-      "benchmark-contracts",
-      "benchmark-instructions",
-      "benchmark-complexity",
-      "protocol-matrix",
-      "verify-native-linux"
-    ]
+    "ciJobs": ["rust-contracts", "benchmark-contracts", "protocol-matrix", "verify-native-linux"]
   },
   "governedLeafCriteria": {
     "compat-alias-with-retirement-window": 10,
@@ -171,13 +164,6 @@
       "reviewedAt": "2026-12-04",
       "reviewAfter": "2027-03-04",
       "evidence": "static-enumeration-2026-08-18: CI cost review (research 00/01 poles + 150-run failure-yield sample); replaced by the cost-ledger successor when it lands"
-    },
-    {
-      "gateId": "rust/demand-sliced-monotone-fact-propagation-relocation-gate-bound",
-      "stage": "advisory",
-      "reviewedAt": "2026-12-04",
-      "reviewAfter": "2027-03-04",
-      "evidence": "g131-S5 D-CI-1(b): demoted to nightly hard-run + push advisory (user decision 2026-08-20); nightly escalation in nightly-soak.yml"
     },
     {
       "gateId": "rust/demand-sliced-monotone-fact-propagation-settle-soak",
@@ -1076,39 +1062,11 @@
       "evidence": "static-enumeration-2026-08-18: CI cost review (research 00/01 poles + 150-run failure-yield sample); replaced by the cost-ledger successor when it lands"
     },
     {
-      "gateId": "rust/z5-perf-baseline",
-      "stage": "advisory",
-      "reviewedAt": "2026-12-04",
-      "reviewAfter": "2027-03-04",
-      "evidence": "g131-S5 D-CI-1(b): demoted to nightly hard-run + push advisory (user decision 2026-08-20); nightly escalation in nightly-soak.yml"
-    },
-    {
-      "gateId": "rust/z5-perf-complexity-slope",
-      "stage": "advisory",
-      "reviewedAt": "2026-12-04",
-      "reviewAfter": "2027-03-04",
-      "evidence": "g131-S5 D-CI-1(b): demoted to nightly hard-run + push advisory (user decision 2026-08-20); nightly escalation in nightly-soak.yml"
-    },
-    {
-      "gateId": "rust/z5-perf-no-regression",
-      "stage": "advisory",
-      "reviewedAt": "2026-12-04",
-      "reviewAfter": "2027-03-04",
-      "evidence": "g131-S5 D-CI-1(b): demoted to nightly hard-run + push advisory (user decision 2026-08-20); nightly escalation in nightly-soak.yml"
-    },
-    {
       "gateId": "rust/z5-perf-per-file-invariant",
       "stage": "blocking",
       "reviewedAt": "2026-12-04",
       "reviewAfter": "2027-03-04",
       "evidence": "static-enumeration-2026-08-18: CI cost review (research 00/01 poles + 150-run failure-yield sample); replaced by the cost-ledger successor when it lands"
-    },
-    {
-      "gateId": "rust/z5-perf-warmup-wave-count",
-      "stage": "advisory",
-      "reviewedAt": "2026-12-04",
-      "reviewAfter": "2027-03-04",
-      "evidence": "g131-S5 D-CI-1(b): demoted to nightly hard-run + push advisory (user decision 2026-08-20); nightly escalation in nightly-soak.yml"
     },
     {
       "gateId": "test/protocol",

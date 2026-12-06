@@ -149,6 +149,18 @@ jobs:
           workspaces: rust/inproc-host -> target
       - uses: ./.github/actions/sync-release-metadata
       - run: pnpm omena-check run core/build --summary
+      - id: target
+        shell: bash
+        run: |
+          TARGET_DIR="$(node -p "process.platform + '-' + process.arch")"
+          echo "dir=${TARGET_DIR}" >> "$GITHUB_OUTPUT"
+          tar -czf "omena-native-${TARGET_DIR}.tgz" -C dist/bin "$TARGET_DIR"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: omena-native-${{ steps.target.outputs.dir }}
+          path: omena-native-${{ steps.target.outputs.dir }}.tgz
+          retention-days: 1
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-output
@@ -211,6 +223,9 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/_build-native-binaries.yml
+    with:
+      os-matrix: '["macos-latest", "windows-latest"]'
+      omena-sccache: ${{ vars.OMENA_SCCACHE || 'on' }}
 
   rust-static:
     # omena-ci-tier: rust-workspace
@@ -232,7 +247,6 @@ jobs:
       - run: pnpm omena-check run rust/precision-authority --summary
       - run: pnpm omena-check run rust/fs-capability-ban --summary
       - run: pnpm omena-check run rust/fs-acquisition-census --summary
-      - run: pnpm omena-check run rust/precision-exercise --summary
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -263,6 +277,20 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
       - uses: ./.github/actions/cache-rust
       - uses: ./.github/actions/sync-release-metadata
+      - name: Cache Rust API tools
+        id: rust-api-tools-cache
+        if: matrix.contracts-shard == 'public-surface'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-public-api
+            ~/.cargo/bin/cargo-semver-checks
+          key: rust-api-tools-${{ runner.os }}-${{ runner.arch }}-public-api-0.52.0-semver-checks-0.48.0
+      - name: Install Rust API tools
+        if: matrix.contracts-shard == 'public-surface' && steps.rust-api-tools-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/install-rust-api-tools
+        with:
+          tool: cargo-public-api@0.52.0,cargo-semver-checks@0.48.0
       - run: pnpm omena-check bundle rust/contracts --summary --shard=${{ matrix.contracts-shard }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -314,7 +342,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        contract-shard: [api-surface, structural-shadow, rest]
+        contract-shard: [api-surface, rest]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -353,22 +381,6 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-  resolver-path-identity-advisory:
-    # omena-ci-tier: none
-    # omena-ci-required: false
-    needs: preflight
-    runs-on: windows-latest
-    continue-on-error: true
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-pnpm
-      - uses: ./.github/actions/cache-rust
-      - uses: ./.github/actions/sync-release-metadata
-      - run: cargo test --manifest-path rust/Cargo.toml -p omena-testkit path_identity
-
   benchmark-contracts:
     # omena-ci-tier: verify
     # omena-ci-required: true
@@ -394,78 +406,6 @@ jobs:
         if: always()
         with:
           name: benchmark-contracts-summary
-          path: |
-            .omena-ci/check-summary-*.json
-            .omena-ci/check-output/**
-          include-hidden-files: true
-          retention-days: 14
-          if-no-files-found: warn
-
-  benchmark-instructions:
-    # omena-ci-tier: verify
-    # omena-ci-required: false
-    needs: preflight
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-pnpm
-      - uses: ./.github/actions/cache-rust
-      - uses: ./.github/actions/sync-release-metadata
-      - name: Install Valgrind
-        run: |
-          if [[ -f /etc/apt/apt-mirrors.txt ]]; then
-            sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt
-          fi
-          sudo apt-get update
-          sudo apt-get install -y valgrind
-          valgrind --version
-      - run: pnpm omena-check run rust/z5-perf-baseline --summary
-      - run: pnpm omena-check run rust/z5-perf-warmup-wave-count --summary
-      - run: pnpm omena-check run rust/z5-perf-no-regression --summary
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: benchmark-instructions-summary
-          path: |
-            .omena-ci/check-summary-*.json
-            .omena-ci/check-output/**
-          include-hidden-files: true
-          retention-days: 14
-          if-no-files-found: warn
-
-  benchmark-complexity:
-    # omena-ci-tier: verify
-    # omena-ci-required: false
-    needs: preflight
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      OMENA_Z5_COMPLEXITY_SLOPE_REPORT: .omena-ci/z5-complexity-slope-report.json
-      OMENA_DEMAND_SLICED_MONOTONE_FACT_PROPAGATION_RELOCATION_APPROVAL_REPORT: .omena-ci/demand-sliced-monotone-fact-propagation-relocation-approval.json
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-pnpm
-      - uses: ./.github/actions/cache-rust
-      - uses: ./.github/actions/sync-release-metadata
-      - name: Install Valgrind
-        run: |
-          if [[ -f /etc/apt/apt-mirrors.txt ]]; then
-            sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt
-          fi
-          sudo apt-get update
-          sudo apt-get install -y valgrind
-          valgrind --version
-      - run: pnpm omena-check run rust/z5-perf-complexity-slope --summary
-      - run: pnpm omena-check run rust/demand-sliced-monotone-fact-propagation-relocation-gate-bound --summary
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: benchmark-complexity-summary
           path: |
             .omena-ci/check-summary-*.json
             .omena-ci/check-output/**
@@ -554,6 +494,20 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
       - uses: ./.github/actions/cache-rust
       - uses: ./.github/actions/sync-release-metadata
+      - name: Cache Rust API tools
+        id: rust-api-tools-cache
+        if: ${{ matrix.shard == 'query-core' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-public-api
+            ~/.cargo/bin/cargo-semver-checks
+          key: rust-api-tools-${{ runner.os }}-${{ runner.arch }}-public-api-0.52.0-semver-checks-0.48.0
+      - name: Install Rust API tools
+        if: ${{ matrix.shard == 'query-core' && steps.rust-api-tools-cache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/install-rust-api-tools
+        with:
+          tool: cargo-public-api@0.52.0,cargo-semver-checks@0.48.0
       - name: Build semantic analysis native prerequisites
         if: ${{ matrix.shard == 'semantic-analysis' }}
         run: |
@@ -562,6 +516,7 @@ jobs:
       - name: Run closure-fast gates (${{ matrix.shard }} shard)
         env:
           CLOSURE_FAST_SHARD: ${{ matrix.shard }}
+          OMENA_CUSTOM_PROPERTY_SKIP_MUTATIONS: "1"
         run: pnpm omena-check run rust/closure-fast --summary --shard="$CLOSURE_FAST_SHARD"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -590,36 +545,6 @@ jobs:
         if: always()
         with:
           name: rust-identifier-authority-matrix-summary
-          path: |
-            .omena-ci/check-summary-*.json
-            .omena-ci/check-output/**
-          include-hidden-files: true
-          retention-days: 14
-          if-no-files-found: warn
-
-  rust-identifier-authority-mutations:
-    # omena-ci-tier: verify
-    # omena-ci-required: true
-    needs: preflight
-    strategy:
-      fail-fast: false
-      matrix:
-        partition: [0, 1, 2]
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    env:
-      OMENA_IDENTIFIER_AUTHORITY_MUTATION_PARTITION_COUNT: 3
-      OMENA_IDENTIFIER_AUTHORITY_MUTATION_PARTITION_INDEX: ${{ matrix.partition }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-pnpm
-      - run: pnpm omena-check run rust/omena-identifier-authority-mutations --summary
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: rust-identifier-authority-mutations-summary-${{ matrix.partition }}
           path: |
             .omena-ci/check-summary-*.json
             .omena-ci/check-output/**
@@ -726,7 +651,6 @@ jobs:
       - plugin-consumers
       - closure-fast-shards
       - rust-identifier-authority-matrix
-      - rust-identifier-authority-mutations
       - extension-host-smoke
       - package
     runs-on: ubuntu-latest

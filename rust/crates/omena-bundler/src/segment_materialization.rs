@@ -246,12 +246,36 @@ impl LinkedEmissionSegmentPlanV0 {
     }
 
     pub fn has_interleaved_or_repeated_occurrences(&self) -> bool {
-        if self.interleaved_module_transition_count > 0 {
-            return true;
+        if self.interleaved_module_transition_count == 0 {
+            return false;
         }
-        let mut seen = BTreeSet::new();
-        for segment in &self.segments {
-            if !seen.insert(&segment.module_instance) {
+        // Only activate wrapper-less segmented interleaving when a module has a
+        // CSS-spec-valid prelude statement (`@layer` / `@charset`) preceding an
+        // interleaved `@import` child. Plain deduplicated diamonds and invalid
+        // post-style-rule `@import` inputs retain module-order deduplication.
+        for i in 0..self.segments.len() {
+            let candidate = &self.segments[i];
+            let mut saw_other_module = false;
+            let mut reappears_after_other = false;
+            for later in &self.segments[(i + 1)..] {
+                if later.module_instance == candidate.module_instance {
+                    if saw_other_module {
+                        reappears_after_other = true;
+                        break;
+                    }
+                } else {
+                    saw_other_module = true;
+                }
+            }
+            if !reappears_after_other {
+                continue;
+            }
+            let prelude = self
+                .output_css
+                .get(candidate.generated_start..candidate.generated_end)
+                .unwrap_or("")
+                .trim_start();
+            if prelude.starts_with("@layer") || prelude.starts_with("@charset") {
                 return true;
             }
         }

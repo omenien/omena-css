@@ -2,12 +2,12 @@
   "schemaVersion": "0",
   "product": "release.non-publishing-workflow-jobs",
   "expectedEnvironmentProtection": true,
-  "entryCount": 57,
+  "entryCount": 55,
   "entries": [
     {
       "workflow": "_build-native-binaries.yml",
       "job": "build",
-      "semanticDigest": "3bc95ecd96fb1cde96a66d1dc6f08a4a9f6c113ac503d4d7901a38bb09954532"
+      "semanticDigest": "f5420b5710fe8cdccd99c830bef64040b18ae8b1894a1b73612a2e3753b6cc95"
     },
     {
       "workflow": "_publish-crate-train.yml",
@@ -56,33 +56,23 @@
     },
     {
       "workflow": "ci.yml",
-      "job": "benchmark-complexity",
-      "semanticDigest": "02af191779a28abd946d9eac314d1869d7a81e885858cd9ce1f74f7700478f66"
-    },
-    {
-      "workflow": "ci.yml",
       "job": "benchmark-contracts",
       "semanticDigest": "111d232eb4d7b0530df7f3877b2712e9b3862b021d72512b5eb199339d2cc9ff"
     },
     {
       "workflow": "ci.yml",
-      "job": "benchmark-instructions",
-      "semanticDigest": "1711d63bc3c1942e95acb15cf4793a53db9881e48263d678e7a496dcf92b7455"
-    },
-    {
-      "workflow": "ci.yml",
       "job": "build-output",
-      "semanticDigest": "75bc3dbc31fdd2c196faae66ea4a83adfd2f8babec5a880e9d285035a5cf2bfa"
+      "semanticDigest": "ed3caa4028ef0820dd7080be3fb2c49908ce9cba76d654bfc714b6beb1830f02"
     },
     {
       "workflow": "ci.yml",
       "job": "ci-required",
-      "semanticDigest": "25ba495887bce4026288cb3a00747f50da3553857c019206e3f237f198f66958"
+      "semanticDigest": "ed421f5d791cd6bfd9ecea54f72ff70433838c6c928288161873ce58cf0a9fcb"
     },
     {
       "workflow": "ci.yml",
       "job": "closure-fast-shards",
-      "semanticDigest": "4fc5dc8c1cd8351a07c878e29716fe8b4c2d90b9fd7c67629aeea0f5bf1d65c5"
+      "semanticDigest": "0880f26fa151bcd9b8b9cc4cb4925f42a9a83859e3de7acf036a8a037f4c021b"
     },
     {
       "workflow": "ci.yml",
@@ -92,7 +82,7 @@
     {
       "workflow": "ci.yml",
       "job": "native-runner-matrix",
-      "semanticDigest": "c58225369f91686de25d2d8c8ed4374b9bbc7d02a23ac4802ac7cff382494f0a"
+      "semanticDigest": "87e7a324f03e09f06f106f6cc29d8fcced94cdfe514be3e217c5bdc9291d9f37"
     },
     {
       "workflow": "ci.yml",
@@ -116,13 +106,8 @@
     },
     {
       "workflow": "ci.yml",
-      "job": "resolver-path-identity-advisory",
-      "semanticDigest": "ed857cd596a90a93d13e99f36dcaf293901132fa1b94947b504cf29ec7be402e"
-    },
-    {
-      "workflow": "ci.yml",
       "job": "rust-contracts",
-      "semanticDigest": "4c1740dc47eb7cb1de4df19f174970a4e7dedf9e089dc662a318c2cb7fbfdb51"
+      "semanticDigest": "448ced429df24396a6527ab4519711577daeb2a440215c99adf2fabb5e5c1819"
     },
     {
       "workflow": "ci.yml",
@@ -131,13 +116,8 @@
     },
     {
       "workflow": "ci.yml",
-      "job": "rust-identifier-authority-mutations",
-      "semanticDigest": "d1975b5ff1c5235459a718f66f139a17336f3282fae623e7cf733139363ac8c8"
-    },
-    {
-      "workflow": "ci.yml",
       "job": "rust-product-test-contracts",
-      "semanticDigest": "5552da44f516fd40c6aecf2c76690adc49bbe85455d5f6149ae0f0f69e10a097"
+      "semanticDigest": "7a4184ff6a315b07322d452f42de04443a1c02933bfaf387ae6a2d6f09ccb218"
     },
     {
       "workflow": "ci.yml",
@@ -147,7 +127,7 @@
     {
       "workflow": "ci.yml",
       "job": "rust-static",
-      "semanticDigest": "46758da202a84c8c2c8f9918b33ed9ff45df1acb9c8d622dc4473664f6f34a73"
+      "semanticDigest": "fa472bebd3aaa9c8597f82bc3cc54ed12971d0553f471ec9d2cd5fd1edc6a731"
     },
     {
       "workflow": "ci.yml",
@@ -172,17 +152,27 @@
     {
       "workflow": "nightly-soak.yml",
       "job": "benchmark-complexity",
-      "semanticDigest": "109ae0064ebe10b4efabcad622b49229178f0b7d8fcb3a1a80a75f7c794a4f82"
+      "semanticDigest": "7f06e6fda9f810b743804ece616232fb38fbf32d4bcd3587a8fe89cc9e27957d"
     },
     {
       "workflow": "nightly-soak.yml",
       "job": "benchmark-instructions",
-      "semanticDigest": "75992caeb751d9aea6758dd34e255cdcee1d95eb12b2957fbc082e1131500017"
+      "semanticDigest": "bd071fb10073fbd4b6efe3b7bfcb1c5e7da3763abfd256118cd8e71b19182147"
     },
     {
       "workflow": "nightly-soak.yml",
       "job": "demand-sliced-monotone-fact-propagation-settle-soak",
       "semanticDigest": "b2eff09df4111cd5ac1a409b8da3f92a7ee669c7374d6e41b5b6af7e612894db"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "meta-identifier-authority-mutations",
+      "semanticDigest": "b0f508bf54bdbea5af2eb4a207505001d0a663403e3a0dee3412d71f5e8bdfd9"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "meta-mutations-nightly",
+      "semanticDigest": "524a78b582169739593c5e143ad8ae7d9284a7b1ed86b61d76facb62d23f1843"
     },
     {
       "workflow": "nightly-soak.yml",
@@ -197,7 +187,7 @@
     {
       "workflow": "nightly-soak.yml",
       "job": "protocol-windows",
-      "semanticDigest": "e95ab227b39aaf4728a75157624fe186e1e1d9daf9b25819dd6da6459767271e"
+      "semanticDigest": "d4a903fcb32c949707151c209fe96b0dc89ec27a02ced2eaf28e3ccd2b6fd325"
     },
     {
       "workflow": "nightly-soak.yml",

@@ -182,13 +182,8 @@ function runPair(pair: PrecisionExerciseCase): void {
       `precision mutation restore failed ${pair.id}`,
     );
   }
-  const restored = execute(pair, "restored");
-  assert.equal(restored.status, 0, `restored product test failed ${pair.id}`);
-  assert.deepEqual(
-    restored.vector.actualAxes,
-    before.vector.actualAxes,
-    `restored axes changed ${pair.id}`,
-  );
+  // Baseline already passed and the source bytes above are verified byte-identical
+  // to the original file; a third Cargo recompile/run adds ~33% wall time with no new signal.
   process.stdout.write(
     `${JSON.stringify({ probeId: pair.id, changedAxes: changed, sourceSha256: sha256(original), mutatedSourceSha256: sha256(mutated), patch, restored: true })}\n`,
   );

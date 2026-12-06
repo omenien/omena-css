@@ -6,7 +6,10 @@ const REST_SHARD_NAME = "rest";
 
 export const BUNDLE_SHARDS: { readonly [bundleId: string]: BundleShardTable } = {
   "rust/closure-fast": {
-    "query-api": ["rust/runtime-query-api-hardening"],
+    "query-api-authority": [
+      "rust/runtime-query-api-hardening",
+      "rust/omena-syntax-authority-raw-scan-census",
+    ],
     "query-core": [
       "rust/omena-query/core-contract",
       "rust/omena-query/runtime-contract",
@@ -14,16 +17,18 @@ export const BUNDLE_SHARDS: { readonly [bundleId: string]: BundleShardTable } = 
       "rust/omena-query/visibility-experiment",
       "rust/omena-query/public-surface-all-features",
     ],
-    "query-transform": ["rust/omena-query/transform-contract"],
-    "query-language": ["rust/omena-lsp-server/boundary", "rust/omena-cascade/boundary"],
+    "query-transform-language": [
+      "rust/omena-query/transform-contract",
+      "rust/omena-lsp-server/boundary",
+      "rust/omena-cascade/boundary",
+    ],
     "diff-core": [
       "rust/omena-diff-test-core",
       "rust/omena-diff-test-extended",
       "rust/omena-bundler/linked-emission-byte-differential",
       "rust/omena-bundler/linked-emission-falsifier-disclosure",
     ],
-    "diff-wpt": ["rust/omena-diff-test-wpt"],
-    "diff-sass": ["rust/omena-diff-test-sass-spec"],
+    "diff-specs": ["rust/omena-diff-test-wpt", "rust/omena-diff-test-sass-spec"],
     "semantic-analysis": [
       "rust/demand-sliced-monotone-fact-propagation-relocation-gate",
       "rust/demand-sliced-monotone-fact-propagation-settle-soak",
@@ -59,7 +64,6 @@ export const BUNDLE_SHARDS: { readonly [bundleId: string]: BundleShardTable } = 
       "rust/published-crate-surface-register",
       "rust/line-index-authority",
     ],
-    "structural-shadow": ["rust/omena-transform-passes/structural-ir-shadow"],
   },
 };
 

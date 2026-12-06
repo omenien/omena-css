@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        contract-shard: [api-surface, structural-shadow, rest]
+        contract-shard: [api-surface, rest]
     runs-on: ubuntu-latest
     steps:
       - run: pnpm omena-check bundle rust/product-test-contracts --summary --shard=\${{ matrix.contract-shard }}

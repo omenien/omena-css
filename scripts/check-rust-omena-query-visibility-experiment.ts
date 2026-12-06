@@ -191,15 +191,8 @@ assert.match(
 );
 runDefaultFeatureWarningFloor();
 
-runCargo([
-  "check",
-  "--manifest-path",
-  "rust/Cargo.toml",
-  "-p",
-  "omena-query",
-  "--all-targets",
-  "--all-features",
-]);
+// `cargo clippy` runs full type/borrow checking across all targets and features,
+// so running a separate `cargo check` immediately beforehand duplicates work.
 runCargo([
   "clippy",
   "--manifest-path",

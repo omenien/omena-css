@@ -286,6 +286,11 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
       - uses: ./.github/actions/cache-rust
       - uses: ./.github/actions/sync-release-metadata
+      - name: Install Valgrind
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y valgrind
+          valgrind --version
       - run: pnpm omena-check run rust/z5-perf-baseline --summary
       - run: pnpm omena-check run rust/z5-perf-warmup-wave-count --summary
       - run: pnpm omena-check run rust/z5-perf-no-regression --summary
@@ -308,6 +313,9 @@ jobs:
       issues: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      OMENA_Z5_COMPLEXITY_SLOPE_REPORT: .omena-ci/z5-complexity-slope-report.json
+      OMENA_DEMAND_SLICED_MONOTONE_FACT_PROPAGATION_RELOCATION_APPROVAL_REPORT: .omena-ci/demand-sliced-monotone-fact-propagation-relocation-approval.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -315,6 +323,11 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
       - uses: ./.github/actions/cache-rust
       - uses: ./.github/actions/sync-release-metadata
+      - name: Install Valgrind
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y valgrind
+          valgrind --version
       - run: pnpm omena-check run rust/z5-perf-complexity-slope --summary
       - run: pnpm omena-check run rust/demand-sliced-monotone-fact-propagation-relocation-gate-bound --summary
       - name: Escalate scheduled failure
@@ -358,6 +371,7 @@ jobs:
       - run: pnpm omena-check run core/build/omena-napi --summary
       - run: pnpm omena-check run test/protocol --summary
       - run: pnpm omena-check run release/check/packaged-omena-napi-crossplatform --summary
+      - run: cargo test --manifest-path rust/Cargo.toml -p omena-testkit path_identity
       - name: Escalate scheduled failure
         if: ${{ failure() }}
         uses: ./.github/actions/escalate-ci-failure
@@ -369,6 +383,65 @@ jobs:
             blocking signal.
           workflow-name: Nightly Soak
           job-name: protocol-windows
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+  meta-mutations-nightly:
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - uses: ./.github/actions/cache-rust
+      - uses: ./.github/actions/sync-release-metadata
+      - run: pnpm omena-check run rust/precision-exercise --summary
+      - run: pnpm omena-check run rust/omena-cascade/boundary --summary
+        env:
+          OMENA_CUSTOM_PROPERTY_INCLUDE_MUTATIONS: "1"
+      - name: Escalate scheduled failure
+        if: ${{ failure() }}
+        uses: ./.github/actions/escalate-ci-failure
+        with:
+          title: "CI failure: nightly-soak / meta-mutations-nightly"
+          body: |
+            The nightly hard-run of precision-exercise and custom-property mutation self-tests failed.
+          workflow-name: Nightly Soak
+          job-name: meta-mutations-nightly
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+  meta-identifier-authority-mutations:
+    permissions:
+      contents: read
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [0, 1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      OMENA_IDENTIFIER_AUTHORITY_MUTATION_PARTITION_COUNT: 3
+      OMENA_IDENTIFIER_AUTHORITY_MUTATION_PARTITION_INDEX: ${{ matrix.partition }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm omena-check run rust/omena-identifier-authority-mutations --summary
+      - name: Escalate scheduled failure
+        if: ${{ failure() }}
+        uses: ./.github/actions/escalate-ci-failure
+        with:
+          title: "CI failure: nightly-soak / meta-identifier-authority-mutations (${{ matrix.partition }})"
+          body: |
+            The nightly 3-partition identifier-authority mutation self-test failed.
+          workflow-name: Nightly Soak
+          job-name: meta-identifier-authority-mutations
           run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
   # NOTE: rust/omena-css/h1-readiness runs once nightly in omena-css-drift.yml

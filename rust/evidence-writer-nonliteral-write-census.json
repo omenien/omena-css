@@ -1301,7 +1301,7 @@
     {
       "fingerprint": "9b0f0d632d2c26171785f33a5b1b58b50f56b6f835b3c1350249385db4b0bef9",
       "writerScript": "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
-      "line": 1058,
+      "line": 1090,
       "writeApi": "copyFileSync",
       "writeExpression": "path.join(repoRoot, file)",
       "disposition": "outside-registry-writer"
@@ -1309,7 +1309,7 @@
     {
       "fingerprint": "c49f2c32af612a8f253229849b9afe695a19688174064d4aa700ad39b942d28d",
       "writerScript": "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
-      "line": 1061,
+      "line": 1093,
       "writeApi": "writeFileSync",
       "writeExpression": "mutationTarget",
       "disposition": "outside-registry-writer"
@@ -1413,7 +1413,7 @@
     {
       "fingerprint": "25b477fecc83a67b4b52a1f8f2694ea801ba15f9455ddaf937a48e12a96d3137",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.selftest.mjs",
-      "line": 996,
+      "line": 993,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "outside-registry-writer"
@@ -1421,7 +1421,7 @@
     {
       "fingerprint": "dd864a5508bac85b6461fd70ed5de2162d3c7ffb4443556c319db3517852dc01",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.selftest.mjs",
-      "line": 1070,
+      "line": 1067,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "outside-registry-writer"
@@ -1429,7 +1429,7 @@
     {
       "fingerprint": "a96e7b0d11ec96c71f24aab616cbfbb06927db03abdb200ad09cf312557f9f56",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.selftest.mjs",
-      "line": 1204,
+      "line": 1207,
       "writeApi": "writeFileSync",
       "writeExpression": "generatedManifestPath",
       "disposition": "outside-registry-writer"

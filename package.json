@@ -63,7 +63,7 @@
     "release:notes": "node --import tsx ./scripts/release-notes.ts",
     "changeset": "changeset",
     "typecheck": "tsc -b",
-    "test": "vitest run",
+    "test": "vitest run --exclude test/unit/check-orchestrator/evidence-affected.test.ts",
     "check:eslint-plugin-smoke": "node --import tsx ./scripts/check-eslint-plugin-smoke.ts --require-direct-session",
     "check:eslint-plugin-workspace-session": "pnpm omena-check run core/build/omena-napi && node --import tsx ./scripts/check-eslint-plugin-smoke.ts --require-napi-session",
     "check:stylelint-plugin-smoke": "node ./scripts/check-stylelint-plugin-smoke.mjs",

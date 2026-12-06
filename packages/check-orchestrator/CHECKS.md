@@ -12,7 +12,7 @@ Total gates: 490
 | release | 25 | 2 | 0 | 8 | 12 | 13 | 13 | 5 |
 | tsgo | 4 | 1 | 1 | 0 | 0 | 4 | 0 | 3 |
 | ts7 | 10 | 3 | 0 | 0 | 1 | 9 | 1 | 9 |
-| rust | 384 | 40 | 14 | 27 | 218 | 166 | 230 | 56 |
+| rust | 384 | 40 | 14 | 27 | 216 | 168 | 223 | 63 |
 | plugin | 12 | 1 | 0 | 0 | 12 | 0 | 12 | 0 |
 | contract | 7 | 1 | 0 | 0 | 7 | 0 | 7 | 0 |
 | docs | 10 | 1 | 0 | 1 | 9 | 1 | 9 | 0 |
@@ -125,7 +125,7 @@ Total gates: 490
 | `rust/cross-file-reachability-diagnostic` | gate | package+declared | push | blocking | `check:rust-cross-file-reachability-diagnostic` |  | ci `closure-fast`; group `closure-fast` |
 | `rust/cst-typed-egress-closure` | gate | package+declared | push | blocking | `check:rust-cst-typed-egress-closure` |  | ci `closure-fast`; group `closure-fast` |
 | `rust/demand-sliced-monotone-fact-propagation-relocation-gate` | gate | package+declared | push | blocking | `check:rust-demand-sliced-monotone-fact-propagation-relocation-gate` |  | ci `closure-fast`; group `closure-fast` |
-| `rust/demand-sliced-monotone-fact-propagation-relocation-gate-bound` | gate | package+declared | push | advisory | `check:rust-demand-sliced-monotone-fact-propagation-relocation-gate-bound` |  | ci `verify`; group `benchmark-gates` |
+| `rust/demand-sliced-monotone-fact-propagation-relocation-gate-bound` | gate | package+declared | nightly | advisory | `check:rust-demand-sliced-monotone-fact-propagation-relocation-gate-bound` |  | ci `scheduled`; group `benchmark-gates` |
 | `rust/demand-sliced-monotone-fact-propagation-settle-soak` | gate | package+declared | push | blocking | `check:rust-demand-sliced-monotone-fact-propagation-settle-soak` |  | ci `closure-fast`; group `closure-fast` |
 | `rust/demand-sliced-monotone-fact-propagation-solver-hygiene` | gate | package+declared | push | blocking | `check:rust-demand-sliced-monotone-fact-propagation-solver-hygiene` |  | ci `closure-fast`; group `closure-fast` |
 | `rust/design-system/universality-class` | gate | package | manual | advisory | `check:rust-design-system-universality-class` |  |  |
@@ -286,7 +286,7 @@ Total gates: 490
 | `rust/omena-fact-precision-census` | gate | package+declared | push | blocking | `check:rust-omena-fact-precision-census` |  | ci `closure-fast`; group `closure-fast` |
 | `rust/omena-ffi-boundary-typing-census` | gate | package+declared | push | blocking | `check:rust-omena-ffi-boundary-typing-census` |  | ci `closure-fast`; group `closure-fast` |
 | `rust/omena-identifier-authority-matrix` | gate | package+declared | push | blocking | `check:rust-omena-identifier-authority-matrix` |  | ci `verify`; group `verify`; reason Runs the generated authored-text origin, comparison, position, and escape coverage matrix independently of the full census selftest. |
-| `rust/omena-identifier-authority-mutations` | gate | package+declared | push | blocking | `check:rust-omena-identifier-authority-mutations` |  | ci `verify`; group `verify`; reason Runs authored-text identity mutation, laundering, and disclosed-control arms independently of the immutable census check. |
+| `rust/omena-identifier-authority-mutations` | gate | package+declared | nightly | advisory | `check:rust-omena-identifier-authority-mutations` |  | ci `scheduled`; group `scheduled`; reason Runs authored-text identity mutation, laundering, and disclosed-control arms nightly with 3-partition hard escalation while push CI runs the clean census and generated matrix. |
 | `rust/omena-incremental/boundary` | bundle | package | nightly | advisory | `check:rust-omena-incremental-boundary` | `check:rust-omena-incremental-edit-distance-priority`, `check:rust-omena-incremental-shadow-delta` |  |
 | `rust/omena-incremental/edit-distance-priority` | gate | package | nightly | advisory | `check:rust-omena-incremental-edit-distance-priority` |  |  |
 | `rust/omena-incremental/shadow-delta` | gate | package | nightly | advisory | `check:rust-omena-incremental-shadow-delta` |  |  |
@@ -431,7 +431,7 @@ Total gates: 490
 | `rust/parser/scaffold` | gate | package | manual | advisory | `check:rust-parser-scaffold` |  |  |
 | `rust/parser/split-boundary` | alias | package | manual | advisory | `check:rust-parser-split-boundary` | `check:rust-parser-lane` |  |
 | `rust/precision-authority` | gate | package+declared | push | blocking | `check:rust-precision-authority` |  | ci `rust-workspace`; group `rust-workspace` |
-| `rust/precision-exercise` | gate | package+declared | push | blocking | `check:rust-precision-exercise` |  | ci `rust-workspace`; group `rust-workspace` |
+| `rust/precision-exercise` | gate | package+declared | nightly | advisory | `check:rust-precision-exercise` |  | ci `scheduled`; group `scheduled` |
 | `rust/precision-floor` | gate | package+declared | manual | advisory | `check:rust-precision-floor` |  | ci `manual`; reason Rust diagnostics maintainers retain the legacy spelling-based precision checker as an advisory manual diagnostic while its assertions are counted for successor instrumentation. |
 | `rust/precision-floor-mutations` | gate | package+declared | manual | advisory | `check:rust-precision-floor-mutations` |  | ci `manual`; reason Manual diagnostic mutations of the advisory precision-floor checker; its assertions are counted pending retirement and do not establish push-time precision enforcement. |
 | `rust/producer-boundary` | gate | package | manual | advisory | `check:rust-producer-boundary` |  |  |
@@ -473,12 +473,12 @@ Total gates: 490
 | `rust/z5-external-comparator-readiness` | gate | package | nightly | advisory | `check:rust-z5-external-comparator-readiness` |  |  |
 | `rust/z5-format-idempotence` | gate | package | nightly | advisory | `check:rust-z5-format-idempotence` |  |  |
 | `rust/z5-parser-product-cutover` | gate | package | push | blocking | `check:rust-z5-parser-product-cutover` |  |  |
-| `rust/z5-perf-baseline` | gate | package | push | advisory | `check:rust-z5-perf-baseline` |  |  |
+| `rust/z5-perf-baseline` | gate | package | nightly | advisory | `check:rust-z5-perf-baseline` |  |  |
 | `rust/z5-perf-baseline:update` | command | package | manual | advisory | `update:rust-z5-perf-baseline` |  |  |
-| `rust/z5-perf-complexity-slope` | gate | package | push | advisory | `check:rust-z5-perf-complexity-slope` |  |  |
-| `rust/z5-perf-no-regression` | gate | package | push | advisory | `check:rust-z5-perf-no-regression` |  |  |
+| `rust/z5-perf-complexity-slope` | gate | package | nightly | advisory | `check:rust-z5-perf-complexity-slope` |  |  |
+| `rust/z5-perf-no-regression` | gate | package | nightly | advisory | `check:rust-z5-perf-no-regression` |  |  |
 | `rust/z5-perf-per-file-invariant` | gate | package | push | blocking | `check:rust-z5-perf-per-file-invariant` |  |  |
-| `rust/z5-perf-warmup-wave-count` | gate | package | push | advisory | `check:rust-z5-perf-warmup-wave-count` |  |  |
+| `rust/z5-perf-warmup-wave-count` | gate | package | nightly | advisory | `check:rust-z5-perf-warmup-wave-count` |  |  |
 | `rust/z5-performance-baseline-macro` | gate | package | nightly | advisory | `check:rust-z5-performance-baseline-macro` | `check:rust-omena-lsp-server-runtime-loop` |  |
 | `rust/z5-performance-baseline-micro` | gate | package | nightly | advisory | `check:rust-z5-performance-baseline-micro` |  |  |
 | `rust/z5-performance-baseline-readiness` | bundle | package | push | advisory | `check:rust-z5-performance-baseline-readiness` | `check:rust-benchmark-emitted-css-golden-gate`, `check:rust-benchmark-transform-relex-baseline`, `check:rust-omena-benchmarks-boundary`, `check:rust-z5-criterion-surface-snapshot`, `check:rust-z5-external-comparator-readiness`, `check:rust-z5-format-idempotence`, `check:rust-z5-parser-product-cutover`, `check:rust-z5-performance-baseline-macro`, `check:rust-z5-performance-baseline-micro` |  |

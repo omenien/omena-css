@@ -53,12 +53,6 @@ assert.deepEqual(
 
 const ci = read(".github/workflows/ci.yml");
 assert.ok(
-  ci.includes(
-    "OMENA_DEMAND_SLICED_MONOTONE_FACT_PROPAGATION_RELOCATION_APPROVAL_REPORT: .omena-ci/demand-sliced-monotone-fact-propagation-relocation-approval.json",
-  ),
-  "CI must name the live relocation approval artifact consumed by the demand route",
-);
-assert.ok(
   ci.includes("pnpm omena-check run rust/benchmark/emitted-css-golden-gate"),
   "CI must hard-run the emitted CSS golden gate",
 );
@@ -75,10 +69,6 @@ assert.ok(
   "CI must hard-run the parser-product cutover gate",
 );
 assert.ok(
-  ci.includes("pnpm omena-check run rust/z5-perf-baseline"),
-  "CI must hard-run the z5 perf baseline gate",
-);
-assert.ok(
   ci.includes("pnpm omena-check run rust/bundler-productization-benchmark"),
   "CI must hard-run the bundler productization benchmark gate",
 );
@@ -86,33 +76,43 @@ assert.ok(
   ci.includes("pnpm omena-check run rust/z5-perf-per-file-invariant"),
   "CI must hard-run the z5 per-file invalidation perf gate",
 );
-assert.ok(
-  ci.includes("pnpm omena-check run rust/z5-perf-complexity-slope"),
-  "CI must hard-run the z5 complexity-slope perf gate",
-);
-assert.ok(
-  ci.includes(
-    "pnpm omena-check run rust/demand-sliced-monotone-fact-propagation-relocation-gate-bound",
-  ),
-  "CI must hard-run the demand-sliced monotone fact propagation bound relocation gate after the slope report is produced",
-);
-assert.ok(
-  ci.indexOf("pnpm omena-check run rust/z5-perf-complexity-slope") <
-    ci.indexOf(
-      "pnpm omena-check run rust/demand-sliced-monotone-fact-propagation-relocation-gate-bound",
-    ),
-  "CI must run the complexity-slope producer before the bound relocation gate consumes its report",
-);
-assert.ok(
-  ci.includes("pnpm omena-check run rust/z5-perf-warmup-wave-count"),
-  "CI must hard-run the z5 warm-up wave-count perf gate",
-);
-assert.ok(
-  ci.includes("pnpm omena-check run rust/z5-perf-no-regression"),
-  "CI must hard-run the z5 instruction-count regression perf gate",
-);
 
 const nightlySoak = read(".github/workflows/nightly-soak.yml");
+assert.ok(
+  nightlySoak.includes(
+    "OMENA_DEMAND_SLICED_MONOTONE_FACT_PROPAGATION_RELOCATION_APPROVAL_REPORT: .omena-ci/demand-sliced-monotone-fact-propagation-relocation-approval.json",
+  ),
+  "nightly-soak must name the live relocation approval artifact consumed by the demand route",
+);
+assert.ok(
+  nightlySoak.includes("pnpm omena-check run rust/z5-perf-baseline"),
+  "nightly-soak must hard-run the z5 perf baseline gate",
+);
+assert.ok(
+  nightlySoak.includes("pnpm omena-check run rust/z5-perf-complexity-slope"),
+  "nightly-soak must hard-run the z5 complexity-slope perf gate",
+);
+assert.ok(
+  nightlySoak.includes(
+    "pnpm omena-check run rust/demand-sliced-monotone-fact-propagation-relocation-gate-bound",
+  ),
+  "nightly-soak must hard-run the demand-sliced monotone fact propagation bound relocation gate",
+);
+assert.ok(
+  nightlySoak.indexOf("pnpm omena-check run rust/z5-perf-complexity-slope") <
+    nightlySoak.indexOf(
+      "pnpm omena-check run rust/demand-sliced-monotone-fact-propagation-relocation-gate-bound",
+    ),
+  "nightly-soak must run the complexity-slope producer before the bound relocation gate consumes its report",
+);
+assert.ok(
+  nightlySoak.includes("pnpm omena-check run rust/z5-perf-warmup-wave-count"),
+  "nightly-soak must hard-run the z5 warm-up wave-count perf gate",
+);
+assert.ok(
+  nightlySoak.includes("pnpm omena-check run rust/z5-perf-no-regression"),
+  "nightly-soak must hard-run the z5 instruction-count regression perf gate",
+);
 const scheduledFactPropagationStart = nightlySoak.indexOf(
   "  demand-sliced-monotone-fact-propagation-settle-soak:",
 );
@@ -195,10 +195,9 @@ assert.ok(
   "Omena CSS drift workflow must not mask benchmark readiness failures",
 );
 
-// g131-S5: the DECIDED placement (D-CI-1 option b, user decision 2026-08-20).
-// The demoted lanes stay hard-run on push as ADVISORY (outside ci-required)
-// and get their BLOCKING signal from the nightly hard-run + escalation.
-// Moving a lane out of either home without editing this contract is RED.
+// Valgrind benchmark lanes (`benchmark-instructions`, `benchmark-complexity`)
+// and `protocol-windows` live solely in `nightly-soak.yml` with hard failure
+// escalation and verified Valgrind installation, keeping push CI fast.
 const ciRegistry = JSON.parse(read("packages/check-orchestrator/ci-workflow.json")) as {
   readonly jobs: readonly {
     readonly name: string;
@@ -211,21 +210,18 @@ const ciRequiredNeeds = new Set(
 );
 for (const demotedJob of ["benchmark-instructions", "benchmark-complexity"]) {
   const job = ciRegistry.jobs.find((candidate) => candidate.name === demotedJob);
-  assert.ok(job, `ci.yml must keep the push-advisory job "${demotedJob}"`);
   assert.equal(
-    job.requiredAnnotation,
-    false,
-    `"${demotedJob}" must be advisory on push CI (D-CI-1 option b)`,
+    job,
+    undefined,
+    `"${demotedJob}" belongs solely in nightly-soak.yml, not push ci.yml`,
   );
-  assert.ok(
-    !ciRequiredNeeds.has(demotedJob),
-    `"${demotedJob}" must not sit in ci-required.needs (D-CI-1 option b)`,
-  );
+  assert.ok(!ciRequiredNeeds.has(demotedJob), `"${demotedJob}" must not sit in ci-required.needs`);
 }
-for (const [nightlyJob, lanes] of [
+for (const [nightlyJob, lanes, requiresValgrind] of [
   [
     "  benchmark-instructions:",
     ["rust/z5-perf-baseline", "rust/z5-perf-warmup-wave-count", "rust/z5-perf-no-regression"],
+    true,
   ],
   [
     "  benchmark-complexity:",
@@ -233,10 +229,12 @@ for (const [nightlyJob, lanes] of [
       "rust/z5-perf-complexity-slope",
       "rust/demand-sliced-monotone-fact-propagation-relocation-gate-bound",
     ],
+    true,
   ],
   [
     "  protocol-windows:",
     ["core/build/omena-napi", "test/protocol", "release/check/packaged-omena-napi-crossplatform"],
+    false,
   ],
 ] as const) {
   const start = nightlySoak.indexOf(`\n${nightlyJob}`);
@@ -245,6 +243,12 @@ for (const [nightlyJob, lanes] of [
   const blockEnd = nightlySoak.indexOf("\n\n  ", start);
   const block = nightlySoak.slice(start, blockEnd === -1 ? undefined : blockEnd + 1);
   void end;
+  if (requiresValgrind) {
+    assert.ok(
+      block.includes("sudo apt-get install -y valgrind"),
+      `nightly-soak "${nightlyJob.trim()}" must install valgrind`,
+    );
+  }
   for (const lane of lanes) {
     assert.ok(
       block.includes(`pnpm omena-check run ${lane}`),
