@@ -1027,7 +1027,8 @@ fn resident_workspace_clone_shares_memo_cache_and_invalidates_on_revision_bump()
 }
 
 #[test]
-fn five_carrier_identity_spine_enforces_sealing_and_canonical_collapse() {
+fn five_carrier_identity_spine_enforces_sealing_and_canonical_collapse()
+-> Result<(), serde_json::Error> {
     // 1. ModuleCanonicalIdV0 (sealed resolver canonical identity with lexical normalization)
     let resolved_a =
         omena_resolver::canonicalize_module_id_v0("/workspace/src/./styles/../styles/a.module.css");
@@ -1057,9 +1058,9 @@ fn five_carrier_identity_spine_enforces_sealing_and_canonical_collapse() {
         attested.issuer(),
         omena_parser::ATTESTED_MODULE_ID_ISSUER_V0
     );
-    let attested_json = serde_json::to_string(&attested).expect("attested serializes");
+    let attested_json = serde_json::to_string(&attested)?;
     let attested_roundtrip: omena_parser::AttestedModuleIdV0 =
-        serde_json::from_str(&attested_json).expect("valid attested module id deserializes");
+        serde_json::from_str(&attested_json)?;
     assert_eq!(attested_roundtrip, attested);
     let forged_digest = format!(
         r#"{{"canonicalId":"{}","issuer":"{}","canonicalDigest":"fnv64:0000000000000000"}}"#,
@@ -1091,6 +1092,7 @@ fn five_carrier_identity_spine_enforces_sealing_and_canonical_collapse() {
     assert_ne!(g1.snapshot_id(), g2.snapshot_id());
     assert!(g1.node(n1).is_ok());
     assert!(g2.node(n1).is_err());
+    Ok(())
 }
 
 #[test]

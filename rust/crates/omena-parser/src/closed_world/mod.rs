@@ -369,29 +369,34 @@ mod tests {
     }
 
     #[test]
-    fn attested_module_id_rejects_forged_digest_and_unknown_issuer_on_deserialize() {
+    fn attested_module_id_rejects_forged_digest_and_unknown_issuer_on_deserialize()
+    -> Result<(), Box<dyn std::error::Error>> {
         let valid =
             ModuleIdV0::from_resolved_canonical("/workspace/src/Button.module.css").to_attested();
-        let serialized = serde_json::to_string(&valid).expect("serialize attested module id");
-        let round_trip: super::AttestedModuleIdV0 =
-            serde_json::from_str(&serialized).expect("round trip attested module id");
+        let serialized = serde_json::to_string(&valid)?;
+        let round_trip: super::AttestedModuleIdV0 = serde_json::from_str(&serialized)?;
         assert_eq!(round_trip, valid);
 
         let forged_digest = r#"{"issuer":"omena-resolver.v0","canonicalId":"/workspace/src/Button.module.css","canonicalDigest":"fnv64:0000000000000000"}"#;
-        let forged_err = serde_json::from_str::<super::AttestedModuleIdV0>(forged_digest)
-            .expect_err("forged digest must be rejected");
+        let forged_res = serde_json::from_str::<super::AttestedModuleIdV0>(forged_digest);
+        let Err(forged_err) = forged_res else {
+            return Err("forged digest must be rejected".into());
+        };
         assert!(forged_err.to_string().contains("forged module id digest"));
 
         let forged_issuer = format!(
             r#"{{"issuer":"spoofed","canonicalId":"/workspace/src/Button.module.css","canonicalDigest":"{}"}}"#,
             valid.canonical_digest()
         );
-        let issuer_err = serde_json::from_str::<super::AttestedModuleIdV0>(&forged_issuer)
-            .expect_err("unknown issuer must be rejected");
+        let issuer_res = serde_json::from_str::<super::AttestedModuleIdV0>(&forged_issuer);
+        let Err(issuer_err) = issuer_res else {
+            return Err("unknown issuer must be rejected".into());
+        };
         assert!(
             issuer_err
                 .to_string()
                 .contains("untrusted attested module id issuer")
         );
+        Ok(())
     }
 }

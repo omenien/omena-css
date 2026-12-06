@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0",
   "product": "omena.fact-precision-production-census",
-  "rawReferenceCount": 136,
+  "rawReferenceCount": 138,
   "productionSiteCount": 11,
   "productionOverrideCount": 8,
   "classifiedSites": [
@@ -202,6 +202,21 @@
     },
     {
       "sourcePath": "rust/crates/omena-checker/src/fix_safety.rs",
+      "owner": "fn conservative_workspace",
+      "lexicalContext": "code",
+      "testOnly": false,
+      "variantCounts": {
+        "Exact": 0,
+        "Conservative": 1,
+        "Heuristic": 0,
+        "Unknown": 0
+      },
+      "occurrenceCount": 1,
+      "disposition": "productionOverride",
+      "authority": "the migration policy deliberately supplies a sound but non-exact workspace reference"
+    },
+    {
+      "sourcePath": "rust/crates/omena-checker/src/fix_safety.rs",
       "owner": "fn evidence_signals_derive_all_safety_classes",
       "lexicalContext": "code",
       "testOnly": true,
@@ -214,6 +229,21 @@
       "occurrenceCount": 3,
       "disposition": "test",
       "authority": "test-only precision expectation or mutation fixture"
+    },
+    {
+      "sourcePath": "rust/crates/omena-checker/src/fix_safety.rs",
+      "owner": "fn exact_workspace",
+      "lexicalContext": "code",
+      "testOnly": false,
+      "variantCounts": {
+        "Exact": 1,
+        "Conservative": 0,
+        "Heuristic": 0,
+        "Unknown": 0
+      },
+      "occurrenceCount": 1,
+      "disposition": "productionOverride",
+      "authority": "the migration policy requires syntax, local semantics, and closed-world evidence together"
     },
     {
       "sourcePath": "rust/crates/omena-checker/src/fix_safety.rs",
@@ -244,36 +274,6 @@
       "occurrenceCount": 1,
       "disposition": "test",
       "authority": "test-only precision expectation or mutation fixture"
-    },
-    {
-      "sourcePath": "rust/crates/omena-cli/src/migrate/normalize.rs",
-      "owner": "fn conservative_workspace_safety",
-      "lexicalContext": "code",
-      "testOnly": false,
-      "variantCounts": {
-        "Exact": 0,
-        "Conservative": 1,
-        "Heuristic": 0,
-        "Unknown": 0
-      },
-      "occurrenceCount": 1,
-      "disposition": "productionOverride",
-      "authority": "the migration policy deliberately supplies a sound but non-exact workspace reference"
-    },
-    {
-      "sourcePath": "rust/crates/omena-cli/src/migrate/normalize.rs",
-      "owner": "fn exact_workspace_safety",
-      "lexicalContext": "code",
-      "testOnly": false,
-      "variantCounts": {
-        "Exact": 1,
-        "Conservative": 0,
-        "Heuristic": 0,
-        "Unknown": 0
-      },
-      "occurrenceCount": 1,
-      "disposition": "productionOverride",
-      "authority": "the migration policy requires syntax, local semantics, and closed-world evidence together"
     },
     {
       "sourcePath": "rust/crates/omena-cli/src/migrate/normalize.rs",
@@ -319,6 +319,21 @@
       "occurrenceCount": 3,
       "disposition": "test",
       "authority": "test-only precision expectation or mutation fixture"
+    },
+    {
+      "sourcePath": "rust/crates/omena-diff-test/src/bin/omena-rust-authority-audit.rs",
+      "owner": "fn visit_expr_path",
+      "lexicalContext": "stringLiteral",
+      "testOnly": false,
+      "variantCounts": {
+        "Exact": 2,
+        "Conservative": 0,
+        "Heuristic": 0,
+        "Unknown": 0
+      },
+      "occurrenceCount": 2,
+      "disposition": "evidenceLiteral",
+      "authority": "non-executable source text used by a checker or fixture"
     },
     {
       "sourcePath": "rust/crates/omena-query-core/src/lib.rs",
