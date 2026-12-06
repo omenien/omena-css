@@ -88,6 +88,7 @@ mod dialect_cycle_refusal;
 mod external_corpus_envelope_idl_generated;
 mod fold_reachability_soundness;
 pub mod hrx;
+pub mod identifier_flow;
 mod linked_emission;
 mod oss_corpus_farm;
 mod reachability_equivalence;

@@ -22,6 +22,17 @@ pub struct LinkedEmissionWrapperContextV0 {
     pub supports: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub media: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outer_media: Vec<String>,
+}
+
+fn normalize_supports_condition(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('(') && trimmed.ends_with(')') {
+        trimmed.to_string()
+    } else {
+        format!("({trimmed})")
+    }
 }
 
 impl LinkedEmissionWrapperContextV0 {
@@ -31,6 +42,7 @@ impl LinkedEmissionWrapperContextV0 {
             anonymous_layer: context.anonymous_layer,
             supports: context.supports.clone(),
             media: context.media.clone(),
+            outer_media: Vec::new(),
         }
     }
 
@@ -39,30 +51,103 @@ impl LinkedEmissionWrapperContextV0 {
             && !self.anonymous_layer
             && self.supports.is_none()
             && self.media.is_none()
+            && self.outer_media.is_empty()
+    }
+
+    /// Composes a parent import wrapper context with a nested child import's
+    /// wrapper context, preserving W3C Cascade 5 nested `@layer outer.inner`,
+    /// nested anonymous `@layer`, `@supports` conjunction, and nested `@media`.
+    pub fn compose_child(&self, child: &Self) -> Self {
+        if self.is_default() {
+            return child.clone();
+        }
+        if child.is_default() {
+            return self.clone();
+        }
+        let layer = match (self.layer.as_deref(), child.layer.as_deref()) {
+            (Some(parent), Some(inner)) => Some(format!("{parent}.{inner}")),
+            (Some(parent), None) => Some(parent.to_string()),
+            (None, Some(inner)) => Some(inner.to_string()),
+            (None, None) => None,
+        };
+        let anonymous_layer = self.anonymous_layer || child.anonymous_layer;
+        let supports = match (self.supports.as_deref(), child.supports.as_deref()) {
+            (Some(parent), Some(inner)) => Some(format!(
+                "{} and {}",
+                normalize_supports_condition(parent),
+                normalize_supports_condition(inner)
+            )),
+            (Some(parent), None) => Some(parent.to_string()),
+            (None, Some(inner)) => Some(inner.to_string()),
+            (None, None) => None,
+        };
+        let mut outer_media = self.outer_media.clone();
+        let media = match (self.media.as_deref(), child.media.as_deref()) {
+            (Some(parent), Some(inner)) => {
+                outer_media.push(parent.to_string());
+                Some(inner.to_string())
+            }
+            (Some(parent), None) => Some(parent.to_string()),
+            (None, Some(inner)) => Some(inner.to_string()),
+            (None, None) => None,
+        };
+        for inner_outer in &child.outer_media {
+            outer_media.push(inner_outer.clone());
+        }
+        Self {
+            layer,
+            anonymous_layer,
+            supports,
+            media,
+            outer_media,
+        }
+    }
+
+    pub fn wrap_css_with_body_offsets(&self, css: &str) -> (String, usize, usize) {
+        let body = css.trim();
+        if body.is_empty() {
+            return (String::new(), 0, 0);
+        }
+        let mut prefix = String::new();
+        let mut suffix = String::new();
+
+        // Outer-to-inner nesting order: outer_media -> media -> supports -> anonymous_layer -> named layer.
+        for outer_mq in &self.outer_media {
+            prefix.push_str(&format!("@media {outer_mq} {{\n"));
+            suffix.insert_str(0, "\n}");
+        }
+        if let Some(media_query) = self.media.as_deref() {
+            prefix.push_str(&format!("@media {media_query} {{\n"));
+            suffix.insert_str(0, "\n}");
+        }
+        if let Some(supports_cond) = self.supports.as_deref() {
+            let cond = normalize_supports_condition(supports_cond);
+            prefix.push_str(&format!("@supports {cond} {{\n"));
+            suffix.insert_str(0, "\n}");
+        }
+        if self.anonymous_layer && self.layer.is_some() {
+            prefix.push_str("@layer {\n");
+            suffix.insert_str(0, "\n}");
+        }
+        if let Some(layer_name) = self.layer.as_deref() {
+            prefix.push_str(&format!("@layer {layer_name} {{\n"));
+            suffix.insert_str(0, "\n}");
+        } else if self.anonymous_layer {
+            prefix.push_str("@layer {\n");
+            suffix.insert_str(0, "\n}");
+        }
+
+        let body_start = prefix.len();
+        let body_end = body_start + body.len();
+        let mut wrapped = String::with_capacity(prefix.len() + body.len() + suffix.len());
+        wrapped.push_str(prefix.as_str());
+        wrapped.push_str(body);
+        wrapped.push_str(suffix.as_str());
+        (wrapped, body_start, body_end)
     }
 
     pub fn wrap_css(&self, css: &str) -> String {
-        let mut wrapped = css.trim().to_string();
-        if wrapped.is_empty() {
-            return wrapped;
-        }
-        if let Some(layer_name) = self.layer.as_deref() {
-            wrapped = format!("@layer {layer_name} {{\n{wrapped}\n}}");
-        } else if self.anonymous_layer {
-            wrapped = format!("@layer {{\n{wrapped}\n}}");
-        }
-        if let Some(supports_cond) = self.supports.as_deref() {
-            let cond = if supports_cond.starts_with('(') {
-                supports_cond.to_string()
-            } else {
-                format!("({supports_cond})")
-            };
-            wrapped = format!("@supports {cond} {{\n{wrapped}\n}}");
-        }
-        if let Some(media_query) = self.media.as_deref() {
-            wrapped = format!("@media {media_query} {{\n{wrapped}\n}}");
-        }
-        wrapped
+        self.wrap_css_with_body_offsets(css).0
     }
 }
 
@@ -88,6 +173,32 @@ pub struct LinkedEmissionSegmentV0 {
     pub generated_end: usize,
     pub generated_text: String,
     pub wrapper_context: LinkedEmissionWrapperContextV0,
+}
+
+impl LinkedEmissionSegmentV0 {
+    /// Returns the generated byte range `(start, end)` of the unwrapped rule
+    /// body inside the full materialized `output_css` (excluding synthetic
+    /// wrapper headers and closing braces).
+    pub fn body_generated_range(&self) -> (usize, usize) {
+        if self.wrapper_context.is_default() {
+            return (self.generated_start, self.generated_end);
+        }
+        let (_, prefix_len, _) = self.wrapper_context.wrap_css_with_body_offsets("x");
+        let suffix_len = self
+            .wrapper_context
+            .wrap_css("x")
+            .len()
+            .saturating_sub(prefix_len + 1);
+        let body_start = self
+            .generated_start
+            .saturating_add(prefix_len)
+            .min(self.generated_end);
+        let body_end = self
+            .generated_end
+            .saturating_sub(suffix_len)
+            .max(body_start);
+        (body_start, body_end)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -132,6 +243,19 @@ impl LinkedEmissionSegmentPlanV0 {
         self.segments
             .iter()
             .any(|segment| !segment.wrapper_context.is_default())
+    }
+
+    pub fn has_interleaved_or_repeated_occurrences(&self) -> bool {
+        if self.interleaved_module_transition_count > 0 {
+            return true;
+        }
+        let mut seen = BTreeSet::new();
+        for segment in &self.segments {
+            if !seen.insert(&segment.module_instance) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Derives deterministic 0-based line and byte source-map entries for every
@@ -430,9 +554,10 @@ fn materialize_module_segments_recursive(
                     ImportDialectSemanticsV0::Occurrence => true,
                 };
                 if should_emit {
-                    let child_wrapper = LinkedEmissionWrapperContextV0::from_occurrence_context(
+                    let edge_wrapper = LinkedEmissionWrapperContextV0::from_occurrence_context(
                         fact.occurrence.context(),
                     );
+                    let child_wrapper = wrapper.compose_child(&edge_wrapper);
                     materialize_module_segments_recursive(
                         &target,
                         Some(&fact.occurrence),
@@ -488,9 +613,10 @@ fn materialize_module_segments_recursive(
                     ImportDialectSemanticsV0::Occurrence => true,
                 };
                 if should_emit {
-                    let child_wrapper = LinkedEmissionWrapperContextV0::from_occurrence_context(
+                    let edge_wrapper = LinkedEmissionWrapperContextV0::from_occurrence_context(
                         fact.occurrence.context(),
                     );
+                    let child_wrapper = wrapper.compose_child(&edge_wrapper);
                     materialize_module_segments_recursive(
                         &target,
                         Some(&fact.occurrence),
@@ -1071,6 +1197,72 @@ mod tests {
         assert!(plan.output_css.contains("@layer base"));
         assert!(plan.output_css.contains(".theme_hash2"));
         assert!(plan.output_css.contains(".entry_hash1"));
+        Ok(())
+    }
+
+    #[test]
+    fn nested_conditional_imports_compose_parent_and_child_wrappers()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let a = module_input(
+            "src/a.css",
+            "@import \"./b.css\" layer(outer) supports(display: grid) screen;\n.a { color: black; }\n",
+            StyleDialect::Css,
+            true,
+        );
+        let b = module_input(
+            "src/b.css",
+            "@import \"./c.css\" layer(inner) supports(color: red) (min-width: 600px);\n.b { color: blue; }\n",
+            StyleDialect::Css,
+            false,
+        );
+        let c = module_input(
+            "src/c.css",
+            ".c { color: green; }\n",
+            StyleDialect::Css,
+            false,
+        );
+        let plan = materialize_linked_emission_segments_v0(&a.module_instance_key(), &[a, b, c])
+            .map_err(|err| format!("{err:?}"))?;
+
+        let c_segment = plan
+            .segments
+            .iter()
+            .find(|segment| segment.generated_text.contains(".c"))
+            .ok_or("expected segment for c.css")?;
+        assert_eq!(
+            c_segment.wrapper_context.layer.as_deref(),
+            Some("outer.inner")
+        );
+        assert_eq!(
+            c_segment.wrapper_context.supports.as_deref(),
+            Some("(display: grid) and (color: red)")
+        );
+        assert_eq!(c_segment.wrapper_context.outer_media, vec!["screen"]);
+        assert!(
+            c_segment
+                .wrapper_context
+                .media
+                .as_deref()
+                .is_some_and(|m| m.contains("min-width") && m.contains("600px")),
+            "expected child media query in {:?}",
+            c_segment.wrapper_context.media
+        );
+        assert!(c_segment.generated_text.contains("@media screen"));
+        assert!(
+            c_segment.generated_text.contains("@media")
+                && c_segment.generated_text.contains("min-width")
+        );
+        assert!(
+            c_segment
+                .generated_text
+                .contains("@supports (display: grid) and (color: red)")
+        );
+        assert!(c_segment.generated_text.contains("@layer outer.inner"));
+        let (body_start, body_end) = c_segment.body_generated_range();
+        assert_eq!(
+            &plan.output_css[body_start..body_end],
+            ".c { color: green; }"
+        );
         Ok(())
     }
 }

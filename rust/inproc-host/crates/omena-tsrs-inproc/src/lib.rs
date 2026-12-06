@@ -25,7 +25,23 @@ use omena_tsgo_client::{
 use tsrs_api::{Handler, Response, Session, SessionOptions};
 use tsrs_vfs::{Entries, FS, FileInfo, bundled, osvfs};
 
-type SharedOverlayMap = Arc<RwLock<BTreeMap<String, String>>>;
+#[derive(Debug, Clone)]
+struct OverlayDocumentEntry {
+    content_hash: u64,
+    content: Arc<str>,
+}
+
+fn fnv64_overlay_content(text: &str) -> u64 {
+    const OFFSET: u64 = 0xcbf29ce484222325;
+    const PRIME: u64 = 0x00000100000001b3;
+    let mut hash = OFFSET;
+    for byte in text.as_bytes() {
+        hash = (hash ^ u64::from(*byte)).wrapping_mul(PRIME);
+    }
+    hash
+}
+
+type SharedOverlayMap = Arc<RwLock<BTreeMap<String, OverlayDocumentEntry>>>;
 
 /// Overlay VFS that serves unsaved in-memory editor buffers directly to `tsrs`
 /// while delegating on-disk project files and `node_modules` to `osvfs`.
@@ -46,7 +62,9 @@ impl<B: FS> OmenaOverlayFs<B> {
     fn overlay_content(&self, path: &str) -> Option<String> {
         let key = normalize_overlay_key(path);
         let guard = self.overlays.read().ok()?;
-        guard.get(key.as_str()).cloned()
+        guard
+            .get(key.as_str())
+            .map(|entry| entry.content.to_string())
     }
 }
 
@@ -147,15 +165,6 @@ impl fmt::Debug for TsrsInProcessTransport {
 }
 
 impl TsrsInProcessTransport {
-    pub fn new(overlays: SharedOverlayMap) -> Self {
-        Self::new_with_shared(
-            overlays,
-            Arc::new(RwLock::new(PendingOverlayChanges::default())),
-            Arc::new(AtomicU64::new(0)),
-            Arc::new(AtomicUsize::new(0)),
-        )
-    }
-
     fn new_with_shared(
         overlays: SharedOverlayMap,
         pending_changes: Arc<RwLock<PendingOverlayChanges>>,
@@ -412,6 +421,7 @@ pub struct TsrsInProcessTypeFactOracleV0 {
     pending_changes: Arc<RwLock<PendingOverlayChanges>>,
     incremental_update_count: Arc<AtomicU64>,
     session_creation_count: Arc<AtomicUsize>,
+    overlay_allocation_count: Arc<AtomicU64>,
     provider: TsgoJsonRpcTypeFactProviderV0<TsrsInProcessTransport>,
     fingerprint: String,
     last_snapshot_id: u64,
@@ -438,6 +448,7 @@ impl TsrsInProcessTypeFactOracleV0 {
         let pending_changes = Arc::new(RwLock::new(PendingOverlayChanges::default()));
         let incremental_update_count = Arc::new(AtomicU64::new(0));
         let session_creation_count = Arc::new(AtomicUsize::new(0));
+        let overlay_allocation_count = Arc::new(AtomicU64::new(0));
         let transport = TsrsInProcessTransport::new_with_shared(
             Arc::clone(&overlays),
             Arc::clone(&pending_changes),
@@ -449,6 +460,7 @@ impl TsrsInProcessTypeFactOracleV0 {
             pending_changes,
             incremental_update_count,
             session_creation_count,
+            overlay_allocation_count,
             provider: TsgoJsonRpcTypeFactProviderV0::new(transport),
             fingerprint: "inproc:tsrs-7.1.0-rc.1".to_string(),
             last_snapshot_id: 0,
@@ -462,6 +474,10 @@ impl TsrsInProcessTypeFactOracleV0 {
     pub fn session_creation_count(&self) -> usize {
         self.session_creation_count.load(Ordering::Relaxed)
     }
+
+    pub fn overlay_allocation_count(&self) -> u64 {
+        self.overlay_allocation_count.load(Ordering::Relaxed)
+    }
 }
 
 impl SourceTypeFactOracleV0 for TsrsInProcessTypeFactOracleV0 {
@@ -474,43 +490,56 @@ impl SourceTypeFactOracleV0 for TsrsInProcessTypeFactOracleV0 {
     }
 
     fn sync_overlay_documents(&mut self, snapshot_id: u64, overlays: &[TypeFactDocumentOverlayV0]) {
-        let mut next_map = BTreeMap::new();
-        for overlay in overlays {
-            next_map.insert(
-                normalize_overlay_key(overlay.file_path.as_str()),
-                overlay.content.clone(),
-            );
-        }
-
         let mut changed = Vec::new();
         let mut created = Vec::new();
         let mut deleted = Vec::new();
+        let mut seen_keys = BTreeSet::new();
         let disk_fs = osvfs::fs();
 
         if let Ok(mut guard) = self.overlays.write() {
-            for (path, content) in &next_map {
-                match guard.get(path.as_str()) {
-                    Some(previous) if previous == content => {}
-                    Some(_) => changed.push(path.clone()),
-                    None => {
-                        if disk_fs.file_exists(path.as_str()) {
-                            changed.push(path.clone());
-                        } else {
-                            created.push(path.clone());
-                        }
-                    }
+            for overlay in overlays {
+                let key = normalize_overlay_key(overlay.file_path.as_str());
+                let next_hash = fnv64_overlay_content(overlay.content.as_str());
+                seen_keys.insert(key.clone());
+
+                let unchanged = guard.get(key.as_str()).is_some_and(|existing| {
+                    existing.content_hash == next_hash
+                        && existing.content.as_ref() == overlay.content.as_str()
+                });
+                if unchanged {
+                    continue;
+                }
+
+                let existed_before = guard.contains_key(key.as_str());
+                self.overlay_allocation_count
+                    .fetch_add(1, Ordering::Relaxed);
+                guard.insert(
+                    key.clone(),
+                    OverlayDocumentEntry {
+                        content_hash: next_hash,
+                        content: Arc::from(overlay.content.as_str()),
+                    },
+                );
+                if existed_before || disk_fs.file_exists(key.as_str()) {
+                    changed.push(key);
+                } else {
+                    created.push(key);
                 }
             }
-            for old_path in guard.keys() {
-                if !next_map.contains_key(old_path.as_str()) {
-                    if disk_fs.file_exists(old_path.as_str()) {
-                        changed.push(old_path.clone());
-                    } else {
-                        deleted.push(old_path.clone());
-                    }
+
+            let removed_keys = guard
+                .keys()
+                .filter(|path| !seen_keys.contains(path.as_str()))
+                .cloned()
+                .collect::<Vec<_>>();
+            for old_path in removed_keys {
+                guard.remove(old_path.as_str());
+                if disk_fs.file_exists(old_path.as_str()) {
+                    changed.push(old_path);
+                } else {
+                    deleted.push(old_path);
                 }
             }
-            *guard = next_map;
         }
 
         if let Ok(mut pending) = self.pending_changes.write() {
@@ -935,5 +964,28 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&workspace_root);
         Ok(())
+    }
+
+    #[test]
+    fn overlay_sync_allocates_only_for_changed_documents() {
+        let mut oracle = TsrsInProcessTypeFactOracleV0::new();
+        let mut batch = (0..50)
+            .map(|idx| TypeFactDocumentOverlayV0 {
+                file_path: format!("/virtual/ws/src/File{idx}.tsx"),
+                content: format!("export const v{idx} = 'c{idx}';"),
+            })
+            .collect::<Vec<_>>();
+
+        oracle.sync_overlay_documents(1, batch.as_slice());
+        assert_eq!(oracle.overlay_allocation_count(), 50);
+
+        // Re-syncing identical 50 buffers incurs ZERO allocations.
+        oracle.sync_overlay_documents(2, batch.as_slice());
+        assert_eq!(oracle.overlay_allocation_count(), 50);
+
+        // Editing 1 of 50 buffers incurs EXACTLY 1 allocation.
+        batch[17].content = "export const v17 = 'updated';".to_string();
+        oracle.sync_overlay_documents(3, batch.as_slice());
+        assert_eq!(oracle.overlay_allocation_count(), 51);
     }
 }

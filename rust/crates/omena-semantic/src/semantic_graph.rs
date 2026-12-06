@@ -109,6 +109,21 @@ pub struct SemanticEdgeV0 {
     pub kind: SemanticEdgeKindV0,
 }
 
+/// Derived tree-shake / explain ownership view computed strictly from
+/// `SemanticGraphV0` edges without leaking any dense `SemanticNodeIdV0`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticGraphClassOwnershipViewV0 {
+    pub snapshot_id: u64,
+    pub module_id: ModuleIdV0,
+    #[serde(rename = "className")]
+    pub symbol: String,
+    pub declared: bool,
+    pub direct_source_reference_count: usize,
+    pub composing_classes: Vec<(ModuleIdV0, String)>,
+    pub reachable_via_graph: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct SemanticGraphV0 {
     snapshot_id: u64,
@@ -620,6 +635,82 @@ impl SemanticGraphV0 {
         }
         refs
     }
+
+    /// Queries class declaration, incoming `SourceReferencesClass` edges, and
+    /// transitive incoming `ComposesClass` closure for explain / tree-shake
+    /// ownership consumers.
+    pub fn explain_class_tree_shake_ownership(
+        &self,
+        module_id: &ModuleIdV0,
+        symbol: &str,
+    ) -> SemanticGraphClassOwnershipViewV0 {
+        let Some(&root_idx) =
+            BTreeMap::get(&self.class_nodes, &(module_id.clone(), symbol.to_string()))
+        else {
+            return SemanticGraphClassOwnershipViewV0 {
+                snapshot_id: self.snapshot_id,
+                module_id: module_id.clone(),
+                symbol: symbol.to_string(),
+                declared: false,
+                direct_source_reference_count: 0,
+                composing_classes: Vec::new(),
+                reachable_via_graph: false,
+            };
+        };
+
+        let mut direct_source_reference_count = 0usize;
+        let mut reachable_via_graph = false;
+        let mut composing_classes = BTreeSet::new();
+        let mut visited = BTreeSet::new();
+        let mut queue = vec![root_idx];
+        visited.insert(root_idx);
+        let mut cursor = 0usize;
+
+        while cursor < queue.len() {
+            let current_idx = queue[cursor];
+            cursor += 1;
+            if let Some(incoming) = <[Vec<u32>]>::get(&self.incoming_by_node, current_idx as usize)
+            {
+                for &edge_idx in incoming {
+                    let Some(edge) = <[SemanticEdgeV0]>::get(&self.edges, edge_idx as usize) else {
+                        continue;
+                    };
+                    match edge.kind {
+                        SemanticEdgeKindV0::SourceReferencesClass => {
+                            reachable_via_graph = true;
+                            if current_idx == root_idx {
+                                direct_source_reference_count += 1;
+                            }
+                        }
+                        SemanticEdgeKindV0::ComposesClass => {
+                            let from_idx = edge.from.index() as u32;
+                            if let Some(SemanticNodeV0::ClassSymbol {
+                                module_id: from_mod,
+                                symbol: from_sym,
+                            }) = <[SemanticNodeV0]>::get(&self.nodes, edge.from.index())
+                            {
+                                composing_classes.insert((from_mod.clone(), from_sym.clone()));
+                            }
+                            if visited.insert(from_idx) {
+                                queue.push(from_idx);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        SemanticGraphClassOwnershipViewV0 {
+            snapshot_id: self.snapshot_id,
+            module_id: module_id.clone(),
+            symbol: symbol.to_string(),
+            declared: true,
+            direct_source_reference_count,
+            composing_classes: Vec::from_iter(composing_classes),
+            reachable_via_graph,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -721,6 +812,42 @@ mod tests {
             vec!["primary".to_string()]
         );
         assert_eq!(after.selector_identity_engine.canonical_id_count, 1);
+        let ownership_after = arena.explain_class_tree_shake_ownership(&module_id, "button");
+        assert!(!ownership_after.declared);
+        assert!(!ownership_after.reachable_via_graph);
         Ok(())
+    }
+
+    #[test]
+    fn class_tree_shake_ownership_follows_transitive_composes_and_source_references() {
+        let mut graph = SemanticGraphV0::new(42);
+        let base_mod = canonical_module_id("src/base.module.css");
+        let btn_mod = canonical_module_id("src/btn.module.css");
+        let base_node = graph.intern_class_symbol(base_mod.clone(), "root".to_string());
+        let btn_node = graph.intern_class_symbol(btn_mod.clone(), "primary".to_string());
+        let _ = graph.add_edge(btn_node, base_node, SemanticEdgeKindV0::ComposesClass);
+        let _ = graph.add_indexed_source_class_reference(
+            "src/App.tsx",
+            btn_mod.clone(),
+            "primary",
+            10,
+            17,
+            0,
+        );
+
+        let ownership = graph.explain_class_tree_shake_ownership(&base_mod, "root");
+        assert_eq!(ownership.snapshot_id, 42);
+        assert!(ownership.declared);
+        assert_eq!(ownership.direct_source_reference_count, 0);
+        assert_eq!(
+            ownership.composing_classes,
+            vec![(btn_mod.clone(), "primary".to_string())]
+        );
+        assert!(ownership.reachable_via_graph);
+
+        assert!(graph.prune_class_symbol(&btn_mod, "primary"));
+        let ownership_after = graph.explain_class_tree_shake_ownership(&base_mod, "root");
+        assert!(ownership_after.declared);
+        assert!(!ownership_after.reachable_via_graph);
     }
 }

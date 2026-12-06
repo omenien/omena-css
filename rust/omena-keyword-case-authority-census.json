@@ -736,7 +736,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 1527,
+      "line": 1532,
       "function": "hover_layer_name_from_prelude",
       "idiom": "strip-prefix",
       "keyword": "@layer",
@@ -2143,7 +2143,7 @@
       "evidence": ".all(|removal| removal.symbol_kind == \"keyframes\")"
     }
   ],
-  "siteDigest": "sha256:f9c208707cb6404ada36a5e56894a0bc4b0bfb187d6cc7b9968d0d98e5da818f",
+  "siteDigest": "sha256:0d4bf5714fab4baf39212b3e326bf056f180835033825d32747db6586a456982",
   "helperAuthority": {
     "helper": "css_keyword",
     "functionKeys": [

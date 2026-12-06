@@ -249,11 +249,15 @@ struct ActiveWorkerGuard {
 }
 
 impl ActiveWorkerGuard {
-    fn enter(active_worker_count: Arc<AtomicUsize>) -> Self {
-        active_worker_count.fetch_add(1, Ordering::AcqRel);
-        Self {
-            active_worker_count,
-        }
+    fn try_acquire(active_worker_count: &Arc<AtomicUsize>, max_workers: usize) -> Option<Self> {
+        active_worker_count
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                (current < max_workers).then_some(current + 1)
+            })
+            .ok()
+            .map(|_| Self {
+                active_worker_count: Arc::clone(active_worker_count),
+            })
     }
 }
 
@@ -1703,8 +1707,15 @@ fn execute_session_request_inner_with_binding(
         Arc::clone(&worker_token.cancelled),
     );
     let started_at = Instant::now();
-    // Enforce bounded worker concurrency before spawning a worker thread.
-    while state.active_worker_count.load(Ordering::Acquire) >= MAX_CONCURRENT_OMENAD_WORKERS {
+    // Atomically reserve a bounded worker slot via CAS *before* spawning so
+    // concurrent bursts can never exceed `MAX_CONCURRENT_OMENAD_WORKERS`.
+    let worker_guard = loop {
+        if let Some(guard) = ActiveWorkerGuard::try_acquire(
+            &state.active_worker_count,
+            MAX_CONCURRENT_OMENAD_WORKERS,
+        ) {
+            break guard;
+        }
         if worker_token.is_cancelled() || started_at.elapsed() >= deadline {
             state.clear_in_flight_token(request.request_id.as_str());
             return Err(daemon_error(
@@ -1715,21 +1726,28 @@ fn execute_session_request_inner_with_binding(
             ));
         }
         thread::sleep(Duration::from_millis(2));
-    }
-    let active_workers = Arc::clone(&state.active_worker_count);
+    };
     let worker_request = request.clone();
     let worker_token_for_thread = worker_token.clone();
     let is_bound_session = binding.is_some();
     let (sender, receiver) = mpsc::sync_channel(1);
-    thread::spawn(move || {
-        let _guard = ActiveWorkerGuard::enter(active_workers);
+    if let Err(spawn_error) = thread::Builder::new().spawn(move || {
+        let _guard = worker_guard;
         let _ = sender.send(execute_read_operation(
             workspace,
             &worker_request,
             &worker_token_for_thread,
             is_bound_session,
         ));
-    });
+    }) {
+        state.clear_in_flight_token(request.request_id.as_str());
+        return Err(daemon_error(
+            OmenaErrorClassV0::Analysis,
+            format!("omenad failed to spawn worker thread: {spawn_error}"),
+            "daemon.worker-spawn-failed",
+            OmenaErrorRecoverabilityV0::Retry,
+        ));
+    }
 
     let result = loop {
         if state
@@ -2465,10 +2483,60 @@ mod tests {
 
         let active_count = Arc::new(AtomicUsize::new(0));
         {
-            let _guard = ActiveWorkerGuard::enter(Arc::clone(&active_count));
+            let _guard =
+                ActiveWorkerGuard::try_acquire(&active_count, MAX_CONCURRENT_OMENAD_WORKERS)
+                    .ok_or_else(|| "expected worker slot acquisition".to_string())?;
             assert_eq!(active_count.load(Ordering::Acquire), 1);
         }
         assert_eq!(active_count.load(Ordering::Acquire), 0);
         Ok(())
+    }
+
+    #[test]
+    fn cas_worker_reservation_strictly_enforces_max_concurrent_workers_under_burst() {
+        let active_count = Arc::new(AtomicUsize::new(0));
+        let peak_observed = Arc::new(AtomicUsize::new(0));
+        let completed = Arc::new(AtomicUsize::new(0));
+        let thread_count = 48usize;
+        let barrier = Arc::new(std::sync::Barrier::new(thread_count));
+        let mut handles = Vec::with_capacity(thread_count);
+
+        for _ in 0..thread_count {
+            let active = Arc::clone(&active_count);
+            let peak = Arc::clone(&peak_observed);
+            let done = Arc::clone(&completed);
+            let start_barrier = Arc::clone(&barrier);
+            handles.push(thread::spawn(move || {
+                start_barrier.wait();
+                let _guard = loop {
+                    if let Some(guard) =
+                        ActiveWorkerGuard::try_acquire(&active, MAX_CONCURRENT_OMENAD_WORKERS)
+                    {
+                        break guard;
+                    }
+                    thread::yield_now();
+                };
+                let observed = active.load(Ordering::Acquire);
+                let _ = peak.fetch_max(observed, Ordering::AcqRel);
+                thread::sleep(Duration::from_millis(2));
+                done.fetch_add(1, Ordering::Relaxed);
+            }));
+        }
+
+        for handle in handles {
+            let _ = handle.join();
+        }
+        assert_eq!(completed.load(Ordering::Acquire), thread_count);
+        assert!(
+            peak_observed.load(Ordering::Acquire) <= MAX_CONCURRENT_OMENAD_WORKERS,
+            "peak active workers {} exceeded hard cap {}",
+            peak_observed.load(Ordering::Acquire),
+            MAX_CONCURRENT_OMENAD_WORKERS
+        );
+        assert_eq!(
+            active_count.load(Ordering::Acquire),
+            0,
+            "all acquired worker slots must be released on drop"
+        );
     }
 }

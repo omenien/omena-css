@@ -1161,3 +1161,163 @@ fn workspace_engine_preserves_unchanged_file_memo_entries_across_single_file_edi
     assert_eq!(workspace.resident_cache_hit_count(), 1);
     Ok(())
 }
+
+#[test]
+fn diverged_clones_at_same_revision_isolate_modified_file_and_share_unchanged_file()
+-> Result<(), OmenaError> {
+    let mut ws1 = OmenaSdkWorkspaceV0::open(
+        OmenaSdkSnapshotRequestV0 {
+            workspace_root: "/workspace".to_string(),
+        },
+        vec![
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/a.css".to_string(),
+                style_source: ".base { color: black; }".to_string(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/shared.css".to_string(),
+                style_source: ".shared { display: block; }".to_string(),
+            },
+        ],
+    )?;
+    let mut ws2 = ws1.clone();
+
+    // Independently edit `src/a.css` in both clones so BOTH advance from rev 1 -> rev 2
+    // with DIFFERENT `src/a.css` contents while sharing the same `resident_memo`.
+    let ws1_rev2 = ws1
+        .replace_style_sources(vec![
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/a.css".to_string(),
+                style_source: ".alpha { color: red; }".to_string(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/shared.css".to_string(),
+                style_source: ".shared { display: block; }".to_string(),
+            },
+        ])?
+        .snapshot_id;
+    let ws2_rev2 = ws2
+        .replace_style_sources(vec![
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/a.css".to_string(),
+                style_source: ".beta { color: green; } .gamma { padding: 4px; }".to_string(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/shared.css".to_string(),
+                style_source: ".shared { display: block; }".to_string(),
+            },
+        ])?
+        .snapshot_id;
+    assert_eq!(
+        ws1_rev2, ws2_rev2,
+        "both diverged clones must share identical linear revision number"
+    );
+
+    let q1 = ws1.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id: ws1_rev2,
+        query_kind: "styleSummary".to_string(),
+        input: Some(serde_json::json!({ "stylePath": "src/a.css" })),
+    })?;
+    let q2 = ws2.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id: ws2_rev2,
+        query_kind: "styleSummary".to_string(),
+        input: Some(serde_json::json!({ "stylePath": "src/a.css" })),
+    })?;
+    assert_ne!(
+        q1.payload, q2.payload,
+        "diverged clones at identical revision must never return each other's modified-file summary"
+    );
+
+    // Interleaved re-queries hit each clone's own isolated content-addressed entry cleanly.
+    let q1_repeat = ws1.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id: ws1_rev2,
+        query_kind: "styleSummary".to_string(),
+        input: Some(serde_json::json!({ "stylePath": "src/a.css" })),
+    })?;
+    assert_eq!(q1_repeat.payload, q1.payload);
+
+    // Unchanged `src/shared.css` is safely shared across both clones without recomputation.
+    let s1 = ws1.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id: ws1_rev2,
+        query_kind: "styleSummary".to_string(),
+        input: Some(serde_json::json!({ "stylePath": "src/shared.css" })),
+    })?;
+    let hits_before = ws2.resident_cache_hit_count();
+    let s2 = ws2.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id: ws2_rev2,
+        query_kind: "styleSummary".to_string(),
+        input: Some(serde_json::json!({ "stylePath": "src/shared.css" })),
+    })?;
+    assert_eq!(s1.payload, s2.payload);
+    assert_eq!(
+        ws2.resident_cache_hit_count(),
+        hits_before + 1,
+        "unchanged file must hit shared content-addressed cache across diverged clones"
+    );
+
+    // Consumer check must also stay isolated across the same revision.
+    let c1 = ws1.execute_consumer_check(ws1_rev2, "src/a.css")?;
+    let c2 = ws2.execute_consumer_check(ws2_rev2, "src/a.css")?;
+    assert_ne!(c1, c2);
+    Ok(())
+}
+
+#[test]
+fn resident_semantic_graph_is_shared_by_ownership_explain_and_rename_with_real_snapshot_id()
+-> Result<(), OmenaError> {
+    let mut workspace = OmenaSdkWorkspaceV0::open(
+        OmenaSdkSnapshotRequestV0 {
+            workspace_root: "/workspace".to_string(),
+        },
+        vec![
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/base.module.css".to_string(),
+                style_source: ".base { color: red; }".to_string(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/btn.module.css".to_string(),
+                style_source: ".btn { composes: base from './base.module.css'; padding: 4px; }"
+                    .to_string(),
+            },
+        ],
+    )?;
+    // Bump to rev 2 so snapshot_id != 1 (verifying real snapshot_id binding, not hardcoded 1!).
+    let rev2 = workspace
+        .replace_style_sources(vec![
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/base.module.css".to_string(),
+                style_source: ".base { color: blue; }".to_string(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/btn.module.css".to_string(),
+                style_source: ".btn { composes: base from './base.module.css'; padding: 4px; }"
+                    .to_string(),
+            },
+        ])?
+        .snapshot_id;
+    assert_eq!(rev2.revision().value, 2);
+
+    let ownership = workspace.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id: rev2,
+        query_kind: "semanticGraphOwnership".to_string(),
+        input: Some(serde_json::json!({
+            "stylePath": "src/base.module.css",
+            "className": "base"
+        })),
+    })?;
+    assert_eq!(ownership.payload["snapshotId"], 2);
+    assert_eq!(ownership.payload["declared"], true);
+
+    let rename = workspace.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id: rev2,
+        query_kind: "renamePlan".to_string(),
+        input: Some(serde_json::json!({
+            "stylePath": "src/base.module.css",
+            "className": "base",
+            "newName": "foundation"
+        })),
+    })?;
+    assert_eq!(rename.payload["selectorName"], "base");
+    assert_eq!(rename.payload["newName"], "foundation");
+    Ok(())
+}

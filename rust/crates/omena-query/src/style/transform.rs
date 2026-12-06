@@ -18,16 +18,16 @@ use omena_query_transform_runner::{
 use omena_query_transform_runner::{
     EmissionOrderingPolicyV0, InstanceReachabilityDerivationV0, LinkedEmissionArtifactV0,
     LinkedEmissionModuleRegionV0, LinkedEmissionOrderEntryRegionV0, LinkedEmissionSegmentPlanV0,
-    LinkedEmissionSegmentRefusalReasonV0, LinkedStylesheetWithEmissionItemsV0,
-    TransformBundleDependencyResolutionV0, TransformBundleEdgeKind,
-    TransformBundleEmissionAdmissionV0, TransformBundleEmissionItemProjectionV0,
-    TransformBundleInstanceReachabilityInputV0, TransformBundleLinkErrorV0,
-    TransformBundleLinkOptionsV0, TransformBundleLinkerProjectionV0, TransformBundleModuleInputV0,
-    TransformBundleParsedModuleInputV0, TransformBundleReachabilityAnalysisV0,
-    TransformBundleReachabilityUnanalyzedCauseV0, TransformBundleResolvedDependencyV0,
-    TransformBundleSemanticReachabilityInputV0, TransformBundleTransformedModuleV0,
-    TransformModuleQualifiedExecutionErrorV0, bundle_edge_is_module_dependency,
-    classify_transform_reachability_precision,
+    LinkedEmissionSegmentRefusalReasonV0, LinkedEmissionSegmentV0,
+    LinkedStylesheetWithEmissionItemsV0, TransformBundleDependencyResolutionV0,
+    TransformBundleEdgeKind, TransformBundleEmissionAdmissionV0,
+    TransformBundleEmissionItemProjectionV0, TransformBundleInstanceReachabilityInputV0,
+    TransformBundleLinkErrorV0, TransformBundleLinkOptionsV0, TransformBundleLinkerProjectionV0,
+    TransformBundleModuleInputV0, TransformBundleParsedModuleInputV0,
+    TransformBundleReachabilityAnalysisV0, TransformBundleReachabilityUnanalyzedCauseV0,
+    TransformBundleResolvedDependencyV0, TransformBundleSemanticReachabilityInputV0,
+    TransformBundleTransformedModuleV0, TransformModuleQualifiedExecutionErrorV0,
+    bundle_edge_is_module_dependency, classify_transform_reachability_precision,
     evaluate_omena_transform_bundle_projection_emission_admission_with_resolved_dependencies_and_options,
     execute_transform_passes_on_module_with_dialect_context_policy_and_closed_world_bundle_and_retained_class_names,
     link_omena_transform_bundle_projection_with_resolved_dependencies_and_options,
@@ -619,6 +619,7 @@ fn run_omena_query_bundle_with_optional_module_reachability(
     let (
         execution,
         linked_materialization,
+        linked_segment_plan,
         emission_path,
         mut execution_scope,
         linked_module_executions,
@@ -643,6 +644,7 @@ fn run_omena_query_bundle_with_optional_module_reachability(
                 (
                     linked_execution.execution,
                     Some(linked_execution.materialization),
+                    linked_execution.segment_plan,
                     OmenaQueryBundleEmissionPathV0::LinkedOrder,
                     Some(execution_scope),
                     Some(linked_execution.module_executions),
@@ -677,6 +679,7 @@ fn run_omena_query_bundle_with_optional_module_reachability(
                 (
                     linked_execution.execution,
                     None,
+                    None,
                     OmenaQueryBundleEmissionPathV0::ImportInlineLegacy,
                     None,
                     Some(linked_execution.module_executions),
@@ -690,6 +693,7 @@ fn run_omena_query_bundle_with_optional_module_reachability(
                 };
                 (
                     summary.execution,
+                    None,
                     None,
                     OmenaQueryBundleEmissionPathV0::ImportInlineLegacy,
                     None,
@@ -708,6 +712,7 @@ fn run_omena_query_bundle_with_optional_module_reachability(
             &execution,
             materialization,
             module_executions,
+            linked_segment_plan.as_ref(),
         )?;
         if let Some(scope) = execution_scope.as_mut() {
             scope.source_map_dispositions = dispositions;
@@ -2254,6 +2259,7 @@ fn summarize_omena_query_linked_bundle_source_map_v3(
     execution: &TransformExecutionSummaryV0,
     materialization: &LinkedEmissionArtifactV0,
     module_executions: &[LinkedModuleExecutionV0],
+    segment_plan: Option<&LinkedEmissionSegmentPlanV0>,
 ) -> Result<
     (
         OmenaQueryTransformSourceMapV3V0,
@@ -2266,6 +2272,7 @@ fn summarize_omena_query_linked_bundle_source_map_v3(
         execution.output_css.as_str(),
         materialization,
         module_executions,
+        segment_plan,
     )?;
     let source_contents = style_sources
         .iter()
@@ -2303,6 +2310,7 @@ fn linked_bundle_source_map_segments(
     generated_css: &str,
     materialization: &LinkedEmissionArtifactV0,
     module_executions: &[LinkedModuleExecutionV0],
+    segment_plan: Option<&LinkedEmissionSegmentPlanV0>,
 ) -> Result<
     (
         Vec<TransformSourceMapSegmentV0>,
@@ -2320,7 +2328,27 @@ fn linked_bundle_source_map_segments(
         .collect::<BTreeMap<_, _>>();
     let mut segments = Vec::new();
     let mut dispositions = Vec::new();
-    for region in &materialization.module_regions {
+    let active_plan = segment_plan.filter(|plan| {
+        (plan.has_non_default_wrappers() || plan.has_interleaved_or_repeated_occurrences())
+            && plan.segments.len() == materialization.module_regions.len()
+    });
+    let print_cst_anchor_segments = |source_path: &str, slice: &str, label: String| {
+        print_omena_query_transform_source_with_pretty_options(
+            source_path,
+            slice,
+            transform_print_dialect_for_style_path(source_path),
+            label,
+            &[],
+            default_omena_query_transform_print_options(),
+            OmenaQueryPrettyFormatOptionsV0 {
+                line_width: 100,
+                indent_width: 2,
+            },
+        )
+        .source_map_segments
+    };
+    for region_index in 0..materialization.module_regions.len() {
+        let region = &materialization.module_regions[region_index];
         let source_path = region.module_instance.module().as_str();
         let source = source_by_path.get(source_path).copied().ok_or_else(|| {
             format!("linked source-map module {source_path:?} has no source document")
@@ -2344,6 +2372,92 @@ fn linked_bundle_source_map_segments(
                 generated_css.len()
             ));
         }
+
+        if let Some(plan) = active_plan
+            && let Some(plan_segment) =
+                <[LinkedEmissionSegmentV0]>::get(plan.segments.as_slice(), region_index)
+        {
+            let (body_start, body_end) = plan_segment.body_generated_range();
+            let clamped_body_start = body_start
+                .max(region.generated_start)
+                .min(region.generated_end);
+            let clamped_body_end = body_end.max(clamped_body_start).min(region.generated_end);
+            let raw_orig_start = plan_segment.source_range_start.min(source.len());
+            let raw_orig_end = plan_segment
+                .source_range_end
+                .max(raw_orig_start)
+                .min(source.len());
+            let raw_orig_slice = &source[raw_orig_start..raw_orig_end];
+            let leading_ws = raw_orig_slice.len() - raw_orig_slice.trim_start().len();
+            let trimmed_orig_slice = raw_orig_slice.trim();
+            let orig_start = (raw_orig_start + leading_ws).min(raw_orig_end);
+            let orig_end = (orig_start + trimmed_orig_slice.len()).min(raw_orig_end);
+            let body_css = &generated_css[clamped_body_start..clamped_body_end];
+
+            let segment_start = segments.len();
+            let (seg_entries, granularity, fallback_reason) = if !trimmed_orig_slice.is_empty()
+                && trimmed_orig_slice == body_css
+            {
+                let raw_segments = print_cst_anchor_segments(
+                    source_path,
+                    trimmed_orig_slice,
+                    format!("linked-segment-source-map:{source_path}:{region_index}"),
+                );
+                let mut shifted = Vec::with_capacity(raw_segments.len());
+                for mut seg in raw_segments {
+                    seg.original_start += orig_start;
+                    seg.original_end += orig_start;
+                    seg.original_start_point =
+                        transform_source_map_point(source, seg.original_start);
+                    seg.original_end_point = transform_source_map_point(source, seg.original_end);
+                    seg.generated_start += clamped_body_start;
+                    seg.generated_end += clamped_body_start;
+                    seg.generated_start_point =
+                        transform_source_map_point(generated_css, seg.generated_start);
+                    seg.generated_end_point =
+                        transform_source_map_point(generated_css, seg.generated_end);
+                    seg.pass_id = "linked-order-emission";
+                    shifted.push(seg);
+                }
+                (
+                    shifted,
+                    OmenaQueryLinkedSourceMapGranularityV0::CstAnchors,
+                    None,
+                )
+            } else {
+                let seg = TransformSourceMapSegmentV0 {
+                    source_path: source_path.to_string(),
+                    original_start: orig_start,
+                    original_end: orig_end,
+                    original_start_point: transform_source_map_point(source, orig_start),
+                    original_end_point: transform_source_map_point(source, orig_end),
+                    generated_start: clamped_body_start,
+                    generated_end: clamped_body_end,
+                    generated_start_point: transform_source_map_point(
+                        generated_css,
+                        clamped_body_start,
+                    ),
+                    generated_end_point: transform_source_map_point(
+                        generated_css,
+                        clamped_body_end,
+                    ),
+                    pass_id: "linked-order-emission",
+                };
+                (
+                    vec![seg],
+                    OmenaQueryLinkedSourceMapGranularityV0::WholeModuleFallback,
+                    Some(LINKED_FALLBACK_EXACT_TOKEN_REASON),
+                )
+            };
+            segments.extend(seg_entries);
+            dispositions.push(OmenaQueryLinkedSourceMapDispositionV0 {
+                module_instance: region.module_instance.clone(),
+                granularity,
+                fallback_reason,
+                segment_count: segments.len() - segment_start,
+            });
+            continue;
+        }
         let region_css = generated_css
             .get(region.generated_start..region.generated_end)
             .unwrap_or(module_execution.output_css.as_str());
@@ -2355,20 +2469,13 @@ fn linked_bundle_source_map_segments(
             };
         let (mut module_segments, granularity, fallback_reason) =
             if source == effective_generated_module_css {
-                let artifact = print_omena_query_transform_source_with_pretty_options(
+                let raw_segments = print_cst_anchor_segments(
                     source_path,
                     source,
-                    transform_print_dialect_for_style_path(source_path),
                     format!("linked-module-source-map:{source_path}"),
-                    &[],
-                    default_omena_query_transform_print_options(),
-                    OmenaQueryPrettyFormatOptionsV0 {
-                        line_width: 100,
-                        indent_width: 2,
-                    },
                 );
                 (
-                    artifact.source_map_segments,
+                    raw_segments,
                     OmenaQueryLinkedSourceMapGranularityV0::CstAnchors,
                     None,
                 )
@@ -4326,7 +4433,7 @@ fn execute_linked_bundle_modules(
         &transformed_modules,
     ) {
         Ok(plan) => {
-            if plan.has_non_default_wrappers() {
+            if plan.has_non_default_wrappers() || plan.has_interleaved_or_repeated_occurrences() {
                 let LinkedEmissionArtifactV0 {
                     schema_version,
                     product,
@@ -4745,10 +4852,9 @@ fn summarize_bundle_execution(linked: &LinkedBundleExecutionV0) -> BundleExecuti
 fn summarize_linked_bundle_execution_scope(
     linked: &LinkedBundleExecutionV0,
 ) -> Result<OmenaQueryBundleExecutionScopeEvidenceV0, String> {
-    let segmented_active = linked
-        .segment_plan
-        .as_ref()
-        .is_some_and(LinkedEmissionSegmentPlanV0::has_non_default_wrappers);
+    let segmented_active = linked.segment_plan.as_ref().is_some_and(|plan| {
+        plan.has_non_default_wrappers() || plan.has_interleaved_or_repeated_occurrences()
+    });
     let mut module_executions = Vec::with_capacity(linked.module_executions.len());
     for module in &linked.module_executions {
         let region = linked
@@ -5452,15 +5558,17 @@ mod linked_source_map_tests {
     }
 
     #[derive(Debug)]
-    struct DecodedSourceMapSegment {
-        generated_line: usize,
-        generated_column: usize,
-        source_index: usize,
-        original_line: usize,
-        original_column: usize,
+    pub(super) struct DecodedSourceMapSegment {
+        pub(super) generated_line: usize,
+        pub(super) generated_column: usize,
+        pub(super) source_index: usize,
+        pub(super) original_line: usize,
+        pub(super) original_column: usize,
     }
 
-    fn decode_source_map_mappings(mappings: &str) -> Result<Vec<DecodedSourceMapSegment>, String> {
+    pub(super) fn decode_source_map_mappings(
+        mappings: &str,
+    ) -> Result<Vec<DecodedSourceMapSegment>, String> {
         let mut decoded = Vec::new();
         let mut previous_source_index = 0isize;
         let mut previous_original_line = 0isize;
@@ -6271,6 +6379,7 @@ mod linked_source_map_tests {
             &materialization.output_css,
             &materialization,
             &module_executions,
+            None,
         )?;
         let cst_anchor_count = dispositions
             .iter()
@@ -6390,6 +6499,7 @@ mod linked_source_map_tests {
             &bundle_execution,
             &materialization,
             &module_executions,
+            None,
         )?;
         assert_eq!(
             source_map.x_omena_pass_ids,
@@ -6463,6 +6573,7 @@ mod linked_source_map_tests {
             &materialization.output_css,
             &materialization,
             &module_executions,
+            None,
         )?;
 
         assert_eq!(segments.len(), 1);
@@ -6491,6 +6602,7 @@ mod linked_source_map_tests {
             &bundle_execution,
             &materialization,
             &module_executions,
+            None,
         )?;
         let decoded = decode_source_map_mappings(source_map.mappings.as_str())?;
         let first_mapping = decoded
@@ -6637,6 +6749,7 @@ mod linked_source_map_tests {
             &materialization.output_css,
             &materialization,
             &module_executions,
+            None,
         )?;
         assert_eq!(segments.len(), 1);
         assert_eq!(dispositions.len(), 1);
@@ -7292,6 +7405,162 @@ mod closed_set_precision_tests {
         assert!(
             refused.is_err(),
             "expected fail-closed refusal for @namespace cross-module inlining"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn live_linked_bundle_emits_wrapperless_interleaving_nested_wrappers_and_accurate_segment_source_map()
+    -> Result<(), String> {
+        let linked_options = OmenaQueryConsumerBuildOptionsV0 {
+            bundle_emission_path: OmenaQueryBundleEmissionPathV0::LinkedOrder,
+            ..OmenaQueryConsumerBuildOptionsV0::default()
+        };
+        let resolution_inputs = OmenaQueryStyleResolutionInputsV0::default();
+        let context = TransformExecutionContextV0::default();
+
+        // 1. Wrapper-less W3C Cascade 5 interleaving: A1 (@layer order) -> B -> A2.
+        let wrapperless_sources = vec![
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/a.css".to_string(),
+                style_source: "@layer alpha, beta;\n@import \"./b.css\";\n@layer alpha { .a2 { color: red; } }\n".to_string(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/b.css".to_string(),
+                style_source: "@layer beta { .b1 { color: green; } }\n".to_string(),
+            },
+        ];
+        let run = run_omena_query_bundle_with_execution_scope_evidence_and_options(
+            OmenaQueryBundlePlanInputV0 {
+                target_style_path: "src/a.css",
+                style_sources: &wrapperless_sources,
+                source_map_sources: &wrapperless_sources,
+                requested_pass_ids: &[],
+                context: &context,
+                resolution_inputs: &resolution_inputs,
+                asset_rewrites: Vec::new(),
+                bundle_entry_style_paths: &[],
+            },
+            &[],
+            &linked_options,
+        )?;
+        let css = run.bundle_result.artifact.output_css.as_str();
+        let a1 = css
+            .find("@layer alpha, beta;")
+            .ok_or_else(|| format!("expected @layer order statement in {css}"))?;
+        let b1 = css
+            .find(".b1")
+            .ok_or_else(|| format!("expected .b1 in {css}"))?;
+        let a2 = css
+            .find(".a2")
+            .ok_or_else(|| format!("expected .a2 in {css}"))?;
+        assert!(
+            a1 < b1 && b1 < a2,
+            "expected wrapper-less A1 -> B -> A2 interleaving in: {css}"
+        );
+        // Verify segment source map anchors split A1 (line 0) and A2 (line 2) of src/a.css
+        // with CstAnchors (NOT WholeModuleFallback line 0!), and maps B to src/b.css.
+        let scope = run
+            .execution_scope
+            .as_ref()
+            .ok_or("expected linked execution scope")?;
+        let dispositions = &scope.source_map_dispositions;
+        assert_eq!(
+            dispositions.len(),
+            3,
+            "expected 3 segment dispositions (A1, B, A2)"
+        );
+        assert_eq!(
+            dispositions[0].granularity,
+            OmenaQueryLinkedSourceMapGranularityV0::CstAnchors,
+            "expected CstAnchors for A1 segment"
+        );
+        assert_eq!(
+            dispositions[2].granularity,
+            OmenaQueryLinkedSourceMapGranularityV0::CstAnchors,
+            "expected CstAnchors for A2 segment"
+        );
+        let decoded = super::linked_source_map_tests::decode_source_map_mappings(
+            run.bundle_result.artifact.source_map_v3.mappings.as_str(),
+        )?;
+        let a_source_idx = run
+            .bundle_result
+            .artifact
+            .source_map_v3
+            .sources
+            .iter()
+            .position(|s| s == "src/a.css")
+            .ok_or("expected src/a.css in source_map_v3.sources")?;
+        let b_source_idx = run
+            .bundle_result
+            .artifact
+            .source_map_v3
+            .sources
+            .iter()
+            .position(|s| s == "src/b.css")
+            .ok_or("expected src/b.css in source_map_v3.sources")?;
+        assert!(
+            decoded
+                .iter()
+                .any(|m| m.source_index == a_source_idx && m.original_line == 0),
+            "expected A1 segment mapping to original_line 0 of src/a.css, got: {decoded:?}"
+        );
+        assert!(
+            decoded
+                .iter()
+                .any(|m| m.source_index == b_source_idx && m.original_line == 0),
+            "expected B segment mapping to original_line 0 of src/b.css, got: {decoded:?}"
+        );
+        assert!(
+            decoded
+                .iter()
+                .any(|m| m.source_index == a_source_idx && m.original_line == 2),
+            "expected A2 segment mapping to original_line 2 of src/a.css, got: {decoded:?}"
+        );
+
+        // 2. 2-level nested conditional @import wrapper composition in live bundle.
+        let nested_sources = vec![
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/a.css".to_string(),
+                style_source: "@import \"./b.css\" layer(outer) screen;\n.a { color: black; }\n"
+                    .to_string(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/b.css".to_string(),
+                style_source: "@import \"./c.css\" layer(inner) supports(display: grid);\n.b { color: blue; }\n"
+                    .to_string(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/c.css".to_string(),
+                style_source: ".c { color: green; }\n".to_string(),
+            },
+        ];
+        let nested_run = run_omena_query_bundle_with_execution_scope_evidence_and_options(
+            OmenaQueryBundlePlanInputV0 {
+                target_style_path: "src/a.css",
+                style_sources: &nested_sources,
+                source_map_sources: &nested_sources,
+                requested_pass_ids: &[],
+                context: &context,
+                resolution_inputs: &resolution_inputs,
+                asset_rewrites: Vec::new(),
+                bundle_entry_style_paths: &[],
+            },
+            &[],
+            &linked_options,
+        )?;
+        let nested_css = nested_run.bundle_result.artifact.output_css.as_str();
+        assert!(
+            nested_css.contains("@layer outer.inner"),
+            "expected composed @layer outer.inner in: {nested_css}"
+        );
+        assert!(
+            nested_css.contains("@supports (display: grid)"),
+            "expected composed @supports in: {nested_css}"
+        );
+        assert!(
+            nested_css.contains("@media screen"),
+            "expected inherited @media screen in: {nested_css}"
         );
         Ok(())
     }

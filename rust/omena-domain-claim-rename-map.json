@@ -4,7 +4,10 @@
   "renameFamilies": [
     {
       "familyId": "f01",
-      "oldForms": ["finite-height", "finite height"],
+      "oldForms": [
+        "finite-height",
+        "finite height"
+      ],
       "implementationAccurateNames": [
         "bounded construction cost",
         "separate flow fixed-point convergence controls"
@@ -13,7 +16,11 @@
     },
     {
       "familyId": "f02",
-      "oldForms": ["BeliefPropagation", "belief-propagation", "belief propagation"],
+      "oldForms": [
+        "BeliefPropagation",
+        "belief-propagation",
+        "belief propagation"
+      ],
       "implementationAccurateNames": [
         "ReducedProductConstraintMessageV0",
         "ReducedProductConstraintPropagationV0",
@@ -30,7 +37,11 @@
     },
     {
       "familyId": "f03",
-      "oldForms": ["IFDS", "ifds", "streaming-ifds"],
+      "oldForms": [
+        "IFDS",
+        "ifds",
+        "streaming-ifds"
+      ],
       "implementationAccurateNames": [
         "Demand-Sliced Monotone Fact Propagation",
         "demand-sliced-monotone-fact-propagation"
@@ -39,8 +50,14 @@
     },
     {
       "familyId": "f04",
-      "oldForms": ["Lawvere", "lawvere"],
-      "implementationAccurateNames": ["transform-catalog scaffold", "transform catalog metadata"],
+      "oldForms": [
+        "Lawvere",
+        "lawvere"
+      ],
+      "implementationAccurateNames": [
+        "transform-catalog scaffold",
+        "transform catalog metadata"
+      ],
       "rationale": "The published surface carries transform-catalog metadata and experiment scaffolding, not the objects, morphisms, identities, and composition required by the former theory name."
     },
     {
@@ -65,8 +82,14 @@
     },
     {
       "familyId": "f06",
-      "oldForms": ["RG flow", "rg-flow", "renormalization-group"],
-      "implementationAccurateNames": ["multiscale complexity heuristic scaffold"],
+      "oldForms": [
+        "RG flow",
+        "rg-flow",
+        "renormalization-group"
+      ],
+      "implementationAccurateNames": [
+        "multiscale complexity heuristic scaffold"
+      ],
       "rationale": "The implementation exposes a bounded multiscale heuristic and does not establish a renormalization-group construction."
     }
   ],
@@ -74,7 +97,7 @@
     {
       "familyId": "f03",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 36056,
+      "line": 36111,
       "lineSha256": "058ea29a62e6ddadb1f1bc25f265c3d9d0def6d3539492c62092b7ff6a811f38",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded data-flow construction."
@@ -82,7 +105,7 @@
     {
       "familyId": "f03",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 40916,
+      "line": 40971,
       "lineSha256": "cd71927fcce3f7f6690f28edc2948bcaf771a6f74e2bf6f46e4e7798bcfc3863",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded data-flow construction."
@@ -90,7 +113,7 @@
     {
       "familyId": "f04",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 36398,
+      "line": 36453,
       "lineSha256": "68793e1baca21c34e00c156efdf1d616982270cd82797a21c6adf603422955da",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production witness function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded categorical construction."
@@ -98,7 +121,7 @@
     {
       "familyId": "f04",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 36400,
+      "line": 36455,
       "lineSha256": "c1c84d5f0d8214c88e5a0f0867fac75a525642b178b75cd7845cc38ef290fe0a",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production call evidence verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded categorical construction."
@@ -106,7 +129,7 @@
     {
       "familyId": "f05",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 20303,
+      "line": 20358,
       "lineSha256": "97edbd77332e1dd8881af03bc142bc1e9f94f4b757921ef949282217f046343d",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production summary function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded mathematical construction."
@@ -114,7 +137,7 @@
     {
       "familyId": "f05",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 20305,
+      "line": 20360,
       "lineSha256": "9d0a29bb67492646bd1ccac53928566d6b7820f5ccb66812267752eec14aa418",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production call evidence verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded mathematical construction."
@@ -122,7 +145,7 @@
     {
       "familyId": "f06",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 31573,
+      "line": 31628,
       "lineSha256": "eea0d0fdf823c22f651964dd6789616799ead916fd5136fd5f4c6a31f9e1acd0",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production gate function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded multiscale construction."
@@ -162,7 +185,7 @@
     {
       "familyId": "f05",
       "sourcePath": "rust/crates/omena-query/src/style.rs",
-      "line": 407,
+      "line": 412,
       "lineSha256": "479bc2dd379c9125d3e06f7bb952706121038068f2f2a87d7f263ce501c2b778",
       "occurrenceInLine": 0,
       "justification": "The manual identity implementation names the deprecated query outcome compatibility carrier so its property field delegates to standard-property identity."
@@ -711,35 +734,47 @@
     {
       "familyId": "f03",
       "sourcePath": "rust/crates/omena-query/Cargo.toml",
-      "declarations": ["hypergraph-ifds"],
+      "declarations": [
+        "hypergraph-ifds"
+      ],
       "owner": "omena-query maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
     {
       "familyId": "f03",
       "sourcePath": "rust/crates/omena-query/src/lib.rs",
-      "declarations": ["HypergraphIFDSSummaryEdgeV0", "tabulate_hypergraph_ifds_summary_edges"],
+      "declarations": [
+        "HypergraphIFDSSummaryEdgeV0",
+        "tabulate_hypergraph_ifds_summary_edges"
+      ],
       "owner": "omena-query maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
     {
       "familyId": "f03",
       "sourcePath": "rust/crates/omena-query/src/tests/cross_file_summary.rs",
-      "declarations": ["compatibility_hypergraph_summary_edge_bytes_v0"],
+      "declarations": [
+        "compatibility_hypergraph_summary_edge_bytes_v0"
+      ],
       "owner": "omena-query maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
     {
       "familyId": "f03",
       "sourcePath": "rust/crates/omena-query/tests/snapshots/public-api.txt",
-      "declarations": ["HypergraphIFDSSummaryEdgeV0", "tabulate_hypergraph_ifds_summary_edges"],
+      "declarations": [
+        "HypergraphIFDSSummaryEdgeV0",
+        "tabulate_hypergraph_ifds_summary_edges"
+      ],
       "owner": "omena-query maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
     {
       "familyId": "f03",
       "sourcePath": "rust/crates/omena-streaming-ifds/Cargo.toml",
-      "declarations": ["streaming-ifds"],
+      "declarations": [
+        "streaming-ifds"
+      ],
       "owner": "omena-streaming-ifds maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -855,7 +890,9 @@
     {
       "familyId": "f03",
       "sourcePath": "scripts/check-rust-omena-checker-rule-coverage.ts",
-      "declarations": ["LEGACY_DEMAND_PROPAGATION_RULE_CODE_V0"],
+      "declarations": [
+        "LEGACY_DEMAND_PROPAGATION_RULE_CODE_V0"
+      ],
       "owner": "omena-checker maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -890,7 +927,9 @@
     {
       "familyId": "f04",
       "sourcePath": "rust/crates/omena-lawvere/Cargo.toml",
-      "declarations": ["lawvere-saturation"],
+      "declarations": [
+        "lawvere-saturation"
+      ],
       "owner": "omena-lawvere maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -952,7 +991,9 @@
     {
       "familyId": "f04",
       "sourcePath": "rust/crates/omena-query-transform-runner/Cargo.toml",
-      "declarations": ["lawvere-trace"],
+      "declarations": [
+        "lawvere-trace"
+      ],
       "owner": "omena-query-transform-runner maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -974,7 +1015,9 @@
     {
       "familyId": "f04",
       "sourcePath": "rust/crates/omena-query/Cargo.toml",
-      "declarations": ["lawvere-trace"],
+      "declarations": [
+        "lawvere-trace"
+      ],
       "owner": "omena-query maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -997,7 +1040,9 @@
     {
       "familyId": "f04",
       "sourcePath": "rust/crates/omena-query/src/style.rs",
-      "declarations": ["execute_omena_query_transform_passes_from_source_with_lawvere_trace"],
+      "declarations": [
+        "execute_omena_query_transform_passes_from_source_with_lawvere_trace"
+      ],
       "owner": "omena-query maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -1035,7 +1080,9 @@
     {
       "familyId": "f04",
       "sourcePath": "rust/crates/omena-transform-egg/Cargo.toml",
-      "declarations": ["lawvere-saturation"],
+      "declarations": [
+        "lawvere-saturation"
+      ],
       "owner": "omena-transform-egg maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -1063,7 +1110,9 @@
     {
       "familyId": "f04",
       "sourcePath": "rust/crates/omena-transform-passes/Cargo.toml",
-      "declarations": ["lawvere-trace"],
+      "declarations": [
+        "lawvere-trace"
+      ],
       "owner": "omena-transform-passes maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -1095,7 +1144,9 @@
     {
       "familyId": "f04",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/planner.rs",
-      "declarations": ["plan_transform_passes_parallel_lawvere_layers"],
+      "declarations": [
+        "plan_transform_passes_parallel_lawvere_layers"
+      ],
       "owner": "omena-transform-passes maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -1151,7 +1202,10 @@
     {
       "familyId": "f05",
       "sourcePath": "rust/crates/omena-categorical/src/cascade_declaration_sections.rs",
-      "declarations": ["cascade_declaration_section_map_id_from_legacy_field_v0", "sheaf_id"],
+      "declarations": [
+        "cascade_declaration_section_map_id_from_legacy_field_v0",
+        "sheaf_id"
+      ],
       "owner": "omena-categorical maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -1215,7 +1269,9 @@
     {
       "familyId": "f05",
       "sourcePath": "rust/crates/omena-categorical/src/sheaf.rs",
-      "declarations": ["CascadeDeclarationSheafV0"],
+      "declarations": [
+        "CascadeDeclarationSheafV0"
+      ],
       "owner": "omena-categorical maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -1242,7 +1298,11 @@
     {
       "familyId": "f05",
       "sourcePath": "rust/crates/omena-ensemble/src/overlap.rs",
-      "declarations": ["CascadeSiteKeyV0", "LEGACY_CASCADE_SECTION_KEY_PRODUCT_V0", "site"],
+      "declarations": [
+        "CascadeSiteKeyV0",
+        "LEGACY_CASCADE_SECTION_KEY_PRODUCT_V0",
+        "site"
+      ],
       "owner": "omena-ensemble maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -1311,7 +1371,9 @@
     {
       "familyId": "f05",
       "sourcePath": "rust/crates/omena-query/src/tests/cascade_queries.rs",
-      "declarations": ["compatibility_categorical_endpoint_id_v0"],
+      "declarations": [
+        "compatibility_categorical_endpoint_id_v0"
+      ],
       "owner": "omena-query maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -1328,14 +1390,19 @@
     {
       "familyId": "f05",
       "sourcePath": "rust/omena-response-surface-split-census.json",
-      "declarations": ["CascadeSiteKeyV0", "OmenaQueryCascadeSiteOutcomeV0"],
+      "declarations": [
+        "CascadeSiteKeyV0",
+        "OmenaQueryCascadeSiteOutcomeV0"
+      ],
       "owner": "response surface census maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
     {
       "familyId": "f05",
       "sourcePath": "scripts/check-rust-m4-closure-audit.ts",
-      "declarations": ["LEGACY_CONTEXT_GLUE_OR_MODAL_THEOREM_KEY_V0"],
+      "declarations": [
+        "LEGACY_CONTEXT_GLUE_OR_MODAL_THEOREM_KEY_V0"
+      ],
       "owner": "omena-categorical maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -1354,7 +1421,9 @@
     {
       "familyId": "f05",
       "sourcePath": "scripts/check-rust-m4-gamma-readiness.ts",
-      "declarations": ["LEGACY_CATEGORICAL_ENDPOINT_AND_FIXTURE_MARKERS_V0"],
+      "declarations": [
+        "LEGACY_CATEGORICAL_ENDPOINT_AND_FIXTURE_MARKERS_V0"
+      ],
       "owner": "omena-categorical maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     },
@@ -1477,7 +1546,9 @@
     {
       "familyId": "f06",
       "sourcePath": "scripts/check-rust-omena-checker-rule-coverage.ts",
-      "declarations": ["LEGACY_MULTISCALE_HEURISTIC_RULE_CODE_V0"],
+      "declarations": [
+        "LEGACY_MULTISCALE_HEURISTIC_RULE_CODE_V0"
+      ],
       "owner": "omena-checker maintainers",
       "removalCondition": "Not before 1.0; remove only after downstream migration is complete and an audited census reports zero in-repo non-compat uses."
     }
@@ -1513,7 +1584,14 @@
     {
       "id": "authored-rename-map",
       "pathExact": "rust/omena-domain-claim-rename-map.json",
-      "familyIds": ["f01", "f02", "f03", "f04", "f05", "f06"],
+      "familyIds": [
+        "f01",
+        "f02",
+        "f03",
+        "f04",
+        "f05",
+        "f06"
+      ],
       "owner": "domain claim census maintainers",
       "justification": "The authored governance map must spell the superseded forms so reviewers can audit each mapping, compatibility declaration, and topology escalation.",
       "reviewCondition": "Remove a form only when the independent lexical seed and every mapped compatibility or escalation obligation are removed in the same reviewed change."

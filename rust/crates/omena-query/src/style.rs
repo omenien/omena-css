@@ -279,6 +279,11 @@ pub use source_refs::{
     summarize_omena_query_workspace_occurrence_index_from_occurrences,
     summarize_omena_query_workspace_occurrence_index_from_source_occurrences,
 };
+pub(crate) use source_refs::{
+    build_workspace_rename_semantic_graph,
+    collect_omena_query_source_selector_reference_edit_targets,
+    select_rename_plan_from_semantic_graph,
+};
 pub use substrate::{
     OMENA_QUERY_FRAGILE_GUARDED_WINNER_THRESHOLD_V0, summarize_omena_query_analyzed_graph,
     summarize_omena_query_custom_property_annotations, summarize_omena_query_fast_facts,

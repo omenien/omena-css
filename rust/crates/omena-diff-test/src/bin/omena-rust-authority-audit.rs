@@ -411,6 +411,42 @@ fn find_repo_root() -> PathBuf {
 
 fn main() {
     let repo_root = find_repo_root();
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args.iter().any(|arg| arg == "--flow-623") {
+        let report = omena_diff_test::identifier_flow::solve_workspace_identifier_flow(
+            &repo_root,
+            Some((
+                "omena-transform-passes",
+                "execute_transform_passes_on_source_with_active_lex_cache",
+            )),
+        );
+        match serde_json::to_string_pretty(&report) {
+            Ok(json) => println!("{json}"),
+            Err(err) => {
+                eprintln!("failed to serialize 623-closure flow report: {err}");
+                std::process::exit(1);
+            }
+        }
+        if !report.converged {
+            std::process::exit(1);
+        }
+        return;
+    }
+    if args.iter().any(|arg| arg == "--flow-workspace") {
+        let report =
+            omena_diff_test::identifier_flow::solve_workspace_identifier_flow(&repo_root, None);
+        match serde_json::to_string_pretty(&report) {
+            Ok(json) => println!("{json}"),
+            Err(err) => {
+                eprintln!("failed to serialize workspace flow report: {err}");
+                std::process::exit(1);
+            }
+        }
+        if !report.converged {
+            std::process::exit(1);
+        }
+        return;
+    }
     match audit_workspace(&repo_root) {
         Ok(report) => {
             match serde_json::to_string_pretty(&report) {

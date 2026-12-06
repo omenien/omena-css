@@ -5,10 +5,23 @@
 
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, mpsc},
+    thread::{self, JoinHandle},
+    time::Duration,
 };
 
-use omena_lsp_server::{LspShellState, handle_lsp_message_outputs};
+#[cfg(test)]
+use omena_lsp_server::handle_lsp_message_outputs;
+use omena_lsp_server::{
+    LspLoopTurnV0, LspQueryDispatchV0, LspShellState, LspWorkspaceIndexCacheStorageV0,
+    LspWorkspaceIndexJobV0, LspWorkspaceIndexResultV0, ScheduledLspOutput,
+    apply_background_workspace_index_result, collect_background_workspace_index_with_cache_storage,
+    complete_dispatched_query_response, dispatched_query_internal_error_response,
+    dispatched_query_is_heavy, handle_lsp_message_scheduled_outputs_or_dispatch,
+    prepare_background_workspace_index_cache_storage,
+    prepare_background_workspace_index_continuation_job, resolve_dispatched_query_response,
+    workspace_index_progress_end_output,
+};
 use omena_tsgo_client::{
     SourceTypeFactOracleV0, TsgoNeverCancelledTokenV0, TsgoSpanTypeFactRequestV0,
     TsgoSpanTypeFactTargetV0, TsgoTypeFactRequestV0, TsgoTypeFactTargetV0,
@@ -162,23 +175,191 @@ fn run_collect_type_facts_cli() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn write_scheduled_output<W: Write>(
+    writer: &Arc<Mutex<W>>,
+    output: ScheduledLspOutput,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut guard = writer
+        .lock()
+        .map_err(|_| io::Error::other("stdout lock poisoned"))?;
+    write_lsp_frame(&mut *guard, &output.value)?;
+    Ok(())
+}
+
+fn spawn_inproc_query_worker<W: Write + Send + 'static>(
+    writer: Arc<Mutex<W>>,
+    receiver: mpsc::Receiver<Box<LspQueryDispatchV0>>,
+) -> JoinHandle<Result<(), String>> {
+    thread::spawn(move || {
+        while let Ok(dispatch) = receiver.recv() {
+            let computed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                resolve_dispatched_query_response(&dispatch)
+            }))
+            .unwrap_or_else(|_| dispatched_query_internal_error_response(&dispatch));
+            let Some(response) = complete_dispatched_query_response(&dispatch, computed) else {
+                continue;
+            };
+            let mut guard = writer
+                .lock()
+                .map_err(|_| "stdout lock poisoned".to_string())?;
+            write_lsp_frame(&mut *guard, &response).map_err(|err| err.to_string())?;
+        }
+        Ok(())
+    })
+}
+
+/// Non-blocking multi-lane LSP stdio server loop matching `omena-lsp-server`:
+/// - Dedicated stdin reader thread prevents head-of-line blocking behind queries
+/// - Separate interactive and heavy (`codeLens`/warmup) worker lanes
+/// - Background workspace index worker
+/// - Immediate `$/cancelRequest` and `didChange` ingestion on the main loop
+pub fn run_multilane_inproc_stdio_server<R: BufRead + Send + 'static, W: Write + Send + 'static>(
+    mut reader: R,
+    writer: W,
+    mut state: LspShellState,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let writer = Arc::new(Mutex::new(writer));
+    let (query_sender, query_receiver) = mpsc::sync_channel::<Box<LspQueryDispatchV0>>(256);
+    let (heavy_query_sender, heavy_query_receiver) =
+        mpsc::sync_channel::<Box<LspQueryDispatchV0>>(256);
+    let (workspace_index_sender, workspace_index_receiver) =
+        mpsc::channel::<(LspWorkspaceIndexJobV0, LspWorkspaceIndexCacheStorageV0)>();
+    let (workspace_index_result_sender, workspace_index_result_receiver) =
+        mpsc::channel::<LspWorkspaceIndexResultV0>();
+
+    let workspace_index_worker: JoinHandle<Result<(), String>> = thread::spawn(move || {
+        while let Ok((job, cache_storage)) = workspace_index_receiver.recv() {
+            let result = collect_background_workspace_index_with_cache_storage(job, cache_storage);
+            if workspace_index_result_sender.send(result).is_err() {
+                break;
+            }
+        }
+        Ok(())
+    });
+
+    let (input_sender, input_receiver) = mpsc::channel::<Result<Option<Value>, String>>();
+    let _input_reader = thread::spawn(move || {
+        loop {
+            match read_lsp_frame(&mut reader) {
+                Ok(Some(message)) => {
+                    if input_sender.send(Ok(Some(message))).is_err() {
+                        break;
+                    }
+                }
+                Ok(None) => {
+                    let _ = input_sender.send(Ok(None));
+                    break;
+                }
+                Err(error) => {
+                    let _ = input_sender.send(Err(error.to_string()));
+                    break;
+                }
+            }
+        }
+    });
+
+    let query_worker = spawn_inproc_query_worker(Arc::clone(&writer), query_receiver);
+    let heavy_query_worker = spawn_inproc_query_worker(Arc::clone(&writer), heavy_query_receiver);
+    let mut workspace_index_in_flight = 0usize;
+
+    loop {
+        while let Ok(result) = workspace_index_result_receiver.try_recv() {
+            let progress_end = workspace_index_progress_end_output(&result);
+            let continuation_file_uris = result.pending_file_uris.clone();
+            let is_exhausted = result.exhausted;
+            let applied = apply_background_workspace_index_result(&mut state, result);
+            workspace_index_in_flight = workspace_index_in_flight.saturating_sub(1);
+            if let Some(end_output) = progress_end {
+                write_scheduled_output(&writer, end_output)?;
+            }
+            if applied && is_exhausted && !continuation_file_uris.is_empty() && !state.should_exit {
+                let next_job = prepare_background_workspace_index_continuation_job(
+                    &mut state,
+                    continuation_file_uris,
+                );
+                let _ = workspace_index_sender.send((
+                    next_job,
+                    prepare_background_workspace_index_cache_storage(&state),
+                ));
+                workspace_index_in_flight = workspace_index_in_flight.saturating_add(1);
+            }
+        }
+
+        let next_message = if workspace_index_in_flight > 0 {
+            match input_receiver.recv_timeout(Duration::from_millis(10)) {
+                Ok(item) => item,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => Ok(None),
+            }
+        } else {
+            match input_receiver.recv() {
+                Ok(item) => item,
+                Err(_) => Ok(None),
+            }
+        };
+
+        let message = match next_message {
+            Ok(Some(msg)) => msg,
+            Ok(None) => break,
+            Err(err) => return Err(io::Error::other(err).into()),
+        };
+
+        match handle_lsp_message_scheduled_outputs_or_dispatch(&mut state, message) {
+            LspLoopTurnV0::DispatchQuery(dispatch) => {
+                if dispatched_query_is_heavy(&dispatch) {
+                    heavy_query_sender
+                        .send(dispatch)
+                        .map_err(|_| "heavy query worker exited before shutdown")?;
+                } else {
+                    query_sender
+                        .send(dispatch)
+                        .map_err(|_| "query worker exited before shutdown")?;
+                }
+            }
+            LspLoopTurnV0::Outputs(outputs) => {
+                for output in outputs {
+                    write_scheduled_output(&writer, output)?;
+                }
+            }
+            LspLoopTurnV0::OutputsAndDeferredDiagnostics {
+                outputs,
+                deferred_diagnostics: _,
+                workspace_index_jobs,
+            } => {
+                for output in outputs {
+                    write_scheduled_output(&writer, output)?;
+                }
+                for job in workspace_index_jobs {
+                    workspace_index_sender
+                        .send((
+                            job,
+                            prepare_background_workspace_index_cache_storage(&state),
+                        ))
+                        .map_err(|_| "workspace index worker exited before shutdown")?;
+                    workspace_index_in_flight = workspace_index_in_flight.saturating_add(1);
+                }
+            }
+        }
+        if state.should_exit {
+            break;
+        }
+    }
+
+    drop(query_sender);
+    drop(heavy_query_sender);
+    drop(workspace_index_sender);
+    let _ = query_worker.join();
+    let _ = heavy_query_worker.join();
+    let _ = workspace_index_worker.join();
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().any(|arg| arg == "--collect-type-facts-json") {
         return run_collect_type_facts_cli();
     }
-    let mut state = build_inproc_lsp_state();
-    let stdin = io::stdin();
-    let mut reader = BufReader::new(stdin.lock());
-    let stdout = io::stdout();
-    let mut writer = stdout.lock();
-
-    while let Some(message) = read_lsp_frame(&mut reader)? {
-        let outputs = handle_lsp_message_outputs(&mut state, message);
-        for output in outputs {
-            write_lsp_frame(&mut writer, &output)?;
-        }
-    }
-    Ok(())
+    let state = build_inproc_lsp_state();
+    run_multilane_inproc_stdio_server(BufReader::new(io::stdin()), io::stdout(), state)
 }
 
 #[cfg(test)]
@@ -335,5 +516,117 @@ mod tests {
         assert!(!format!("{workspace_tsc_state:?}").contains("LspCustomTypeFactOracleHandle"));
         assert!(!format!("{workspace_tsgo_state:?}").contains("LspCustomTypeFactOracleHandle"));
         assert!(!format!("{disabled_state:?}").contains("LspCustomTypeFactOracleHandle"));
+    }
+
+    #[test]
+    fn multilane_inproc_server_dispatches_queries_and_cancellation_non_blocking()
+    -> Result<(), Box<dyn std::error::Error>> {
+        fn encode_frame(payload: &Value) -> Vec<u8> {
+            let body = serde_json::to_vec(payload).unwrap_or_default();
+            let mut framed = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+            framed.extend_from_slice(&body);
+            framed
+        }
+
+        let mut input = Vec::new();
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "rootUri": null, "capabilities": {} }
+        })));
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "method": "initialized",
+            "params": {}
+        })));
+        let style_uri = "file:///virtual/multilane/Button.module.css";
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": style_uri,
+                    "languageId": "css",
+                    "version": 1,
+                    "text": ".primary { color: red; }\n"
+                }
+            }
+        })));
+        // Heavy codeLens + immediate cancel + interactive hover + shutdown/exit.
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "textDocument/codeLens",
+            "params": { "textDocument": { "uri": style_uri } }
+        })));
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "method": "$/cancelRequest",
+            "params": { "id": 2 }
+        })));
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "textDocument/hover",
+            "params": {
+                "textDocument": { "uri": style_uri },
+                "position": { "line": 0, "character": 3 }
+            }
+        })));
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "shutdown",
+            "params": null
+        })));
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "method": "exit",
+            "params": null
+        })));
+
+        let output_buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+        struct SharedVecWriter(Arc<Mutex<Vec<u8>>>);
+        impl Write for SharedVecWriter {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                if let Ok(mut guard) = self.0.lock() {
+                    guard.extend_from_slice(buf);
+                }
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let state = build_inproc_lsp_state();
+        run_multilane_inproc_stdio_server(
+            BufReader::new(io::Cursor::new(input)),
+            SharedVecWriter(Arc::clone(&output_buf)),
+            state,
+        )?;
+
+        let bytes = output_buf.lock().map_err(|_| "lock poisoned")?.clone();
+        let mut cursor = BufReader::new(io::Cursor::new(bytes));
+        let mut response_ids = Vec::new();
+        while let Some(frame) = read_lsp_frame(&mut cursor)? {
+            if let Some(id) = frame.get("id").and_then(Value::as_i64) {
+                response_ids.push(id);
+            }
+        }
+        assert!(
+            response_ids.contains(&1),
+            "expected initialize response: {response_ids:?}"
+        );
+        assert!(
+            response_ids.contains(&3),
+            "expected interactive hover response: {response_ids:?}"
+        );
+        assert!(
+            response_ids.contains(&4),
+            "expected shutdown response: {response_ids:?}"
+        );
+        Ok(())
     }
 }

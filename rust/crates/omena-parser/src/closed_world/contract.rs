@@ -210,14 +210,28 @@ impl<'de> Deserialize<'de> for AttestedModuleIdV0 {
 pub struct ModuleIdV0(String);
 
 impl ModuleIdV0 {
-    pub fn new(value: impl Into<String>) -> Self {
+    pub fn try_new(value: impl Into<String>) -> Result<Self, ModuleIdErrorV0> {
         let raw = value.into();
+        if raw.is_empty() {
+            return Err(ModuleIdErrorV0::Empty);
+        }
+        if raw.bytes().any(|byte| byte == 0) {
+            return Err(ModuleIdErrorV0::ContainsNullByte);
+        }
         let canonical = canonicalize_module_id_str_v0(raw.as_str());
         if canonical.is_empty() {
-            Self(raw)
-        } else {
-            Self(canonical)
+            return Err(ModuleIdErrorV0::Empty);
         }
+        Ok(Self(canonical))
+    }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "ModuleIdV0::new enforces symmetric non-empty NUL-free invariant with Deserialize; use try_new for fallible parsing"
+    )]
+    pub fn new(value: impl Into<String>) -> Self {
+        Self::try_new(value)
+            .expect("ModuleIdV0::new requires a non-empty, NUL-free canonicalizable module path")
     }
 
     pub fn from_resolved_canonical(canonical_path: impl Into<String>) -> Self {
@@ -1205,6 +1219,18 @@ mod module_id_tests {
         assert!(!ModuleIdV0::is_canonical_str(
             "file:///workspace/sub/../a.module.css"
         ));
+        assert_eq!(ModuleIdV0::try_new(""), Err(ModuleIdErrorV0::Empty));
+        assert_eq!(ModuleIdV0::try_new("./"), Err(ModuleIdErrorV0::Empty));
+        assert_eq!(
+            ModuleIdV0::try_new("src/a\0b.css"),
+            Err(ModuleIdErrorV0::ContainsNullByte)
+        );
         Ok(())
+    }
+
+    #[test]
+    #[should_panic(expected = "ModuleIdV0::new requires a non-empty")]
+    fn module_id_new_rejects_empty_string_symmetrically_with_deserialize() {
+        let _ = ModuleIdV0::new("");
     }
 }

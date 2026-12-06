@@ -37,6 +37,7 @@ impl core::convert::From<omena_bundler::LinkedEmissionMaterializationErrorV0> fo
 impl core::default::Default for omena_bundler::TransformBundleReachabilityAnalysisV0
 impl omena_bundler::EmissionOrderingPolicyV0
 impl omena_bundler::LinkedEmissionSegmentPlanV0
+impl omena_bundler::LinkedEmissionSegmentV0
 impl omena_bundler::LinkedEmissionWrapperContextV0
 impl omena_bundler::LinkedStylesheetRuleV0
 impl omena_bundler::OccurrenceAdjacencyGraphV0
@@ -76,12 +77,16 @@ pub enum omena_bundler::TransformBundleEdgeKind
 pub enum omena_bundler::TransformBundleLinkErrorV0
 pub fn omena_bundler::LinkedEmissionItemMaterializationErrorV0::from(omena_bundler::LinkedEmissionMaterializationErrorV0) -> Self
 pub fn omena_bundler::LinkedEmissionItemMaterializationErrorV0::from(omena_bundler::LinkedEmissionMaterializationErrorV0) -> Self
+pub fn omena_bundler::LinkedEmissionSegmentPlanV0::has_interleaved_or_repeated_occurrences(&self) -> bool
 pub fn omena_bundler::LinkedEmissionSegmentPlanV0::has_non_default_wrappers(&self) -> bool
 pub fn omena_bundler::LinkedEmissionSegmentPlanV0::source_map_entries(&self) -> alloc::vec::Vec<omena_bundler::LinkedEmissionSegmentSourceMapEntryV0>
 pub fn omena_bundler::LinkedEmissionSegmentPlanV0::source_map_with_options(&self, &alloc::collections::btree::map::BTreeMap<omena_parser::closed_world::contract::ModuleInstanceKeyV0, alloc::string::String>, omena_bundler::LinkedEmissionSegmentSourceMapOptionsV0) -> omena_bundler::LinkedEmissionSegmentSourceMapV0
+pub fn omena_bundler::LinkedEmissionSegmentV0::body_generated_range(&self) -> (usize, usize)
+pub fn omena_bundler::LinkedEmissionWrapperContextV0::compose_child(&self, &Self) -> Self
 pub fn omena_bundler::LinkedEmissionWrapperContextV0::from_occurrence_context(&omena_parser::closed_world::contract::ImportOccurrenceContextV0) -> Self
 pub fn omena_bundler::LinkedEmissionWrapperContextV0::is_default(&self) -> bool
 pub fn omena_bundler::LinkedEmissionWrapperContextV0::wrap_css(&self, &str) -> alloc::string::String
+pub fn omena_bundler::LinkedEmissionWrapperContextV0::wrap_css_with_body_offsets(&self, &str) -> (alloc::string::String, usize, usize)
 pub fn omena_bundler::LinkedStylesheetRuleV0::cascade_key_with_global_source_order(&self, omena_cascade::model::CascadeLevel, omena_cascade::model::LayerOrdinal, bool, u32, omena_cascade::model::Specificity, omena_cascade::model::ModuleRank) -> (omena_cascade::model::CascadeKey, omena_cascade::model::OpenWorldTieEvidence)
 pub fn omena_bundler::LinkerInputV0::eq(&self, &Self) -> bool
 pub fn omena_bundler::OccurrenceAdjacencyGraphV0::edges_for(&self, &omena_parser::closed_world::contract::ModuleInstanceKeyV0) -> &[omena_bundler::OccurrenceAdjacencyEdgeV0]
@@ -328,6 +333,7 @@ pub omena_bundler::LinkedEmissionSegmentV0::wrapper_context: omena_bundler::Link
 pub omena_bundler::LinkedEmissionWrapperContextV0::anonymous_layer: bool
 pub omena_bundler::LinkedEmissionWrapperContextV0::layer: core::option::Option<alloc::string::String>
 pub omena_bundler::LinkedEmissionWrapperContextV0::media: core::option::Option<alloc::string::String>
+pub omena_bundler::LinkedEmissionWrapperContextV0::outer_media: alloc::vec::Vec<alloc::string::String>
 pub omena_bundler::LinkedEmissionWrapperContextV0::supports: core::option::Option<alloc::string::String>
 pub omena_bundler::LinkedStylesheetRuleV0::global_order_index: u32
 pub omena_bundler::LinkedStylesheetRuleV0::module_instance: omena_parser::closed_world::contract::ModuleInstanceKeyV0

@@ -448,6 +448,24 @@ pub fn summarize_omena_query_rename_plan_for_workspace_class_with_resolution_inp
         definitions.as_slice(),
         references.as_slice(),
     );
+    select_rename_plan_from_semantic_graph(
+        &arena,
+        selector_name,
+        new_name,
+        target_style_uri,
+        definitions.as_slice(),
+        references.as_slice(),
+    )
+}
+
+pub(crate) fn select_rename_plan_from_semantic_graph(
+    arena: &omena_semantic::SemanticGraphV0,
+    selector_name: &str,
+    new_name: &str,
+    target_style_uri: Option<&str>,
+    definitions: &[OmenaQueryStyleSelectorDefinitionV0],
+    references: &[OmenaQuerySourceSelectorReferenceEditTargetV0],
+) -> OmenaQueryRenamePlanV0 {
     let mut selected_indices = BTreeSet::<usize>::new();
     if let Some(target_uri) = target_style_uri {
         let canonical = omena_resolver::canonicalize_module_id_v0(target_uri);
@@ -465,7 +483,7 @@ pub fn summarize_omena_query_rename_plan_for_workspace_class_with_resolution_inp
         }
     }
     for (ref_idx, reference) in
-        <[OmenaQuerySourceSelectorReferenceEditTargetV0]>::iter(references.as_slice()).enumerate()
+        <[OmenaQuerySourceSelectorReferenceEditTargetV0]>::iter(references).enumerate()
     {
         if reference.target_style_uri.is_none() {
             selected_indices.insert(ref_idx);
@@ -474,7 +492,7 @@ pub fn summarize_omena_query_rename_plan_for_workspace_class_with_resolution_inp
     let mut arena_references = Vec::with_capacity(selected_indices.len());
     for idx in selected_indices {
         if let Some(reference) =
-            <[OmenaQuerySourceSelectorReferenceEditTargetV0]>::get(references.as_slice(), idx)
+            <[OmenaQuerySourceSelectorReferenceEditTargetV0]>::get(references, idx)
         {
             arena_references.push(reference.clone());
         }
@@ -483,7 +501,7 @@ pub fn summarize_omena_query_rename_plan_for_workspace_class_with_resolution_inp
         selector_name,
         new_name,
         target_style_uri,
-        definitions.as_slice(),
+        definitions,
         arena_references.as_slice(),
     )
 }
@@ -1417,7 +1435,7 @@ fn collect_omena_query_source_selector_reference_candidates(
     .collect()
 }
 
-fn collect_omena_query_source_selector_reference_edit_targets(
+pub(crate) fn collect_omena_query_source_selector_reference_edit_targets(
     style_sources: &[OmenaQueryStyleSourceInputV0],
     source_documents: &[OmenaQuerySourceDocumentInputV0],
     package_manifests: &[OmenaQueryStylePackageManifestV0],

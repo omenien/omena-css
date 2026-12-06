@@ -111,8 +111,8 @@ pub use selector_references::{
     SelectorReferenceSiteV0, SelectorReferenceSummaryV0, summarize_selector_reference_engine,
 };
 pub use semantic_graph::{
-    SemanticEdgeIdV0, SemanticEdgeKindV0, SemanticEdgeV0, SemanticGraphErrorV0, SemanticGraphV0,
-    SemanticNodeIdV0, SemanticNodeV0,
+    SemanticEdgeIdV0, SemanticEdgeKindV0, SemanticEdgeV0, SemanticGraphClassOwnershipViewV0,
+    SemanticGraphErrorV0, SemanticGraphV0, SemanticNodeIdV0, SemanticNodeV0,
 };
 pub use source_evidence::{
     BindingOriginEvidenceV0, CertaintyReasonEvidenceV0, ReferenceSiteIdentityEvidenceV0,
