@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use omena_parser::{ImportOccurrenceContextV0, ImportOccurrenceDialectV0, ModuleIdV0};
 use omena_syntax::ident::CanonicalCustomPropertyNameV0;
@@ -118,6 +118,7 @@ pub struct SemanticGraphV0 {
     incoming_by_node: Vec<Vec<u32>>,
     module_nodes: BTreeMap<ModuleIdV0, u32>,
     class_nodes: BTreeMap<(ModuleIdV0, String), u32>,
+    source_reference_payload_indices: BTreeMap<u32, usize>,
     derived_summary_view: Option<StyleSemanticGraphSummaryV0>,
 }
 
@@ -136,6 +137,7 @@ impl SemanticGraphV0 {
             incoming_by_node: Vec::new(),
             module_nodes: BTreeMap::new(),
             class_nodes: BTreeMap::new(),
+            source_reference_payload_indices: BTreeMap::new(),
             derived_summary_view: None,
         }
     }
@@ -154,6 +156,149 @@ impl SemanticGraphV0 {
 
     pub fn summary_view(&self) -> Option<&StyleSemanticGraphSummaryV0> {
         self.derived_summary_view.as_ref()
+    }
+
+    /// Derives the live canonical class symbol set directly from the arena's
+    /// active `ClassSymbol` index (never a pre-cached parallel summary).
+    pub fn derive_canonical_class_names(&self) -> Vec<String> {
+        let mut names = BTreeSet::<String>::new();
+        for (_, symbol) in self.class_nodes.keys() {
+            names.insert(symbol.clone());
+        }
+        names.into_iter().collect()
+    }
+
+    /// Projects a live `StyleSemanticGraphSummaryV0` derived directly from the
+    /// arena's active `ClassSymbol` facts (so pruning or interning nodes
+    /// immediately changes the projected summary).
+    pub fn derive_summary_view(&self) -> Option<StyleSemanticGraphSummaryV0> {
+        let base = self.derived_summary_view.clone()?;
+        let live_set: BTreeSet<&str> = self
+            .class_nodes
+            .keys()
+            .map(|(_, sym)| sym.as_str())
+            .collect();
+        let StyleSemanticGraphSummaryV0 {
+            schema_version,
+            product,
+            language,
+            parser_facts,
+            semantic_facts,
+            css_modules_semantics,
+            design_token_semantics,
+            selector_identity_engine,
+            selector_reference_engine,
+            source_input_evidence,
+            promotion_evidence,
+            lossless_cst_contract,
+        } = base;
+        let crate::StyleSemanticFactsV0 {
+            selector_identity,
+            custom_properties,
+            sass,
+            context_index,
+        } = semantic_facts;
+        let crate::StyleSelectorIdentityFactsV0 {
+            selector_asts,
+            selector_authority_definitions,
+            canonical_names,
+            bem_suffix_safe_names,
+            bem_suffix_parent_names,
+            nested_unsafe_names,
+            nested_safety_counts,
+        } = selector_identity;
+        let crate::SelectorIdentityEngineSummaryV0 {
+            schema_version: sie_schema_version,
+            product: sie_product,
+            canonical_id_count: _,
+            canonical_ids,
+            rewrite_safety,
+        } = selector_identity_engine;
+        let mut ordered_names = canonical_names
+            .into_iter()
+            .filter(|name| live_set.contains(name.as_str()))
+            .collect::<Vec<_>>();
+        let mut seen: BTreeSet<String> = ordered_names.iter().cloned().collect();
+        for name in self.derive_canonical_class_names() {
+            if seen.insert(name.clone()) {
+                ordered_names.push(name);
+            }
+        }
+        let filtered_ids = canonical_ids
+            .into_iter()
+            .filter(|entry| {
+                let raw = entry
+                    .canonical_id()
+                    .strip_prefix("selector:")
+                    .unwrap_or(entry.canonical_id());
+                live_set.contains(raw)
+            })
+            .collect::<Vec<_>>();
+        let filtered_count = filtered_ids.len();
+        Some(StyleSemanticGraphSummaryV0 {
+            schema_version,
+            product,
+            language,
+            parser_facts,
+            semantic_facts: crate::StyleSemanticFactsV0 {
+                selector_identity: crate::StyleSelectorIdentityFactsV0 {
+                    selector_asts,
+                    selector_authority_definitions,
+                    canonical_names: ordered_names,
+                    bem_suffix_safe_names,
+                    bem_suffix_parent_names,
+                    nested_unsafe_names,
+                    nested_safety_counts,
+                },
+                custom_properties,
+                sass,
+                context_index,
+            },
+            css_modules_semantics,
+            design_token_semantics,
+            selector_identity_engine: crate::SelectorIdentityEngineSummaryV0 {
+                schema_version: sie_schema_version,
+                product: sie_product,
+                canonical_id_count: filtered_count,
+                canonical_ids: filtered_ids,
+                rewrite_safety,
+            },
+            selector_reference_engine,
+            source_input_evidence,
+            promotion_evidence,
+            lossless_cst_contract,
+        })
+    }
+
+    /// Removes a class symbol from the active arena index and clears its
+    /// incoming adjacency list so derived views and rename queries immediately
+    /// reflect the mutation.
+    pub fn prune_class_symbol(&mut self, module_id: &ModuleIdV0, symbol: &str) -> bool {
+        let Self {
+            class_nodes,
+            incoming_by_node,
+            outgoing_by_node,
+            ..
+        } = self;
+        let Some(node_idx) = BTreeMap::remove(class_nodes, &(module_id.clone(), symbol.to_string()))
+        else {
+            return false;
+        };
+        if let Some(bucket) = <[Vec<u32>]>::get_mut(incoming_by_node, node_idx as usize) {
+            bucket.clear();
+        }
+        if let Some(bucket) = <[Vec<u32>]>::get_mut(outgoing_by_node, node_idx as usize) {
+            bucket.clear();
+        }
+        true
+    }
+
+    pub fn modules_declaring_class(&self, symbol: &str) -> Vec<ModuleIdV0> {
+        self.class_nodes
+            .keys()
+            .filter(|(_, sym)| sym == symbol)
+            .map(|(module_id, _)| module_id.clone())
+            .collect()
     }
 
     pub fn node(&self, id: SemanticNodeIdV0) -> Result<&SemanticNodeV0, SemanticGraphErrorV0> {
@@ -261,6 +406,47 @@ impl SemanticGraphV0 {
             SemanticEdgeKindV0::SourceReferencesClass,
         )?;
         Ok(source_node_id)
+    }
+
+    /// Registers a cross-language source class reference bound to its caller
+    /// payload index so rename queries retrieve exact targets via arena edges
+    /// without cross-representation string joins.
+    pub fn add_indexed_source_class_reference(
+        &mut self,
+        source_path: impl Into<String>,
+        module_id: ModuleIdV0,
+        symbol: impl Into<String>,
+        start_byte: usize,
+        end_byte: usize,
+        payload_index: usize,
+    ) -> Result<SemanticNodeIdV0, SemanticGraphErrorV0> {
+        let node_id =
+            self.add_source_class_reference(source_path, module_id, symbol, start_byte, end_byte)?;
+        let Self {
+            source_reference_payload_indices,
+            ..
+        } = self;
+        source_reference_payload_indices.insert(node_id.index() as u32, payload_index);
+        Ok(node_id)
+    }
+
+    /// Returns caller payload indices of `SourceClassSite` nodes linked via
+    /// incoming `SourceReferencesClass` arena edges to `(module_id, symbol)`.
+    pub fn query_class_reference_indices_for_rename(
+        &self,
+        module_id: &ModuleIdV0,
+        symbol: &str,
+    ) -> Vec<usize> {
+        self.query_class_references_for_rename(module_id, symbol)
+            .into_iter()
+            .filter_map(|node_id| {
+                BTreeMap::get(
+                    &self.source_reference_payload_indices,
+                    &(node_id.index() as u32),
+                )
+                .copied()
+            })
+            .collect()
     }
 
     pub fn add_edge(
@@ -495,6 +681,38 @@ mod tests {
             composes,
             vec![(btn_mod, "primary".to_string(), base_mod, "root".to_string())]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn pruning_arena_class_symbol_immediately_changes_derived_summary_view()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let source = ".button { color: red; }\n.primary { composes: button; }";
+        let input = EngineInputV2 {
+            version: "2".to_string(),
+            sources: Vec::new(),
+            styles: Vec::new(),
+            type_facts: Vec::new(),
+        };
+        let mut arena =
+            SemanticGraphV0::from_style_source(9, "src/button.module.css", source, &input)
+                .ok_or("arena")?;
+        let before = arena.derive_summary_view().ok_or("before derived view")?;
+        assert_eq!(
+            before.semantic_facts.selector_identity.canonical_names,
+            vec!["button".to_string(), "primary".to_string()]
+        );
+        assert_eq!(before.selector_identity_engine.canonical_id_count, 2);
+
+        let module_id = canonical_module_id("src/button.module.css");
+        assert!(arena.prune_class_symbol(&module_id, "button"));
+
+        let after = arena.derive_summary_view().ok_or("after derived view")?;
+        assert_eq!(
+            after.semantic_facts.selector_identity.canonical_names,
+            vec!["primary".to_string()]
+        );
+        assert_eq!(after.selector_identity_engine.canonical_id_count, 1);
         Ok(())
     }
 }

@@ -442,41 +442,87 @@ pub fn summarize_omena_query_rename_plan_for_workspace_class_with_resolution_inp
         package_manifests,
         resolution_inputs,
     );
-    let _arena =
-        build_workspace_rename_semantic_graph(1, definitions.as_slice(), references.as_slice());
+    let arena = build_workspace_rename_semantic_graph(
+        1,
+        style_sources,
+        definitions.as_slice(),
+        references.as_slice(),
+    );
+    let mut selected_indices = BTreeSet::<usize>::new();
+    if let Some(target_uri) = target_style_uri {
+        let canonical = omena_resolver::canonicalize_module_id_v0(target_uri);
+        let target_module_id =
+            omena_parser::ModuleIdV0::from_resolved_canonical(canonical.canonical_id());
+        for idx in arena.query_class_reference_indices_for_rename(&target_module_id, selector_name)
+        {
+            selected_indices.insert(idx);
+        }
+    } else {
+        for module_id in arena.modules_declaring_class(selector_name) {
+            for idx in arena.query_class_reference_indices_for_rename(&module_id, selector_name) {
+                selected_indices.insert(idx);
+            }
+        }
+    }
+    for (idx, reference) in references.iter().enumerate() {
+        if reference.target_style_uri.is_none() {
+            selected_indices.insert(idx);
+        }
+    }
+    let arena_references = selected_indices
+        .into_iter()
+        .filter_map(|idx| references.get(idx).cloned())
+        .collect::<Vec<_>>();
     summarize_omena_query_rename_plan(
         selector_name,
         new_name,
         target_style_uri,
         definitions.as_slice(),
-        references.as_slice(),
+        arena_references.as_slice(),
     )
 }
 
 /// Builds a snapshot-local `omena_semantic::SemanticGraphV0` arena capturing style
-/// class definitions and cross-language source reference edges for rename queries.
+/// class definitions, cross-file `composes:` edges, and cross-language source
+/// reference edges for rename queries.
 pub(crate) fn build_workspace_rename_semantic_graph(
     snapshot_id: u64,
+    style_sources: &[OmenaQueryStyleSourceInputV0],
     definitions: &[OmenaQueryStyleSelectorDefinitionV0],
     references: &[OmenaQuerySourceSelectorReferenceEditTargetV0],
 ) -> omena_semantic::SemanticGraphV0 {
-    let mut graph = omena_semantic::SemanticGraphV0::new(snapshot_id);
+    let style_fact_entries = style_sources
+        .iter()
+        .map(|source| {
+            collect_omena_query_style_fact_entry(
+                source.style_path.as_str(),
+                source.style_source.as_str(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let css_modules = css_modules_cross_file_style_facts_for_query(style_fact_entries.as_slice());
+    let mut graph = omena_semantic::SemanticGraphV0::from_tier_a_cross_file_facts(
+        snapshot_id,
+        css_modules.as_slice(),
+        &[],
+    );
     for definition in definitions {
         let canonical = omena_resolver::canonicalize_module_id_v0(definition.uri.as_str());
         let module_id = omena_parser::ModuleIdV0::from_resolved_canonical(canonical.canonical_id());
         let _ = graph.intern_class_symbol(module_id, definition.name.clone());
     }
-    for reference in references {
+    for (ref_index, reference) in references.iter().enumerate() {
         if let Some(target_uri) = reference.target_style_uri.as_deref() {
             let canonical = omena_resolver::canonicalize_module_id_v0(target_uri);
             let module_id =
                 omena_parser::ModuleIdV0::from_resolved_canonical(canonical.canonical_id());
-            let _ = graph.add_source_class_reference(
+            let _ = graph.add_indexed_source_class_reference(
                 reference.uri.as_str(),
                 module_id,
                 reference.name.as_str(),
                 reference.range.start.line,
                 reference.range.end.character,
+                ref_index,
             );
         }
     }
