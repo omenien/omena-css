@@ -15,26 +15,26 @@ use crate::{
 /// Cooperative cancellation token shared across resident workspace queries and
 /// daemon/LSP worker tasks.
 #[derive(Debug, Clone, Default)]
-pub struct WorkspaceEngineCancellationTokenV0 {
+pub(crate) struct WorkspaceEngineCancellationTokenV0 {
     cancelled: Arc<AtomicBool>,
 }
 
 impl WorkspaceEngineCancellationTokenV0 {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             cancelled: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    pub fn cancel(&self) {
+    pub(crate) fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
     }
 
-    pub fn is_cancelled(&self) -> bool {
+    pub(crate) fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Acquire)
     }
 
-    pub fn check_cancelled(&self) -> Result<(), OmenaError> {
+    pub(crate) fn check_cancelled(&self) -> Result<(), OmenaError> {
         if self.is_cancelled() {
             return Err(OmenaError {
                 class: OmenaErrorClassV0::Analysis,
@@ -67,6 +67,7 @@ pub(crate) fn fnv64_source_content(content: &str) -> u64 {
 #[derive(Debug)]
 pub(crate) struct WorkspaceEngineMemoV0 {
     pub(crate) cached_revision: IncrementalRevisionV0,
+    pub(crate) active_cancellation: WorkspaceEngineCancellationTokenV0,
     pub(crate) content_hashes: BTreeMap<String, u64>,
     pub(crate) style_summary: BTreeMap<String, serde_json::Value>,
     pub(crate) hover_candidates: BTreeMap<String, serde_json::Value>,
@@ -81,6 +82,7 @@ impl Default for WorkspaceEngineMemoV0 {
     fn default() -> Self {
         Self {
             cached_revision: IncrementalRevisionV0 { value: 0 },
+            active_cancellation: WorkspaceEngineCancellationTokenV0::new(),
             content_hashes: BTreeMap::new(),
             style_summary: BTreeMap::new(),
             hover_candidates: BTreeMap::new(),
@@ -108,6 +110,7 @@ impl WorkspaceEngineMemoV0 {
         }
         let Self {
             cached_revision,
+            active_cancellation,
             content_hashes,
             style_summary,
             hover_candidates,
@@ -116,6 +119,14 @@ impl WorkspaceEngineMemoV0 {
             preserved_entries_on_revision_bump,
             ..
         } = self;
+
+        if *cached_revision != revision {
+            active_cancellation.cancel();
+            let _ = std::mem::replace(
+                active_cancellation,
+                WorkspaceEngineCancellationTokenV0::new(),
+            );
+        }
 
         if !content_hashes.is_empty() {
             let mut retained_paths = 0u64;

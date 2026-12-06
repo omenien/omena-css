@@ -46,7 +46,7 @@ for (const required of [
   );
 }
 assert.ok(
-  interfaceSource.includes("OmenaQueryModuleIdV0::new("),
+  interfaceSource.includes("OmenaQueryModuleIdV0::from_resolved_canonical("),
   "module interfaces must re-key the existing module identity",
 );
 assert.ok(

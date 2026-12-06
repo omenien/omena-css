@@ -76,7 +76,6 @@ pub(crate) use sass_unsupported::{
     OmenaQuerySassUnsupportedCountV0, OmenaQuerySassUnsupportedLedgerRecordV0,
     OmenaQuerySassUnsupportedLedgerViewV0,
 };
-pub use workspace_engine::WorkspaceEngineCancellationTokenV0;
 
 use omena_bridge::{
     DesignTokenExternalDeclarationCandidateScopeV0, DesignTokenWorkspaceDeclarationFactV0,

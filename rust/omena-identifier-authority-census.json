@@ -1685,7 +1685,7 @@
       },
       {
         "path": "rust/crates/omena-cascade/src/property_metadata.rs",
-        "line": 45,
+        "line": 61,
         "function": "css_property_is_inherited",
         "operation": "PropertyNameV0::from_authored",
         "evidence": "let property = PropertyNameV0::from_authored(property);",
@@ -1693,7 +1693,7 @@
       },
       {
         "path": "rust/crates/omena-cascade/src/property_metadata.rs",
-        "line": 60,
+        "line": 76,
         "function": "css_property_initial_value",
         "operation": "PropertyNameV0::from_authored",
         "evidence": "let property = PropertyNameV0::from_authored(property);",
@@ -6996,7 +6996,7 @@
         "role": "producer"
       }
     ],
-    "siteDigest": "sha256:42c12e6602b525859cb50228809d8f0a123a942961004d032da2e267fd906d57",
+    "siteDigest": "sha256:ca359aba0393d4ccab2fa554fff1ca91fecd20d086b9aeb0c429a512d096a894",
     "residualRawCarrierDirection": "decrease-only",
     "residualRawCarrierSiteCount": 128,
     "residualRawCarrierSites": [
@@ -7508,7 +7508,7 @@
       },
       {
         "path": "rust/crates/omena-cascade/src/property_metadata.rs",
-        "line": 44,
+        "line": 60,
         "function": "css_property_is_inherited",
         "operation": "residual-property-parameter:css_property_is_inherited.property:&str",
         "evidence": "pub fn css_property_is_inherited(property: &str) -> CssPropertyInheritanceV0 {",
@@ -7519,7 +7519,7 @@
       },
       {
         "path": "rust/crates/omena-cascade/src/property_metadata.rs",
-        "line": 59,
+        "line": 75,
         "function": "css_property_initial_value",
         "operation": "residual-property-parameter:css_property_initial_value.property:&str",
         "evidence": "pub fn css_property_initial_value(property: &str) -> CssPropertyInitialValueV0 {",
@@ -8409,7 +8409,7 @@
         "disposition": "named-exempt"
       }
     ],
-    "residualRawCarrierSiteDigest": "sha256:7edde1ea449dc09f4c955fbd1277d4f9457a4c879563902471acbef933836d4a",
+    "residualRawCarrierSiteDigest": "sha256:6e9e0167211e2e2d41f88997bc9f4dae86802680be9cc665dfa876e22f76e362",
     "residualClassCounts": {
       "entry-parameter": 78,
       "static-standard-literal": 13,
@@ -10272,7 +10272,7 @@
       {
         "carrier": {
           "path": "rust/crates/omena-cascade/src/property_metadata.rs",
-          "line": 44,
+          "line": 60,
           "function": "css_property_is_inherited",
           "operation": "residual-property-parameter:css_property_is_inherited.property:&str",
           "evidence": "pub fn css_property_is_inherited(property: &str) -> CssPropertyInheritanceV0 {",
@@ -10284,7 +10284,7 @@
         "consumers": [
           {
             "path": "rust/crates/omena-cascade/src/property_metadata.rs",
-            "line": 45,
+            "line": 61,
             "function": "css_property_is_inherited",
             "operation": "residual-property-consumer:presentation",
             "evidence": "let property = PropertyNameV0::from_authored(property);",
@@ -10295,7 +10295,7 @@
       {
         "carrier": {
           "path": "rust/crates/omena-cascade/src/property_metadata.rs",
-          "line": 59,
+          "line": 75,
           "function": "css_property_initial_value",
           "operation": "residual-property-parameter:css_property_initial_value.property:&str",
           "evidence": "pub fn css_property_initial_value(property: &str) -> CssPropertyInitialValueV0 {",
@@ -10307,7 +10307,7 @@
         "consumers": [
           {
             "path": "rust/crates/omena-cascade/src/property_metadata.rs",
-            "line": 60,
+            "line": 76,
             "function": "css_property_initial_value",
             "operation": "residual-property-consumer:presentation",
             "evidence": "let property = PropertyNameV0::from_authored(property);",
@@ -12676,7 +12676,7 @@
     ],
     "residualCarrierConsumerSiteCount": 254,
     "residualIdentityShapedConsumerCount": 0,
-    "residualCarrierConsumerDigest": "sha256:913980e2636a7ff09aec3d654dc127b90ddec36c9b975846883e62e7697451f6",
+    "residualCarrierConsumerDigest": "sha256:6f20a34562bddddcc7bde1a3d4552607dc833813b3f3f350d2c593ce9380af01",
     "rawStringIdentitySiteCount": 0,
     "rawStringIdentitySites": [],
     "rawStringIdentitySiteDigest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -14642,7 +14642,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/sdk_workspace.rs",
-          "line": 584,
+          "line": 586,
           "function": "execute_query",
           "escapeId": "serde-json-to-value",
           "evidence": ".map(|summary| serde_json::to_value(summary).map_err(serialize_error))",
@@ -14654,7 +14654,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/sdk_workspace.rs",
-          "line": 589,
+          "line": 591,
           "function": "execute_query",
           "escapeId": "debug-format-spec",
           "evidence": "format!(\"style summary is unavailable for {style_path:?}\"),",
@@ -14666,7 +14666,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/sdk_workspace.rs",
-          "line": 594,
+          "line": 596,
           "function": "execute_query",
           "escapeId": "serde-json-to-value",
           "evidence": "\"hoverCandidates\" => serde_json::to_value(",
@@ -14678,7 +14678,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/sdk_workspace.rs",
-          "line": 599,
+          "line": 601,
           "function": "execute_query",
           "escapeId": "debug-format-spec",
           "evidence": "format!(\"hover candidates are unavailable for {style_path:?}\"),",
@@ -14690,7 +14690,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/sdk_workspace.rs",
-          "line": 610,
+          "line": 612,
           "function": "execute_query",
           "escapeId": "debug-format-spec",
           "evidence": "format!(\"unsupported SDK query kind {:?}\", request.query_kind),",
@@ -14702,7 +14702,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/sdk_workspace.rs",
-          "line": 644,
+          "line": 646,
           "function": "execute_diagnostics",
           "escapeId": "debug-format-spec",
           "evidence": "format!(\"diagnostics source does not match snapshot for {style_path:?}\"),",
@@ -14714,7 +14714,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/sdk_workspace.rs",
-          "line": 692,
+          "line": 694,
           "function": "execute_consumer_check",
           "escapeId": "serde-json-to-value",
           "evidence": "let response = serde_json::to_value(summarize_omena_query_consumer_check_style_source(",
@@ -14726,7 +14726,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/sdk_workspace.rs",
-          "line": 827,
+          "line": 829,
           "function": "execute_build",
           "escapeId": "debug-format-spec",
           "evidence": "format!(\"build source does not match snapshot for {style_path:?}\"),",
@@ -14738,7 +14738,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/sdk_workspace.rs",
-          "line": 859,
+          "line": 861,
           "function": "execute_build",
           "escapeId": "serde-json-to-value",
           "evidence": "summary: serde_json::to_value(summary).map_err(serialize_error)?,",
@@ -14750,7 +14750,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/sdk_workspace.rs",
-          "line": 899,
+          "line": 901,
           "function": "execute_explain",
           "escapeId": "json-macro",
           "evidence": "let source_identity = serde_json::json!({",
@@ -14762,7 +14762,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/sdk_workspace.rs",
-          "line": 907,
+          "line": 909,
           "function": "execute_explain",
           "escapeId": "json-macro",
           "evidence": "report: serde_json::json!({",
@@ -14774,7 +14774,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/sdk_workspace.rs",
-          "line": 942,
+          "line": 944,
           "function": "style_source",
           "escapeId": "debug-format-spec",
           "evidence": "format!(\"style path {style_path:?} is not present in the workspace snapshot\"),",
@@ -16874,7 +16874,7 @@
           "reachingIdentitySinks": []
         }
       ],
-      "escapeSiteDigest": "sha256:241efac00721b377f25128b8af9b2cf4ae375ed4a87deb7bd372664aafcd17f7",
+      "escapeSiteDigest": "sha256:0a3d65bafe910e350b6a2c08b316a668d8686bad620164eb34502c24895648be",
       "identityFlowCount": 16,
       "identityFlows": [
         {
@@ -37726,7 +37726,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/sdk_workspace.rs",
-              "line": 1134,
+              "line": 1136,
               "function": "admit_snapshot_external_sifs",
               "operation": "non-string-container-egress:BTreeMap.into_iter",
               "evidence": ".trust_records",
@@ -41865,7 +41865,7 @@
               "reason": "A known non-String container method can return an element or iterator, but container taint is not generally transferred to that scalar result."
             }
           ],
-          "siteDigest": "sha256:12df0d82f566e7b8ea32544c71638942e873c4bc01f77dee26f9b27617ee809c",
+          "siteDigest": "sha256:e8304c9723a22acd4d5a6075703363ed23477fa3201c35bc3fe0879cad821a62",
           "reason": "The flow engine tracks authored sources into known non-String containers but does not generally transfer a container source back into scalars returned by these egress methods."
         },
         {

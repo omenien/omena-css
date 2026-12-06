@@ -123,7 +123,7 @@
         "compatCount": 242,
         "identityEscalationCount": 213,
         "governanceDataCount": 79,
-        "siteSetSha256": "aaefc02b55ae7291da15945076f7aef18db340f4b3891941b342bd3cf41f2e2e"
+        "siteSetSha256": "c38a421df90aabae0303b22e60e06aa8f7a9e7faef2f1deed75b116e41cab4ef"
       },
       {
         "familyId": "f04",
@@ -132,7 +132,7 @@
         "compatCount": 265,
         "identityEscalationCount": 202,
         "governanceDataCount": 98,
-        "siteSetSha256": "3a0f1096caaab4b3668809af2d5cc66e1f7296efa91a464d661ba36e92e4ae5f"
+        "siteSetSha256": "13e8713c6e7166d6aa0a78481e1be34bf57e0865d402a89374719316235e8c6d"
       },
       {
         "familyId": "f05",
@@ -141,7 +141,7 @@
         "compatCount": 190,
         "identityEscalationCount": 0,
         "governanceDataCount": 72,
-        "siteSetSha256": "fc6709eb75d8399b76da40a6836440d7125143cd496ef64a72578812e2a3ee40"
+        "siteSetSha256": "a8c31c8744ae362bff335a7251d54257f97186772eb85f472097858702499522"
       },
       {
         "familyId": "f06",
@@ -153,8 +153,8 @@
         "siteSetSha256": "731f3021b873e4e76127ca3ce7b1e868096cb3fc5c73817d6026a84821d767cd"
       }
     ],
-    "siteSetSha256": "f530e8f61a17aae02047affe3f2de5e2c85a064c9d1818bdfd3a1604c377d389",
-    "claimSiteSetSha256": "1a6bca97d1fbab5e9622be34423d208a504c5cf86c523f2fa9a454eb79102dbd",
+    "siteSetSha256": "80cf75c874450b4e8e08b4faa1578e557d516616ca0aba8ba027b146901b366e",
+    "claimSiteSetSha256": "82fd5125150bb9b8d3b4b60ab0b0b6e0f1d708bc77fa47d8a40d63bbe06ec925",
     "compatDeclarationSetSha256": "66f601d457c5f0b17ae9241253989c98026efbcf71f77cc66a8e1b661cdff9c5",
     "identityCrateSetSha256": "301477ffa6f128519a55a9aa55d336d35400f48ae4fd73cd66b4d2fcc60ae772",
     "governanceRuleSetSha256": "7c10bd4fa049f70b4f38411296bda0c58ed6689fd594de131f04466b92cba246"

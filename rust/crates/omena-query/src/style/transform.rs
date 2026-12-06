@@ -7230,7 +7230,7 @@ mod closed_set_precision_tests {
         };
         let resolution_inputs = OmenaQueryStyleResolutionInputsV0::default();
         let context = TransformExecutionContextV0::default();
-        let run = run_omena_query_bundle_with_optional_module_reachability(
+        let run = run_omena_query_bundle_with_execution_scope_evidence_and_options(
             OmenaQueryBundlePlanInputV0 {
                 target_style_path: "src/a.css",
                 style_sources: &style_sources,
@@ -7243,9 +7243,6 @@ mod closed_set_precision_tests {
             },
             &[],
             &linked_options,
-            &[],
-            None,
-            None,
         )?;
         let css = run.bundle_result.artifact.output_css.as_str();
         let a1 = css
@@ -7278,7 +7275,7 @@ mod closed_set_precision_tests {
                 style_source: "a { color: blue; }\n".to_string(),
             },
         ];
-        let refused = run_omena_query_bundle_with_optional_module_reachability(
+        let refused = run_omena_query_bundle_with_execution_scope_evidence_and_options(
             OmenaQueryBundlePlanInputV0 {
                 target_style_path: "src/ns.css",
                 style_sources: &namespace_sources,
@@ -7291,9 +7288,6 @@ mod closed_set_precision_tests {
             },
             &[],
             &linked_options,
-            &[],
-            None,
-            None,
         );
         assert!(
             refused.is_err(),

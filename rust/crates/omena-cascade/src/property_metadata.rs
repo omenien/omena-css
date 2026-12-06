@@ -35,10 +35,26 @@ pub fn css_property_metadata_for_property_in_records(
     property: &CanonicalStandardPropertyNameV0,
     records: &'static [CssPropertyMetadataRecordStaticV1],
 ) -> Option<&'static CssPropertyMetadataRecordStaticV1> {
-    records
-        .binary_search_by_key(&property.as_str(), |record| record.canonical_name)
-        .ok()
-        .map(|index| &records[index])
+    let target = property.as_str().as_bytes();
+    let target_first = target.first().copied();
+    let mut lo = 0usize;
+    let mut hi = records.len();
+    while lo < hi {
+        let mid = lo + ((hi - lo) >> 1);
+        let candidate = records[mid].canonical_name.as_bytes();
+        let ordering = match (candidate.first().copied(), target_first) {
+            (Some(candidate_first), Some(target_first)) if candidate_first != target_first => {
+                candidate_first.cmp(&target_first)
+            }
+            _ => candidate.cmp(target),
+        };
+        match ordering {
+            core::cmp::Ordering::Less => lo = mid + 1,
+            core::cmp::Ordering::Greater => hi = mid,
+            core::cmp::Ordering::Equal => return Some(&records[mid]),
+        }
+    }
+    None
 }
 
 pub fn css_property_is_inherited(property: &str) -> CssPropertyInheritanceV0 {

@@ -42,7 +42,6 @@ impl omena_query::OmenaWorkspaceOccurrenceSurfaceV0
 impl omena_query::OmenaWorkspaceSnapshotPublisherV0
 impl omena_query::OmenaWorkspaceSnapshotReadViewV0<'_>
 impl omena_query::OmenaWorkspaceSnapshotReaderV0
-impl omena_query::WorkspaceEngineCancellationTokenV0
 impl<'a> omena_query::OmenaWorkspaceSnapshotInputsV0<'a>
 pub const fn omena_query::OmenaQueryBuildAdmissionRequirementsV0::strict() -> Self
 pub const fn omena_query::OmenaQueryBundleEmissionPathV0::as_wire_label(self) -> &'static str
@@ -177,10 +176,6 @@ pub fn omena_query::OmenaWorkspaceSnapshotReaderV0::read_view<'a>(&self, &omena_
 pub fn omena_query::OmenaWorkspaceSnapshotReaderV0::with_current_binding<T>(&self, &omena_incremental::workspace_snapshot::OmenaWorkspaceSnapshotBindingV0, impl core::ops::function::FnOnce() -> T) -> core::result::Result<T, omena_query::OmenaError>
 pub fn omena_query::OmenaWorkspaceSnapshotReaderV0::with_current_write_binding<T>(&self, &omena_incremental::workspace_snapshot::OmenaWorkspaceSnapshotBindingV0, impl core::ops::function::FnOnce() -> T) -> core::result::Result<T, omena_query::OmenaError>
 pub fn omena_query::OmenaWorkspaceSnapshotSettingsV0::default() -> Self
-pub fn omena_query::WorkspaceEngineCancellationTokenV0::cancel(&self)
-pub fn omena_query::WorkspaceEngineCancellationTokenV0::check_cancelled(&self) -> core::result::Result<(), omena_query::OmenaError>
-pub fn omena_query::WorkspaceEngineCancellationTokenV0::is_cancelled(&self) -> bool
-pub fn omena_query::WorkspaceEngineCancellationTokenV0::new() -> Self
 pub fn omena_query::attach_omena_query_consumer_build_bundle_summary(&mut omena_query::OmenaQueryConsumerBuildSummaryV0, &str)
 pub fn omena_query::attach_omena_query_consumer_build_source_map_v3_with_sources(&mut omena_query::OmenaQueryConsumerBuildSummaryV0, &[omena_query::OmenaQueryStyleSourceInputV0], &[omena_query::OmenaQueryStylePackageManifestV0])
 pub fn omena_query::attach_omena_query_consumer_build_source_map_v3_with_sources_and_resolution_inputs(&mut omena_query::OmenaQueryConsumerBuildSummaryV0, &[omena_query::OmenaQueryStyleSourceInputV0], &omena_query::OmenaQueryStyleResolutionInputsV0)
@@ -1342,7 +1337,6 @@ pub struct omena_query::OmenaWorkspaceSnapshotTransferV0
 pub struct omena_query::OmenaWorkspaceSourceProviderInputsV0
 pub struct omena_query::StyleEditDistanceCascadeMarginBridgeV0
 pub struct omena_query::StyleEditDistanceSummaryV0
-pub struct omena_query::WorkspaceEngineCancellationTokenV0
 pub type omena_query::OmenaError = omena_query::sdk_workflow_contract_idl_generated::OmenaErrorV0
 pub type omena_query::OmenaQuerySourceTypeFactControlFlowGraphV0 = omena_bridge::OmenaBridgeSourceTypeFactControlFlowGraphV0
 pub type omena_query::OmenaQueryStyleModuleDiskCandidateIdentityV0 = omena_resolver::types::OmenaResolverStyleModuleDiskCandidateIdentityV0

@@ -564,6 +564,8 @@ impl OmenaSdkWorkspaceV0 {
         let revision = self.snapshot.revision;
         if let Ok(mut memo) = self.resident_memo.lock() {
             memo.sync_revision_with_sources(revision, &self.snapshot.style_sources);
+            let cancellation = memo.active_cancellation.clone();
+            cancellation.check_cancelled()?;
             let cached = match request.query_kind.as_str() {
                 "styleSummary" => memo.style_summary.get(style_path).cloned(),
                 "hoverCandidates" => memo.hover_candidates.get(style_path).cloned(),

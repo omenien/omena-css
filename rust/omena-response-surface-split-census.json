@@ -9118,7 +9118,7 @@
       "crate": "omena-query",
       "typeName": "OmenaQuerySourceTypeFactControlFlowGraphV0",
       "sourcePath": "rust/crates/omena-query/src/lib.rs",
-      "line": 185
+      "line": 184
     },
     {
       "crate": "omena-query",
@@ -9694,7 +9694,7 @@
       "crate": "omena-query",
       "typeName": "SnapshotExternalSifAdmission",
       "sourcePath": "rust/crates/omena-query/src/sdk_workspace.rs",
-      "line": 1102
+      "line": 1104
     },
     {
       "crate": "omena-query",
