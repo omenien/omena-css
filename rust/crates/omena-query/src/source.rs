@@ -825,45 +825,39 @@ pub fn resolve_omena_query_source_precision_for_source(
         variable_name,
         reference_byte_offset,
     );
+    let resolved_flow = capture.as_ref().map(|capture| {
+        resolve_source_precision_flow_from_snapshot(
+            &capture.snapshot,
+            capture.binding.symbol_ordinal,
+        )
+        .unwrap_or(ResolvedSourcePrecisionFlowV0 {
+            value: top_class_value(),
+            top_cause: Some("ambiguousFlowSnapshot"),
+        })
+    });
+    let top_cause = match resolved_flow.as_ref() {
+        None => Some("noFlowCapture"),
+        Some(flow) if abstract_class_value_kind(&flow.value) == "top" => flow.top_cause,
+        Some(_) => None,
+    };
+    let is_complete = capture.is_some() && top_cause.is_none();
     let precision = source_diagnostic_precision(
         ValueDomainPrecisionV1::ClassValueResolution,
         FlowPrecisionV1::SourceControlFlow,
         ContextPrecisionV1::SameFile,
-        usize::from(capture.is_none()),
-        capture.is_some(),
+        usize::from(!is_complete),
+        is_complete,
     );
-    let Some(capture) = capture else {
-        return source_precision_reference(
-            source_path,
-            source_language,
-            variable_name,
-            reference_byte_offset,
-            top_class_value(),
-            precision,
-            Some("noFlowCapture"),
-        );
-    };
-
-    let resolved_flow = resolve_source_precision_flow_from_snapshot(
-        &capture.snapshot,
-        capture.binding.symbol_ordinal,
-    )
-    .unwrap_or(ResolvedSourcePrecisionFlowV0 {
-        value: top_class_value(),
-        top_cause: Some("ambiguousFlowSnapshot"),
-    });
-    let top_cause = if abstract_class_value_kind(&resolved_flow.value) == "top" {
-        resolved_flow.top_cause
-    } else {
-        None
-    };
+    let resolved_value = resolved_flow
+        .map(|flow| flow.value)
+        .unwrap_or_else(top_class_value);
 
     source_precision_reference(
         source_path,
         source_language,
         variable_name,
         reference_byte_offset,
-        resolved_flow.value,
+        resolved_value,
         precision,
         top_cause,
     )
@@ -1318,9 +1312,25 @@ struct ResolvedSourcePrecisionFlowV0 {
     top_cause: Option<&'static str>,
 }
 
+const MAX_COMPOUND_FINITE_VALUES: usize = 16;
+const MAX_COMPOUND_VALUE_BYTES: usize = 128;
+
 fn resolve_source_precision_flow_from_snapshot(
     snapshot: &crate::OmenaQuerySourceFlowBlockGraphSnapshotV0,
     symbol_ordinal: usize,
+) -> Option<ResolvedSourcePrecisionFlowV0> {
+    let max_iterations = std::cmp::max(snapshot.blocks.len() * 4, 8);
+    resolve_source_precision_flow_from_snapshot_with_budget(
+        snapshot,
+        symbol_ordinal,
+        max_iterations,
+    )
+}
+
+fn resolve_source_precision_flow_from_snapshot_with_budget(
+    snapshot: &crate::OmenaQuerySourceFlowBlockGraphSnapshotV0,
+    symbol_ordinal: usize,
+    max_iterations: usize,
 ) -> Option<ResolvedSourcePrecisionFlowV0> {
     let predecessors = source_precision_predecessor_block_ids(&snapshot.blocks);
     let mut states = snapshot
@@ -1329,7 +1339,8 @@ fn resolve_source_precision_flow_from_snapshot(
         .map(|block| (block.id.clone(), None::<ResolvedSourcePrecisionFlowV0>))
         .collect::<BTreeMap<_, _>>();
 
-    for _ in 0..std::cmp::max(snapshot.blocks.len() * 2, 1) {
+    let mut converged = false;
+    for _ in 0..max_iterations {
         let mut changed = false;
         for block in &snapshot.blocks {
             let incoming = source_precision_incoming_state(block, &predecessors, &states);
@@ -1340,7 +1351,31 @@ fn resolve_source_precision_flow_from_snapshot(
             }
         }
         if !changed {
+            converged = true;
             break;
+        }
+    }
+
+    if !converged {
+        return Some(ResolvedSourcePrecisionFlowV0 {
+            value: top_class_value(),
+            top_cause: Some("flowDidNotConverge"),
+        });
+    }
+
+    // Explicit post-fixpoint check: verify every block's state is stable under one more sweep.
+    for block in &snapshot.blocks {
+        let incoming = source_precision_incoming_state(block, &predecessors, &states);
+        let expected = apply_source_precision_block(block, symbol_ordinal, incoming);
+        let recorded = states
+            .iter()
+            .find(|(id, _)| id.as_str() == block.id.as_str())
+            .and_then(|(_, state)| state.clone());
+        if recorded != expected {
+            return Some(ResolvedSourcePrecisionFlowV0 {
+                value: top_class_value(),
+                top_cause: Some("flowDidNotConverge"),
+            });
         }
     }
 
@@ -1385,9 +1420,28 @@ fn apply_source_precision_block(
     symbol_ordinal: usize,
     incoming: Option<ResolvedSourcePrecisionFlowV0>,
 ) -> Option<ResolvedSourcePrecisionFlowV0> {
-    if block.symbol_ordinal != Some(symbol_ordinal)
-        || !matches!(block.transfer_kind, "assignFacts" | "concatFacts")
-    {
+    if block.transfer_kind == "opaqueEffect" {
+        if block.symbol_ordinal.is_none() || block.symbol_ordinal == Some(symbol_ordinal) {
+            return Some(ResolvedSourcePrecisionFlowV0 {
+                value: top_class_value(),
+                top_cause: block.expression_kind.or(Some("opaqueSourceEffect")),
+            });
+        }
+        return incoming;
+    }
+
+    if block.symbol_ordinal != Some(symbol_ordinal) {
+        return incoming;
+    }
+
+    if block.transfer_kind == "compoundAppendFacts" {
+        return Some(apply_compound_append_transfer(
+            incoming,
+            block.facts.as_ref(),
+        ));
+    }
+
+    if !matches!(block.transfer_kind, "assignFacts" | "concatFacts") {
         return incoming;
     }
 
@@ -1415,6 +1469,75 @@ fn apply_source_precision_block(
         value: abstract_class_value_from_facts(&external_facts),
         top_cause: None,
     })
+}
+
+fn apply_compound_append_transfer(
+    incoming: Option<ResolvedSourcePrecisionFlowV0>,
+    rhs_facts: Option<&StringTypeFactsV2>,
+) -> ResolvedSourcePrecisionFlowV0 {
+    let Some(incoming) = incoming else {
+        return ResolvedSourcePrecisionFlowV0 {
+            value: top_class_value(),
+            top_cause: Some("compoundAppendMissingIncoming"),
+        };
+    };
+    let Some(rhs_facts) = rhs_facts else {
+        return ResolvedSourcePrecisionFlowV0 {
+            value: top_class_value(),
+            top_cause: Some("unboundedCompoundConcat"),
+        };
+    };
+    let left_values: &[String] = match &incoming.value {
+        AbstractClassValueV0::Exact { value } => std::slice::from_ref(value),
+        AbstractClassValueV0::FiniteSet { values } => values.as_slice(),
+        _ => {
+            return ResolvedSourcePrecisionFlowV0 {
+                value: top_class_value(),
+                top_cause: incoming.top_cause.or(Some("unboundedCompoundConcat")),
+            };
+        }
+    };
+    let right_values: &[String] = match (rhs_facts.kind.as_str(), rhs_facts.values.as_ref()) {
+        ("exact" | "finiteSet", Some(values)) if !values.is_empty() => values.as_slice(),
+        _ => {
+            return ResolvedSourcePrecisionFlowV0 {
+                value: top_class_value(),
+                top_cause: Some("unboundedCompoundConcat"),
+            };
+        }
+    };
+    let mut combined = BTreeSet::new();
+    for left in left_values {
+        for right in right_values {
+            if left.len().saturating_add(right.len()) > MAX_COMPOUND_VALUE_BYTES {
+                return ResolvedSourcePrecisionFlowV0 {
+                    value: top_class_value(),
+                    top_cause: Some("unboundedCompoundConcat"),
+                };
+            }
+            combined.insert(format!("{left}{right}"));
+            if combined.len() > MAX_COMPOUND_FINITE_VALUES {
+                return ResolvedSourcePrecisionFlowV0 {
+                    value: top_class_value(),
+                    top_cause: Some("unboundedCompoundConcat"),
+                };
+            }
+        }
+    }
+    let mut values = Vec::with_capacity(combined.len());
+    for entry in combined {
+        values.push(entry);
+    }
+    let value = match values.as_slice() {
+        [single] => AbstractClassValueV0::Exact {
+            value: single.clone(),
+        },
+        _ => AbstractClassValueV0::FiniteSet { values },
+    };
+    ResolvedSourcePrecisionFlowV0 {
+        value,
+        top_cause: None,
+    }
 }
 
 fn join_source_precision_flows(
@@ -1486,4 +1609,306 @@ pub fn canonicalize_omena_query_source_selector_references(
     references: &mut Vec<OmenaQuerySourceSelectorReferenceFactV0>,
 ) {
     omena_bridge::canonicalize_source_selector_references(references);
+}
+
+#[cfg(test)]
+#[allow(clippy::panic, clippy::expect_used)]
+mod g157_source_effects_tests {
+    use super::*;
+
+    fn resolve_last(source: &str, var: &str) -> OmenaQuerySourcePrecisionReferenceV0 {
+        let offset = source
+            .rfind(var)
+            .unwrap_or_else(|| panic!("fixture must contain `{var}`"));
+        resolve_omena_query_source_precision_for_source(
+            "/fake/ws/src/Component.tsx",
+            source,
+            Some("typescriptreact"),
+            var,
+            offset,
+        )
+    }
+
+    #[test]
+    fn compound_append_models_finite_concat_and_widens_loop_growth() {
+        let finite_src = r#"
+export function Card() {
+  let cls = "a";
+  cls += " b";
+  return cls;
+}
+"#;
+        let finite = resolve_last(finite_src, "cls");
+        assert_eq!(finite.resolved_tier, "exact");
+        assert_eq!(
+            finite.resolved_value,
+            AbstractClassValueV0::Exact {
+                value: "a b".to_string()
+            }
+        );
+        assert_eq!(finite.top_cause, None);
+        assert_eq!(
+            finite.precision.axes.provider_completeness(),
+            ProviderCompletenessV1::Complete
+        );
+
+        let loop_src = r#"
+export function Card(n: number) {
+  let cls = "a";
+  for (let i = 0; i < n; i++) {
+    cls += " a";
+  }
+  return cls;
+}
+"#;
+        let looped = resolve_last(loop_src, "cls");
+        assert_eq!(looped.resolved_tier, "top");
+        assert_eq!(looped.top_cause, Some("unboundedCompoundConcat"));
+        assert_eq!(
+            looped.precision.axes.provider_completeness(),
+            ProviderCompletenessV1::Unresolved
+        );
+        assert_eq!(
+            looped.precision.axes.world_assumption(),
+            WorldAssumptionV1::Open
+        );
+    }
+
+    #[test]
+    fn for_statement_init_update_and_for_of_preserve_sound_effects() {
+        let for_src = r#"
+export function Card(cond: boolean) {
+  for (let cls = "a"; cond; cls = "b") {
+    useClass(cls);
+  }
+}
+"#;
+        let in_for = resolve_last(for_src, "cls");
+        assert_eq!(in_for.resolved_tier, "finiteSet");
+        assert_eq!(
+            in_for.resolved_value,
+            AbstractClassValueV0::FiniteSet {
+                values: vec!["a".to_string(), "b".to_string()]
+            }
+        );
+
+        let for_of_src = r#"
+export function Card(items: string[]) {
+  const safe = "ok";
+  for (const cls of items) {
+    useClass(cls);
+  }
+  return safe;
+}
+"#;
+        let safe = resolve_last(for_of_src, "safe");
+        assert_eq!(
+            safe.resolved_value,
+            AbstractClassValueV0::Exact {
+                value: "ok".to_string()
+            }
+        );
+
+        let for_of_cls_src = r#"
+export function Card(items: string[]) {
+  for (const cls of items) {
+    useClass(cls);
+  }
+}
+"#;
+        let for_of_cls = resolve_last(for_of_cls_src, "cls");
+        assert_eq!(for_of_cls.resolved_tier, "top");
+        assert_eq!(for_of_cls.top_cause, Some("forInOfIteration"));
+    }
+
+    #[test]
+    fn destructuring_models_literal_bindings_and_marks_dynamic_patterns_opaque() {
+        let literal_tuple = r#"
+export function Card() {
+  const [cls] = ["card"];
+  return cls;
+}
+"#;
+        assert_eq!(
+            resolve_last(literal_tuple, "cls").resolved_value,
+            AbstractClassValueV0::Exact {
+                value: "card".to_string()
+            }
+        );
+
+        let literal_obj = r#"
+export function Card() {
+  const { cls } = { cls: "pill" };
+  return cls;
+}
+"#;
+        assert_eq!(
+            resolve_last(literal_obj, "cls").resolved_value,
+            AbstractClassValueV0::Exact {
+                value: "pill".to_string()
+            }
+        );
+
+        let dynamic_destructure = r#"
+export function Card(arr: string[]) {
+  let cls = "a";
+  [cls] = arr;
+  return cls;
+}
+"#;
+        let dynamic = resolve_last(dynamic_destructure, "cls");
+        assert_eq!(dynamic.resolved_tier, "top");
+        assert_eq!(dynamic.top_cause, Some("destructuringAssignment"));
+    }
+
+    #[test]
+    fn demanded_local_callees_model_parameter_returns_capture_writes_and_scoped_closures() {
+        let pure_callee = r#"
+export function Card() {
+  const tag = (v: string) => "btn-" + v;
+  const cls = tag("lg");
+  return cls;
+}
+"#;
+        assert_eq!(
+            resolve_last(pure_callee, "cls").resolved_value,
+            AbstractClassValueV0::Exact {
+                value: "btn-lg".to_string()
+            }
+        );
+
+        let mutating_callee = r#"
+export function Card() {
+  let cls = "a";
+  function mutate() {
+    cls = "b";
+  }
+  mutate();
+  return cls;
+}
+"#;
+        assert_eq!(
+            resolve_last(mutating_callee, "cls").resolved_value,
+            AbstractClassValueV0::Exact {
+                value: "b".to_string()
+            }
+        );
+
+        let escaped_closure_mutated = r#"
+export function Card(runCallback: (fn: () => void) => void) {
+  let cls = "a";
+  const safe = "ok";
+  const cb = () => {
+    cls = "b";
+  };
+  runCallback(cb);
+  return cls;
+}
+"#;
+        let escaped = resolve_last(escaped_closure_mutated, "cls");
+        assert_eq!(escaped.resolved_tier, "top");
+        assert_eq!(escaped.top_cause, Some("escapedClosureMutation"));
+
+        let escaped_closure_unrelated = r#"
+export function Card(runCallback: (fn: () => void) => void) {
+  let cls = "a";
+  const safe = "ok";
+  const cb = () => {
+    cls = "b";
+  };
+  runCallback(cb);
+  return safe;
+}
+"#;
+        assert_eq!(
+            resolve_last(escaped_closure_unrelated, "safe").resolved_value,
+            AbstractClassValueV0::Exact {
+                value: "ok".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn try_catch_finally_short_circuit_and_direct_eval_preserve_evaluation_order() {
+        let try_finally = r#"
+export function Card() {
+  let cls = "a";
+  try {
+    cls = "b";
+    mayThrow();
+  } catch {
+    cls = "c";
+  } finally {
+    cls = "d";
+  }
+  return cls;
+}
+"#;
+        assert_eq!(
+            resolve_last(try_finally, "cls").resolved_value,
+            AbstractClassValueV0::Exact {
+                value: "d".to_string()
+            }
+        );
+
+        let short_circuit = r#"
+export function Card(cond: boolean) {
+  let cls = "a";
+  cond && (cls = "b");
+  return cls;
+}
+"#;
+        assert_eq!(
+            resolve_last(short_circuit, "cls").resolved_value,
+            AbstractClassValueV0::FiniteSet {
+                values: vec!["a".to_string(), "b".to_string()]
+            }
+        );
+
+        let direct_eval = r#"
+export function Card(code: string) {
+  let cls = "a";
+  eval(code);
+  return cls;
+}
+"#;
+        let eval_ref = resolve_last(direct_eval, "cls");
+        assert_eq!(eval_ref.resolved_tier, "top");
+        assert_eq!(eval_ref.top_cause, Some("directEval"));
+        assert_eq!(
+            eval_ref.precision.axes.provider_completeness(),
+            ProviderCompletenessV1::Unresolved
+        );
+    }
+
+    #[test]
+    fn unconverged_budget_exhaustion_fails_closed_to_top() {
+        let src = r#"
+export function Card(cond: boolean) {
+  let cls = "a";
+  if (cond) {
+    cls = "b";
+  }
+  return cls;
+}
+"#;
+        let offset = src.rfind("cls").expect("cls ref");
+        let capture = summarize_omena_query_source_control_flow_graph_for_source_language(
+            "/fake/ws/src/Card.tsx",
+            src,
+            Some("typescriptreact"),
+            "cls",
+            offset,
+        )
+        .expect("capture");
+        // Budget of 1 iteration cannot converge a multi-block CFG; must fail closed to Top.
+        let unconverged = resolve_source_precision_flow_from_snapshot_with_budget(
+            &capture.snapshot,
+            capture.binding.symbol_ordinal,
+            1,
+        )
+        .expect("unconverged fallback");
+        assert_eq!(abstract_class_value_kind(&unconverged.value), "top");
+        assert_eq!(unconverged.top_cause, Some("flowDidNotConverge"));
+    }
 }

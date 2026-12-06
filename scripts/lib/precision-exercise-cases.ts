@@ -110,7 +110,7 @@ export const PRECISION_EXERCISE_CASES: readonly PrecisionExerciseCase[] = [
     mutation: {
       id: "missing-source-capture-keeps-provider-unresolved",
       sourcePath: "rust/crates/omena-query/src/source.rs",
-      from: "ContextPrecisionV1::SameFile,\n        usize::from(capture.is_none()),",
+      from: "ContextPrecisionV1::SameFile,\n        usize::from(!is_complete),",
       to: "ContextPrecisionV1::SameFile,\n        0,",
     },
   },

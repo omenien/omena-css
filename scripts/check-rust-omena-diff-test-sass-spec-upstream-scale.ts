@@ -171,11 +171,19 @@ function checkoutSassSpec(manifest: ExternalCorpusEnvelopeV1): string {
   const tempRoot = mkdtempSync(path.join(tmpdir(), "omena-sass-spec-upstream-"));
   const checkoutRoot = path.join(tempRoot, "sass-spec");
   runGit(
-    ["clone", "--filter=blob:none", "--sparse", manifest.source.repository, checkoutRoot],
+    [
+      "clone",
+      "-c",
+      "core.autocrlf=false",
+      "--filter=blob:none",
+      "--sparse",
+      manifest.source.repository,
+      checkoutRoot,
+    ],
     repoRoot,
   );
   runGit(["sparse-checkout", "set", ...manifest.source.sparsePaths], checkoutRoot);
-  runGit(["checkout", sourceSha(manifest.source.pin)], checkoutRoot);
+  runGit(["checkout", "--force", sourceSha(manifest.source.pin)], checkoutRoot);
   return checkoutRoot;
 }
 

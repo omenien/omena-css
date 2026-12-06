@@ -73,10 +73,15 @@ pub(crate) fn file_uri_identity_canonicalize_syscall_count_for_test() -> usize {
 
 pub(crate) fn path_to_file_uri(path: &Path) -> String {
     let path = normalize_path(path.to_path_buf());
-    format!(
-        "file://{}",
-        percent_encode_uri_path(path.to_string_lossy().as_ref())
-    )
+    let lossy = path.to_string_lossy();
+    let raw = strip_windows_verbatim_prefix(lossy.as_ref());
+    let slash_path = normalize_windows_drive_slash_path(raw.as_ref());
+    let encoded = percent_encode_uri_path(slash_path.as_str());
+    if is_windows_drive_path(slash_path.as_str()) {
+        format!("file:///{encoded}")
+    } else {
+        format!("file://{encoded}")
+    }
 }
 
 pub(crate) fn canonical_file_uri(uri: &str) -> Option<String> {
@@ -152,7 +157,40 @@ fn sync_canonicalize_path_cache_version(cache: &mut CanonicalizePathCache) {
 fn canonicalize_path_for_identity(path: &Path) -> std::io::Result<PathBuf> {
     #[cfg(test)]
     CANONICALIZE_SYSCALL_COUNT.with(|count| count.set(count.get().saturating_add(1)));
-    fs::canonicalize(path)
+    fs::canonicalize(path).map(|canonical| {
+        let lossy = canonical.to_string_lossy();
+        let stripped = strip_windows_verbatim_prefix(lossy.as_ref());
+        PathBuf::from(stripped.into_owned())
+    })
+}
+
+fn strip_windows_verbatim_prefix(path: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(unc_rest) = path.strip_prefix(r"\\?\UNC\") {
+        std::borrow::Cow::Owned(format!(r"\\{unc_rest}"))
+    } else if let Some(rest) = path.strip_prefix(r"\\?\") {
+        std::borrow::Cow::Borrowed(rest)
+    } else {
+        std::borrow::Cow::Borrowed(path)
+    }
+}
+
+fn is_windows_drive_path(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+fn normalize_windows_drive_slash_path(path: &str) -> String {
+    let replaced = path.replace('\\', "/");
+    if is_windows_drive_path(replaced.as_str()) {
+        let mut chars = replaced.chars();
+        if let Some(drive) = chars.next() {
+            let mut normalized = String::with_capacity(replaced.len());
+            normalized.push(drive.to_ascii_uppercase());
+            normalized.push_str(chars.as_str());
+            return normalized;
+        }
+    }
+    replaced
 }
 
 fn normalize_path_lexical(path: PathBuf) -> PathBuf {
@@ -238,7 +276,13 @@ pub(crate) fn is_style_document_uri(uri: &str) -> bool {
 
 pub(crate) fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
     let raw_path = uri.strip_prefix("file://")?;
-    Some(PathBuf::from(percent_decode_uri_path(raw_path)?))
+    let decoded = percent_decode_uri_path(raw_path)?;
+    if let Some(rest) = decoded.strip_prefix('/')
+        && is_windows_drive_path(rest)
+    {
+        return Some(PathBuf::from(normalize_windows_drive_slash_path(rest)));
+    }
+    Some(PathBuf::from(decoded))
 }
 
 fn percent_decode_uri_path(raw_path: &str) -> Option<String> {
@@ -492,5 +536,25 @@ mod file_label_tests {
                 Some(offset)
             );
         }
+    }
+
+    #[test]
+    fn windows_drive_file_uris_round_trip_with_verbatim_and_case_normalization() {
+        assert_eq!(
+            super::file_uri_to_path("file:///C:/Users/runner/App.tsx"),
+            Some(std::path::PathBuf::from("C:/Users/runner/App.tsx"))
+        );
+        assert_eq!(
+            super::file_uri_to_path("file:///c%3A/Users/runner/App.tsx"),
+            Some(std::path::PathBuf::from("C:/Users/runner/App.tsx"))
+        );
+        assert_eq!(
+            super::path_to_file_uri(std::path::Path::new(r"\\?\C:\Users\runner\App.tsx")),
+            "file:///C:/Users/runner/App.tsx"
+        );
+        assert!(super::file_uri_equivalent(
+            "file:///C:/Users/runner/App.tsx",
+            "file:///c%3A/Users/runner/App.tsx"
+        ));
     }
 }

@@ -305,7 +305,7 @@ export function createInProcessServer(options: InProcessServerOptions = {}): Lsp
 
   const binaryPath = resolveProtocolServerBinary();
   const child: ChildProcessWithoutNullStreams = spawn(binaryPath, [], {
-    cwd: workspacePath,
+    cwd: process.cwd(),
     stdio: ["pipe", "pipe", "pipe"],
     env: {
       ...process.env,
@@ -614,7 +614,14 @@ export function createInProcessServer(options: InProcessServerOptions = {}): Lsp
         child.kill();
       }
       if (ownsTempWorkspace) {
-        rmSync(workspacePath, { recursive: true, force: true });
+        try {
+          rmSync(workspacePath, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException | undefined)?.code;
+          if (process.platform !== "win32" || (code !== "EPERM" && code !== "EBUSY")) {
+            throw error;
+          }
+        }
       }
     },
   };

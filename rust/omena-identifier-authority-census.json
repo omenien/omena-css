@@ -14836,7 +14836,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/source.rs",
-          "line": 926,
+          "line": 920,
           "function": "serialize",
           "escapeId": "serializer-impl",
           "evidence": "serializer.serialize_str(self.as_str())",
@@ -16944,7 +16944,7 @@
           "reachingIdentitySinks": []
         }
       ],
-      "escapeSiteDigest": "sha256:d5f48280be549bed172bf88c9b6f87b6945f2b9a344da870a29adfdc4c3ba793",
+      "escapeSiteDigest": "sha256:65fca422defb09cff9bfe993a5bf668ae22b78c9aea9df8408b4f4a269a3133b",
       "identityFlowCount": 17,
       "identityFlows": [
         {
@@ -18756,7 +18756,7 @@
           "id": "carrier-field-read-spelling-grammar",
           "direction": "decrease-only",
           "operations": ["field-name-not-name", "match-pattern", "closure-binder", "deref-field"],
-          "siteCount": 504,
+          "siteCount": 502,
           "sites": [
             {
               "path": "rust/crates/omena-abstract-value/src/property_value.rs",
@@ -18850,7 +18850,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 811,
+              "line": 2870,
               "function": "add_block",
               "operation": "carrier-field-spelling:closure-binder",
               "evidence": "symbol_ordinal: binding.as_ref().map(|binding| binding.symbol_ordinal),",
@@ -18859,28 +18859,10 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 812,
+              "line": 2871,
               "function": "add_block",
               "operation": "carrier-field-spelling:closure-binder",
               "evidence": "variable_name: binding.as_ref().map(|binding| binding.name.clone()),",
-              "disposition": "named-exempt",
-              "reason": "A closure binder's carrier type is not independently resolved before a property-shaped field read."
-            },
-            {
-              "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1432,
-              "function": "function_body_for_named_statement",
-              "operation": "carrier-field-spelling:closure-binder",
-              "evidence": ".is_some_and(|id| id.name.as_str() == function_name) =>",
-              "disposition": "named-exempt",
-              "reason": "A closure binder's carrier type is not independently resolved before a property-shaped field read."
-            },
-            {
-              "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1441,
-              "function": "function_body_for_named_statement",
-              "operation": "carrier-field-spelling:closure-binder",
-              "evidence": ".is_some_and(|id| id.name.as_str() == function_name)",
               "disposition": "named-exempt",
               "reason": "A closure binder's carrier type is not independently resolved before a property-shaped field read."
             },
@@ -23295,7 +23277,7 @@
               "reason": "A property-shaped String field with a spelling other than `name` is outside the carrier-source recognizer's field-name bound."
             }
           ],
-          "siteDigest": "sha256:84393393e1691d055762f54719386e0033c779874383e106420a6ff741ebd9ad",
+          "siteDigest": "sha256:b72f367e6de95e9c9d834c629cc7acfd150dfe7e5d915dc2127d50bad502964f",
           "reason": "Carrier-source discovery is bound to a literal String field named `name` and direct `.name` or `Type { name }` reads. The /property|custom|declaration|reference|identity|selector|class|key/ regex governs only the `field-name-not-name` operation; match-arm, closure-binder, and explicit Deref field reads are separately counted lexical upper bounds, not affirmed non-property flows."
         },
         {
@@ -23919,7 +23901,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 806,
+              "line": 2865,
               "function": "add_block",
               "operation": "place-expression-receiver:push",
               "evidence": "self.blocks.push(SourceFlowBlockSnapshotV0 {",
@@ -23928,7 +23910,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 833,
+              "line": 2892,
               "function": "connect",
               "operation": "place-expression-receiver:push",
               "evidence": "block.successor_block_ids.push(to_block_id.to_string());",
@@ -23937,7 +23919,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 840,
+              "line": 2899,
               "function": "next_index",
               "operation": "place-expression-receiver:insert",
               "evidence": "self.counters.insert(kind, next + 1);",
@@ -23946,7 +23928,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1115,
+              "line": 3229,
               "function": "expression_type_facts",
               "operation": "place-expression-receiver:push",
               "evidence": "binding_facts.entry(symbol_ordinal).or_default().push(facts);",
@@ -23955,7 +23937,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1127,
+              "line": 3248,
               "function": "expression_type_facts",
               "operation": "place-expression-argument:&mut",
               "evidence": "&mut BTreeSet::new(),",
@@ -23964,7 +23946,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1134,
+              "line": 3255,
               "function": "expression_type_facts_inner",
               "operation": "place-expression-argument:&mut",
               "evidence": "seen_functions: &mut BTreeSet<String>,",
@@ -23973,7 +23955,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1135,
+              "line": 3256,
               "function": "expression_type_facts_inner",
               "operation": "place-expression-argument:&mut",
               "evidence": "seen_bindings: &mut BTreeSet<usize>,",
@@ -23982,7 +23964,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1288,
+              "line": 3415,
               "function": "class_boundary_call_type_facts",
               "operation": "place-expression-argument:&mut",
               "evidence": "seen_functions: &mut BTreeSet<String>,",
@@ -23991,7 +23973,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1289,
+              "line": 3416,
               "function": "class_boundary_call_type_facts",
               "operation": "place-expression-argument:&mut",
               "evidence": "seen_bindings: &mut BTreeSet<usize>,",
@@ -24000,7 +23982,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1346,
+              "line": 3473,
               "function": "class_list_argument_type_facts",
               "operation": "place-expression-argument:&mut",
               "evidence": "seen_functions: &mut BTreeSet<String>,",
@@ -24009,7 +23991,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1347,
+              "line": 3474,
               "function": "class_list_argument_type_facts",
               "operation": "place-expression-argument:&mut",
               "evidence": "seen_bindings: &mut BTreeSet<usize>,",
@@ -24018,7 +24000,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1401,
+              "line": 3529,
               "function": "function_return_type_facts",
               "operation": "place-expression-argument:&mut",
               "evidence": "seen_functions: &mut BTreeSet<String>,",
@@ -24027,7 +24009,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1402,
+              "line": 3530,
               "function": "function_return_type_facts",
               "operation": "place-expression-argument:&mut",
               "evidence": "seen_bindings: &mut BTreeSet<usize>,",
@@ -24036,7 +24018,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1454,
+              "line": 3689,
               "function": "return_type_facts_for_statement",
               "operation": "place-expression-argument:&mut",
               "evidence": "seen_functions: &mut BTreeSet<String>,",
@@ -24045,7 +24027,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1455,
+              "line": 3690,
               "function": "return_type_facts_for_statement",
               "operation": "place-expression-argument:&mut",
               "evidence": "seen_bindings: &mut BTreeSet<usize>,",
@@ -24054,7 +24036,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1504,
+              "line": 3739,
               "function": "return_type_facts_for_switch_case",
               "operation": "place-expression-argument:&mut",
               "evidence": "seen_functions: &mut BTreeSet<String>,",
@@ -24063,7 +24045,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1505,
+              "line": 3740,
               "function": "return_type_facts_for_switch_case",
               "operation": "place-expression-argument:&mut",
               "evidence": "seen_bindings: &mut BTreeSet<usize>,",
@@ -27033,7 +27015,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/protocol.rs",
-              "line": 140,
+              "line": 145,
               "function": "canonicalize_path_cache_insert",
               "operation": "place-expression-receiver:insert",
               "evidence": "cache.paths.insert(path, canonical);",
@@ -29463,7 +29445,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1130,
+              "line": 1124,
               "function": "class_site_value_from_binding_fact",
               "operation": "place-expression-receiver:push",
               "evidence": ".or_default()",
@@ -29472,7 +29454,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1363,
+              "line": 1398,
               "function": "source_precision_predecessor_block_ids",
               "operation": "place-expression-receiver:push",
               "evidence": ".or_default()",
@@ -29481,7 +29463,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1486,
+              "line": 1609,
               "function": "canonicalize_omena_query_source_selector_references",
               "operation": "place-expression-argument:&mut",
               "evidence": "references: &mut Vec<OmenaQuerySourceSelectorReferenceFactV0>,",
@@ -33971,7 +33953,7 @@
               "reason": "A mutable argument is a field, index, dereference, or call-chain place rather than a bare binding or named alias."
             }
           ],
-          "siteDigest": "sha256:f2f8831e54c20fb2b14a5edea0e198b98d06b67c42ae4ccccb2648a1812d54af",
+          "siteDigest": "sha256:4db667a4168a00d24370f86d57a7fb96024eb0c30a29cf2b55a62a9474eccc8c",
           "reason": "The mutable-flow resolver follows bare bindings and named aliases. Index, field, call-chain, dereference, and other place-expression receivers or mutable arguments are a conservative product-closure upper bound that also includes type-annotation `&mut` fragments and pure temporaries."
         },
         {
@@ -35044,7 +35026,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1153,
+              "line": 3274,
               "function": "expression_type_facts_inner",
               "operation": "non-string-container-egress:BTreeSet.remove",
               "evidence": "seen_bindings.remove(&symbol_ordinal);",
@@ -35053,7 +35035,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1389,
+              "line": 3516,
               "function": "concatenate_type_fact_sequence",
               "operation": "non-string-container-egress:Vec.into_iter",
               "evidence": "let mut facts = facts.into_iter();",
@@ -35062,7 +35044,7 @@
             },
             {
               "path": "rust/crates/omena-bridge/src/source_cfg.rs",
-              "line": 1419,
+              "line": 3597,
               "function": "function_return_type_facts",
               "operation": "non-string-container-egress:BTreeSet.remove",
               "evidence": "seen_functions.remove(function_name);",
@@ -37816,7 +37798,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1146,
+              "line": 1140,
               "function": "class_site_value_from_binding_fact",
               "operation": "non-string-container-egress:BTreeSet.iter",
               "evidence": ".then(|| TokenSupportV0::new(must.iter().cloned(), may.iter().cloned()))",
@@ -37825,7 +37807,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1156,
+              "line": 1150,
               "function": "class_site_value_from_binding_fact",
               "operation": "non-string-container-egress:BTreeSet.iter",
               "evidence": "let mut token_provenance = may",
@@ -37834,7 +37816,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1274,
+              "line": 1268,
               "function": "class_site_projection_from_values",
               "operation": "non-string-container-egress:Vec.iter",
               "evidence": "let may = words",
@@ -37843,7 +37825,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1278,
+              "line": 1272,
               "function": "class_site_projection_from_values",
               "operation": "non-string-container-egress:Vec.first",
               "evidence": "let mut must = words",
@@ -37852,7 +37834,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1281,
+              "line": 1275,
               "function": "class_site_projection_from_values",
               "operation": "non-string-container-egress:Vec.iter",
               "evidence": "for word in words.iter().skip(1) {",
@@ -37861,7 +37843,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1285,
+              "line": 1279,
               "function": "class_site_projection_from_values",
               "operation": "non-string-container-egress:Vec.iter",
               "evidence": "let ordered_word = words",
@@ -37870,7 +37852,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1375,
+              "line": 1410,
               "function": "source_precision_incoming_state",
               "operation": "non-string-container-egress:BTreeMap.get",
               "evidence": "predecessors",
@@ -37879,7 +37861,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1379,
+              "line": 1414,
               "function": "source_precision_incoming_state",
               "operation": "non-string-container-egress:BTreeMap.get",
               "evidence": ".filter_map(|id| states.get(id).and_then(Clone::clone))",
@@ -41946,7 +41928,7 @@
               "reason": "A known non-String container method can return an element or iterator, but container taint is not generally transferred to that scalar result."
             }
           ],
-          "siteDigest": "sha256:e9aec9d2ddaf67309638547d499df8f383179c0e27f76f614d0e4db1eaa8f21f",
+          "siteDigest": "sha256:ee2eab52997b61e89a44ba4264b15dc654502dbe545a13e40f6a3a17973e5775",
           "reason": "The flow engine tracks authored sources into known non-String containers but does not generally transfer a container source back into scalars returned by these egress methods."
         },
         {

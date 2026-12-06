@@ -1,8 +1,10 @@
 use oxc_ast::ast::{
-    AssignmentOperator, AssignmentTarget, BinaryOperator, BindingIdentifier, BindingPattern,
-    Declaration, ExportDefaultDeclarationKind, Expression, FunctionBody, IdentifierReference,
-    IfStatement, LabeledStatement, LogicalExpression, Program, Statement, SwitchCase,
-    VariableDeclaration,
+    ArrayExpressionElement, ArrowFunctionExpression, AssignmentOperator, AssignmentTarget,
+    AssignmentTargetMaybeDefault, BinaryOperator, BindingIdentifier, BindingPattern,
+    CallExpression, Declaration, ExportDefaultDeclarationKind, Expression, ForStatementInit,
+    ForStatementLeft, FormalParameters, FunctionBody, IdentifierReference, IfStatement,
+    LabeledStatement, LogicalExpression, ObjectPropertyKind, Program, SimpleAssignmentTarget,
+    Statement, SwitchCase, SwitchStatement, TryStatement, VariableDeclaration,
 };
 use oxc_ast_visit::Visit;
 use oxc_semantic::{Scoping, SymbolId};
@@ -72,10 +74,19 @@ pub(crate) struct SourceClassSiteExpressionValueV0 {
     pub ordered_word: Option<OrderedTokenWordV0>,
 }
 
+#[derive(Clone)]
 enum SourceFlowNode<'a> {
     Assignment {
         binding: Option<SourceFlowBindingRefV0>,
         expression: Option<&'a Expression<'a>>,
+    },
+    CompoundAppend {
+        binding: Option<SourceFlowBindingRefV0>,
+        rhs: &'a Expression<'a>,
+    },
+    OpaqueEffect {
+        binding: Option<SourceFlowBindingRefV0>,
+        reason: &'static str,
     },
     Branch {
         then_nodes: Vec<SourceFlowNode<'a>>,
@@ -84,9 +95,24 @@ enum SourceFlowNode<'a> {
     Loop {
         body_nodes: Vec<SourceFlowNode<'a>>,
     },
+    Continue,
     Break,
     Terminate,
 }
+
+#[derive(Clone, Copy)]
+enum LocalCalleeBody<'a> {
+    Block(&'a FunctionBody<'a>),
+    Arrow(&'a ArrowFunctionExpression<'a>),
+}
+
+struct SourceFlowLoweringContext<'a> {
+    scoping: &'a Scoping,
+    local_callees: BTreeMap<usize, (&'a FormalParameters<'a>, LocalCalleeBody<'a>)>,
+    closure_mutated_bindings: Vec<SourceFlowBindingRefV0>,
+}
+
+const MAX_LOCAL_CALLEE_SUMMARY_DEPTH: usize = 4;
 
 type SourceFlowBlockMetadataV0 = (
     Option<SourceFlowBindingRefV0>,
@@ -125,7 +151,8 @@ pub(crate) fn summarize_source_control_flow_graph_from_program<'a>(
         reference_binding_for_offset(program, scoping, variable_name, reference_byte_offset)?;
 
     let container = statement_container_for_reference(&program.body, reference_byte_offset);
-    let nodes = build_flow_nodes(container, scoping, reference_byte_offset);
+    let lowering_ctx = build_lowering_context(&program.body, container, scoping);
+    let nodes = build_flow_nodes(container, &lowering_ctx, reference_byte_offset);
     Some(SourceControlFlowGraphCaptureV0 {
         schema_version: "0",
         product: "omena-bridge.source-control-flow-graph",
@@ -144,7 +171,8 @@ pub(crate) fn summarize_source_class_site_expression_value_from_program<'a>(
 ) -> SourceClassSiteExpressionValueV0 {
     let reference_byte_offset = expression.span().start as usize;
     let container = statement_container_for_reference(&program.body, reference_byte_offset);
-    let nodes = build_flow_nodes(container, scoping, reference_byte_offset);
+    let lowering_ctx = build_lowering_context(&program.body, container, scoping);
+    let nodes = build_flow_nodes(container, &lowering_ctx, reference_byte_offset);
     let snapshot =
         SourceFlowBlockGraphSnapshotBuilder::new(&program.body, scoping).build(nodes.as_slice());
     let facts = expression_type_facts(expression, &program.body, scoping, &snapshot.blocks);
@@ -260,10 +288,641 @@ fn function_body_for_statement<'a>(statement: &'a Statement<'a>) -> Option<&'a F
     }
 }
 
-fn build_flow_nodes<'a>(
-    statements: &'a oxc_allocator::Vec<'a, Statement<'a>>,
+fn build_lowering_context<'a>(
+    root_statements: &'a oxc_allocator::Vec<'a, Statement<'a>>,
+    container: &'a oxc_allocator::Vec<'a, Statement<'a>>,
+    scoping: &'a Scoping,
+) -> SourceFlowLoweringContext<'a> {
+    let mut local_callees = collect_local_callees(root_statements);
+    local_callees.extend(collect_local_callees(container));
+    let closure_mutated_bindings = scan_closure_mutated_bindings(container, scoping, false)
+        .into_values()
+        .collect();
+
+    SourceFlowLoweringContext {
+        scoping,
+        local_callees,
+        closure_mutated_bindings,
+    }
+}
+
+fn collect_local_callees<'a>(
+    statements: &'a [Statement<'a>],
+) -> BTreeMap<usize, (&'a FormalParameters<'a>, LocalCalleeBody<'a>)> {
+    let mut out = BTreeMap::new();
+    for statement in statements {
+        match statement {
+            Statement::FunctionDeclaration(function) => {
+                if let (Some(id), Some(body)) = (&function.id, function.body.as_deref())
+                    && let Some(symbol_id) = binding_identifier_symbol_id(id)
+                {
+                    out.insert(
+                        symbol_id.index(),
+                        (function.params.as_ref(), LocalCalleeBody::Block(body)),
+                    );
+                }
+            }
+            Statement::ExportDeclaration(export) => {
+                if let Declaration::FunctionDeclaration(function) = &export.declaration
+                    && let (Some(id), Some(body)) = (&function.id, function.body.as_deref())
+                    && let Some(symbol_id) = binding_identifier_symbol_id(id)
+                {
+                    out.insert(
+                        symbol_id.index(),
+                        (function.params.as_ref(), LocalCalleeBody::Block(body)),
+                    );
+                } else if let Declaration::VariableDeclaration(declaration) = &export.declaration {
+                    out.extend(collect_variable_declaration_callees(declaration));
+                }
+            }
+            Statement::VariableDeclaration(declaration) => {
+                out.extend(collect_variable_declaration_callees(declaration));
+            }
+            Statement::BlockStatement(block) => {
+                out.extend(collect_local_callees(&block.body));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn collect_variable_declaration_callees<'a>(
+    declaration: &'a VariableDeclaration<'a>,
+) -> BTreeMap<usize, (&'a FormalParameters<'a>, LocalCalleeBody<'a>)> {
+    let mut out = BTreeMap::new();
+    for declarator in &declaration.declarations {
+        let Some(identifier) = binding_pattern_identifier(&declarator.id) else {
+            continue;
+        };
+        let Some(symbol_id) = binding_identifier_symbol_id(identifier) else {
+            continue;
+        };
+        let Some(init) = declarator.init.as_ref().map(transparent_expression) else {
+            continue;
+        };
+        match init {
+            Expression::ArrowFunctionExpression(arrow) => {
+                out.insert(
+                    symbol_id.index(),
+                    (arrow.params.as_ref(), LocalCalleeBody::Arrow(arrow)),
+                );
+            }
+            Expression::FunctionExpression(function) => {
+                if let Some(body) = function.body.as_deref() {
+                    out.insert(
+                        symbol_id.index(),
+                        (function.params.as_ref(), LocalCalleeBody::Block(body)),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn scan_closure_mutated_bindings(
+    statements: &[Statement<'_>],
     scoping: &Scoping,
+    inside_nested_function: bool,
+) -> BTreeMap<usize, SourceFlowBindingRefV0> {
+    let mut out = BTreeMap::new();
+    for statement in statements {
+        out.extend(scan_closure_mutated_in_statement(
+            statement,
+            scoping,
+            inside_nested_function,
+        ));
+    }
+    out
+}
+
+fn scan_closure_mutated_in_statement(
+    statement: &Statement<'_>,
+    scoping: &Scoping,
+    inside_nested_function: bool,
+) -> BTreeMap<usize, SourceFlowBindingRefV0> {
+    let mut out = BTreeMap::new();
+    match statement {
+        Statement::BlockStatement(block) => {
+            out.extend(scan_closure_mutated_bindings(
+                &block.body,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Statement::FunctionDeclaration(function) => {
+            if let Some(body) = function.body.as_deref() {
+                out.extend(scan_closure_mutated_bindings(
+                    &body.statements,
+                    scoping,
+                    true,
+                ));
+            }
+        }
+        Statement::ExportDeclaration(export) => match &export.declaration {
+            Declaration::FunctionDeclaration(function) => {
+                if let Some(body) = function.body.as_deref() {
+                    out.extend(scan_closure_mutated_bindings(
+                        &body.statements,
+                        scoping,
+                        true,
+                    ));
+                }
+            }
+            Declaration::VariableDeclaration(declaration) => {
+                for declarator in &declaration.declarations {
+                    if let Some(init) = &declarator.init {
+                        out.extend(scan_closure_mutated_in_expression(
+                            init,
+                            scoping,
+                            inside_nested_function,
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        },
+        Statement::VariableDeclaration(declaration) => {
+            for declarator in &declaration.declarations {
+                if let Some(init) = &declarator.init {
+                    out.extend(scan_closure_mutated_in_expression(
+                        init,
+                        scoping,
+                        inside_nested_function,
+                    ));
+                }
+            }
+        }
+        Statement::ExpressionStatement(expr_stmt) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &expr_stmt.expression,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Statement::IfStatement(if_stmt) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &if_stmt.test,
+                scoping,
+                inside_nested_function,
+            ));
+            out.extend(scan_closure_mutated_in_statement(
+                &if_stmt.consequent,
+                scoping,
+                inside_nested_function,
+            ));
+            if let Some(alt) = &if_stmt.alternate {
+                out.extend(scan_closure_mutated_in_statement(
+                    alt,
+                    scoping,
+                    inside_nested_function,
+                ));
+            }
+        }
+        Statement::WhileStatement(while_stmt) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &while_stmt.test,
+                scoping,
+                inside_nested_function,
+            ));
+            out.extend(scan_closure_mutated_in_statement(
+                &while_stmt.body,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Statement::DoWhileStatement(do_stmt) => {
+            out.extend(scan_closure_mutated_in_statement(
+                &do_stmt.body,
+                scoping,
+                inside_nested_function,
+            ));
+            out.extend(scan_closure_mutated_in_expression(
+                &do_stmt.test,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Statement::ForStatement(for_stmt) => {
+            if let Some(init) = &for_stmt.init {
+                match init {
+                    ForStatementInit::VariableDeclaration(declaration) => {
+                        for declarator in &declaration.declarations {
+                            if let Some(expr) = &declarator.init {
+                                out.extend(scan_closure_mutated_in_expression(
+                                    expr,
+                                    scoping,
+                                    inside_nested_function,
+                                ));
+                            }
+                        }
+                    }
+                    _ => {
+                        if let Some(expr) = init.as_expression() {
+                            out.extend(scan_closure_mutated_in_expression(
+                                expr,
+                                scoping,
+                                inside_nested_function,
+                            ));
+                        }
+                    }
+                }
+            }
+            if let Some(test) = &for_stmt.test {
+                out.extend(scan_closure_mutated_in_expression(
+                    test,
+                    scoping,
+                    inside_nested_function,
+                ));
+            }
+            if let Some(update) = &for_stmt.update {
+                out.extend(scan_closure_mutated_in_expression(
+                    update,
+                    scoping,
+                    inside_nested_function,
+                ));
+            }
+            out.extend(scan_closure_mutated_in_statement(
+                &for_stmt.body,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Statement::ForInStatement(for_in) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &for_in.right,
+                scoping,
+                inside_nested_function,
+            ));
+            out.extend(scan_closure_mutated_in_statement(
+                &for_in.body,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Statement::ForOfStatement(for_of) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &for_of.right,
+                scoping,
+                inside_nested_function,
+            ));
+            out.extend(scan_closure_mutated_in_statement(
+                &for_of.body,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Statement::SwitchStatement(switch_stmt) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &switch_stmt.discriminant,
+                scoping,
+                inside_nested_function,
+            ));
+            for case in &switch_stmt.cases {
+                if let Some(test) = &case.test {
+                    out.extend(scan_closure_mutated_in_expression(
+                        test,
+                        scoping,
+                        inside_nested_function,
+                    ));
+                }
+                out.extend(scan_closure_mutated_bindings(
+                    &case.consequent,
+                    scoping,
+                    inside_nested_function,
+                ));
+            }
+        }
+        Statement::TryStatement(try_stmt) => {
+            out.extend(scan_closure_mutated_bindings(
+                &try_stmt.block.body,
+                scoping,
+                inside_nested_function,
+            ));
+            if let Some(handler) = &try_stmt.handler {
+                out.extend(scan_closure_mutated_bindings(
+                    &handler.body.body,
+                    scoping,
+                    inside_nested_function,
+                ));
+            }
+            if let Some(finalizer) = &try_stmt.finalizer {
+                out.extend(scan_closure_mutated_bindings(
+                    &finalizer.body,
+                    scoping,
+                    inside_nested_function,
+                ));
+            }
+        }
+        Statement::ReturnStatement(ret) => {
+            if let Some(arg) = &ret.argument {
+                out.extend(scan_closure_mutated_in_expression(
+                    arg,
+                    scoping,
+                    inside_nested_function,
+                ));
+            }
+        }
+        Statement::ThrowStatement(throw_stmt) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &throw_stmt.argument,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Statement::LabeledStatement(labeled) => {
+            out.extend(scan_closure_mutated_in_statement(
+                &labeled.body,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        _ => {}
+    }
+    out
+}
+
+fn scan_closure_mutated_in_expression(
+    expression: &Expression<'_>,
+    scoping: &Scoping,
+    inside_nested_function: bool,
+) -> BTreeMap<usize, SourceFlowBindingRefV0> {
+    let mut out = BTreeMap::new();
+    match expression {
+        Expression::ArrowFunctionExpression(arrow) => {
+            if let Some(expr) = arrow.body.as_expression() {
+                out.extend(scan_closure_mutated_in_expression(expr, scoping, true));
+            } else if let Some(body) = arrow.body.as_function_body() {
+                out.extend(scan_closure_mutated_bindings(
+                    &body.statements,
+                    scoping,
+                    true,
+                ));
+            }
+        }
+        Expression::FunctionExpression(function) => {
+            if let Some(body) = function.body.as_deref() {
+                out.extend(scan_closure_mutated_bindings(
+                    &body.statements,
+                    scoping,
+                    true,
+                ));
+            }
+        }
+        Expression::AssignmentExpression(assignment) => {
+            if inside_nested_function {
+                for node in collect_assignment_target_opaque_only(&assignment.left, scoping, "") {
+                    if let SourceFlowNode::OpaqueEffect {
+                        binding: Some(binding),
+                        ..
+                    } = node
+                    {
+                        out.insert(binding.symbol_ordinal, binding);
+                    }
+                }
+            }
+            out.extend(scan_closure_mutated_in_expression(
+                &assignment.right,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Expression::UpdateExpression(update) => {
+            if inside_nested_function
+                && let SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) =
+                    &update.argument
+                && let Some(binding) = binding_ref_from_reference(scoping, identifier)
+            {
+                out.insert(binding.symbol_ordinal, binding);
+            }
+        }
+        Expression::ParenthesizedExpression(expr) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &expr.expression,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Expression::TSAsExpression(expr) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &expr.expression,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Expression::TSSatisfiesExpression(expr) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &expr.expression,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Expression::TSTypeAssertion(expr) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &expr.expression,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Expression::TSNonNullExpression(expr) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &expr.expression,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Expression::TSInstantiationExpression(expr) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &expr.expression,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Expression::CallExpression(call) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &call.callee,
+                scoping,
+                inside_nested_function,
+            ));
+            for arg in &call.arguments {
+                if let Some(expr) = argument_expression(arg) {
+                    out.extend(scan_closure_mutated_in_expression(
+                        expr,
+                        scoping,
+                        inside_nested_function,
+                    ));
+                }
+            }
+        }
+        Expression::NewExpression(new_expr) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &new_expr.callee,
+                scoping,
+                inside_nested_function,
+            ));
+            for arg in &new_expr.arguments {
+                if let Some(expr) = argument_expression(arg) {
+                    out.extend(scan_closure_mutated_in_expression(
+                        expr,
+                        scoping,
+                        inside_nested_function,
+                    ));
+                }
+            }
+        }
+        Expression::LogicalExpression(logical) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &logical.left,
+                scoping,
+                inside_nested_function,
+            ));
+            out.extend(scan_closure_mutated_in_expression(
+                &logical.right,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Expression::ConditionalExpression(conditional) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &conditional.test,
+                scoping,
+                inside_nested_function,
+            ));
+            out.extend(scan_closure_mutated_in_expression(
+                &conditional.consequent,
+                scoping,
+                inside_nested_function,
+            ));
+            out.extend(scan_closure_mutated_in_expression(
+                &conditional.alternate,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Expression::SequenceExpression(seq) => {
+            for expr in &seq.expressions {
+                out.extend(scan_closure_mutated_in_expression(
+                    expr,
+                    scoping,
+                    inside_nested_function,
+                ));
+            }
+        }
+        Expression::BinaryExpression(bin) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &bin.left,
+                scoping,
+                inside_nested_function,
+            ));
+            out.extend(scan_closure_mutated_in_expression(
+                &bin.right,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Expression::UnaryExpression(unary) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &unary.argument,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Expression::AwaitExpression(await_expr) => {
+            out.extend(scan_closure_mutated_in_expression(
+                &await_expr.argument,
+                scoping,
+                inside_nested_function,
+            ));
+        }
+        Expression::YieldExpression(yield_expr) => {
+            if let Some(arg) = &yield_expr.argument {
+                out.extend(scan_closure_mutated_in_expression(
+                    arg,
+                    scoping,
+                    inside_nested_function,
+                ));
+            }
+        }
+        Expression::ArrayExpression(arr) => {
+            for el in &arr.elements {
+                match el {
+                    ArrayExpressionElement::SpreadElement(spread) => {
+                        out.extend(scan_closure_mutated_in_expression(
+                            &spread.argument,
+                            scoping,
+                            inside_nested_function,
+                        ));
+                    }
+                    ArrayExpressionElement::Elision(_) => {}
+                    _ => {
+                        if let Some(expr) = el.as_expression() {
+                            out.extend(scan_closure_mutated_in_expression(
+                                expr,
+                                scoping,
+                                inside_nested_function,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        Expression::ObjectExpression(obj) => {
+            for prop in &obj.properties {
+                match prop {
+                    ObjectPropertyKind::ObjectProperty(property) => {
+                        out.extend(scan_closure_mutated_in_expression(
+                            &property.value,
+                            scoping,
+                            inside_nested_function,
+                        ));
+                    }
+                    ObjectPropertyKind::SpreadProperty(spread) => {
+                        out.extend(scan_closure_mutated_in_expression(
+                            &spread.argument,
+                            scoping,
+                            inside_nested_function,
+                        ));
+                    }
+                }
+            }
+        }
+        Expression::TemplateLiteral(template) => {
+            for expr in &template.expressions {
+                out.extend(scan_closure_mutated_in_expression(
+                    expr,
+                    scoping,
+                    inside_nested_function,
+                ));
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+fn build_flow_nodes<'a>(
+    statements: &'a [Statement<'a>],
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
     reference_byte_offset: usize,
+) -> Vec<SourceFlowNode<'a>> {
+    let active_callees = BTreeSet::new();
+    build_flow_nodes_inner(
+        statements,
+        lowering_ctx,
+        reference_byte_offset,
+        &active_callees,
+        0,
+    )
+}
+
+fn build_flow_nodes_inner<'a>(
+    statements: &'a [Statement<'a>],
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
+    reference_byte_offset: usize,
+    active_callees: &BTreeSet<usize>,
+    callee_depth: usize,
 ) -> Vec<SourceFlowNode<'a>> {
     let mut nodes = Vec::new();
 
@@ -276,14 +935,37 @@ fn build_flow_nodes<'a>(
         }
 
         match statement {
+            Statement::BlockStatement(block) => {
+                nodes.extend(build_flow_nodes_inner(
+                    &block.body,
+                    lowering_ctx,
+                    reference_byte_offset,
+                    active_callees,
+                    callee_depth,
+                ));
+                if span_contains(block.span, reference_byte_offset) {
+                    break;
+                }
+            }
             Statement::IfStatement(if_statement) => {
+                if span_contains(if_statement.test.span(), reference_byte_offset) {
+                    break;
+                }
+                nodes.extend(collect_expression_effects(
+                    &if_statement.test,
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
                 let reference_location =
                     locate_reference_in_if(if_statement, reference_byte_offset);
                 nodes.push(SourceFlowNode::Branch {
                     then_nodes: build_flow_nodes_for_statement(
                         &if_statement.consequent,
-                        scoping,
+                        lowering_ctx,
                         branch_reference_offset(reference_location, "then", reference_byte_offset),
+                        active_callees,
+                        callee_depth,
                     ),
                     else_nodes: if_statement
                         .alternate
@@ -291,12 +973,14 @@ fn build_flow_nodes<'a>(
                         .map(|alternate| {
                             build_flow_nodes_for_statement(
                                 alternate,
-                                scoping,
+                                lowering_ctx,
                                 branch_reference_offset(
                                     reference_location,
                                     "else",
                                     reference_byte_offset,
                                 ),
+                                active_callees,
+                                callee_depth,
                             )
                         })
                         .unwrap_or_default(),
@@ -306,120 +990,518 @@ fn build_flow_nodes<'a>(
                 }
             }
             Statement::WhileStatement(while_statement) => {
-                nodes.push(SourceFlowNode::Loop {
-                    body_nodes: build_loop_body_nodes(
-                        &while_statement.body,
-                        scoping,
-                        reference_byte_offset,
-                    ),
-                });
-                if span_contains(while_statement.body.span(), reference_byte_offset) {
+                let mut body_nodes = Vec::new();
+                if !span_contains(while_statement.test.span(), reference_byte_offset) {
+                    body_nodes.extend(collect_expression_effects(
+                        &while_statement.test,
+                        lowering_ctx,
+                        active_callees,
+                        callee_depth,
+                    ));
+                }
+                body_nodes.extend(build_loop_body_nodes(
+                    &while_statement.body,
+                    lowering_ctx,
+                    reference_byte_offset,
+                    active_callees,
+                    callee_depth,
+                ));
+                nodes.push(SourceFlowNode::Loop { body_nodes });
+                if span_contains(while_statement.span, reference_byte_offset) {
                     break;
                 }
             }
             Statement::ForStatement(for_statement) => {
-                nodes.push(SourceFlowNode::Loop {
-                    body_nodes: build_loop_body_nodes(
-                        &for_statement.body,
-                        scoping,
-                        reference_byte_offset,
-                    ),
-                });
-                if span_contains(for_statement.body.span(), reference_byte_offset) {
+                if let Some(init) = &for_statement.init {
+                    if span_contains(init.span(), reference_byte_offset) {
+                        break;
+                    }
+                    match init {
+                        ForStatementInit::VariableDeclaration(declaration) => {
+                            nodes.extend(assignment_nodes_for_variable_declaration(
+                                declaration,
+                                lowering_ctx,
+                                active_callees,
+                                callee_depth,
+                            ));
+                        }
+                        _ => {
+                            if let Some(expr) = init.as_expression() {
+                                nodes.extend(collect_expression_effects(
+                                    expr,
+                                    lowering_ctx,
+                                    active_callees,
+                                    callee_depth,
+                                ));
+                            }
+                        }
+                    }
+                }
+                let mut body_nodes = Vec::new();
+                if let Some(test) = &for_statement.test
+                    && !span_contains(test.span(), reference_byte_offset)
+                {
+                    body_nodes.extend(collect_expression_effects(
+                        test,
+                        lowering_ctx,
+                        active_callees,
+                        callee_depth,
+                    ));
+                }
+                body_nodes.extend(build_loop_body_nodes(
+                    &for_statement.body,
+                    lowering_ctx,
+                    reference_byte_offset,
+                    active_callees,
+                    callee_depth,
+                ));
+                if let Some(update) = &for_statement.update
+                    && !span_contains(update.span(), reference_byte_offset)
+                {
+                    body_nodes.extend(collect_expression_effects(
+                        update,
+                        lowering_ctx,
+                        active_callees,
+                        callee_depth,
+                    ));
+                }
+                nodes.push(SourceFlowNode::Loop { body_nodes });
+                if span_contains(for_statement.span, reference_byte_offset) {
                     break;
                 }
             }
             Statement::DoWhileStatement(do_statement) => {
-                nodes.push(SourceFlowNode::Loop {
-                    body_nodes: build_loop_body_nodes(
+                let mut body_nodes = build_loop_body_nodes(
+                    &do_statement.body,
+                    lowering_ctx,
+                    reference_byte_offset,
+                    active_callees,
+                    callee_depth,
+                );
+                if !span_contains(do_statement.test.span(), reference_byte_offset) {
+                    body_nodes.extend(collect_expression_effects(
+                        &do_statement.test,
+                        lowering_ctx,
+                        active_callees,
+                        callee_depth,
+                    ));
+                }
+                if !span_contains(do_statement.body.span(), reference_byte_offset) {
+                    // `do { ... } while (...)` executes its body at least once before exit.
+                    nodes.extend(build_flow_nodes_for_statement(
                         &do_statement.body,
-                        scoping,
-                        reference_byte_offset,
-                    ),
-                });
-                if span_contains(do_statement.body.span(), reference_byte_offset) {
+                        lowering_ctx,
+                        usize::MAX,
+                        active_callees,
+                        callee_depth,
+                    ));
+                }
+                nodes.push(SourceFlowNode::Loop { body_nodes });
+                if span_contains(do_statement.span, reference_byte_offset) {
+                    break;
+                }
+            }
+            Statement::ForInStatement(for_in) => {
+                if span_contains(for_in.right.span(), reference_byte_offset) {
+                    break;
+                }
+                nodes.extend(collect_expression_effects(
+                    &for_in.right,
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
+                let mut body_nodes =
+                    opaque_effects_for_for_left(&for_in.left, lowering_ctx.scoping);
+                body_nodes.extend(build_loop_body_nodes(
+                    &for_in.body,
+                    lowering_ctx,
+                    reference_byte_offset,
+                    active_callees,
+                    callee_depth,
+                ));
+                nodes.push(SourceFlowNode::Loop { body_nodes });
+                if span_contains(for_in.span, reference_byte_offset) {
+                    break;
+                }
+            }
+            Statement::ForOfStatement(for_of) => {
+                if span_contains(for_of.right.span(), reference_byte_offset) {
+                    break;
+                }
+                nodes.extend(collect_expression_effects(
+                    &for_of.right,
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
+                let mut body_nodes =
+                    opaque_effects_for_for_left(&for_of.left, lowering_ctx.scoping);
+                body_nodes.extend(build_loop_body_nodes(
+                    &for_of.body,
+                    lowering_ctx,
+                    reference_byte_offset,
+                    active_callees,
+                    callee_depth,
+                ));
+                nodes.push(SourceFlowNode::Loop { body_nodes });
+                if span_contains(for_of.span, reference_byte_offset) {
+                    break;
+                }
+            }
+            Statement::SwitchStatement(switch_statement) => {
+                nodes.extend(build_flow_nodes_for_switch(
+                    switch_statement,
+                    lowering_ctx,
+                    reference_byte_offset,
+                    active_callees,
+                    callee_depth,
+                ));
+                if span_contains(switch_statement.span, reference_byte_offset) {
+                    break;
+                }
+            }
+            Statement::TryStatement(try_statement) => {
+                nodes.extend(build_flow_nodes_for_try(
+                    try_statement,
+                    lowering_ctx,
+                    reference_byte_offset,
+                    active_callees,
+                    callee_depth,
+                ));
+                if span_contains(try_statement.span, reference_byte_offset) {
                     break;
                 }
             }
             Statement::LabeledStatement(labeled) => {
                 nodes.extend(build_flow_nodes_for_labeled(
                     labeled,
-                    scoping,
+                    lowering_ctx,
                     reference_byte_offset,
+                    active_callees,
+                    callee_depth,
                 ));
                 if span_contains(labeled.body.span(), reference_byte_offset) {
                     break;
                 }
             }
             _ if span_contains(statement.span(), reference_byte_offset) => break,
+            Statement::ContinueStatement(_) => {
+                nodes.push(SourceFlowNode::Continue);
+                break;
+            }
             Statement::BreakStatement(_) => {
                 nodes.push(SourceFlowNode::Break);
                 break;
             }
-            Statement::ReturnStatement(_) | Statement::ThrowStatement(_) => {
+            Statement::ReturnStatement(ret) => {
+                if let Some(arg) = &ret.argument {
+                    nodes.extend(collect_expression_effects(
+                        arg,
+                        lowering_ctx,
+                        active_callees,
+                        callee_depth,
+                    ));
+                }
                 nodes.push(SourceFlowNode::Terminate);
                 break;
             }
-            _ => nodes.extend(assignment_nodes_for_statement(statement, scoping)),
+            Statement::ThrowStatement(throw_stmt) => {
+                nodes.extend(collect_expression_effects(
+                    &throw_stmt.argument,
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
+                nodes.push(SourceFlowNode::Terminate);
+                break;
+            }
+            _ => nodes.extend(assignment_nodes_for_statement(
+                statement,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            )),
         }
     }
 
+    nodes
+}
+
+fn build_flow_nodes_for_switch<'a>(
+    switch_statement: &'a SwitchStatement<'a>,
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
+    reference_byte_offset: usize,
+    active_callees: &BTreeSet<usize>,
+    callee_depth: usize,
+) -> Vec<SourceFlowNode<'a>> {
+    if span_contains(switch_statement.discriminant.span(), reference_byte_offset) {
+        return Vec::new();
+    }
+    let mut nodes = collect_expression_effects(
+        &switch_statement.discriminant,
+        lowering_ctx,
+        active_callees,
+        callee_depth,
+    );
+    let has_default = switch_statement
+        .cases
+        .iter()
+        .any(|case| case.test.is_none());
+    let mut case_branches = Vec::new();
+    for case in &switch_statement.cases {
+        let stop_offset = if span_contains(case.span, reference_byte_offset) {
+            reference_byte_offset
+        } else {
+            usize::MAX
+        };
+        let mut branch = Vec::new();
+        if let Some(test) = &case.test
+            && !span_contains(test.span(), reference_byte_offset)
+        {
+            branch.extend(collect_expression_effects(
+                test,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        branch.extend(build_flow_nodes_inner(
+            &case.consequent,
+            lowering_ctx,
+            stop_offset,
+            active_callees,
+            callee_depth,
+        ));
+        // Strip switch-local `Break` so control rejoins after the switch rather than breaking an outer loop.
+        branch.retain(|node| !matches!(node, SourceFlowNode::Break));
+        case_branches.push(branch);
+    }
+    nodes.extend(fold_multiway_branches(case_branches, !has_default));
+    nodes
+}
+
+fn fold_multiway_branches<'a>(
+    mut branches: Vec<Vec<SourceFlowNode<'a>>>,
+    include_empty_fallthrough: bool,
+) -> Vec<SourceFlowNode<'a>> {
+    branches.reverse();
+    let mut acc: Option<Vec<SourceFlowNode<'a>>> = include_empty_fallthrough.then(Vec::new);
+    for branch in branches {
+        acc = Some(match acc {
+            None => branch,
+            Some(else_nodes) => vec![SourceFlowNode::Branch {
+                then_nodes: branch,
+                else_nodes,
+            }],
+        });
+    }
+    acc.unwrap_or_default()
+}
+
+fn build_flow_nodes_for_try<'a>(
+    try_statement: &'a TryStatement<'a>,
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
+    reference_byte_offset: usize,
+    active_callees: &BTreeSet<usize>,
+    callee_depth: usize,
+) -> Vec<SourceFlowNode<'a>> {
+    let mut nodes = Vec::new();
+    if span_contains(try_statement.block.span, reference_byte_offset) {
+        nodes.extend(build_flow_nodes_inner(
+            &try_statement.block.body,
+            lowering_ctx,
+            reference_byte_offset,
+            active_callees,
+            callee_depth,
+        ));
+        return nodes;
+    }
+
+    let try_nodes = build_flow_nodes_inner(
+        &try_statement.block.body,
+        lowering_ctx,
+        usize::MAX,
+        active_callees,
+        callee_depth,
+    );
+
+    if let Some(handler) = &try_statement.handler {
+        let mut catch_nodes = Vec::new();
+        if let Some(param) = &handler.param {
+            catch_nodes.extend(collect_opaque_binding_pattern_effects(
+                &param.pattern,
+                "catchParameter",
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        let catch_stop = if span_contains(handler.body.span, reference_byte_offset) {
+            reference_byte_offset
+        } else {
+            usize::MAX
+        };
+        catch_nodes.extend(build_flow_nodes_inner(
+            &handler.body.body,
+            lowering_ctx,
+            catch_stop,
+            active_callees,
+            callee_depth,
+        ));
+
+        // An exception can be thrown either before or after try assignments; model both paths into catch.
+        let mut try_then_catch = try_nodes.clone();
+        try_then_catch.retain(|node| !matches!(node, SourceFlowNode::Terminate));
+        try_then_catch.extend(catch_nodes.clone());
+        let catch_paths = vec![SourceFlowNode::Branch {
+            then_nodes: catch_nodes,
+            else_nodes: try_then_catch,
+        }];
+
+        if span_contains(handler.span, reference_byte_offset) {
+            nodes.extend(catch_paths);
+            return nodes;
+        }
+
+        nodes.push(SourceFlowNode::Branch {
+            then_nodes: try_nodes,
+            else_nodes: catch_paths,
+        });
+    } else {
+        nodes.extend(try_nodes);
+    }
+
+    if let Some(finalizer) = &try_statement.finalizer {
+        // `finally` executes on normal AND abrupt completion paths, overriding bindings unconditionally.
+        let finally_stop = if span_contains(finalizer.span, reference_byte_offset) {
+            reference_byte_offset
+        } else {
+            usize::MAX
+        };
+        let finally_nodes = build_flow_nodes_inner(
+            &finalizer.body,
+            lowering_ctx,
+            finally_stop,
+            active_callees,
+            callee_depth,
+        );
+        if !finally_nodes.is_empty() {
+            let mut combined = strip_trailing_terminates(nodes);
+            combined.extend(finally_nodes);
+            return combined;
+        }
+    }
+
+    nodes
+}
+
+fn strip_trailing_terminates<'a>(nodes: Vec<SourceFlowNode<'a>>) -> Vec<SourceFlowNode<'a>> {
+    let mut cleaned = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        cleaned.push(match node {
+            SourceFlowNode::Branch {
+                then_nodes,
+                else_nodes,
+            } => SourceFlowNode::Branch {
+                then_nodes: strip_trailing_terminates(then_nodes),
+                else_nodes: strip_trailing_terminates(else_nodes),
+            },
+            other => other,
+        });
+    }
+    while matches!(cleaned.as_slice(), [.., SourceFlowNode::Terminate]) {
+        cleaned.truncate(cleaned.len() - 1);
+    }
+    cleaned
+}
+
+fn opaque_effects_for_for_left<'a>(
+    left: &'a ForStatementLeft<'a>,
+    scoping: &Scoping,
+) -> Vec<SourceFlowNode<'a>> {
+    let mut nodes = Vec::new();
+    match left {
+        ForStatementLeft::VariableDeclaration(declaration) => {
+            for declarator in &declaration.declarations {
+                nodes.extend(collect_binding_pattern_opaque_only(
+                    &declarator.id,
+                    "forInOfIteration",
+                ));
+            }
+        }
+        _ => {
+            if let Some(target) = left.as_assignment_target() {
+                nodes.extend(collect_assignment_target_opaque_only(
+                    target,
+                    scoping,
+                    "forInOfIteration",
+                ));
+            }
+        }
+    }
     nodes
 }
 
 fn build_flow_nodes_for_statement<'a>(
     statement: &'a Statement<'a>,
-    scoping: &Scoping,
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
     reference_byte_offset: usize,
+    active_callees: &BTreeSet<usize>,
+    callee_depth: usize,
 ) -> Vec<SourceFlowNode<'a>> {
     match statement {
-        Statement::BlockStatement(block) => {
-            build_flow_nodes(&block.body, scoping, reference_byte_offset)
-        }
-        _ => build_flow_nodes_from_slice(
-            std::slice::from_ref(statement),
-            scoping,
+        Statement::BlockStatement(block) => build_flow_nodes_inner(
+            &block.body,
+            lowering_ctx,
             reference_byte_offset,
+            active_callees,
+            callee_depth,
+        ),
+        _ => build_flow_nodes_inner(
+            std::slice::from_ref(statement),
+            lowering_ctx,
+            reference_byte_offset,
+            active_callees,
+            callee_depth,
         ),
     }
 }
 
-fn build_flow_nodes_from_slice<'a>(
-    statements: &'a [Statement<'a>],
-    scoping: &Scoping,
-    reference_byte_offset: usize,
-) -> Vec<SourceFlowNode<'a>> {
-    let mut nodes = Vec::new();
-    for statement in statements {
-        if span_start(statement.span()) >= reference_byte_offset {
-            break;
-        }
-        if span_contains(statement.span(), reference_byte_offset) {
-            break;
-        }
-        nodes.extend(assignment_nodes_for_statement(statement, scoping));
-    }
-    nodes
-}
-
 fn build_loop_body_nodes<'a>(
     body: &'a Statement<'a>,
-    scoping: &Scoping,
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
     reference_byte_offset: usize,
+    active_callees: &BTreeSet<usize>,
+    callee_depth: usize,
 ) -> Vec<SourceFlowNode<'a>> {
     if span_contains(body.span(), reference_byte_offset) {
-        build_flow_nodes_for_statement(body, scoping, reference_byte_offset)
+        build_flow_nodes_for_statement(
+            body,
+            lowering_ctx,
+            reference_byte_offset,
+            active_callees,
+            callee_depth,
+        )
     } else {
-        build_flow_nodes_for_statement(body, scoping, usize::MAX)
+        build_flow_nodes_for_statement(body, lowering_ctx, usize::MAX, active_callees, callee_depth)
     }
 }
 
 fn build_flow_nodes_for_labeled<'a>(
     labeled: &'a LabeledStatement<'a>,
-    scoping: &Scoping,
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
     reference_byte_offset: usize,
+    active_callees: &BTreeSet<usize>,
+    callee_depth: usize,
 ) -> Vec<SourceFlowNode<'a>> {
-    build_flow_nodes_for_statement(&labeled.body, scoping, reference_byte_offset)
+    build_flow_nodes_for_statement(
+        &labeled.body,
+        lowering_ctx,
+        reference_byte_offset,
+        active_callees,
+        callee_depth,
+    )
 }
 
 fn locate_reference_in_if(
@@ -453,47 +1535,956 @@ fn branch_reference_offset(
 
 fn assignment_nodes_for_statement<'a>(
     statement: &'a Statement<'a>,
-    scoping: &Scoping,
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
+    active_callees: &BTreeSet<usize>,
+    callee_depth: usize,
 ) -> Vec<SourceFlowNode<'a>> {
     match statement {
-        Statement::VariableDeclaration(declaration) => {
-            assignment_nodes_for_variable_declaration(declaration)
-        }
-        Statement::ExpressionStatement(statement) => {
-            if let Expression::AssignmentExpression(assignment) = &statement.expression
-                && assignment.operator == AssignmentOperator::Assign
-                && let AssignmentTarget::AssignmentTargetIdentifier(identifier) = &assignment.left
-            {
-                return vec![SourceFlowNode::Assignment {
-                    binding: binding_ref_from_reference(scoping, identifier),
-                    expression: Some(&assignment.right),
-                }];
+        Statement::VariableDeclaration(declaration) => assignment_nodes_for_variable_declaration(
+            declaration,
+            lowering_ctx,
+            active_callees,
+            callee_depth,
+        ),
+        Statement::ExportDeclaration(export) => match &export.declaration {
+            Declaration::VariableDeclaration(declaration) => {
+                assignment_nodes_for_variable_declaration(
+                    declaration,
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                )
             }
-            Vec::new()
-        }
-        Statement::BlockStatement(block) => build_flow_nodes(&block.body, scoping, usize::MAX)
-            .into_iter()
-            .filter(|node| matches!(node, SourceFlowNode::Assignment { .. }))
-            .collect(),
+            _ => Vec::new(),
+        },
+        Statement::ExpressionStatement(statement) => collect_expression_effects(
+            &statement.expression,
+            lowering_ctx,
+            active_callees,
+            callee_depth,
+        ),
+        Statement::BlockStatement(block) => build_flow_nodes_inner(
+            &block.body,
+            lowering_ctx,
+            usize::MAX,
+            active_callees,
+            callee_depth,
+        ),
         _ => Vec::new(),
     }
 }
 
 fn assignment_nodes_for_variable_declaration<'a>(
     declaration: &'a VariableDeclaration<'a>,
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
+    active_callees: &BTreeSet<usize>,
+    callee_depth: usize,
 ) -> Vec<SourceFlowNode<'a>> {
-    declaration
-        .declarations
-        .iter()
-        .filter_map(|declarator| {
-            binding_pattern_identifier(&declarator.id).map(|identifier| {
-                SourceFlowNode::Assignment {
-                    binding: binding_ref_from_binding_identifier(identifier),
-                    expression: declarator.init.as_ref(),
+    let mut nodes = Vec::new();
+    for declarator in &declaration.declarations {
+        if let Some(init) = &declarator.init {
+            nodes.extend(collect_expression_effects(
+                init,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        if let Some(identifier) = binding_pattern_identifier(&declarator.id) {
+            nodes.push(SourceFlowNode::Assignment {
+                binding: binding_ref_from_binding_identifier(identifier),
+                expression: declarator.init.as_ref(),
+            });
+        } else {
+            nodes.extend(collect_destructuring_binding_nodes(
+                &declarator.id,
+                declarator.init.as_ref(),
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+    }
+    nodes
+}
+
+fn collect_destructuring_binding_nodes<'a>(
+    pattern: &'a BindingPattern<'a>,
+    rhs: Option<&'a Expression<'a>>,
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
+    active_callees: &BTreeSet<usize>,
+    callee_depth: usize,
+) -> Vec<SourceFlowNode<'a>> {
+    let mut out = Vec::new();
+    match pattern {
+        BindingPattern::BindingIdentifier(identifier) => {
+            out.push(SourceFlowNode::Assignment {
+                binding: binding_ref_from_binding_identifier(identifier),
+                expression: rhs,
+            });
+        }
+        BindingPattern::ArrayPattern(array_pattern) => {
+            let rhs_array = rhs.and_then(|expr| match transparent_expression(expr) {
+                Expression::ArrayExpression(arr)
+                    if arr
+                        .elements
+                        .iter()
+                        .all(|el| !matches!(el, ArrayExpressionElement::SpreadElement(_))) =>
+                {
+                    Some(arr)
                 }
-            })
-        })
-        .collect()
+                _ => None,
+            });
+            let mut rhs_iter = rhs_array.map(|arr| arr.elements.iter());
+            for element in &array_pattern.elements {
+                let element_rhs = rhs_iter
+                    .as_mut()
+                    .and_then(Iterator::next)
+                    .and_then(|el| el.as_expression());
+                let Some(element) = element else { continue };
+                if element_rhs.is_some() {
+                    out.extend(collect_destructuring_binding_nodes(
+                        element,
+                        element_rhs,
+                        lowering_ctx,
+                        active_callees,
+                        callee_depth,
+                    ));
+                } else {
+                    out.extend(collect_opaque_binding_pattern_effects(
+                        element,
+                        "destructuringBinding",
+                        lowering_ctx,
+                        active_callees,
+                        callee_depth,
+                    ));
+                }
+            }
+            if let Some(rest) = &array_pattern.rest {
+                out.extend(collect_opaque_binding_pattern_effects(
+                    &rest.argument,
+                    "destructuringBinding",
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
+            }
+        }
+        BindingPattern::ObjectPattern(object_pattern) => {
+            let rhs_object = rhs.and_then(|expr| match transparent_expression(expr) {
+                Expression::ObjectExpression(obj)
+                    if obj
+                        .properties
+                        .iter()
+                        .all(|prop| matches!(prop, ObjectPropertyKind::ObjectProperty(_))) =>
+                {
+                    Some(obj)
+                }
+                _ => None,
+            });
+            for prop in &object_pattern.properties {
+                let prop_key = if prop.computed {
+                    None
+                } else {
+                    prop.key.static_name()
+                };
+                let prop_rhs = prop_key.as_deref().and_then(|name| {
+                    rhs_object.and_then(|obj| {
+                        obj.properties.iter().rev().find_map(|entry| {
+                            if let ObjectPropertyKind::ObjectProperty(p) = entry
+                                && !p.computed
+                                && p.key.static_name().as_deref() == Some(name)
+                            {
+                                Some(&p.value)
+                            } else {
+                                None
+                            }
+                        })
+                    })
+                });
+                if prop_rhs.is_some() {
+                    out.extend(collect_destructuring_binding_nodes(
+                        &prop.value,
+                        prop_rhs,
+                        lowering_ctx,
+                        active_callees,
+                        callee_depth,
+                    ));
+                } else {
+                    out.extend(collect_opaque_binding_pattern_effects(
+                        &prop.value,
+                        "destructuringBinding",
+                        lowering_ctx,
+                        active_callees,
+                        callee_depth,
+                    ));
+                }
+            }
+            if let Some(rest) = &object_pattern.rest {
+                out.extend(collect_opaque_binding_pattern_effects(
+                    &rest.argument,
+                    "destructuringBinding",
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
+            }
+        }
+        BindingPattern::AssignmentPattern(assignment_pattern) => {
+            out.extend(collect_expression_effects(
+                &assignment_pattern.right,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+            if let Some(rhs_expr) = rhs {
+                let then_nodes = collect_destructuring_binding_nodes(
+                    &assignment_pattern.left,
+                    Some(rhs_expr),
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                );
+                let else_nodes = collect_destructuring_binding_nodes(
+                    &assignment_pattern.left,
+                    Some(&assignment_pattern.right),
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                );
+                out.push(SourceFlowNode::Branch {
+                    then_nodes,
+                    else_nodes,
+                });
+            } else {
+                out.extend(collect_opaque_binding_pattern_effects(
+                    &assignment_pattern.left,
+                    "destructuringBinding",
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
+            }
+        }
+    }
+    out
+}
+
+fn collect_opaque_binding_pattern_effects<'a>(
+    pattern: &'a BindingPattern<'a>,
+    reason: &'static str,
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
+    active_callees: &BTreeSet<usize>,
+    callee_depth: usize,
+) -> Vec<SourceFlowNode<'a>> {
+    let mut out = Vec::new();
+    match pattern {
+        BindingPattern::BindingIdentifier(identifier) => {
+            out.push(SourceFlowNode::OpaqueEffect {
+                binding: binding_ref_from_binding_identifier(identifier),
+                reason,
+            });
+        }
+        BindingPattern::ArrayPattern(array_pattern) => {
+            for element in array_pattern.elements.iter().flatten() {
+                out.extend(collect_opaque_binding_pattern_effects(
+                    element,
+                    reason,
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
+            }
+            if let Some(rest) = &array_pattern.rest {
+                out.extend(collect_opaque_binding_pattern_effects(
+                    &rest.argument,
+                    reason,
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
+            }
+        }
+        BindingPattern::ObjectPattern(object_pattern) => {
+            for prop in &object_pattern.properties {
+                out.extend(collect_opaque_binding_pattern_effects(
+                    &prop.value,
+                    reason,
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
+            }
+            if let Some(rest) = &object_pattern.rest {
+                out.extend(collect_opaque_binding_pattern_effects(
+                    &rest.argument,
+                    reason,
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
+            }
+        }
+        BindingPattern::AssignmentPattern(assignment_pattern) => {
+            out.extend(collect_expression_effects(
+                &assignment_pattern.right,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+            out.extend(collect_opaque_binding_pattern_effects(
+                &assignment_pattern.left,
+                reason,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+    }
+    out
+}
+
+fn collect_binding_pattern_opaque_only<'a>(
+    pattern: &'a BindingPattern<'a>,
+    reason: &'static str,
+) -> Vec<SourceFlowNode<'a>> {
+    let mut out = Vec::new();
+    match pattern {
+        BindingPattern::BindingIdentifier(identifier) => {
+            out.push(SourceFlowNode::OpaqueEffect {
+                binding: binding_ref_from_binding_identifier(identifier),
+                reason,
+            });
+        }
+        BindingPattern::ArrayPattern(array_pattern) => {
+            for element in array_pattern.elements.iter().flatten() {
+                out.extend(collect_binding_pattern_opaque_only(element, reason));
+            }
+            if let Some(rest) = &array_pattern.rest {
+                out.extend(collect_binding_pattern_opaque_only(&rest.argument, reason));
+            }
+        }
+        BindingPattern::ObjectPattern(object_pattern) => {
+            for prop in &object_pattern.properties {
+                out.extend(collect_binding_pattern_opaque_only(&prop.value, reason));
+            }
+            if let Some(rest) = &object_pattern.rest {
+                out.extend(collect_binding_pattern_opaque_only(&rest.argument, reason));
+            }
+        }
+        BindingPattern::AssignmentPattern(assignment_pattern) => {
+            out.extend(collect_binding_pattern_opaque_only(
+                &assignment_pattern.left,
+                reason,
+            ));
+        }
+    }
+    out
+}
+
+fn collect_assignment_target_opaque_only<'a>(
+    target: &'a AssignmentTarget<'a>,
+    scoping: &Scoping,
+    reason: &'static str,
+) -> Vec<SourceFlowNode<'a>> {
+    let mut out = Vec::new();
+    match target {
+        AssignmentTarget::AssignmentTargetIdentifier(identifier) => {
+            out.push(SourceFlowNode::OpaqueEffect {
+                binding: binding_ref_from_reference(scoping, identifier),
+                reason,
+            });
+        }
+        AssignmentTarget::ArrayAssignmentTarget(array) => {
+            for element in array.elements.iter().flatten() {
+                match element {
+                    AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(with_default) => {
+                        out.extend(collect_assignment_target_opaque_only(
+                            &with_default.binding,
+                            scoping,
+                            reason,
+                        ));
+                    }
+                    _ => {
+                        if let Some(inner) = element.as_assignment_target() {
+                            out.extend(collect_assignment_target_opaque_only(
+                                inner, scoping, reason,
+                            ));
+                        }
+                    }
+                }
+            }
+            if let Some(rest) = &array.rest {
+                out.extend(collect_assignment_target_opaque_only(
+                    &rest.target,
+                    scoping,
+                    reason,
+                ));
+            }
+        }
+        AssignmentTarget::ObjectAssignmentTarget(object) => {
+            for prop in &object.properties {
+                match prop {
+                    oxc_ast::ast::AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(
+                        ident_prop,
+                    ) => {
+                        out.push(SourceFlowNode::OpaqueEffect {
+                            binding: binding_ref_from_reference(scoping, &ident_prop.binding),
+                            reason,
+                        });
+                    }
+                    oxc_ast::ast::AssignmentTargetProperty::AssignmentTargetPropertyProperty(
+                        nested,
+                    ) => match &nested.binding {
+                        AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(with_default) => {
+                            out.extend(collect_assignment_target_opaque_only(
+                                &with_default.binding,
+                                scoping,
+                                reason,
+                            ));
+                        }
+                        _ => {
+                            if let Some(inner) = nested.binding.as_assignment_target() {
+                                out.extend(collect_assignment_target_opaque_only(
+                                    inner, scoping, reason,
+                                ));
+                            }
+                        }
+                    },
+                }
+            }
+            if let Some(rest) = &object.rest {
+                out.extend(collect_assignment_target_opaque_only(
+                    &rest.target,
+                    scoping,
+                    reason,
+                ));
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+fn collect_expression_effects<'a>(
+    expression: &'a Expression<'a>,
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
+    active_callees: &BTreeSet<usize>,
+    callee_depth: usize,
+) -> Vec<SourceFlowNode<'a>> {
+    let mut out = Vec::new();
+    match expression {
+        Expression::ParenthesizedExpression(expr) => {
+            out.extend(collect_expression_effects(
+                &expr.expression,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        Expression::TSAsExpression(expr) => {
+            out.extend(collect_expression_effects(
+                &expr.expression,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        Expression::TSSatisfiesExpression(expr) => {
+            out.extend(collect_expression_effects(
+                &expr.expression,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        Expression::TSTypeAssertion(expr) => {
+            out.extend(collect_expression_effects(
+                &expr.expression,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        Expression::TSNonNullExpression(expr) => {
+            out.extend(collect_expression_effects(
+                &expr.expression,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        Expression::TSInstantiationExpression(expr) => {
+            out.extend(collect_expression_effects(
+                &expr.expression,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        Expression::AssignmentExpression(assignment) => {
+            out.extend(collect_expression_effects(
+                &assignment.right,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+            match &assignment.left {
+                AssignmentTarget::AssignmentTargetIdentifier(identifier) => {
+                    let binding = binding_ref_from_reference(lowering_ctx.scoping, identifier);
+                    match assignment.operator {
+                        AssignmentOperator::Assign => {
+                            out.push(SourceFlowNode::Assignment {
+                                binding,
+                                expression: Some(&assignment.right),
+                            });
+                        }
+                        AssignmentOperator::Addition => {
+                            out.push(SourceFlowNode::CompoundAppend {
+                                binding,
+                                rhs: &assignment.right,
+                            });
+                        }
+                        AssignmentOperator::LogicalOr
+                        | AssignmentOperator::LogicalAnd
+                        | AssignmentOperator::LogicalNullish => {
+                            out.push(SourceFlowNode::Branch {
+                                then_nodes: vec![SourceFlowNode::Assignment {
+                                    binding,
+                                    expression: Some(&assignment.right),
+                                }],
+                                else_nodes: Vec::new(),
+                            });
+                        }
+                        _ => {
+                            out.push(SourceFlowNode::OpaqueEffect {
+                                binding,
+                                reason: "compoundOrUpdateAssignment",
+                            });
+                        }
+                    }
+                }
+                AssignmentTarget::ArrayAssignmentTarget(_)
+                | AssignmentTarget::ObjectAssignmentTarget(_) => {
+                    out.extend(collect_assignment_target_opaque_only(
+                        &assignment.left,
+                        lowering_ctx.scoping,
+                        "destructuringAssignment",
+                    ));
+                }
+                _ => {
+                    if let Some(member) = assignment.left.as_simple_assignment_target() {
+                        match member {
+                            SimpleAssignmentTarget::ComputedMemberExpression(computed) => {
+                                out.extend(collect_expression_effects(
+                                    &computed.object,
+                                    lowering_ctx,
+                                    active_callees,
+                                    callee_depth,
+                                ));
+                                out.extend(collect_expression_effects(
+                                    &computed.expression,
+                                    lowering_ctx,
+                                    active_callees,
+                                    callee_depth,
+                                ));
+                            }
+                            SimpleAssignmentTarget::StaticMemberExpression(member) => {
+                                out.extend(collect_expression_effects(
+                                    &member.object,
+                                    lowering_ctx,
+                                    active_callees,
+                                    callee_depth,
+                                ));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        Expression::UpdateExpression(update) => {
+            if let SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) = &update.argument
+            {
+                out.push(SourceFlowNode::OpaqueEffect {
+                    binding: binding_ref_from_reference(lowering_ctx.scoping, identifier),
+                    reason: "compoundOrUpdateAssignment",
+                });
+            }
+        }
+        Expression::LogicalExpression(logical) => {
+            out.extend(collect_expression_effects(
+                &logical.left,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+            let right_effects = collect_expression_effects(
+                &logical.right,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            );
+            if !right_effects.is_empty() {
+                out.push(SourceFlowNode::Branch {
+                    then_nodes: right_effects,
+                    else_nodes: Vec::new(),
+                });
+            }
+        }
+        Expression::ConditionalExpression(conditional) => {
+            out.extend(collect_expression_effects(
+                &conditional.test,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+            let then_nodes = collect_expression_effects(
+                &conditional.consequent,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            );
+            let else_nodes = collect_expression_effects(
+                &conditional.alternate,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            );
+            if !then_nodes.is_empty() || !else_nodes.is_empty() {
+                out.push(SourceFlowNode::Branch {
+                    then_nodes,
+                    else_nodes,
+                });
+            }
+        }
+        Expression::SequenceExpression(sequence) => {
+            for expr in &sequence.expressions {
+                out.extend(collect_expression_effects(
+                    expr,
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
+            }
+        }
+        Expression::BinaryExpression(binary) => {
+            out.extend(collect_expression_effects(
+                &binary.left,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+            out.extend(collect_expression_effects(
+                &binary.right,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        Expression::UnaryExpression(unary) => {
+            out.extend(collect_expression_effects(
+                &unary.argument,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        Expression::TemplateLiteral(template) => {
+            for expr in &template.expressions {
+                out.extend(collect_expression_effects(
+                    expr,
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
+            }
+        }
+        Expression::ArrayExpression(array) => {
+            for element in &array.elements {
+                match element {
+                    ArrayExpressionElement::SpreadElement(spread) => {
+                        out.extend(collect_expression_effects(
+                            &spread.argument,
+                            lowering_ctx,
+                            active_callees,
+                            callee_depth,
+                        ));
+                    }
+                    ArrayExpressionElement::Elision(_) => {}
+                    _ => {
+                        if let Some(expr) = element.as_expression() {
+                            out.extend(collect_expression_effects(
+                                expr,
+                                lowering_ctx,
+                                active_callees,
+                                callee_depth,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        Expression::ObjectExpression(object) => {
+            for prop in &object.properties {
+                match prop {
+                    ObjectPropertyKind::ObjectProperty(property) => {
+                        if property.computed
+                            && let Some(key_expr) = property.key.as_expression()
+                        {
+                            out.extend(collect_expression_effects(
+                                key_expr,
+                                lowering_ctx,
+                                active_callees,
+                                callee_depth,
+                            ));
+                        }
+                        out.extend(collect_expression_effects(
+                            &property.value,
+                            lowering_ctx,
+                            active_callees,
+                            callee_depth,
+                        ));
+                    }
+                    ObjectPropertyKind::SpreadProperty(spread) => {
+                        out.extend(collect_expression_effects(
+                            &spread.argument,
+                            lowering_ctx,
+                            active_callees,
+                            callee_depth,
+                        ));
+                    }
+                }
+            }
+        }
+        Expression::CallExpression(call) => {
+            out.extend(collect_call_effects(
+                call,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        Expression::NewExpression(new_expr) => {
+            out.extend(collect_expression_effects(
+                &new_expr.callee,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+            for arg in &new_expr.arguments {
+                if let Some(expr) = argument_expression(arg) {
+                    out.extend(collect_expression_effects(
+                        expr,
+                        lowering_ctx,
+                        active_callees,
+                        callee_depth,
+                    ));
+                }
+            }
+            out.extend(closure_mutated_opaque_effects(
+                lowering_ctx,
+                "escapedClosureMutation",
+            ));
+        }
+        Expression::AwaitExpression(await_expr) => {
+            out.extend(collect_expression_effects(
+                &await_expr.argument,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+            out.extend(closure_mutated_opaque_effects(
+                lowering_ctx,
+                "asyncSuspensionReentry",
+            ));
+        }
+        Expression::YieldExpression(yield_expr) => {
+            if let Some(arg) = &yield_expr.argument {
+                out.extend(collect_expression_effects(
+                    arg,
+                    lowering_ctx,
+                    active_callees,
+                    callee_depth,
+                ));
+            }
+            out.extend(closure_mutated_opaque_effects(
+                lowering_ctx,
+                "asyncSuspensionReentry",
+            ));
+        }
+        Expression::ChainExpression(chain) => {
+            if let oxc_ast::ast::ChainElement::CallExpression(call) = &chain.expression {
+                let call_nodes =
+                    collect_call_effects(call, lowering_ctx, active_callees, callee_depth);
+                if !call_nodes.is_empty() {
+                    out.push(SourceFlowNode::Branch {
+                        then_nodes: call_nodes,
+                        else_nodes: Vec::new(),
+                    });
+                }
+            }
+        }
+        Expression::ImportExpression(import_expr) => {
+            out.extend(collect_expression_effects(
+                &import_expr.source,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        Expression::StaticMemberExpression(member) => {
+            out.extend(collect_expression_effects(
+                &member.object,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        Expression::ComputedMemberExpression(member) => {
+            out.extend(collect_expression_effects(
+                &member.object,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+            out.extend(collect_expression_effects(
+                &member.expression,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+        _ => {}
+    }
+    out
+}
+
+fn collect_call_effects<'a>(
+    call: &'a CallExpression<'a>,
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
+    active_callees: &BTreeSet<usize>,
+    callee_depth: usize,
+) -> Vec<SourceFlowNode<'a>> {
+    let mut out =
+        collect_expression_effects(&call.callee, lowering_ctx, active_callees, callee_depth);
+    for arg in &call.arguments {
+        if let Some(expr) = argument_expression(arg) {
+            out.extend(collect_expression_effects(
+                expr,
+                lowering_ctx,
+                active_callees,
+                callee_depth,
+            ));
+        }
+    }
+
+    let callee_expr = transparent_expression(&call.callee);
+    if let Expression::Identifier(callee_ident) = callee_expr {
+        if callee_ident.name.as_str() == "eval" {
+            out.push(SourceFlowNode::OpaqueEffect {
+                binding: None,
+                reason: "directEval",
+            });
+            return out;
+        }
+        if matches!(
+            callee_ident.name.as_str(),
+            "clsx" | "classnames" | "classNames"
+        ) {
+            return out;
+        }
+        if let Some(binding) = binding_ref_from_reference(lowering_ctx.scoping, callee_ident) {
+            let mut matched_body = None;
+            for (&id, (_, body)) in &lowering_ctx.local_callees {
+                if id == binding.symbol_ordinal {
+                    matched_body = Some(*body);
+                    break;
+                }
+            }
+            if let Some(callee_body) = matched_body {
+                if callee_depth >= MAX_LOCAL_CALLEE_SUMMARY_DEPTH
+                    || active_callees.contains(&binding.symbol_ordinal)
+                {
+                    out.extend(closure_mutated_opaque_effects(
+                        lowering_ctx,
+                        "recursiveCalleeEffect",
+                    ));
+                    return out;
+                }
+                let mut next_active = active_callees.clone();
+                next_active.insert(binding.symbol_ordinal);
+                let callee_nodes = match callee_body {
+                    LocalCalleeBody::Block(body) => build_flow_nodes_inner(
+                        &body.statements,
+                        lowering_ctx,
+                        usize::MAX,
+                        &next_active,
+                        callee_depth + 1,
+                    ),
+                    LocalCalleeBody::Arrow(arrow) => {
+                        if let Some(expr) = arrow.body.as_expression() {
+                            collect_expression_effects(
+                                expr,
+                                lowering_ctx,
+                                &next_active,
+                                callee_depth + 1,
+                            )
+                        } else if let Some(body) = arrow.body.as_function_body() {
+                            build_flow_nodes_inner(
+                                &body.statements,
+                                lowering_ctx,
+                                usize::MAX,
+                                &next_active,
+                                callee_depth + 1,
+                            )
+                        } else {
+                            Vec::new()
+                        }
+                    }
+                };
+                // Strip callee-local `Terminate` (return) so caller execution continues after the call.
+                out.extend(strip_trailing_terminates(callee_nodes));
+                return out;
+            }
+        }
+    }
+
+    if is_known_pure_array_join_call(call) {
+        return out;
+    }
+
+    // External/unknown calls can only mutate local variables captured and mutated by a closure in scope.
+    out.extend(closure_mutated_opaque_effects(
+        lowering_ctx,
+        "escapedClosureMutation",
+    ));
+    out
+}
+
+fn is_known_pure_array_join_call(call: &CallExpression<'_>) -> bool {
+    let Expression::StaticMemberExpression(member) = transparent_expression(&call.callee) else {
+        return false;
+    };
+    member.property.name.as_str() == "join"
+        && matches!(
+            transparent_expression(&member.object),
+            Expression::ArrayExpression(_)
+        )
+}
+
+fn closure_mutated_opaque_effects<'a>(
+    lowering_ctx: &SourceFlowLoweringContext<'a>,
+    reason: &'static str,
+) -> Vec<SourceFlowNode<'a>> {
+    let mut out = Vec::with_capacity(lowering_ctx.closure_mutated_bindings.len());
+    for binding in &lowering_ctx.closure_mutated_bindings {
+        out.push(SourceFlowNode::OpaqueEffect {
+            binding: Some(binding.clone()),
+            reason,
+        });
+    }
+    out
 }
 
 fn reference_binding_for_offset(
@@ -590,7 +2581,7 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
 
     fn build(mut self, nodes: &[SourceFlowNode<'_>]) -> SourceFlowBlockGraphSnapshotV0 {
         let entry_block_id = self.add_block("entry", Some("entry"), None, None);
-        let tails = self.append_nodes(nodes, vec![entry_block_id], None);
+        let tails = self.append_nodes(nodes, vec![entry_block_id], None, None);
         let exit_block_id = self.add_block("exit", Some("exit"), None, None);
         self.connect(tails.as_slice(), exit_block_id.as_str());
         SourceFlowBlockGraphSnapshotV0 {
@@ -604,13 +2595,14 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
         nodes: &[SourceFlowNode<'_>],
         incoming_block_ids: Vec<String>,
         break_target_block_id: Option<&str>,
+        continue_target_block_id: Option<&str>,
     ) -> Vec<String> {
         let mut tails = incoming_block_ids;
         for node in nodes {
             if tails.is_empty() {
                 return Vec::new();
             }
-            tails = self.append_node(node, tails, break_target_block_id);
+            tails = self.append_node(node, tails, break_target_block_id, continue_target_block_id);
         }
         tails
     }
@@ -620,12 +2612,19 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
         node: &SourceFlowNode<'_>,
         incoming_block_ids: Vec<String>,
         break_target_block_id: Option<&str>,
+        continue_target_block_id: Option<&str>,
     ) -> Vec<String> {
         match node {
             SourceFlowNode::Assignment {
                 binding,
                 expression,
             } => self.append_assignment(binding.as_ref(), *expression, incoming_block_ids),
+            SourceFlowNode::CompoundAppend { binding, rhs } => {
+                self.append_compound_append(binding.as_ref(), rhs, incoming_block_ids)
+            }
+            SourceFlowNode::OpaqueEffect { binding, reason } => {
+                self.append_opaque_effect(binding.as_ref(), reason, incoming_block_ids)
+            }
             SourceFlowNode::Branch {
                 then_nodes,
                 else_nodes,
@@ -634,8 +2633,17 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
                 else_nodes,
                 incoming_block_ids,
                 break_target_block_id,
+                continue_target_block_id,
             ),
             SourceFlowNode::Loop { body_nodes } => self.append_loop(body_nodes, incoming_block_ids),
+            SourceFlowNode::Continue => {
+                let continue_block_id = self.add_block("continue", None, None, None);
+                self.connect(incoming_block_ids.as_slice(), continue_block_id.as_str());
+                if let Some(target) = continue_target_block_id {
+                    self.connect(std::slice::from_ref(&continue_block_id), target);
+                }
+                Vec::new()
+            }
             SourceFlowNode::Break => {
                 let break_block_id = self.add_block("break", None, None, None);
                 self.connect(incoming_block_ids.as_slice(), break_block_id.as_str());
@@ -650,6 +2658,49 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
                 Vec::new()
             }
         }
+    }
+
+    fn append_compound_append(
+        &mut self,
+        binding: Option<&SourceFlowBindingRefV0>,
+        rhs: &Expression<'_>,
+        incoming_block_ids: Vec<String>,
+    ) -> Vec<String> {
+        let boundary_effect = match expression_literal_edge(rhs, LiteralEdgeSide::Leading) {
+            LiteralEdgeV0::Whitespace => ClassBoundaryEffectV0::ConcatAtTokenBoundary,
+            LiteralEdgeV0::NonWhitespace => ClassBoundaryEffectV0::ConcatInsideToken,
+            LiteralEdgeV0::Empty | LiteralEdgeV0::Unknown => ClassBoundaryEffectV0::UnknownBoundary,
+        };
+        let facts = expression_type_facts(rhs, self.root_statements, self.scoping, &self.blocks);
+        let block_id = self.add_block(
+            "assignment",
+            None,
+            Some("compoundAppendFacts"),
+            Some((binding.cloned(), None, facts, boundary_effect)),
+        );
+        self.connect(incoming_block_ids.as_slice(), block_id.as_str());
+        vec![block_id]
+    }
+
+    fn append_opaque_effect(
+        &mut self,
+        binding: Option<&SourceFlowBindingRefV0>,
+        reason: &'static str,
+        incoming_block_ids: Vec<String>,
+    ) -> Vec<String> {
+        let block_id = self.add_block(
+            "assignment",
+            None,
+            Some("opaqueEffect"),
+            Some((
+                binding.cloned(),
+                Some(reason),
+                None,
+                ClassBoundaryEffectV0::UnknownBoundary,
+            )),
+        );
+        self.connect(incoming_block_ids.as_slice(), block_id.as_str());
+        vec![block_id]
     }
 
     fn append_assignment(
@@ -742,6 +2793,7 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
         else_nodes: &[SourceFlowNode<'_>],
         incoming_block_ids: Vec<String>,
         break_target_block_id: Option<&str>,
+        continue_target_block_id: Option<&str>,
     ) -> Vec<String> {
         let branch_block_id = self.add_block("branch", None, None, None);
         let join_block_id = self.add_block("join", None, None, None);
@@ -750,11 +2802,17 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
             then_nodes,
             vec![branch_block_id.clone()],
             break_target_block_id,
+            continue_target_block_id,
         );
         let else_tails = if else_nodes.is_empty() {
             vec![branch_block_id]
         } else {
-            self.append_nodes(else_nodes, vec![branch_block_id], break_target_block_id)
+            self.append_nodes(
+                else_nodes,
+                vec![branch_block_id],
+                break_target_block_id,
+                continue_target_block_id,
+            )
         };
         self.connect(then_tails.as_slice(), join_block_id.as_str());
         self.connect(else_tails.as_slice(), join_block_id.as_str());
@@ -786,6 +2844,7 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
             body_nodes,
             vec![body_block_id],
             Some(exit_block_id.as_str()),
+            Some(header_block_id.as_str()),
         );
         self.connect(body_tails.as_slice(), header_block_id.as_str());
         vec![exit_block_id]
@@ -1110,9 +3169,71 @@ fn expression_type_facts<'ast>(
     prior_blocks: &[SourceFlowBlockSnapshotV0],
 ) -> Option<StringTypeFactsV2> {
     let mut binding_facts = BTreeMap::<usize, Vec<StringTypeFactsV2>>::new();
+    let mut killed_bindings = BTreeSet::<usize>::new();
     for block in prior_blocks {
-        if let (Some(symbol_ordinal), Some(facts)) = (block.symbol_ordinal, block.facts.clone()) {
-            binding_facts.entry(symbol_ordinal).or_default().push(facts);
+        match block.transfer_kind {
+            "opaqueEffect" => {
+                if let Some(symbol_ordinal) = block.symbol_ordinal {
+                    binding_facts.retain(|&id, _| id != symbol_ordinal);
+                    killed_bindings.insert(symbol_ordinal);
+                } else {
+                    binding_facts.clear();
+                    killed_bindings.clear();
+                }
+            }
+            "compoundAppendFacts" => {
+                if let Some(symbol_ordinal) = block.symbol_ordinal {
+                    let Some(rhs_facts) = block.facts.clone() else {
+                        binding_facts.retain(|&id, _| id != symbol_ordinal);
+                        killed_bindings.insert(symbol_ordinal);
+                        continue;
+                    };
+                    if killed_bindings.contains(&symbol_ordinal) {
+                        continue;
+                    }
+                    let mut existing_opt = None;
+                    for (&id, facts) in &binding_facts {
+                        if id == symbol_ordinal {
+                            existing_opt = Some(facts.clone());
+                            break;
+                        }
+                    }
+                    let Some(existing) = existing_opt else {
+                        killed_bindings.insert(symbol_ordinal);
+                        continue;
+                    };
+                    let mut appended = Vec::with_capacity(existing.len());
+                    let mut ok = true;
+                    for prior in existing {
+                        if let Some(concat) =
+                            concatenate_type_facts(Some(prior), Some(rhs_facts.clone()))
+                        {
+                            appended.push(concat);
+                        } else {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if ok && !appended.is_empty() {
+                        binding_facts.insert(symbol_ordinal, appended);
+                    } else {
+                        binding_facts.retain(|&id, _| id != symbol_ordinal);
+                        killed_bindings.insert(symbol_ordinal);
+                    }
+                }
+            }
+            "assignFacts" | "concatFacts" => {
+                if let Some(symbol_ordinal) = block.symbol_ordinal {
+                    if let Some(facts) = block.facts.clone() {
+                        killed_bindings.retain(|&id| id != symbol_ordinal);
+                        binding_facts.entry(symbol_ordinal).or_default().push(facts);
+                    } else {
+                        binding_facts.retain(|&id, _| id != symbol_ordinal);
+                        killed_bindings.insert(symbol_ordinal);
+                    }
+                }
+            }
+            _ => {}
         }
     }
     let context = ExpressionFactContext {
@@ -1273,10 +3394,16 @@ fn expression_type_facts_inner(
             {
                 return Some(facts);
             }
-            let Expression::Identifier(callee) = &call.callee else {
+            let Expression::Identifier(callee) = transparent_expression(&call.callee) else {
                 return None;
             };
-            function_return_type_facts(callee.name.as_str(), context, seen_functions, seen_bindings)
+            function_return_type_facts(
+                callee.name.as_str(),
+                call,
+                context,
+                seen_functions,
+                seen_bindings,
+            )
         }
         _ => None,
     }
@@ -1397,6 +3524,7 @@ fn concatenate_type_fact_sequence(
 
 fn function_return_type_facts(
     function_name: &str,
+    call: &CallExpression<'_>,
     context: &ExpressionFactContext<'_, '_>,
     seen_functions: &mut BTreeSet<String>,
     seen_bindings: &mut BTreeSet<usize>,
@@ -1404,48 +3532,155 @@ fn function_return_type_facts(
     if !seen_functions.insert(function_name.to_string()) {
         return None;
     }
-    let body = context
-        .root_statements
-        .iter()
-        .find_map(|statement| function_body_for_named_statement(statement, function_name))?;
-    let facts = merge_type_facts(
-        body.statements
-            .iter()
-            .flat_map(|statement| {
-                return_type_facts_for_statement(statement, context, seen_functions, seen_bindings)
-            })
-            .map(Some),
-    );
+    let (params, callee_body) =
+        find_named_callee_in_statements(context.root_statements, function_name)?;
+    let mut callee_binding_facts = context.binding_facts.clone();
+    let mut arg_iter = call.arguments.iter();
+    for param in &params.items {
+        let arg_expr = arg_iter.next().and_then(argument_expression);
+        let Some(param_ident) = binding_pattern_identifier(&param.pattern) else {
+            continue;
+        };
+        let Some(param_symbol) = binding_identifier_symbol_id(param_ident) else {
+            continue;
+        };
+        let arg_facts = arg_expr.and_then(|expr| {
+            expression_type_facts_inner(expr, context, seen_functions, seen_bindings)
+        });
+        if let Some(facts) = arg_facts {
+            callee_binding_facts.insert(param_symbol.index(), vec![facts]);
+        } else {
+            callee_binding_facts.retain(|&id, _| id != param_symbol.index());
+        }
+    }
+    let callee_context = ExpressionFactContext {
+        root_statements: context.root_statements,
+        scoping: context.scoping,
+        binding_facts: &callee_binding_facts,
+    };
+    let facts = match callee_body {
+        LocalCalleeBody::Block(body) => merge_type_facts(
+            body.statements
+                .iter()
+                .flat_map(|statement| {
+                    return_type_facts_for_statement(
+                        statement,
+                        &callee_context,
+                        seen_functions,
+                        seen_bindings,
+                    )
+                })
+                .map(Some),
+        ),
+        LocalCalleeBody::Arrow(arrow) => {
+            if let Some(expr) = arrow.body.as_expression() {
+                expression_type_facts_inner(expr, &callee_context, seen_functions, seen_bindings)
+            } else if let Some(body) = arrow.body.as_function_body() {
+                merge_type_facts(
+                    body.statements
+                        .iter()
+                        .flat_map(|statement| {
+                            return_type_facts_for_statement(
+                                statement,
+                                &callee_context,
+                                seen_functions,
+                                seen_bindings,
+                            )
+                        })
+                        .map(Some),
+                )
+            } else {
+                None
+            }
+        }
+    };
     seen_functions.remove(function_name);
     facts
 }
 
-fn function_body_for_named_statement<'a>(
+fn find_named_callee_in_statements<'a>(
+    statements: &'a [Statement<'a>],
+    function_name: &str,
+) -> Option<(&'a FormalParameters<'a>, LocalCalleeBody<'a>)> {
+    for statement in statements {
+        if let Some(found) = named_callee_for_statement(statement, function_name) {
+            return Some(found);
+        }
+        // Also search nested functions inside top-level component functions.
+        if let Some(body) = function_body_for_statement(statement)
+            && let Some(found) = find_named_callee_in_statements(&body.statements, function_name)
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn named_callee_for_statement<'a>(
     statement: &'a Statement<'a>,
     function_name: &str,
-) -> Option<&'a FunctionBody<'a>> {
+) -> Option<(&'a FormalParameters<'a>, LocalCalleeBody<'a>)> {
     match statement {
-        Statement::FunctionDeclaration(function)
-            if function
-                .id
-                .as_ref()
-                .is_some_and(|id| id.name.as_str() == function_name) =>
-        {
-            function.body.as_deref()
-        }
-        Statement::ExportDeclaration(export) => {
-            if let Declaration::FunctionDeclaration(function) = &export.declaration
-                && function
-                    .id
-                    .as_ref()
-                    .is_some_and(|id| id.name.as_str() == function_name)
-            {
-                return function.body.as_deref();
+        Statement::FunctionDeclaration(function) => {
+            let identifier = function.id.as_ref()?;
+            if identifier.name.as_str() != function_name {
+                return None;
             }
-            None
+            function
+                .body
+                .as_deref()
+                .map(|body| (function.params.as_ref(), LocalCalleeBody::Block(body)))
+        }
+        Statement::ExportDeclaration(export) => match &export.declaration {
+            Declaration::FunctionDeclaration(function) => {
+                let identifier = function.id.as_ref()?;
+                if identifier.name.as_str() != function_name {
+                    return None;
+                }
+                function
+                    .body
+                    .as_deref()
+                    .map(|body| (function.params.as_ref(), LocalCalleeBody::Block(body)))
+            }
+            Declaration::VariableDeclaration(declaration) => {
+                named_callee_in_var_decl(declaration, function_name)
+            }
+            _ => None,
+        },
+        Statement::VariableDeclaration(declaration) => {
+            named_callee_in_var_decl(declaration, function_name)
         }
         _ => None,
     }
+}
+
+fn named_callee_in_var_decl<'a>(
+    declaration: &'a VariableDeclaration<'a>,
+    function_name: &str,
+) -> Option<(&'a FormalParameters<'a>, LocalCalleeBody<'a>)> {
+    for declarator in &declaration.declarations {
+        let Some(identifier) = binding_pattern_identifier(&declarator.id) else {
+            continue;
+        };
+        if identifier.name.as_str() != function_name {
+            continue;
+        }
+        let Some(init) = declarator.init.as_ref().map(transparent_expression) else {
+            continue;
+        };
+        match init {
+            Expression::ArrowFunctionExpression(arrow) => {
+                return Some((&arrow.params, LocalCalleeBody::Arrow(arrow)));
+            }
+            Expression::FunctionExpression(function) => {
+                if let Some(body) = function.body.as_deref() {
+                    return Some((&function.params, LocalCalleeBody::Block(body)));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn return_type_facts_for_statement(
