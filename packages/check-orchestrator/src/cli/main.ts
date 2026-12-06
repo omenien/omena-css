@@ -764,7 +764,7 @@ function isParallelizableReadOnlySummaryMember(
   commands: readonly RenderedCommand[],
 ): boolean {
   if (member.kind !== "gate") return false;
-  if ((member.deps?.length ?? 0) > 0) return false;
+  if ((member.referencedTargets?.length ?? 0) > 0) return false;
   if (commands.length !== 1) return false;
   const command = commands[0];
   if (!command) return false;
