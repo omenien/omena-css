@@ -354,6 +354,30 @@ export function createInProcessServer(options: InProcessServerOptions = {}): Lsp
     },
   );
 
+  let latestWorkspaceStatus:
+    | { pendingFiles: number; settled: boolean; externalTokenSources: number }
+    | undefined;
+  const workspaceStatusSettledWaiters: Array<() => void> = [];
+  const isWorkspaceBusy = (): boolean =>
+    latestWorkspaceStatus !== undefined &&
+    (!latestWorkspaceStatus.settled || latestWorkspaceStatus.pendingFiles > 0);
+
+  client.onNotification(
+    "omena/status",
+    (params: { pendingFiles?: number; settled?: boolean; externalTokenSources?: number }) => {
+      latestWorkspaceStatus = {
+        pendingFiles: params.pendingFiles ?? 0,
+        settled: params.settled ?? true,
+        externalTokenSources: params.externalTokenSources ?? 0,
+      };
+      if (!isWorkspaceBusy()) {
+        while (workspaceStatusSettledWaiters.length > 0) {
+          workspaceStatusSettledWaiters.shift()!();
+        }
+      }
+    },
+  );
+
   client.onNotification(PublishDiagnosticsNotification.type, (params) => {
     const mapped = remapOutgoing(params);
     const waiters = diagnosticsWaiters.get(mapped.uri);
@@ -572,71 +596,110 @@ export function createInProcessServer(options: InProcessServerOptions = {}): Lsp
         .catch(() => {});
     },
     async waitForDiagnostics(uri, timeoutMs = 5000) {
-      const hasOptimizingTier = (diagnostics: Diagnostic[]): boolean =>
-        diagnostics.some(
-          (diagnostic) =>
-            typeof diagnostic.data === "object" &&
-            diagnostic.data !== null &&
-            (diagnostic.data as { pipelineTier?: unknown }).pipelineTier === "optimizing",
-        );
-
-      const takeNextPublish = (waitMs: number): Promise<Diagnostic[]> => {
+      const drainBuffered = (): Diagnostic[] | undefined => {
         const queue = pendingDiagnostics.get(uri);
-        if (queue && queue.length > 0) {
-          return Promise.resolve([...queue.shift()!.diagnostics]);
+        if (!queue || queue.length === 0) return undefined;
+        let latest: Diagnostic[] | undefined;
+        while (queue.length > 0) {
+          latest = [...queue.shift()!.diagnostics];
         }
-        return new Promise<Diagnostic[]>((resolve, reject) => {
+        return latest;
+      };
+
+      const waitForNextPublishOrSettle = (
+        waitMs: number,
+        watchSettle: boolean,
+      ): Promise<
+        { kind: "publish"; diagnostics: Diagnostic[] } | { kind: "settled" } | { kind: "timeout" }
+      > => {
+        const buffered = drainBuffered();
+        if (buffered !== undefined) {
+          return Promise.resolve({ kind: "publish", diagnostics: buffered });
+        }
+        return new Promise((resolve) => {
           const list = diagnosticsWaiters.get(uri) ?? [];
-          let waiter!: { resolve: (d: Diagnostic[]) => void; reject: (e: unknown) => void };
+          let settled = false;
+          let diagWaiter!: { resolve: (d: Diagnostic[]) => void; reject: (e: unknown) => void };
+          const statusWaiter = () => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve({ kind: "settled" });
+          };
           const timer = setTimeout(() => {
-            const current = diagnosticsWaiters.get(uri) ?? [];
-            diagnosticsWaiters.set(
-              uri,
-              current.filter((w) => w !== waiter),
-            );
-            reject(new Error(`waitForDiagnostics(${uri}) timed out after ${waitMs}ms`));
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve({ kind: "timeout" });
           }, waitMs);
-          waiter = {
+          const cleanup = () => {
+            clearTimeout(timer);
+            const current = diagnosticsWaiters.get(uri);
+            if (current) {
+              diagnosticsWaiters.set(
+                uri,
+                current.filter((w) => w !== diagWaiter),
+              );
+            }
+            if (watchSettle) {
+              const idx = workspaceStatusSettledWaiters.indexOf(statusWaiter);
+              if (idx >= 0) {
+                workspaceStatusSettledWaiters.splice(idx, 1);
+              }
+            }
+          };
+          diagWaiter = {
             resolve: (d) => {
-              clearTimeout(timer);
-              resolve(d);
+              if (settled) return;
+              settled = true;
+              cleanup();
+              const extra = drainBuffered();
+              resolve({ kind: "publish", diagnostics: extra ?? d });
             },
-            reject: (e) => {
-              clearTimeout(timer);
-              reject(e);
+            reject: () => {
+              if (settled) return;
+              settled = true;
+              cleanup();
+              resolve({ kind: "timeout" });
             },
           };
-          list.push(waiter);
+          list.push(diagWaiter);
           diagnosticsWaiters.set(uri, list);
+          if (watchSettle) {
+            workspaceStatusSettledWaiters.push(statusWaiter);
+          }
         });
       };
 
       const deadline = Date.now() + timeoutMs;
-      let latest = await takeNextPublish(timeoutMs);
-      // Drain any already-buffered follow-ups for this URI first.
-      const queued = pendingDiagnostics.get(uri);
-      while (queued && queued.length > 0) {
-        latest = [...queued.shift()!.diagnostics];
+      const first = await waitForNextPublishOrSettle(timeoutMs, false);
+      if (first.kind !== "publish") {
+        throw new Error(`waitForDiagnostics(${uri}) timed out after ${timeoutMs}ms`);
       }
+      let latest = first.diagnostics;
 
       // The unified 7-thread runtime publishes a fast baseline tier first,
       // followed by the deferred optimizing tier (~200ms) and optional
-      // Tide/external-SIF/peer republishes. Wait until no newer publish arrives
-      // within a brief quiet window so tests observe the settled diagnostic state.
-      const settleWindowMs = 450;
+      // Tide/external-SIF/peer republishes. While `omena/status` reports active
+      // background indexing or external-SIF refresh, keep waiting up to the
+      // deadline; once settled, wait a brief quiet window for any final flush.
+      const quietWindowMs = 450;
       while (true) {
         const remaining = deadline - Date.now();
         if (remaining <= 0) {
           return latest;
         }
-        const waitSlice = Math.min(hasOptimizingTier(latest) ? 450 : settleWindowMs, remaining);
-        try {
-          latest = await takeNextPublish(waitSlice);
-          const extra = pendingDiagnostics.get(uri);
-          while (extra && extra.length > 0) {
-            latest = [...extra.shift()!.diagnostics];
-          }
-        } catch {
+        const busy = isWorkspaceBusy();
+        const waitSlice = busy ? remaining : Math.min(quietWindowMs, remaining);
+        const event = await waitForNextPublishOrSettle(waitSlice, busy);
+        if (event.kind === "publish") {
+          latest = event.diagnostics;
+          continue;
+        }
+        if (event.kind === "settled") {
+          continue;
+        }
+        if (!isWorkspaceBusy()) {
           return latest;
         }
       }
