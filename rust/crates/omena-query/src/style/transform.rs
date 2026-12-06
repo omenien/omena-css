@@ -3906,9 +3906,13 @@ fn fan_out_reachability_to_instances(
                 .into_iter()
                 .flatten()
                 .map(move |configuration| {
+                    let canonical_module =
+                        omena_resolver::canonicalize_module_id_v0(source_path.as_str());
                     let mut input = TransformBundleInstanceReachabilityInputV0::new(
                         omena_parser::ModuleInstanceKeyV0::new(
-                            omena_parser::ModuleIdV0::new(source_path.clone()),
+                            omena_parser::ModuleIdV0::from_resolved_canonical(
+                                canonical_module.canonical_id(),
+                            ),
                             configuration.clone(),
                         ),
                         InstanceReachabilityDerivationV0::PathUnionNoInstanceDiscriminator,

@@ -5,6 +5,7 @@ mod contract;
 
 pub use authority::summarize_closed_world_reachability_bitset_parity_v0;
 pub use contract::{
+    ATTESTED_MODULE_ID_ISSUER_V0, AttestedModuleIdErrorV0, AttestedModuleIdV0,
     ClosedWorldBundleBuildErrorV0, ClosedWorldBundleV0, ClosedWorldComposesEdgeV0,
     ClosedWorldComposesScanStateV0, ClosedWorldInterfaceHashAvailabilityV0,
     ClosedWorldInterfaceHashEntryV0, ClosedWorldInterfaceHashSetV0, ClosedWorldLinkedModuleV0,
@@ -13,7 +14,7 @@ pub use contract::{
     ConfigurationHashV0, ImportDialectSemanticsV0, ImportOccurrenceContextV0,
     ImportOccurrenceDependencyV0, ImportOccurrenceDialectV0, ImportOccurrenceIdV0, ModuleIdErrorV0,
     ModuleIdV0, ModuleInstanceKeyV0, ModuleQualifiedSymbolSetV0, OpenWorldSnapshotV0,
-    ReachabilityIndexV0, canonicalize_module_id_str_v0,
+    ReachabilityIndexV0, canonicalize_module_id_str_v0, compute_canonical_module_id_digest_v0,
 };
 
 #[cfg(test)]
@@ -365,5 +366,28 @@ mod tests {
             })
         );
         Ok(())
+    }
+
+    #[test]
+    fn attested_module_id_rejects_forged_digest_and_unknown_issuer_on_deserialize() {
+        let valid = ModuleIdV0::from_resolved_canonical("/workspace/src/Button.module.css")
+            .to_attested();
+        let serialized = serde_json::to_string(&valid).expect("serialize attested module id");
+        let round_trip: super::AttestedModuleIdV0 =
+            serde_json::from_str(&serialized).expect("round trip attested module id");
+        assert_eq!(round_trip, valid);
+
+        let forged_digest = r#"{"issuer":"omena-resolver.v0","canonicalId":"/workspace/src/Button.module.css","canonicalDigest":"fnv64:0000000000000000"}"#;
+        let forged_err = serde_json::from_str::<super::AttestedModuleIdV0>(forged_digest)
+            .expect_err("forged digest must be rejected");
+        assert!(forged_err.to_string().contains("forged module id digest"));
+
+        let forged_issuer = format!(
+            r#"{{"issuer":"spoofed","canonicalId":"/workspace/src/Button.module.css","canonicalDigest":"{}"}}"#,
+            valid.canonical_digest()
+        );
+        let issuer_err = serde_json::from_str::<super::AttestedModuleIdV0>(&forged_issuer)
+            .expect_err("unknown issuer must be rejected");
+        assert!(issuer_err.to_string().contains("untrusted attested module id issuer"));
     }
 }

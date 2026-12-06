@@ -1051,6 +1051,26 @@ fn five_carrier_identity_spine_enforces_sealing_and_canonical_collapse() {
     let instance_key = omena_parser::ModuleInstanceKeyV0::unconfigured(mod_from_resolver.clone());
     assert_eq!(instance_key.module(), &mod_from_resolver);
 
+    // 2b. AttestedModuleIdV0 (issuer + FNV64 canonical digest verification on deserialization)
+    let attested = mod_from_resolver.to_attested();
+    assert_eq!(attested.issuer(), omena_parser::ATTESTED_MODULE_ID_ISSUER_V0);
+    let attested_json = serde_json::to_string(&attested).expect("attested serializes");
+    let attested_roundtrip: omena_parser::AttestedModuleIdV0 =
+        serde_json::from_str(&attested_json).expect("valid attested module id deserializes");
+    assert_eq!(attested_roundtrip, attested);
+    let forged_digest = format!(
+        r#"{{"canonicalId":"{}","issuer":"{}","canonicalDigest":"fnv64:0000000000000000"}}"#,
+        mod_from_resolver.as_str(),
+        omena_parser::ATTESTED_MODULE_ID_ISSUER_V0
+    );
+    assert!(serde_json::from_str::<omena_parser::AttestedModuleIdV0>(&forged_digest).is_err());
+    let forged_issuer = format!(
+        r#"{{"canonicalId":"{}","issuer":"untrusted.v0","canonicalDigest":"{}"}}"#,
+        mod_from_resolver.as_str(),
+        attested.canonical_digest()
+    );
+    assert!(serde_json::from_str::<omena_parser::AttestedModuleIdV0>(&forged_issuer).is_err());
+
     // 3. SelectorCanonicalIdentityV0 (sealed semantic class identity)
     let boundary = omena_semantic::summarize_omena_parser_style_semantic_boundary_from_source(
         "src/button.module.css",

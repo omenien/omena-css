@@ -75,6 +75,136 @@ pub fn canonicalize_module_id_str_v0(raw: &str) -> String {
     }
 }
 
+pub const ATTESTED_MODULE_ID_ISSUER_V0: &str = "omena-resolver.v0";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttestedModuleIdErrorV0 {
+    InvalidModuleId(ModuleIdErrorV0),
+    UnknownIssuer {
+        actual: String,
+    },
+    ForgedDigest {
+        canonical_id: String,
+        expected: String,
+        actual: String,
+    },
+}
+
+impl std::fmt::Display for AttestedModuleIdErrorV0 {
+    #[allow(elided_lifetimes_in_paths)]
+    fn fmt(&self, formatter: &mut Formatter) -> std::fmt::Result {
+        match self {
+            Self::InvalidModuleId(err) => write!(formatter, "{err}"),
+            Self::UnknownIssuer { actual } => {
+                write!(formatter, "untrusted attested module id issuer {actual:?}")
+            }
+            Self::ForgedDigest {
+                canonical_id,
+                expected,
+                actual,
+            } => write!(
+                formatter,
+                "forged module id digest for {canonical_id:?}: expected {expected}, got {actual}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for AttestedModuleIdErrorV0 {}
+
+pub fn compute_canonical_module_id_digest_v0(canonical_id: &str) -> String {
+    const FNV_OFFSET: u64 = 0xcbf29ce484222325;
+    const FNV_PRIME: u64 = 0x00000100000001b3;
+    let mut hash = FNV_OFFSET;
+    for byte in b"omena-resolver.module-id.v0:"
+        .iter()
+        .chain(canonical_id.as_bytes())
+    {
+        hash = (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME);
+    }
+    format!("fnv64:{hash:016x}")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttestedModuleIdV0 {
+    issuer: String,
+    canonical_id: ModuleIdV0,
+    canonical_digest: String,
+}
+
+impl AttestedModuleIdV0 {
+    pub fn from_module_id(canonical_id: ModuleIdV0) -> Self {
+        let canonical_digest = canonical_id.canonical_digest();
+        Self {
+            issuer: ATTESTED_MODULE_ID_ISSUER_V0.to_string(),
+            canonical_id,
+            canonical_digest,
+        }
+    }
+
+    pub fn verify_parts(
+        issuer: &str,
+        raw_canonical_id: &str,
+        provided_digest: &str,
+    ) -> Result<Self, AttestedModuleIdErrorV0> {
+        if issuer != ATTESTED_MODULE_ID_ISSUER_V0 {
+            return Err(AttestedModuleIdErrorV0::UnknownIssuer {
+                actual: issuer.to_string(),
+            });
+        }
+        let canonical_id = ModuleIdV0::try_parse_canonical(raw_canonical_id)
+            .map_err(AttestedModuleIdErrorV0::InvalidModuleId)?;
+        let expected = canonical_id.canonical_digest();
+        if provided_digest != expected.as_str() {
+            return Err(AttestedModuleIdErrorV0::ForgedDigest {
+                canonical_id: canonical_id.as_str().to_string(),
+                expected,
+                actual: provided_digest.to_string(),
+            });
+        }
+        Ok(Self {
+            issuer: issuer.to_string(),
+            canonical_id,
+            canonical_digest: expected,
+        })
+    }
+
+    pub fn issuer(&self) -> &str {
+        self.issuer.as_str()
+    }
+
+    pub fn module_id(&self) -> &ModuleIdV0 {
+        &self.canonical_id
+    }
+
+    pub fn canonical_digest(&self) -> &str {
+        self.canonical_digest.as_str()
+    }
+}
+
+impl<'de> Deserialize<'de> for AttestedModuleIdV0 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct RawAttestedModuleId {
+            issuer: String,
+            canonical_id: String,
+            canonical_digest: String,
+        }
+        let raw = RawAttestedModuleId::deserialize(deserializer)?;
+        Self::verify_parts(
+            raw.issuer.as_str(),
+            raw.canonical_id.as_str(),
+            raw.canonical_digest.as_str(),
+        )
+        .map_err(de::Error::custom)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModuleIdV0(String);
@@ -120,6 +250,14 @@ impl ModuleIdV0 {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    pub fn canonical_digest(&self) -> String {
+        compute_canonical_module_id_digest_v0(self.0.as_str())
+    }
+
+    pub fn to_attested(&self) -> AttestedModuleIdV0 {
+        AttestedModuleIdV0::from_module_id(self.clone())
     }
 }
 

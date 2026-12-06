@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use omena_parser::{
-    ImportDialectSemanticsV0, ImportOccurrenceIdV0, ModuleIdV0, ModuleInstanceKeyV0,
+    ImportDialectSemanticsV0, ImportOccurrenceIdV0, ModuleIdV0, ModuleInstanceKeyV0, ParseResult,
     collect_import_occurrence_facts_from_cst, parse,
 };
 use serde::Serialize;
@@ -14,7 +14,7 @@ pub(crate) fn resolve_relative_module_path(importer_path: &str, specifier: &str)
         || specifier.starts_with("pkg:")
         || specifier.starts_with("sass:")
     {
-        return ModuleIdV0::new(specifier).as_str().to_string();
+        return ModuleIdV0::from_resolved_canonical(specifier).as_str().to_string();
     }
     let parent = match importer_path.rfind('/') {
         Some(idx) => &importer_path[..idx],
@@ -25,7 +25,7 @@ pub(crate) fn resolve_relative_module_path(importer_path: &str, specifier: &str)
     } else {
         format!("{parent}/{specifier}")
     };
-    ModuleIdV0::new(combined).as_str().to_string()
+    ModuleIdV0::from_resolved_canonical(combined).as_str().to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -54,8 +54,22 @@ impl OccurrenceAdjacencyGraphV0 {
 pub fn build_occurrence_aware_adjacency_v0(
     modules: &[TransformBundleModuleInputV0],
 ) -> OccurrenceAdjacencyGraphV0 {
+    let parsed_entries = modules
+        .iter()
+        .map(|module| (module, parse(module.source.as_str(), module.dialect)))
+        .collect::<Vec<_>>();
+    let parsed_refs = parsed_entries
+        .iter()
+        .map(|(module, parsed)| (*module, parsed))
+        .collect::<Vec<_>>();
+    build_occurrence_aware_adjacency_from_parsed_v0(parsed_refs.as_slice())
+}
+
+pub(crate) fn build_occurrence_aware_adjacency_from_parsed_v0(
+    modules: &[(&TransformBundleModuleInputV0, &ParseResult)],
+) -> OccurrenceAdjacencyGraphV0 {
     let mut known_by_canonical = BTreeMap::<String, ModuleInstanceKeyV0>::new();
-    for module in modules {
+    for (module, _) in modules {
         let instance = module.module_instance_key();
         known_by_canonical.insert(instance.module().as_str().to_string(), instance);
     }
@@ -64,11 +78,10 @@ pub fn build_occurrence_aware_adjacency_v0(
     let mut preserved_occurrence_edge_count = 0usize;
     let mut collapsed_once_edge_count = 0usize;
 
-    for module in modules {
+    for (module, parsed) in modules {
         let importer = module.module_instance_key();
-        let parsed = parse(module.source.as_str(), module.dialect);
         let facts =
-            collect_import_occurrence_facts_from_cst(module.source.as_str(), &parsed, &importer);
+            collect_import_occurrence_facts_from_cst(module.source.as_str(), parsed, &importer);
         let mut seen_once_targets = BTreeSet::<(Option<ModuleInstanceKeyV0>, String)>::new();
         let mut edges = Vec::new();
         for fact in facts {
@@ -113,7 +126,7 @@ fn resolve_target_instance(
     if let Some(found) = BTreeMap::get(known_by_canonical, resolved_path.as_str()) {
         return Some(found.clone());
     }
-    let direct = ModuleIdV0::new(specifier);
+    let direct = ModuleIdV0::from_resolved_canonical(specifier);
     BTreeMap::get(known_by_canonical, direct.as_str()).cloned()
 }
 
@@ -208,5 +221,34 @@ mod tests {
             ImportOccurrenceDialectV0::LessImportMultiple
         );
         assert_eq!(less_graph.collapsed_once_edge_count, 0);
+    }
+
+    #[test]
+    fn link_projection_set_populates_occurrence_adjacency_without_extra_parses() {
+        let entry = module_input(
+            "src/entry.css",
+            r#"@import "./theme.css" layer(base);
+@import "./theme.css" layer(overrides) screen;
+.entry { color: black; }"#,
+            StyleDialect::Css,
+        );
+        let theme = module_input("src/theme.css", ".t { color: blue; }", StyleDialect::Css);
+        let projection = crate::project_omena_transform_bundle_linker_and_emission_items(
+            &[entry.clone(), theme.clone()],
+            &[],
+        );
+        let edges = projection
+            .occurrence_adjacency()
+            .edges_for(&entry.module_instance_key());
+        assert_eq!(edges.len(), 2);
+        assert_eq!(edges[0].occurrence.context().layer.as_deref(), Some("base"));
+        assert_eq!(
+            edges[1].occurrence.context().layer.as_deref(),
+            Some("overrides")
+        );
+        assert_eq!(
+            edges[1].occurrence.context().media.as_deref(),
+            Some("screen")
+        );
     }
 }

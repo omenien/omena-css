@@ -125,10 +125,12 @@ fn canonicalize_path_allowing_missing_tail(path: &str) -> Result<PathBuf, String
 pub(in crate::style) fn derive_class_name_rewrites_for_transform_context(
     entry: &OmenaQueryStyleFactEntry,
 ) -> Vec<TransformClassNameRewriteV0> {
-    let module_instance =
-        omena_parser::ModuleInstanceKeyV0::unconfigured(omena_parser::ModuleIdV0::new(
-            crate::types::normalize_omena_query_style_path(entry.style_path.as_str()),
-        ));
+    let canonical_module = omena_resolver::canonicalize_module_id_v0(
+        crate::types::normalize_omena_query_style_path(entry.style_path.as_str()).as_str(),
+    );
+    let module_instance = omena_parser::ModuleInstanceKeyV0::unconfigured(
+        omena_parser::ModuleIdV0::from_resolved_canonical(canonical_module.canonical_id()),
+    );
     derive_class_name_rewrites_for_module_instance(entry, &module_instance)
 }
 

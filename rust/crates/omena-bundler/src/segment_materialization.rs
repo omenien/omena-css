@@ -355,7 +355,7 @@ fn resolve_segment_target(
     if let Some(found) = BTreeMap::get(by_canonical, resolved.as_str()) {
         return Some(found.clone());
     }
-    let direct = ModuleIdV0::new(specifier);
+    let direct = ModuleIdV0::from_resolved_canonical(specifier);
     BTreeMap::get(by_canonical, direct.as_str()).cloned()
 }
 

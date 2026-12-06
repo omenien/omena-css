@@ -130,7 +130,8 @@ fn module_interface_from_projection(
     icss_export_source_spans: Option<&BTreeMap<String, Vec<OmenaQueryCssModuleExportSourceSpanV0>>>,
     emitted_class_names: &EmittedClassNameIndexV0,
 ) -> OmenaQueryCssModuleInterfaceV0 {
-    let module_id = OmenaQueryModuleIdV0::new(projection.style_path.clone());
+    let canonical_self = omena_resolver::canonicalize_module_id_v0(projection.style_path.as_str());
+    let module_id = OmenaQueryModuleIdV0::from_resolved_canonical(canonical_self.canonical_id());
     let class_exports = projection
         .css_modules_style_facts
         .class_selector_names
@@ -149,8 +150,12 @@ fn module_interface_from_projection(
                 edge.from_style_path == projection.style_path
                     && ClassNameV0::new(&edge.owner_selector_name).same_as(&ClassNameV0::new(&name))
             }) {
+                let canonical_target =
+                    omena_resolver::canonicalize_module_id_v0(edge.target_style_path.as_str());
                 let reference = OmenaQueryCssModuleClassReferenceV0 {
-                    module_id: OmenaQueryModuleIdV0::new(edge.target_style_path.clone()),
+                    module_id: OmenaQueryModuleIdV0::from_resolved_canonical(
+                        canonical_target.canonical_id(),
+                    ),
                     name: edge.target_selector_name.clone(),
                 };
                 resolved_classes

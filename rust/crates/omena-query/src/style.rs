@@ -2104,10 +2104,12 @@ fn summarize_omena_query_css_modules_interface_bundle_inner<E>(
         .collect::<BTreeMap<_, _>>();
     let mut emitted_class_names = EmittedClassNameIndexV0::new();
     for entry in &entries {
-        let module_instance =
-            omena_parser::ModuleInstanceKeyV0::unconfigured(omena_parser::ModuleIdV0::new(
-                crate::types::normalize_omena_query_style_path(entry.style_path.as_str()),
-            ));
+        let canonical_module = omena_resolver::canonicalize_module_id_v0(
+            crate::types::normalize_omena_query_style_path(entry.style_path.as_str()).as_str(),
+        );
+        let module_instance = omena_parser::ModuleInstanceKeyV0::unconfigured(
+            omena_parser::ModuleIdV0::from_resolved_canonical(canonical_module.canonical_id()),
+        );
         let token_module_instance = token_module_instance(&module_instance)?;
         for rewrite in
             transform::derive_class_name_rewrites_for_module_instance(entry, &token_module_instance)

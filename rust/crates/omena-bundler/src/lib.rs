@@ -43,8 +43,7 @@ use omena_parser::{
     ClosedWorldModuleReachabilityEvidenceV0, ConfigurationHashV0, ModuleIdV0, ModuleInstanceKeyV0,
     ParsedAnimationFactKind, ParsedCssModuleComposesEdgeKind, ParsedCssModuleValueFactKind,
     ParsedEmissionSelectorFactsV0, ParsedSassModuleEdgeFactKind, ParsedSelectorFactKind,
-    ParsedStyleFacts, ParsedVariableFactKind, StyleDialect, collect_style_fact_collection,
-    collect_style_facts,
+    ParsedStyleFacts, ParsedVariableFactKind, StyleDialect, collect_style_facts,
 };
 use omena_syntax::ident::{AuthoredPropertyTextV0, CanonicalCustomPropertyNameV0};
 use omena_transform_cst::{
@@ -257,7 +256,9 @@ impl TransformBundleModuleInputV0 {
 
     pub fn module_instance_key(&self) -> ModuleInstanceKeyV0 {
         ModuleInstanceKeyV0::new(
-            ModuleIdV0::new(normalize_bundle_path(PathBuf::from(&self.source_path))),
+            ModuleIdV0::from_resolved_canonical(normalize_bundle_path(PathBuf::from(
+                &self.source_path,
+            ))),
             self.configuration_hash.clone(),
         )
     }
@@ -320,7 +321,9 @@ impl TransformBundleParsedModuleInputV0 {
     }
 
     pub fn module_instance_keys(&self) -> Vec<ModuleInstanceKeyV0> {
-        let module = ModuleIdV0::new(normalize_bundle_path(PathBuf::from(&self.source_path)));
+        let module = ModuleIdV0::from_resolved_canonical(normalize_bundle_path(PathBuf::from(
+            &self.source_path,
+        )));
         self.configuration_hashes
             .iter()
             .cloned()
@@ -572,6 +575,7 @@ pub struct TransformBundleLinkerProjectionV0 {
 pub struct TransformBundleLinkProjectionSetV0 {
     linker_projection: TransformBundleLinkerProjectionV0,
     emission_item_projection: TransformBundleEmissionItemProjectionV0,
+    occurrence_adjacency: OccurrenceAdjacencyGraphV0,
 }
 
 impl TransformBundleLinkProjectionSetV0 {
@@ -581,6 +585,10 @@ impl TransformBundleLinkProjectionSetV0 {
 
     pub fn emission_item_projection(&self) -> &TransformBundleEmissionItemProjectionV0 {
         &self.emission_item_projection
+    }
+
+    pub fn occurrence_adjacency(&self) -> &OccurrenceAdjacencyGraphV0 {
+        &self.occurrence_adjacency
     }
 }
 
@@ -1154,10 +1162,20 @@ pub fn project_omena_transform_bundle_linker_and_emission_items(
     modules: &[TransformBundleModuleInputV0],
     reachability_inputs: &[TransformBundleSemanticReachabilityInputV0],
 ) -> TransformBundleLinkProjectionSetV0 {
-    let parsed_modules = modules
+    let parsed_entries = modules
         .iter()
         .map(|module| {
-            let collection = collect_style_fact_collection(module.source.as_str(), module.dialect);
+            let parsed = omena_parser::parse(module.source.as_str(), module.dialect);
+            (module, parsed)
+        })
+        .collect::<Vec<_>>();
+    let parsed_modules = parsed_entries
+        .iter()
+        .map(|(module, parsed)| {
+            let collection = omena_parser::collect_style_fact_collection_from_parsed(
+                module.source.as_str(),
+                parsed,
+            );
             TransformBundleParsedModuleInputV0::new(
                 module.source_path.as_str(),
                 module.dialect,
@@ -1167,10 +1185,19 @@ pub fn project_omena_transform_bundle_linker_and_emission_items(
             .with_configuration_hashes(vec![module.configuration_hash.clone()])
         })
         .collect::<Vec<_>>();
-    project_omena_transform_bundle_linker_and_emission_items_from_parsed_modules(
+    let mut set = project_omena_transform_bundle_linker_and_emission_items_from_parsed_modules(
         parsed_modules.as_slice(),
         reachability_inputs,
-    )
+    );
+    let parsed_refs = parsed_entries
+        .iter()
+        .map(|(module, parsed)| (*module, parsed))
+        .collect::<Vec<_>>();
+    set.occurrence_adjacency =
+        occurrence_adjacency::build_occurrence_aware_adjacency_from_parsed_v0(
+            parsed_refs.as_slice(),
+        );
+    set
 }
 
 #[allow(deprecated)]
@@ -1258,6 +1285,7 @@ pub fn project_omena_transform_bundle_linker_and_emission_items_from_parsed_modu
         emission_item_projection: TransformBundleEmissionItemProjectionV0::new(
             emission_item_inputs,
         ),
+        occurrence_adjacency: OccurrenceAdjacencyGraphV0::default(),
     }
 }
 

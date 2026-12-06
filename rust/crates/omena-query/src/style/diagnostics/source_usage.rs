@@ -161,8 +161,12 @@ pub fn summarize_omena_query_css_modules_export_usage(
             for reason in &skip_reasons {
                 *skip_reason_counts.entry(*reason).or_insert(0usize) += 1;
             }
+            let canonical_entry =
+                omena_resolver::canonicalize_module_id_v0(entry.style_path.as_str());
             exports.push(OmenaQueryCssModuleExportUsageV0 {
-                module_id: OmenaQueryModuleIdV0::new(entry.style_path.clone()),
+                module_id: OmenaQueryModuleIdV0::from_resolved_canonical(
+                    canonical_entry.canonical_id(),
+                ),
                 style_path: entry.style_path.clone(),
                 export_name,
                 status,

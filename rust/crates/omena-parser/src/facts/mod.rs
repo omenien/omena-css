@@ -438,7 +438,14 @@ pub fn collect_style_fact_collection_with_extension(
     extension: &impl DialectExtension,
 ) -> ParsedStyleFactCollectionV0 {
     let parsed = parse_style_fact_source(text, extension);
-    let sink = StyleFactSink::from_cst(text, &parsed);
+    collect_style_fact_collection_from_parsed(text, &parsed)
+}
+
+pub fn collect_style_fact_collection_from_parsed(
+    text: &str,
+    parsed: &ParseResult,
+) -> ParsedStyleFactCollectionV0 {
+    let sink = StyleFactSink::from_cst(text, parsed);
     ParsedStyleFactCollectionV0 {
         facts: facts_from_sink(&sink),
         emission_selectors: collect_emission_selector_facts_from_sink(&sink),

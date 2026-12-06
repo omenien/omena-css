@@ -855,6 +855,13 @@ impl StableNodeKeySeedV0 {
         });
         StableNodeKeyU64V0::from_semantic_key_and_ordinal(&self.semantic_key, self.ordinal)
     }
+
+    fn try_materialize_u64(&self) -> Result<StableNodeKeyU64V0, StableNodeKeyCollisionErrorV0> {
+        STABLE_NODE_KEY_STAMP_COUNT.with(|count| {
+            *count.borrow_mut() += 1;
+        });
+        StableNodeKeyU64V0::try_from_semantic_key_and_ordinal(&self.semantic_key, self.ordinal)
+    }
 }
 
 struct StableNodeKeyFnv64(u64);
@@ -904,6 +911,22 @@ impl StableTransformIrNodeV0 {
         }
         let seed = self.node_key_seed.as_ref()?;
         Some(*self.node_key_u64.get_or_init(|| seed.materialize_u64()))
+    }
+
+    /// Checked lazy key issuance that propagates any 64-bit hash collision as
+    /// [`StableNodeKeyCollisionErrorV0`] instead of silently discarding it.
+    pub fn try_additive_node_key_u64(
+        &self,
+    ) -> Result<Option<StableNodeKeyU64V0>, StableNodeKeyCollisionErrorV0> {
+        if let Some(key) = self.node_key_u64.get() {
+            return Ok(Some(*key));
+        }
+        let Some(seed) = self.node_key_seed.as_ref() else {
+            return Ok(None);
+        };
+        let key = seed.try_materialize_u64()?;
+        let _ = self.node_key_u64.set(key);
+        Ok(Some(key))
     }
 
     fn set_additive_node_key_seed(&mut self, ordinal: usize) {

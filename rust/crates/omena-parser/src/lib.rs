@@ -33,6 +33,7 @@ pub use canonical_selector::{
     expand_nested_selector_from_cst,
 };
 pub use closed_world::{
+    ATTESTED_MODULE_ID_ISSUER_V0, AttestedModuleIdErrorV0, AttestedModuleIdV0,
     ClosedWorldBundleBuildErrorV0, ClosedWorldBundleV0, ClosedWorldComposesEdgeV0,
     ClosedWorldComposesScanStateV0, ClosedWorldInterfaceHashAvailabilityV0,
     ClosedWorldInterfaceHashEntryV0, ClosedWorldInterfaceHashSetV0, ClosedWorldLinkedModuleV0,
@@ -41,7 +42,7 @@ pub use closed_world::{
     ConfigurationHashV0, ImportDialectSemanticsV0, ImportOccurrenceContextV0,
     ImportOccurrenceDependencyV0, ImportOccurrenceDialectV0, ImportOccurrenceIdV0, ModuleIdErrorV0,
     ModuleIdV0, ModuleInstanceKeyV0, ModuleQualifiedSymbolSetV0, OpenWorldSnapshotV0,
-    ReachabilityIndexV0, canonicalize_module_id_str_v0,
+    ReachabilityIndexV0, canonicalize_module_id_str_v0, compute_canonical_module_id_digest_v0,
     summarize_closed_world_reachability_bitset_parity_v0,
 };
 pub use cst::{
@@ -66,8 +67,8 @@ pub use facts::{
     ParsedStyleFactCollectionV0, ParsedStyleFacts, ParsedVariableFact, ParsedVariableFactKind,
     ParsedVariableFactNameV0, collect_emission_selector_facts_from_cst,
     collect_icss_export_values_from_cst, collect_import_occurrence_facts_from_cst,
-    collect_style_fact_collection_with_extension, collect_style_facts_with_extension,
-    facts_from_cst,
+    collect_style_fact_collection_from_parsed, collect_style_fact_collection_with_extension,
+    collect_style_facts_with_extension, facts_from_cst,
 };
 pub(crate) use facts::{
     SelectorBranch, collect_class_selector_names_from_header,
