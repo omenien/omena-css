@@ -1186,7 +1186,7 @@ pub fn project_omena_transform_bundle_linker_and_emission_items(
             .with_configuration_hashes(vec![module.configuration_hash.clone()])
         })
         .collect::<Vec<_>>();
-    let mut set = project_omena_transform_bundle_linker_and_emission_items_from_parsed_modules(
+    let set = project_omena_transform_bundle_linker_and_emission_items_from_parsed_modules(
         parsed_modules.as_slice(),
         reachability_inputs,
     );
@@ -1194,11 +1194,20 @@ pub fn project_omena_transform_bundle_linker_and_emission_items(
         .iter()
         .map(|(module, parsed)| (*module, parsed))
         .collect::<Vec<_>>();
-    set.occurrence_adjacency =
+    let occurrence_adjacency =
         occurrence_adjacency::build_occurrence_aware_adjacency_from_parsed_v0(
             parsed_refs.as_slice(),
         );
-    set
+    let TransformBundleLinkProjectionSetV0 {
+        linker_projection,
+        emission_item_projection,
+        occurrence_adjacency: _,
+    } = set;
+    TransformBundleLinkProjectionSetV0 {
+        linker_projection,
+        emission_item_projection,
+        occurrence_adjacency,
+    }
 }
 
 #[allow(deprecated)]

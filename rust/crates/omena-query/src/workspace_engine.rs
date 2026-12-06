@@ -102,10 +102,10 @@ impl WorkspaceEngineMemoV0 {
         if self.cached_revision == revision && !self.content_hashes.is_empty() {
             return;
         }
-        let next_hashes = style_sources
-            .iter()
-            .map(|(path, source)| (path.clone(), fnv64_source_content(source.as_str())))
-            .collect::<BTreeMap<_, _>>();
+        let mut next_hashes = BTreeMap::new();
+        for (path, source) in style_sources {
+            next_hashes.insert(path.clone(), fnv64_source_content(source.as_str()));
+        }
         let Self {
             cached_revision,
             content_hashes,
@@ -156,11 +156,11 @@ impl WorkspaceEngineMemoV0 {
                 }
                 keep
             });
-            *preserved_entries_on_revision_bump =
-                preserved_entries_on_revision_bump.saturating_add(retained_paths);
+            let next_preserved = preserved_entries_on_revision_bump.saturating_add(retained_paths);
+            let _ = std::mem::replace(preserved_entries_on_revision_bump, next_preserved);
         }
-        *cached_revision = revision;
-        *content_hashes = next_hashes;
+        let _ = std::mem::replace(cached_revision, revision);
+        let _ = std::mem::replace(content_hashes, next_hashes);
     }
 
     pub(crate) fn insert_style_summary(&mut self, style_path: String, value: serde_json::Value) {
@@ -175,11 +175,7 @@ impl WorkspaceEngineMemoV0 {
         hover_candidates.insert(style_path, value);
     }
 
-    pub(crate) fn insert_diagnostics(
-        &mut self,
-        key: String,
-        value: OmenaSdkDiagnosticsResponseV0,
-    ) {
+    pub(crate) fn insert_diagnostics(&mut self, key: String, value: OmenaSdkDiagnosticsResponseV0) {
         let Self { diagnostics, .. } = self;
         diagnostics.insert(key, value);
     }

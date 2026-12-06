@@ -908,8 +908,10 @@ impl std::ops::Deref for SharedLspResolutionSettings {
 }
 
 impl std::ops::DerefMut for SharedLspResolutionSettings {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        Arc::make_mut(&mut self.0)
+    #[allow(clippy::needless_lifetimes)]
+    fn deref_mut<'a>(&'a mut self) -> &'a mut LspResolutionSettings {
+        let Self(inner) = self;
+        Arc::make_mut(inner)
     }
 }
 

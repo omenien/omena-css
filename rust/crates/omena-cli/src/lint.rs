@@ -170,11 +170,12 @@ pub(crate) fn lint_report_from_resident_sources(
         .into_iter()
         .map(|mapping| (mapping.rule_code_name, mapping.lint_tier))
         .collect::<HashMap<_, _>>();
-    let active_rule_ids = descriptors
-        .iter()
-        .map(|descriptor| descriptor.code_name)
-        .collect::<Vec<_>>();
-    let active_rule_set = active_rule_ids.iter().copied().collect::<BTreeSet<_>>();
+    let mut active_rule_ids = Vec::with_capacity(descriptors.len());
+    let mut active_rule_set = BTreeSet::new();
+    for descriptor in &descriptors {
+        active_rule_ids.push(descriptor.code_name);
+        active_rule_set.insert(descriptor.code_name);
+    }
     let mut findings = Vec::new();
     let mut unmapped_diagnostic_codes = BTreeSet::new();
 
@@ -224,31 +225,36 @@ pub(crate) fn lint_report_from_resident_sources(
     let rule_parity = rule_parity();
     let write_report = apply_lint_fix_requests(&[], false)?;
     let finding_count = findings.len();
-    let tiers = [
+    let mut tiers = Vec::with_capacity(3);
+    for tier in [
         OmenaCheckerLintTierV0::Syntax,
         OmenaCheckerLintTierV0::Semantic,
         OmenaCheckerLintTierV0::SourceAware,
-    ]
-    .into_iter()
-    .map(|tier| {
-        let active_rule_count = active_rule_ids
-            .iter()
-            .filter(|rule_id| tier_by_rule.get(**rule_id) == Some(&tier))
-            .count();
-        let tier_findings = findings
-            .iter()
-            .filter(|finding| tier_by_rule.get(finding.rule_id.as_str()) == Some(&tier))
-            .cloned()
-            .collect::<Vec<_>>();
-        LintTierGroupV0 {
+    ] {
+        let mut active_rule_count = 0usize;
+        for rule_id in &active_rule_ids {
+            if HashMap::get(&tier_by_rule, *rule_id) == Some(&tier) {
+                active_rule_count += 1;
+            }
+        }
+        let mut tier_findings = Vec::new();
+        for finding in &findings {
+            if HashMap::get(&tier_by_rule, finding.rule_id.as_str()) == Some(&tier) {
+                tier_findings.push(finding.clone());
+            }
+        }
+        tiers.push(LintTierGroupV0 {
             tier,
             tier_name: tier.as_str(),
             active_rule_count,
             finding_count: tier_findings.len(),
             findings: tier_findings,
-        }
-    })
-    .collect();
+        });
+    }
+    let mut unmapped_codes_vec = Vec::with_capacity(unmapped_diagnostic_codes.len());
+    for code in unmapped_diagnostic_codes {
+        unmapped_codes_vec.push(code);
+    }
 
     Ok(LintReportV0 {
         schema_version: "0",
@@ -263,7 +269,7 @@ pub(crate) fn lint_report_from_resident_sources(
         finding_count,
         lint_tier_coverage_passed: tier_coverage.coverage_passed,
         tiers,
-        unmapped_diagnostic_codes: unmapped_diagnostic_codes.into_iter().collect(),
+        unmapped_diagnostic_codes: unmapped_codes_vec,
         rule_parity,
         stylelint_compatibility: None,
         write: write_report,

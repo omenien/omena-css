@@ -14,7 +14,9 @@ pub(crate) fn resolve_relative_module_path(importer_path: &str, specifier: &str)
         || specifier.starts_with("pkg:")
         || specifier.starts_with("sass:")
     {
-        return ModuleIdV0::from_resolved_canonical(specifier).as_str().to_string();
+        return ModuleIdV0::from_resolved_canonical(specifier)
+            .as_str()
+            .to_string();
     }
     let parent = match importer_path.rfind('/') {
         Some(idx) => &importer_path[..idx],
@@ -25,7 +27,9 @@ pub(crate) fn resolve_relative_module_path(importer_path: &str, specifier: &str)
     } else {
         format!("{parent}/{specifier}")
     };
-    ModuleIdV0::from_resolved_canonical(combined).as_str().to_string()
+    ModuleIdV0::from_resolved_canonical(combined)
+        .as_str()
+        .to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

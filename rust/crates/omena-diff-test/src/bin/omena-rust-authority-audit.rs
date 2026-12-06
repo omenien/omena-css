@@ -56,7 +56,8 @@ fn has_cfg_test_attr(attrs: &[Attribute]) -> bool {
             return false;
         };
         let tokens = meta.tokens.to_string();
-        tokens.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        tokens
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
             .any(|part| part == "test")
     })
 }
@@ -151,9 +152,14 @@ impl<'a> FileAuthorityVisitor<'a> {
         if self.check_module_id_new
             && (resolved == "ModuleIdV0::new" || resolved.ends_with("::ModuleIdV0::new"))
         {
-            self.violations.push(AuthorityViolationV0 {
+            let Self {
+                file_label,
+                violations,
+                ..
+            } = self;
+            violations.push(AuthorityViolationV0 {
                 rule: "g141.sealed-module-id-new",
-                file: self.file_label.to_string(),
+                file: (*file_label).to_string(),
                 detail: format!(
                     "non-test call to `{resolved}` (must use canonical resolver + ModuleIdV0::from_resolved_canonical)"
                 ),
@@ -179,9 +185,14 @@ impl<'a> FileAuthorityVisitor<'a> {
                 .iter()
                 .any(|suffix| resolved == *suffix || resolved.ends_with(&format!("::{suffix}")))
             {
-                self.violations.push(AuthorityViolationV0 {
+                let Self {
+                    file_label,
+                    violations,
+                    ..
+                } = self;
+                violations.push(AuthorityViolationV0 {
                     rule: "g152.aliased-fs-write-escape",
-                    file: self.file_label.to_string(),
+                    file: (*file_label).to_string(),
                     detail: format!(
                         "direct or aliased filesystem mutation `{resolved}` outside workspace_edit_transaction"
                     ),
@@ -215,7 +226,8 @@ impl<'ast> Visit<'ast> for FileAuthorityVisitor<'_> {
             return;
         }
         if let Item::Use(item_use) = item {
-            collect_use_aliases(&item_use.tree, "", &mut self.aliases);
+            let Self { aliases, .. } = self;
+            collect_use_aliases(&item_use.tree, "", aliases);
         }
         visit::visit_item(self, item);
     }
@@ -224,9 +236,10 @@ impl<'ast> Visit<'ast> for FileAuthorityVisitor<'_> {
         if has_cfg_test_attr(&module.attrs) || module.ident == "tests" {
             return;
         }
-        let saved = self.aliases.clone();
+        let mut saved = self.aliases.clone();
         visit::visit_item_mod(self, module);
-        self.aliases = saved;
+        let Self { aliases, .. } = self;
+        std::mem::swap(aliases, &mut saved);
     }
 
     fn visit_expr_call(&mut self, call: &'ast ExprCall) {
@@ -241,9 +254,14 @@ impl<'ast> Visit<'ast> for FileAuthorityVisitor<'_> {
             let segments = path_to_segments(&expr_path.path);
             let resolved = resolve_aliased_path(&segments, &self.aliases);
             if resolved == "FactPrecision::Exact" || resolved.ends_with("::FactPrecision::Exact") {
-                self.violations.push(AuthorityViolationV0 {
+                let Self {
+                    file_label,
+                    violations,
+                    ..
+                } = self;
+                violations.push(AuthorityViolationV0 {
                     rule: "g154.host-fabricated-exact-precision",
-                    file: self.file_label.to_string(),
+                    file: (*file_label).to_string(),
                     detail: format!(
                         "host crate references `{resolved}` directly instead of consuming precision-engine verdict"
                     ),

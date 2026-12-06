@@ -71,12 +71,12 @@ mod sass_unsupported;
 pub use sass_unsupported::summarize_omena_query_sass_unsupported_ledger_view_v0;
 
 mod workspace_engine;
-pub use workspace_engine::WorkspaceEngineCancellationTokenV0;
 #[allow(unused_imports)]
 pub(crate) use sass_unsupported::{
     OmenaQuerySassUnsupportedCountV0, OmenaQuerySassUnsupportedLedgerRecordV0,
     OmenaQuerySassUnsupportedLedgerViewV0,
 };
+pub use workspace_engine::WorkspaceEngineCancellationTokenV0;
 
 use omena_bridge::{
     DesignTokenExternalDeclarationCandidateScopeV0, DesignTokenWorkspaceDeclarationFactV0,

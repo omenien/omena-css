@@ -236,9 +236,17 @@ mod tests {
         let (_scope_b, token_b) =
             PublicationScopeV0::open("scope-b", WorkspaceEditSafetyClassV0::Safe);
 
-        scope_a.stage_bytes(out_path.as_path(), expected.clone(), b".a {}".to_vec(), None)?;
+        scope_a.stage_bytes(
+            out_path.as_path(),
+            expected.clone(),
+            b".a {}".to_vec(),
+            None,
+        )?;
         let duplicate = scope_a.stage_bytes(out_path.as_path(), expected, b".b {}".to_vec(), None);
-        assert!(duplicate.is_err(), "duplicate path staging must fail closed");
+        assert!(
+            duplicate.is_err(),
+            "duplicate path staging must fail closed"
+        );
 
         let mismatched = scope_a.seal_and_commit(token_b);
         assert!(

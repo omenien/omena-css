@@ -162,10 +162,14 @@ impl SemanticGraphV0 {
     /// active `ClassSymbol` index (never a pre-cached parallel summary).
     pub fn derive_canonical_class_names(&self) -> Vec<String> {
         let mut names = BTreeSet::<String>::new();
-        for (_, symbol) in self.class_nodes.keys() {
+        for (_, symbol) in BTreeMap::keys(&self.class_nodes) {
             names.insert(symbol.clone());
         }
-        names.into_iter().collect()
+        let mut out = Vec::with_capacity(names.len());
+        for name in names {
+            out.push(name);
+        }
+        out
     }
 
     /// Projects a live `StyleSemanticGraphSummaryV0` derived directly from the
@@ -173,11 +177,10 @@ impl SemanticGraphV0 {
     /// immediately changes the projected summary).
     pub fn derive_summary_view(&self) -> Option<StyleSemanticGraphSummaryV0> {
         let base = self.derived_summary_view.clone()?;
-        let live_set: BTreeSet<&str> = self
-            .class_nodes
-            .keys()
-            .map(|(_, sym)| sym.as_str())
-            .collect();
+        let mut live_set = BTreeSet::<&str>::new();
+        for (_, sym) in BTreeMap::keys(&self.class_nodes) {
+            live_set.insert(sym.as_str());
+        }
         let StyleSemanticGraphSummaryV0 {
             schema_version,
             product,
@@ -214,26 +217,28 @@ impl SemanticGraphV0 {
             canonical_ids,
             rewrite_safety,
         } = selector_identity_engine;
-        let mut ordered_names = canonical_names
-            .into_iter()
-            .filter(|name| live_set.contains(name.as_str()))
-            .collect::<Vec<_>>();
-        let mut seen: BTreeSet<String> = ordered_names.iter().cloned().collect();
+        let mut ordered_names = Vec::new();
+        let mut seen = BTreeSet::<String>::new();
+        for name in canonical_names {
+            if live_set.contains(name.as_str()) && seen.insert(name.clone()) {
+                ordered_names.push(name);
+            }
+        }
         for name in self.derive_canonical_class_names() {
             if seen.insert(name.clone()) {
                 ordered_names.push(name);
             }
         }
-        let filtered_ids = canonical_ids
-            .into_iter()
-            .filter(|entry| {
-                let raw = entry
-                    .canonical_id()
-                    .strip_prefix("selector:")
-                    .unwrap_or(entry.canonical_id());
-                live_set.contains(raw)
-            })
-            .collect::<Vec<_>>();
+        let mut filtered_ids = Vec::new();
+        for entry in canonical_ids {
+            let raw = entry
+                .canonical_id()
+                .strip_prefix("selector:")
+                .unwrap_or(entry.canonical_id());
+            if live_set.contains(raw) {
+                filtered_ids.push(entry);
+            }
+        }
         let filtered_count = filtered_ids.len();
         Some(StyleSemanticGraphSummaryV0 {
             schema_version,
@@ -280,7 +285,8 @@ impl SemanticGraphV0 {
             outgoing_by_node,
             ..
         } = self;
-        let Some(node_idx) = BTreeMap::remove(class_nodes, &(module_id.clone(), symbol.to_string()))
+        let Some(node_idx) =
+            BTreeMap::remove(class_nodes, &(module_id.clone(), symbol.to_string()))
         else {
             return false;
         };
@@ -294,11 +300,13 @@ impl SemanticGraphV0 {
     }
 
     pub fn modules_declaring_class(&self, symbol: &str) -> Vec<ModuleIdV0> {
-        self.class_nodes
-            .keys()
-            .filter(|(_, sym)| sym == symbol)
-            .map(|(module_id, _)| module_id.clone())
-            .collect()
+        let mut modules = Vec::new();
+        for (module_id, sym) in BTreeMap::keys(&self.class_nodes) {
+            if sym == symbol {
+                modules.push(module_id.clone());
+            }
+        }
+        modules
     }
 
     pub fn node(&self, id: SemanticNodeIdV0) -> Result<&SemanticNodeV0, SemanticGraphErrorV0> {

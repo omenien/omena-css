@@ -18,15 +18,16 @@ use omena_query_transform_runner::{
 use omena_query_transform_runner::{
     EmissionOrderingPolicyV0, InstanceReachabilityDerivationV0, LinkedEmissionArtifactV0,
     LinkedEmissionModuleRegionV0, LinkedEmissionOrderEntryRegionV0, LinkedEmissionSegmentPlanV0,
-    LinkedEmissionSegmentRefusalReasonV0, LinkedStylesheetWithEmissionItemsV0, TransformBundleDependencyResolutionV0,
-    TransformBundleEdgeKind, TransformBundleEmissionAdmissionV0,
-    TransformBundleEmissionItemProjectionV0, TransformBundleInstanceReachabilityInputV0,
-    TransformBundleLinkErrorV0, TransformBundleLinkOptionsV0, TransformBundleLinkerProjectionV0,
-    TransformBundleModuleInputV0, TransformBundleParsedModuleInputV0,
-    TransformBundleReachabilityAnalysisV0, TransformBundleReachabilityUnanalyzedCauseV0,
-    TransformBundleResolvedDependencyV0, TransformBundleSemanticReachabilityInputV0,
-    TransformBundleTransformedModuleV0, TransformModuleQualifiedExecutionErrorV0,
-    bundle_edge_is_module_dependency, classify_transform_reachability_precision,
+    LinkedEmissionSegmentRefusalReasonV0, LinkedStylesheetWithEmissionItemsV0,
+    TransformBundleDependencyResolutionV0, TransformBundleEdgeKind,
+    TransformBundleEmissionAdmissionV0, TransformBundleEmissionItemProjectionV0,
+    TransformBundleInstanceReachabilityInputV0, TransformBundleLinkErrorV0,
+    TransformBundleLinkOptionsV0, TransformBundleLinkerProjectionV0, TransformBundleModuleInputV0,
+    TransformBundleParsedModuleInputV0, TransformBundleReachabilityAnalysisV0,
+    TransformBundleReachabilityUnanalyzedCauseV0, TransformBundleResolvedDependencyV0,
+    TransformBundleSemanticReachabilityInputV0, TransformBundleTransformedModuleV0,
+    TransformModuleQualifiedExecutionErrorV0, bundle_edge_is_module_dependency,
+    classify_transform_reachability_precision,
     evaluate_omena_transform_bundle_projection_emission_admission_with_resolved_dependencies_and_options,
     execute_transform_passes_on_module_with_dialect_context_policy_and_closed_world_bundle_and_retained_class_names,
     link_omena_transform_bundle_projection_with_resolved_dependencies_and_options,
@@ -4291,11 +4292,12 @@ fn execute_linked_bundle_modules(
         });
     }
 
-    let mut materialized = materialize_omena_transform_bundle_linked_stylesheet_with_emission_items(
-        linked,
-        &transformed_modules,
-    )
-    .map_err(|error| format!("linked bundle materialization failed: {error:?}"))?;
+    let mut materialized =
+        materialize_omena_transform_bundle_linked_stylesheet_with_emission_items(
+            linked,
+            &transformed_modules,
+        )
+        .map_err(|error| format!("linked bundle materialization failed: {error:?}"))?;
 
     let bundle_source_modules = module_inputs
         .iter()
@@ -4334,44 +4336,47 @@ fn execute_linked_bundle_modules(
                     module_regions: prior_module_regions,
                     order_entry_regions: prior_order_regions,
                 } = materialized;
-                let first_order_by_instance = prior_module_regions
-                    .iter()
-                    .map(|region| (region.module_instance.clone(), region.first_global_order_index))
-                    .collect::<BTreeMap<_, _>>();
+                let mut first_order_by_instance = BTreeMap::new();
+                for region in &prior_module_regions {
+                    first_order_by_instance.insert(
+                        region.module_instance.clone(),
+                        region.first_global_order_index,
+                    );
+                }
                 let mut first_span_by_instance = BTreeMap::new();
-                let segment_module_regions = plan
-                    .segments
-                    .iter()
-                    .map(|segment| {
-                        first_span_by_instance
-                            .entry(segment.module_instance.clone())
-                            .or_insert((segment.generated_start, segment.generated_end));
-                        LinkedEmissionModuleRegionV0 {
-                            first_global_order_index: first_order_by_instance
-                                .get(&segment.module_instance)
-                                .copied()
-                                .flatten(),
-                            module_instance: segment.module_instance.clone(),
-                            generated_start: segment.generated_start,
-                            generated_end: segment.generated_end,
-                        }
-                    })
-                    .collect::<Vec<_>>();
-                let segment_order_regions = prior_order_regions
-                    .into_iter()
-                    .map(|entry| {
-                        let (generated_start, generated_end) = first_span_by_instance
-                            .get(&entry.module_instance)
+                let mut segment_module_regions = Vec::with_capacity(plan.segments.len());
+                for segment in &plan.segments {
+                    if !first_span_by_instance.contains_key(&segment.module_instance) {
+                        first_span_by_instance.insert(
+                            segment.module_instance.clone(),
+                            (segment.generated_start, segment.generated_end),
+                        );
+                    }
+                    segment_module_regions.push(LinkedEmissionModuleRegionV0 {
+                        first_global_order_index: BTreeMap::get(
+                            &first_order_by_instance,
+                            &segment.module_instance,
+                        )
+                        .copied()
+                        .flatten(),
+                        module_instance: segment.module_instance.clone(),
+                        generated_start: segment.generated_start,
+                        generated_end: segment.generated_end,
+                    });
+                }
+                let mut segment_order_regions = Vec::with_capacity(prior_order_regions.len());
+                for entry in prior_order_regions {
+                    let (generated_start, generated_end) =
+                        BTreeMap::get(&first_span_by_instance, &entry.module_instance)
                             .copied()
                             .unwrap_or((0, 0));
-                        LinkedEmissionOrderEntryRegionV0 {
-                            global_order_index: entry.global_order_index,
-                            module_instance: entry.module_instance,
-                            generated_start,
-                            generated_end,
-                        }
-                    })
-                    .collect::<Vec<_>>();
+                    segment_order_regions.push(LinkedEmissionOrderEntryRegionV0 {
+                        global_order_index: entry.global_order_index,
+                        module_instance: entry.module_instance,
+                        generated_start,
+                        generated_end,
+                    });
+                }
                 materialized = LinkedEmissionArtifactV0 {
                     schema_version,
                     product,
@@ -4763,7 +4768,11 @@ fn summarize_linked_bundle_execution_scope(
                 .module_regions
                 .iter()
                 .filter(|candidate| candidate.module_instance == module.module_instance)
-                .map(|candidate| candidate.generated_end.saturating_sub(candidate.generated_start))
+                .map(|candidate| {
+                    candidate
+                        .generated_end
+                        .saturating_sub(candidate.generated_start)
+                })
                 .sum::<usize>()
         } else {
             region.generated_end.saturating_sub(region.generated_start)

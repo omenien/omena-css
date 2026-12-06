@@ -464,15 +464,21 @@ pub fn summarize_omena_query_rename_plan_for_workspace_class_with_resolution_inp
             }
         }
     }
-    for (idx, reference) in references.iter().enumerate() {
+    for (ref_idx, reference) in
+        <[OmenaQuerySourceSelectorReferenceEditTargetV0]>::iter(references.as_slice()).enumerate()
+    {
         if reference.target_style_uri.is_none() {
-            selected_indices.insert(idx);
+            selected_indices.insert(ref_idx);
         }
     }
-    let arena_references = selected_indices
-        .into_iter()
-        .filter_map(|idx| references.get(idx).cloned())
-        .collect::<Vec<_>>();
+    let mut arena_references = Vec::with_capacity(selected_indices.len());
+    for idx in selected_indices {
+        if let Some(reference) =
+            <[OmenaQuerySourceSelectorReferenceEditTargetV0]>::get(references.as_slice(), idx)
+        {
+            arena_references.push(reference.clone());
+        }
+    }
     summarize_omena_query_rename_plan(
         selector_name,
         new_name,
@@ -491,15 +497,13 @@ pub(crate) fn build_workspace_rename_semantic_graph(
     definitions: &[OmenaQueryStyleSelectorDefinitionV0],
     references: &[OmenaQuerySourceSelectorReferenceEditTargetV0],
 ) -> omena_semantic::SemanticGraphV0 {
-    let style_fact_entries = style_sources
-        .iter()
-        .map(|source| {
-            collect_omena_query_style_fact_entry(
-                source.style_path.as_str(),
-                source.style_source.as_str(),
-            )
-        })
-        .collect::<Vec<_>>();
+    let mut style_fact_entries = Vec::with_capacity(style_sources.len());
+    for source in style_sources {
+        style_fact_entries.push(collect_omena_query_style_fact_entry(
+            source.style_path.as_str(),
+            source.style_source.as_str(),
+        ));
+    }
     let css_modules = css_modules_cross_file_style_facts_for_query(style_fact_entries.as_slice());
     let mut graph = omena_semantic::SemanticGraphV0::from_tier_a_cross_file_facts(
         snapshot_id,
@@ -511,7 +515,9 @@ pub(crate) fn build_workspace_rename_semantic_graph(
         let module_id = omena_parser::ModuleIdV0::from_resolved_canonical(canonical.canonical_id());
         let _ = graph.intern_class_symbol(module_id, definition.name.clone());
     }
-    for (ref_index, reference) in references.iter().enumerate() {
+    for (ref_index, reference) in
+        <[OmenaQuerySourceSelectorReferenceEditTargetV0]>::iter(references).enumerate()
+    {
         if let Some(target_uri) = reference.target_style_uri.as_deref() {
             let canonical = omena_resolver::canonicalize_module_id_v0(target_uri);
             let module_id =

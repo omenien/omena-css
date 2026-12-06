@@ -191,12 +191,11 @@ impl LinkedEmissionSegmentPlanV0 {
             }
         }
         let sources_content = if options.include_sources_content {
-            Some(
-                source_instances
-                    .iter()
-                    .map(|instance| BTreeMap::get(sources_by_instance, instance).cloned())
-                    .collect(),
-            )
+            let mut contents = Vec::with_capacity(source_instances.len());
+            for instance in &source_instances {
+                contents.push(BTreeMap::get(sources_by_instance, instance).cloned());
+            }
+            Some(contents)
         } else {
             None
         };
@@ -231,11 +230,7 @@ pub fn materialize_linked_emission_segments_for_bundle_v0(
         .iter()
         .map(|module| (module.module_instance.clone(), module.output_css.as_str()))
         .collect::<BTreeMap<_, _>>();
-    materialize_linked_emission_segments_inner(
-        entrypoint,
-        modules,
-        Some(&transformed_by_instance),
-    )
+    materialize_linked_emission_segments_inner(entrypoint, modules, Some(&transformed_by_instance))
 }
 
 fn materialize_linked_emission_segments_inner(
@@ -320,14 +315,19 @@ fn materialize_module_segments_recursive(
     }
     import_statements.sort_by_key(|(start, end, fact)| (*start, *end, fact.occurrence.ordinal()));
 
-    let has_resolved_import = import_statements.iter().any(|(_, _, fact)| {
-        resolve_segment_target(
+    let mut has_resolved_import = false;
+    for (_, _, fact) in &import_statements {
+        if resolve_segment_target(
             module.source_path.as_str(),
             fact.source.as_str(),
             by_canonical,
         )
         .is_some()
-    });
+        {
+            has_resolved_import = true;
+            break;
+        }
+    }
 
     // Fail closed if `@namespace` interacts with cross-module segment inlining.
     if cst_safety.has_namespace_rule && (via_occurrence.is_some() || has_resolved_import) {
@@ -337,7 +337,8 @@ fn materialize_module_segments_recursive(
 
     // Fail closed if anonymous `@layer { ... }` blocks span across a resolved import.
     if has_resolved_import && !cst_safety.anonymous_layer_starts.is_empty() {
-        let crosses_anonymous_layer = import_statements.iter().any(|(stmt_start, stmt_end, fact)| {
+        let mut crosses_anonymous_layer = false;
+        for (stmt_start, stmt_end, fact) in &import_statements {
             let resolves = resolve_segment_target(
                 module.source_path.as_str(),
                 fact.source.as_str(),
@@ -345,18 +346,23 @@ fn materialize_module_segments_recursive(
             )
             .is_some();
             if !resolves {
-                return false;
+                continue;
             }
-            let has_before = cst_safety
-                .anonymous_layer_starts
-                .iter()
-                .any(|pos| *pos < *stmt_start);
-            let has_after = cst_safety
-                .anonymous_layer_starts
-                .iter()
-                .any(|pos| *pos >= *stmt_end);
-            has_before && has_after
-        });
+            let mut has_before = false;
+            let mut has_after = false;
+            for &pos in &cst_safety.anonymous_layer_starts {
+                if pos < *stmt_start {
+                    has_before = true;
+                }
+                if pos >= *stmt_end {
+                    has_after = true;
+                }
+            }
+            if has_before && has_after {
+                crosses_anonymous_layer = true;
+                break;
+            }
+        }
         if crosses_anonymous_layer {
             BTreeSet::remove(active_stack, instance);
             return Err(LinkedEmissionSegmentRefusalReasonV0::AnonymousLayerReopen);
@@ -365,39 +371,46 @@ fn materialize_module_segments_recursive(
 
     // Check whether all resolved imports strictly precede non-whitespace CSS rules
     // (module-monotone layout) so transformed CSS can be emitted verbatim with wrappers.
-    let has_css_before_resolved_import =
-        import_statements.iter().any(|(stmt_start, _, fact)| {
-            let resolves = resolve_segment_target(
-                module.source_path.as_str(),
-                fact.source.as_str(),
-                by_canonical,
-            )
-            .is_some();
-            if !resolves {
-                return false;
+    let mut has_css_before_resolved_import = false;
+    for (stmt_start, _, fact) in &import_statements {
+        let resolves = resolve_segment_target(
+            module.source_path.as_str(),
+            fact.source.as_str(),
+            by_canonical,
+        )
+        .is_some();
+        if !resolves {
+            continue;
+        }
+        let mut probe = 0usize;
+        let mut found_before = false;
+        for (prev_start, prev_end, _) in &import_statements {
+            if *prev_start >= *stmt_start {
+                break;
             }
-            let mut probe = 0usize;
-            for (prev_start, prev_end, _) in &import_statements {
-                if *prev_start >= *stmt_start {
-                    break;
-                }
-                if let Some(gap) = source.get(probe..*prev_start)
-                    && !gap.trim().is_empty()
-                {
-                    return true;
-                }
-                probe = probe.max(*prev_end);
+            if let Some(gap) = source.get(probe..*prev_start)
+                && !gap.trim().is_empty()
+            {
+                found_before = true;
+                break;
             }
-            source
+            probe = probe.max(*prev_end);
+        }
+        if found_before
+            || source
                 .get(probe..*stmt_start)
                 .is_some_and(|gap| !gap.trim().is_empty())
-        });
+        {
+            has_css_before_resolved_import = true;
+            break;
+        }
+    }
 
     let segments_before_self = accumulator.segments.len();
 
     if !has_css_before_resolved_import
-        && let Some(transformed_css) = transformed_by_instance
-            .and_then(|map| BTreeMap::get(map, instance).copied())
+        && let Some(transformed_css) =
+            transformed_by_instance.and_then(|map| BTreeMap::get(map, instance).copied())
     {
         for (_, _, fact) in &import_statements {
             let target_instance = resolve_segment_target(
@@ -433,30 +446,29 @@ fn materialize_module_segments_recursive(
                 }
             }
         }
-        let slice_start = import_statements
-            .last()
-            .map_or(0, |(_, stmt_end, _)| (*stmt_end).min(source.len()));
-        push_css_text_segment(
+        let mut slice_start = 0usize;
+        for (_, stmt_end, _) in &import_statements {
+            slice_start = (*stmt_end).min(source.len());
+        }
+        accumulator.push_css_text_segment(
             transformed_css,
             slice_start,
             source.len(),
             instance,
             via_occurrence,
             wrapper,
-            accumulator,
         );
     } else {
         let mut cursor = 0usize;
         for (stmt_start, stmt_end, fact) in import_statements {
             if stmt_start > cursor {
-                push_source_slice_segment(
+                accumulator.push_source_slice_segment(
                     source,
                     cursor,
                     stmt_start,
                     instance,
                     via_occurrence,
                     wrapper,
-                    accumulator,
                 );
             }
             let target_instance = resolve_segment_target(
@@ -497,14 +509,13 @@ fn materialize_module_segments_recursive(
         }
 
         if cursor < source.len() {
-            push_source_slice_segment(
+            accumulator.push_source_slice_segment(
                 source,
                 cursor,
                 source.len(),
                 instance,
                 via_occurrence,
                 wrapper,
-                accumulator,
             );
         }
     }
@@ -526,66 +537,67 @@ fn materialize_module_segments_recursive(
     Ok(())
 }
 
-fn push_source_slice_segment(
-    source: &str,
-    slice_start: usize,
-    slice_end: usize,
-    instance: &ModuleInstanceKeyV0,
-    via_occurrence: Option<&ImportOccurrenceIdV0>,
-    wrapper: &LinkedEmissionWrapperContextV0,
-    accumulator: &mut SegmentEmissionAccumulator,
-) {
-    let Some(raw_slice) = source.get(slice_start..slice_end) else {
-        return;
-    };
-    push_css_text_segment(
-        raw_slice,
-        slice_start,
-        slice_end,
-        instance,
-        via_occurrence,
-        wrapper,
-        accumulator,
-    );
-}
+impl SegmentEmissionAccumulator {
+    fn push_source_slice_segment(
+        &mut self,
+        source: &str,
+        slice_start: usize,
+        slice_end: usize,
+        instance: &ModuleInstanceKeyV0,
+        via_occurrence: Option<&ImportOccurrenceIdV0>,
+        wrapper: &LinkedEmissionWrapperContextV0,
+    ) {
+        let Some(raw_slice) = source.get(slice_start..slice_end) else {
+            return;
+        };
+        self.push_css_text_segment(
+            raw_slice,
+            slice_start,
+            slice_end,
+            instance,
+            via_occurrence,
+            wrapper,
+        );
+    }
 
-fn push_css_text_segment(
-    raw_css: &str,
-    slice_start: usize,
-    slice_end: usize,
-    instance: &ModuleInstanceKeyV0,
-    via_occurrence: Option<&ImportOccurrenceIdV0>,
-    wrapper: &LinkedEmissionWrapperContextV0,
-    accumulator: &mut SegmentEmissionAccumulator,
-) {
-    let trimmed = raw_css.trim();
-    if trimmed.is_empty() {
-        return;
+    fn push_css_text_segment(
+        &mut self,
+        raw_css: &str,
+        slice_start: usize,
+        slice_end: usize,
+        instance: &ModuleInstanceKeyV0,
+        via_occurrence: Option<&ImportOccurrenceIdV0>,
+        wrapper: &LinkedEmissionWrapperContextV0,
+    ) {
+        let trimmed = raw_css.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let wrapped = wrapper.wrap_css(trimmed);
+        let Self {
+            segments,
+            output_css,
+            ..
+        } = self;
+        if !output_css.is_empty() {
+            output_css.push('\n');
+        }
+        let generated_start = output_css.len();
+        output_css.push_str(wrapped.as_str());
+        let generated_end = output_css.len();
+        let segment_index = segments.len();
+        segments.push(LinkedEmissionSegmentV0 {
+            segment_index,
+            module_instance: instance.clone(),
+            occurrence: via_occurrence.cloned(),
+            source_range_start: slice_start,
+            source_range_end: slice_end,
+            generated_start,
+            generated_end,
+            generated_text: wrapped,
+            wrapper_context: wrapper.clone(),
+        });
     }
-    let wrapped = wrapper.wrap_css(trimmed);
-    let SegmentEmissionAccumulator {
-        segments,
-        output_css,
-        ..
-    } = accumulator;
-    if !output_css.is_empty() {
-        output_css.push('\n');
-    }
-    let generated_start = output_css.len();
-    output_css.push_str(wrapped.as_str());
-    let generated_end = output_css.len();
-    let segment_index = segments.len();
-    segments.push(LinkedEmissionSegmentV0 {
-        segment_index,
-        module_instance: instance.clone(),
-        occurrence: via_occurrence.cloned(),
-        source_range_start: slice_start,
-        source_range_end: slice_end,
-        generated_start,
-        generated_end,
-        generated_text: wrapped,
-        wrapper_context: wrapper.clone(),
-    });
 }
 
 struct ModuleCstSegmentSafety {
@@ -617,11 +629,32 @@ fn inspect_module_cst_segment_safety(source: &str, parsed: &ParseResult) -> Modu
         let keyword = &after_at[..keyword_len];
         if keyword.eq_ignore_ascii_case("namespace") {
             has_namespace_rule = true;
-        } else if keyword.eq_ignore_ascii_case("layer")
-            && let Some(brace_pos) = after_at.find('{')
-        {
-            let prelude = after_at[keyword_len..brace_pos].trim();
-            if prelude.is_empty() {
+        } else if keyword.eq_ignore_ascii_case("layer") {
+            let mut has_block = false;
+            let mut has_non_trivia_before_block = false;
+            for element in node.children_with_tokens() {
+                match element.kind() {
+                    omena_syntax::SyntaxKind::AtKeyword
+                    | omena_syntax::SyntaxKind::Whitespace
+                    | omena_syntax::SyntaxKind::BlockComment => {}
+                    omena_syntax::SyntaxKind::LeftBrace
+                    | omena_syntax::SyntaxKind::SimpleBlock
+                    | omena_syntax::SyntaxKind::DeclarationList
+                    | omena_syntax::SyntaxKind::RuleList => {
+                        has_block = true;
+                        break;
+                    }
+                    _ => {
+                        let r = element.text_range();
+                        let ps = usize::from(r.start()).min(source.len());
+                        let pe = usize::from(r.end()).min(source.len());
+                        if source.get(ps..pe).is_some_and(|s| !s.trim().is_empty()) {
+                            has_non_trivia_before_block = true;
+                        }
+                    }
+                }
+            }
+            if has_block && !has_non_trivia_before_block {
                 anonymous_layer_starts.push(start);
             }
         }
@@ -894,7 +927,12 @@ mod tests {
             StyleDialect::Css,
             true,
         );
-        let b = module_input("src/b.css", ".b { color: green; }", StyleDialect::Css, false);
+        let b = module_input(
+            "src/b.css",
+            ".b { color: green; }",
+            StyleDialect::Css,
+            false,
+        );
         assert_eq!(
             materialize_linked_emission_segments_v0(&entry.module_instance_key(), &[entry, b]),
             Err(LinkedEmissionSegmentRefusalReasonV0::AnonymousLayerReopen)
@@ -959,7 +997,12 @@ mod tests {
             StyleDialect::Css,
             true,
         );
-        let b = module_input("src/b.css", ".b1 { color: blue; }\n", StyleDialect::Css, false);
+        let b = module_input(
+            "src/b.css",
+            ".b1 { color: blue; }\n",
+            StyleDialect::Css,
+            false,
+        );
         let plan = materialize_linked_emission_segments_v0(
             &entry.module_instance_key(),
             &[entry.clone(), b.clone()],
@@ -970,8 +1013,8 @@ mod tests {
         sources.insert(entry.module_instance_key(), entry.source.clone());
         sources.insert(b.module_instance_key(), b.source.clone());
 
-        let default_map =
-            plan.source_map_with_options(&sources, LinkedEmissionSegmentSourceMapOptionsV0::default());
+        let default_map = plan
+            .source_map_with_options(&sources, LinkedEmissionSegmentSourceMapOptionsV0::default());
         assert_eq!(default_map.version, 3);
         assert_eq!(default_map.sources, vec!["src/a.css", "src/b.css"]);
         assert_eq!(default_map.sources_content, None);

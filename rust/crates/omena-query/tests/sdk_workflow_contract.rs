@@ -1053,7 +1053,10 @@ fn five_carrier_identity_spine_enforces_sealing_and_canonical_collapse() {
 
     // 2b. AttestedModuleIdV0 (issuer + FNV64 canonical digest verification on deserialization)
     let attested = mod_from_resolver.to_attested();
-    assert_eq!(attested.issuer(), omena_parser::ATTESTED_MODULE_ID_ISSUER_V0);
+    assert_eq!(
+        attested.issuer(),
+        omena_parser::ATTESTED_MODULE_ID_ISSUER_V0
+    );
     let attested_json = serde_json::to_string(&attested).expect("attested serializes");
     let attested_roundtrip: omena_parser::AttestedModuleIdV0 =
         serde_json::from_str(&attested_json).expect("valid attested module id deserializes");

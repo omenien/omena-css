@@ -370,8 +370,8 @@ mod tests {
 
     #[test]
     fn attested_module_id_rejects_forged_digest_and_unknown_issuer_on_deserialize() {
-        let valid = ModuleIdV0::from_resolved_canonical("/workspace/src/Button.module.css")
-            .to_attested();
+        let valid =
+            ModuleIdV0::from_resolved_canonical("/workspace/src/Button.module.css").to_attested();
         let serialized = serde_json::to_string(&valid).expect("serialize attested module id");
         let round_trip: super::AttestedModuleIdV0 =
             serde_json::from_str(&serialized).expect("round trip attested module id");
@@ -388,6 +388,10 @@ mod tests {
         );
         let issuer_err = serde_json::from_str::<super::AttestedModuleIdV0>(&forged_issuer)
             .expect_err("unknown issuer must be rejected");
-        assert!(issuer_err.to_string().contains("untrusted attested module id issuer"));
+        assert!(
+            issuer_err
+                .to_string()
+                .contains("untrusted attested module id issuer")
+        );
     }
 }
