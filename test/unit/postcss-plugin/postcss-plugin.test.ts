@@ -155,6 +155,64 @@ describe("@omena/postcss-plugin", () => {
     expect(map?.sources.some((source) => source.endsWith("Intermediate.module.scss"))).toBe(false);
     expect(result.css).toBe(".upstream{color:green}");
   });
+
+  it("analyzes live AST mutations from preceding PostCSS plugins instead of stale input.css", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "omena-postcss-live-ast-"));
+    tempRoots.push(root);
+    const stylePath = path.join(root, "Live.module.css");
+    const originalDiskSource = ".before { color: red; }\n";
+    fs.writeFileSync(stylePath, originalDiskSource, "utf8");
+
+    const seenSources: BuildSource[] = [];
+    const engine = {
+      buildStyleSourcesWithContextJson: (_targetPath: string, sourcesJson: string) => {
+        const parsed = JSON.parse(sourcesJson) as BuildSource[];
+        seenSources.push(...parsed);
+        const current = parsed[0]!;
+        return JSON.stringify({
+          execution: {
+            outputCss: current.styleSource.replace("green", "navy"),
+            executedPassIds: ["whitespace-strip"],
+          },
+          sourceMapV3: identitySourceMap(current.stylePath, current.styleSource),
+          readySurfaces: ["sourceMapV3Serializer"],
+        });
+      },
+    };
+
+    const mutateUpstreamPlugin: postcss.AcceptedPlugin = {
+      postcssPlugin: "mutate-upstream",
+      Once(cssRoot) {
+        cssRoot.walkDecls("color", (decl) => {
+          decl.value = "green";
+        });
+      },
+    };
+
+    const result = await postcss([
+      mutateUpstreamPlugin,
+      omenaPostcss({
+        engine,
+        passes: ["whitespace-strip"],
+        cwd: root,
+        configFile: false,
+      }),
+    ]).process(originalDiskSource, {
+      from: stylePath,
+      to: path.join(root, "dist", "Live.module.css"),
+      map: { inline: false, annotation: false },
+    });
+
+    expect(seenSources).toHaveLength(1);
+    expect(seenSources[0]!.styleSource).toContain("color: green");
+    expect(seenSources[0]!.styleSource).not.toContain("color: red");
+    expect(result.css).toContain("color: navy");
+    const message = result.messages.find((entry) => entry.type === "omena-css");
+    expect(message).toMatchObject({
+      type: "omena-css",
+      liveAstStageConsumed: true,
+    });
+  });
 });
 
 function identitySourceMap(filePath: string, source: string) {

@@ -161,6 +161,36 @@ impl SemanticGraphV0 {
         self.snapshot_id
     }
 
+    /// Re-stamps this graph and all internal node-id edge endpoints to a new
+    /// `snapshot_id` (used when content-addressed cache hits across an A->B->A
+    /// revert so the returned graph always carries the active snapshot's ID and
+    /// rejects stale node IDs from earlier revisions).
+    pub fn rebind_snapshot_id(&self, snapshot_id: u64) -> Self {
+        if self.snapshot_id == snapshot_id {
+            return self.clone();
+        }
+        let edges = self
+            .edges
+            .iter()
+            .map(|edge| SemanticEdgeV0 {
+                from: SemanticNodeIdV0::new(snapshot_id, edge.from.index() as u32),
+                to: SemanticNodeIdV0::new(snapshot_id, edge.to.index() as u32),
+                kind: edge.kind.clone(),
+            })
+            .collect();
+        Self {
+            snapshot_id,
+            nodes: self.nodes.clone(),
+            edges,
+            outgoing_by_node: self.outgoing_by_node.clone(),
+            incoming_by_node: self.incoming_by_node.clone(),
+            module_nodes: self.module_nodes.clone(),
+            class_nodes: self.class_nodes.clone(),
+            source_reference_payload_indices: self.source_reference_payload_indices.clone(),
+            derived_summary_view: self.derived_summary_view.clone(),
+        }
+    }
+
     pub fn node_count(&self) -> usize {
         self.nodes.len()
     }

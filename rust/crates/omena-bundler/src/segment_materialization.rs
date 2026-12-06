@@ -246,39 +246,74 @@ impl LinkedEmissionSegmentPlanV0 {
     }
 
     pub fn has_interleaved_or_repeated_occurrences(&self) -> bool {
-        if self.interleaved_module_transition_count == 0 {
-            return false;
-        }
-        // Only activate wrapper-less segmented interleaving when a module has a
-        // CSS-spec-valid prelude statement (`@layer` / `@charset`) preceding an
-        // interleaved `@import` child. Plain deduplicated diamonds and invalid
-        // post-style-rule `@import` inputs retain module-order deduplication.
-        for i in 0..self.segments.len() {
-            let candidate = &self.segments[i];
-            let mut saw_other_module = false;
-            let mut reappears_after_other = false;
-            for later in &self.segments[(i + 1)..] {
-                if later.module_instance == candidate.module_instance {
-                    if saw_other_module {
-                        reappears_after_other = true;
-                        break;
+        // 1. Spec-valid CSS interleaving: a module emits a CSS-spec-valid
+        //    `@import` prelude (`@charset` and/or statement-form `@layer a, b;`
+        //    with optional comments/trivia and case-insensitive keywords) before
+        //    an imported module, and then emits more rules after that import.
+        if self.interleaved_module_transition_count > 0 {
+            for i in 0..self.segments.len() {
+                let candidate = &self.segments[i];
+                let mut saw_other_module = false;
+                let mut reappears_after_other = false;
+                for later in &self.segments[(i + 1)..] {
+                    if later.module_instance == candidate.module_instance {
+                        if saw_other_module {
+                            reappears_after_other = true;
+                            break;
+                        }
+                    } else {
+                        saw_other_module = true;
                     }
-                } else {
-                    saw_other_module = true;
+                }
+                if !reappears_after_other {
+                    continue;
+                }
+                let prelude = self
+                    .output_css
+                    .get(candidate.generated_start..candidate.generated_end)
+                    .unwrap_or("");
+                if classify_css_text_prelude(prelude)
+                    == SegmentPreludeClassV0::SpecValidAtImportPrelude
+                {
+                    return true;
                 }
             }
-            if !reappears_after_other {
-                continue;
-            }
-            let prelude = self
+        }
+
+        // 2. Repeated occurrence-semantics imports (e.g. two `@import "./b.css";`
+        //    statements in a spec-valid prelude position) must emit each
+        //    occurrence rather than collapsing onto the legacy module-dedup path.
+        //    Legacy post-rule `@import` diamond fixtures (where an importer emitted
+        //    a style rule or non-prelude block before its `@import`) retain
+        //    legacy module deduplication.
+        let mut importers_with_post_rule_prelude = BTreeSet::<&ModuleInstanceKeyV0>::new();
+        let mut seen_occurrence_targets =
+            BTreeMap::<(&ModuleInstanceKeyV0, &ModuleInstanceKeyV0), &ImportOccurrenceIdV0>::new();
+        for segment in &self.segments {
+            let text = self
                 .output_css
-                .get(candidate.generated_start..candidate.generated_end)
-                .unwrap_or("")
-                .trim_start();
-            if prelude.starts_with("@layer") || prelude.starts_with("@charset") {
-                return true;
+                .get(segment.generated_start..segment.generated_end)
+                .unwrap_or("");
+            if classify_css_text_prelude(text) == SegmentPreludeClassV0::PostRuleOrBlockLegacy {
+                importers_with_post_rule_prelude.insert(&segment.module_instance);
+            }
+            if let Some(occ) = segment.occurrence.as_ref()
+                && occ.semantics() == ImportDialectSemanticsV0::Occurrence
+            {
+                let importer = occ.importer();
+                if !importers_with_post_rule_prelude.contains(importer) {
+                    let key = (importer, &segment.module_instance);
+                    if let Some(first_occ) = seen_occurrence_targets.get(&key) {
+                        if *first_occ != occ {
+                            return true;
+                        }
+                    } else {
+                        seen_occurrence_targets.insert(key, occ);
+                    }
+                }
             }
         }
+
         false
     }
 
@@ -517,8 +552,9 @@ fn materialize_module_segments_recursive(
         }
     }
 
-    // Check whether all resolved imports strictly precede non-whitespace CSS rules
-    // (module-monotone layout) so transformed CSS can be emitted verbatim with wrappers.
+    // Check whether any real (non-trivia/non-comment) CSS statement precedes a
+    // resolved import. Leading comments/whitespace alone preserve the
+    // module-monotone transformed CSS path.
     let mut has_css_before_resolved_import = false;
     for (stmt_start, _, fact) in &import_statements {
         let resolves = resolve_segment_target(
@@ -536,8 +572,8 @@ fn materialize_module_segments_recursive(
             if *prev_start >= *stmt_start {
                 break;
             }
-            if let Some(gap) = source.get(probe..*prev_start)
-                && !gap.trim().is_empty()
+            if classify_cst_statements_in_range(source, &parsed, probe, *prev_start)
+                != SegmentPreludeClassV0::TriviaOnly
             {
                 found_before = true;
                 break;
@@ -545,9 +581,8 @@ fn materialize_module_segments_recursive(
             probe = probe.max(*prev_end);
         }
         if found_before
-            || source
-                .get(probe..*stmt_start)
-                .is_some_and(|gap| !gap.trim().is_empty())
+            || classify_cst_statements_in_range(source, &parsed, probe, *stmt_start)
+                != SegmentPreludeClassV0::TriviaOnly
         {
             has_css_before_resolved_import = true;
             break;
@@ -748,6 +783,129 @@ impl SegmentEmissionAccumulator {
             wrapper_context: wrapper.clone(),
         });
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SegmentPreludeClassV0 {
+    TriviaOnly,
+    SpecValidAtImportPrelude,
+    PostRuleOrBlockLegacy,
+}
+
+fn classify_css_text_prelude(css: &str) -> SegmentPreludeClassV0 {
+    if css.trim().is_empty() {
+        return SegmentPreludeClassV0::TriviaOnly;
+    }
+    let parsed = parse(css, omena_parser::StyleDialect::Css);
+    classify_cst_statements_in_range(css, &parsed, 0, css.len())
+}
+
+fn at_rule_has_block(node: &omena_syntax::SyntaxNode) -> bool {
+    node.children_with_tokens().any(|element| {
+        matches!(
+            element.kind(),
+            omena_syntax::SyntaxKind::LeftBrace
+                | omena_syntax::SyntaxKind::SimpleBlock
+                | omena_syntax::SyntaxKind::DeclarationList
+                | omena_syntax::SyntaxKind::RuleList
+        )
+    })
+}
+
+fn extract_at_rule_keyword<'a>(
+    source: &'a str,
+    node: &omena_syntax::SyntaxNode,
+) -> Option<&'a str> {
+    for element in node.children_with_tokens() {
+        if element.kind().is_trivia() {
+            continue;
+        }
+        if element.kind() == omena_syntax::SyntaxKind::AtKeyword {
+            let r = element.text_range();
+            let start = usize::from(r.start()).min(source.len());
+            let end = usize::from(r.end()).min(source.len());
+            let raw = source.get(start..end)?.trim_start();
+            return raw.strip_prefix('@');
+        }
+        break;
+    }
+    let r = node.text_range();
+    let start = usize::from(r.start()).min(source.len());
+    let end = usize::from(r.end()).min(source.len());
+    let after_at = source.get(start..end)?.trim_start().strip_prefix('@')?;
+    let kw_len = after_at
+        .bytes()
+        .take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
+        .count();
+    Some(&after_at[..kw_len])
+}
+
+fn classify_top_level_node(
+    source: &str,
+    node: &omena_syntax::SyntaxNode,
+    range_start: usize,
+    range_end: usize,
+) -> SegmentPreludeClassV0 {
+    let r = node.text_range();
+    let start = usize::from(r.start()).min(source.len());
+    let end = usize::from(r.end()).min(source.len());
+    if end <= range_start || start >= range_end {
+        return SegmentPreludeClassV0::TriviaOnly;
+    }
+    match node.kind() {
+        omena_syntax::SyntaxKind::Root
+        | omena_syntax::SyntaxKind::Stylesheet
+        | omena_syntax::SyntaxKind::RuleList
+        | omena_syntax::SyntaxKind::Rule => {
+            let mut result = SegmentPreludeClassV0::TriviaOnly;
+            for child in node.children() {
+                match classify_top_level_node(source, child, range_start, range_end) {
+                    SegmentPreludeClassV0::PostRuleOrBlockLegacy => {
+                        return SegmentPreludeClassV0::PostRuleOrBlockLegacy;
+                    }
+                    SegmentPreludeClassV0::SpecValidAtImportPrelude => {
+                        result = SegmentPreludeClassV0::SpecValidAtImportPrelude;
+                    }
+                    SegmentPreludeClassV0::TriviaOnly => {}
+                }
+            }
+            result
+        }
+        omena_syntax::SyntaxKind::CharsetRule => SegmentPreludeClassV0::SpecValidAtImportPrelude,
+        omena_syntax::SyntaxKind::ImportRule => SegmentPreludeClassV0::TriviaOnly,
+        omena_syntax::SyntaxKind::LayerRule => {
+            if at_rule_has_block(node) {
+                SegmentPreludeClassV0::PostRuleOrBlockLegacy
+            } else {
+                SegmentPreludeClassV0::SpecValidAtImportPrelude
+            }
+        }
+        kind if is_at_rule_node_kind(kind) => {
+            let keyword = extract_at_rule_keyword(source, node).unwrap_or("");
+            if keyword.eq_ignore_ascii_case("charset") {
+                SegmentPreludeClassV0::SpecValidAtImportPrelude
+            } else if keyword.eq_ignore_ascii_case("import") {
+                SegmentPreludeClassV0::TriviaOnly
+            } else if keyword.eq_ignore_ascii_case("layer") && !at_rule_has_block(node) {
+                SegmentPreludeClassV0::SpecValidAtImportPrelude
+            } else {
+                SegmentPreludeClassV0::PostRuleOrBlockLegacy
+            }
+        }
+        _ => SegmentPreludeClassV0::PostRuleOrBlockLegacy,
+    }
+}
+
+fn classify_cst_statements_in_range(
+    source: &str,
+    parsed: &ParseResult,
+    range_start: usize,
+    range_end: usize,
+) -> SegmentPreludeClassV0 {
+    if range_start >= range_end {
+        return SegmentPreludeClassV0::TriviaOnly;
+    }
+    classify_top_level_node(source, &parsed.syntax(), range_start, range_end)
 }
 
 struct ModuleCstSegmentSafety {
@@ -1287,6 +1445,102 @@ mod tests {
             &plan.output_css[body_start..body_end],
             ".c { color: green; }"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn leading_comment_and_uppercase_layer_prelude_preserve_interleaved_cascade_order()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let b = module_input(
+            "src/b.css",
+            "@layer second { .x { color: blue; } }\n",
+            StyleDialect::Css,
+            false,
+        );
+        for entry_src in [
+            "@layer first, second;\n@import \"./b.css\";\n@layer first { .x { color: red; } }\n",
+            "/* header */\n@layer first, second;\n@import \"./b.css\";\n@layer first { .x { color: red; } }\n",
+            "/* header */\n@LAYER first, second;\n@import \"./b.css\";\n@layer first { .x { color: red; } }\n",
+        ] {
+            let a = module_input("src/a.css", entry_src, StyleDialect::Css, true);
+            let plan =
+                materialize_linked_emission_segments_v0(&a.module_instance_key(), &[a, b.clone()])
+                    .map_err(|err| format!("{err:?}"))?;
+            assert!(
+                plan.has_interleaved_or_repeated_occurrences(),
+                "expected CST-classified spec-valid interleaving for:\n{entry_src}"
+            );
+            let lower = plan.output_css.to_ascii_lowercase();
+            let order_stmt = lower
+                .find("@layer first, second;")
+                .ok_or("missing layer statement")?;
+            let second_block = lower
+                .find("@layer second")
+                .ok_or("missing imported second layer")?;
+            let first_block = lower
+                .find("@layer first {")
+                .ok_or("missing trailing first layer")?;
+            assert!(
+                order_stmt < second_block && second_block < first_block,
+                "expected order stmt < second < first, got:\n{}",
+                plan.output_css
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn repeated_adjacent_css_imports_preserve_both_occurrences_while_sass_use_deduplicates()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let a_css = module_input(
+            "src/a.css",
+            "@import \"./b.css\";\n@import \"./b.css\";\n",
+            StyleDialect::Css,
+            true,
+        );
+        let b_css = module_input(
+            "src/b.css",
+            ".b { color: green; }\n",
+            StyleDialect::Css,
+            false,
+        );
+        let css_plan =
+            materialize_linked_emission_segments_v0(&a_css.module_instance_key(), &[a_css, b_css])
+                .map_err(|err| format!("{err:?}"))?;
+        assert!(
+            css_plan.has_interleaved_or_repeated_occurrences(),
+            "repeated CSS @import must activate segment emission"
+        );
+        assert_eq!(css_plan.segments.len(), 2);
+        assert_ne!(
+            css_plan.segments[0].occurrence,
+            css_plan.segments[1].occurrence
+        );
+        assert!(css_plan.segments[0].generated_end < css_plan.segments[1].generated_start);
+        assert_eq!(
+            css_plan.output_css.matches(".b { color: green; }").count(),
+            2
+        );
+
+        let a_scss = module_input(
+            "src/a.scss",
+            "@use \"./b.scss\";\n@use \"./b.scss\";\n",
+            StyleDialect::Scss,
+            true,
+        );
+        let b_scss = module_input(
+            "src/b.scss",
+            ".b { color: green; }\n",
+            StyleDialect::Scss,
+            false,
+        );
+        let scss_plan = materialize_linked_emission_segments_v0(
+            &a_scss.module_instance_key(),
+            &[a_scss, b_scss],
+        )
+        .map_err(|err| format!("{err:?}"))?;
+        assert!(!scss_plan.has_interleaved_or_repeated_occurrences());
+        assert_eq!(scss_plan.segments.len(), 1);
         Ok(())
     }
 }

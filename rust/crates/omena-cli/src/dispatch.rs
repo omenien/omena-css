@@ -291,6 +291,7 @@ pub(crate) fn run_with_exit(cli: Cli) -> Result<(), CliExit> {
             lockfile,
             external,
             deep_analysis,
+            stdin,
             json,
         } => style_diagnostics(
             path,
@@ -300,6 +301,7 @@ pub(crate) fn run_with_exit(cli: Cli) -> Result<(), CliExit> {
             external_sif_selection_from_parsed_arguments(sif_paths, lockfile),
             external,
             deep_analysis,
+            stdin,
             json,
         ),
         Command::StyleHoverCandidates { path, json } => style_hover_candidates(path, json),

@@ -282,7 +282,8 @@ fn summarize_omena_query_transform_plan_from_parts(
     combined_passes.sort_by_key(|pass| transform_pass_sort_ordinal(*pass));
     combined_passes.dedup();
 
-    let combined_plan = plan_transform_passes(&combined_passes);
+    let combined_plan = plan_transform_passes_checked(&combined_passes)
+        .unwrap_or_else(|_| plan_transform_passes(&combined_passes));
     let semantic_signature = format!(
         "omena-query-transform:{}:{}",
         parts.style_path,
@@ -4470,6 +4471,21 @@ fn execute_linked_bundle_modules(
                         generated_start: segment.generated_start,
                         generated_end: segment.generated_end,
                     });
+                }
+                let output_end = plan.output_css.len();
+                for prior_region in &prior_module_regions {
+                    if !first_span_by_instance.contains_key(&prior_region.module_instance) {
+                        first_span_by_instance.insert(
+                            prior_region.module_instance.clone(),
+                            (output_end, output_end),
+                        );
+                        segment_module_regions.push(LinkedEmissionModuleRegionV0 {
+                            first_global_order_index: prior_region.first_global_order_index,
+                            module_instance: prior_region.module_instance.clone(),
+                            generated_start: output_end,
+                            generated_end: output_end,
+                        });
+                    }
                 }
                 let mut segment_order_regions = Vec::with_capacity(prior_order_regions.len());
                 for entry in prior_order_regions {

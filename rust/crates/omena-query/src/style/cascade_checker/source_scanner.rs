@@ -239,12 +239,10 @@ pub(super) fn normalize_query_condition_prelude(prelude: &str) -> String {
     prelude.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// RFC-0007-E4 (#45): recognize the `@at-root <selector>` form and return the trailing selector
-/// list. Returns `None` for the bare block form (`@at-root { … }`, no selector) — which already
-/// works via the generic selector recursion — and for the `@at-root (with: …) <selector>` /
-/// `@at-root (without: …) <selector>` query forms, whose leading `(...)` clause we do not yet
-/// model; those keep falling through to the generic at-rule handling rather than risk mis-rooting.
-/// Any other at-rule returns `None`.
+/// RFC-0007-E4 (#45) & PW17 g167 LANG-STRUCTURE: recognize both `@at-root <selector>`
+/// and `@at-root (with: ...) <selector>` / `@at-root (without: ...) <selector>` forms,
+/// returning the trailing selector list when present. Bare block forms (`@at-root { ... }`
+/// and `@at-root (without: media) { ... }` with no trailing selector) return `None`.
 pub(super) fn query_at_root_selector_from_prelude(prelude: &str) -> Option<String> {
     let rest = css_keyword(prelude.trim_start()).strip_prefix("@at-root")?;
     // Require a boundary after the keyword so `@at-rootish` never matches.
@@ -253,12 +251,19 @@ pub(super) fn query_at_root_selector_from_prelude(prelude: &str) -> Option<Strin
     {
         return None;
     }
-    let selector = rest.trim();
-    // Bare block form (no selector) or the `(with:/without:)` query form: defer to generic handling.
-    if selector.is_empty() || selector.starts_with('(') {
+    let mut remainder = rest.trim();
+    if remainder.starts_with('(') {
+        let close = find_query_top_level_byte(remainder, 1, remainder.len(), b')')?;
+        let clause = css_keyword(remainder[1..close].trim());
+        if clause.strip_prefix("with:").is_none() && clause.strip_prefix("without:").is_none() {
+            return None;
+        }
+        remainder = remainder[(close + 1)..].trim();
+    }
+    if remainder.is_empty() {
         return None;
     }
-    Some(selector.to_string())
+    Some(remainder.to_string())
 }
 
 pub(super) fn find_query_top_level_byte(
@@ -413,4 +418,30 @@ fn matching_query_delimiter_end(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod at_root_tests {
+    use super::*;
+
+    #[test]
+    fn at_root_parses_plain_and_with_without_query_selectors_while_leaving_bare_blocks_none() {
+        assert_eq!(
+            query_at_root_selector_from_prelude("@at-root .foo"),
+            Some(".foo".to_string())
+        );
+        assert_eq!(
+            query_at_root_selector_from_prelude("@at-root (without: media) .foo"),
+            Some(".foo".to_string())
+        );
+        assert_eq!(
+            query_at_root_selector_from_prelude("@at-root (with: rule) .bar, .baz"),
+            Some(".bar, .baz".to_string())
+        );
+        assert_eq!(query_at_root_selector_from_prelude("@at-root"), None);
+        assert_eq!(
+            query_at_root_selector_from_prelude("@at-root (without: media)"),
+            None
+        );
+    }
 }

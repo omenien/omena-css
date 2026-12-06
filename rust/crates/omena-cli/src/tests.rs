@@ -2414,6 +2414,101 @@ fn build_bundle_mode_inlines_transitive_workspace_imports() -> Result<(), String
 }
 
 #[test]
+fn build_bundle_preserves_layer_order_with_leading_comment_and_repeated_css_imports()
+-> Result<(), String> {
+    let entry_path = temp_path("bundle-comment-layer-entry.css");
+    let imported_path = temp_path("bundle-comment-layer-b.css");
+    let output_path = temp_path("bundle-comment-layer-out.css");
+    let repeated_entry_path = temp_path("bundle-repeated-import-entry.css");
+    let repeated_output_path = temp_path("bundle-repeated-import-out.css");
+    let imported_name = imported_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "imported file name".to_string())?;
+
+    fs::write(&imported_path, "@layer second { .x { color: blue; } }\n")
+        .map_err(|e| format!("write imported: {e}"))?;
+    fs::write(
+        &entry_path,
+        format!(
+            "/* header */\n@layer first, second;\n@import \"./{imported_name}\";\n@layer first {{ .x {{ color: red; }} }}\n"
+        ),
+    )
+    .map_err(|e| format!("write entry: {e}"))?;
+    fs::write(
+        &repeated_entry_path,
+        format!("@import \"./{imported_name}\";\n@import \"./{imported_name}\";\n"),
+    )
+    .map_err(|e| format!("write repeated entry: {e}"))?;
+
+    let run_build = |path: PathBuf, output: PathBuf| {
+        run(Cli {
+            command: Command::Build {
+                path,
+                output: Some(output),
+                passes: Vec::new(),
+                minify: false,
+                strict_verification: false,
+                target_query: None,
+                allow_logical_to_physical: false,
+                allow_scope_flatten: false,
+                allow_layer_flatten: false,
+                enable_supports_static_eval: false,
+                enable_media_static_eval: false,
+                drop_dark_mode_media_queries: false,
+                context_json: None,
+                engine_input_json: None,
+                closed_style_world: false,
+                tree_shake: false,
+                bundle: true,
+                legacy_emission: false,
+                split_out_dir: None,
+                bundle_entry_paths: Vec::new(),
+                source_paths: vec![imported_path.clone()],
+                package_manifest_paths: Vec::new(),
+                source_map: false,
+                input_source_maps: Vec::new(),
+                json: false,
+            },
+        })
+    };
+
+    run_build(entry_path.clone(), output_path.clone())?;
+    let out = fs::read_to_string(&output_path).map_err(|e| format!("read out: {e}"))?;
+    let order_stmt = out
+        .find("@layer first, second;")
+        .ok_or_else(|| format!("missing layer order statement in:\n{out}"))?;
+    let second_block = out
+        .find("@layer second")
+        .ok_or_else(|| format!("missing second layer in:\n{out}"))?;
+    let first_block = out
+        .find("@layer first {")
+        .ok_or_else(|| format!("missing first layer in:\n{out}"))?;
+    assert!(
+        order_stmt < second_block && second_block < first_block,
+        "leading comment must not invert layer declaration order:\n{out}"
+    );
+
+    run_build(repeated_entry_path.clone(), repeated_output_path.clone())?;
+    let rep_out =
+        fs::read_to_string(&repeated_output_path).map_err(|e| format!("read repeated out: {e}"))?;
+    assert_eq!(
+        rep_out
+            .matches("@layer second { .x { color: blue; } }")
+            .count(),
+        2,
+        "repeated CSS @import must emit both occurrences:\n{rep_out}"
+    );
+
+    cleanup(&entry_path);
+    cleanup(&imported_path);
+    cleanup(&output_path);
+    cleanup(&repeated_entry_path);
+    cleanup(&repeated_output_path);
+    Ok(())
+}
+
+#[test]
 fn build_bundle_mode_emits_code_split_outputs() -> Result<(), String> {
     let root = temp_dir("bundle-code-split-output");
     let theme_dir = root.join("theme");
@@ -3330,6 +3425,7 @@ fn style_diagnostics_command_reads_query_owned_diagnostics() -> Result<(), Strin
             lockfile: None,
             external: Some("ignored".to_string()),
             deep_analysis: false,
+            stdin: false,
             json: true,
         },
     });
@@ -3375,6 +3471,7 @@ fn tracked_style_diagnostics_default_cli_preserves_the_pinned_rule_census() -> R
         }
         let summary = style_diagnostics_summary(
             repo_root.join(relative_path),
+            None,
             Vec::new(),
             Vec::new(),
             Vec::new(),
@@ -3433,6 +3530,7 @@ fn style_diagnostics_ignored_external_mode_does_not_read_explicit_lock() -> Resu
             lockfile: Some(lockfile_path.clone()),
             external: Some("ignored".to_string()),
             deep_analysis: false,
+            stdin: false,
             json: true,
         },
     });
@@ -3469,6 +3567,7 @@ fn style_diagnostics_command_accepts_external_sif_mode() -> Result<(), String> {
             lockfile: None,
             external: Some("sif".to_string()),
             deep_analysis: false,
+            stdin: false,
             json: true,
         },
     });
@@ -3571,6 +3670,7 @@ fn style_diagnostics_command_reads_external_sif_artifact() -> Result<(), String>
             lockfile: None,
             external: Some("sif".to_string()),
             deep_analysis: false,
+            stdin: false,
             json: true,
         },
     });
@@ -3624,6 +3724,7 @@ fn style_diagnostics_command_reads_external_sif_lockfile() -> Result<(), String>
             lockfile: Some(lockfile_path.clone()),
             external: Some("sif".to_string()),
             deep_analysis: false,
+            stdin: false,
             json: true,
         },
     });
@@ -3718,6 +3819,7 @@ fn auto_discovered_lock_cannot_outrank_local_external_sif_regeneration() -> Resu
 
     let summary = style_diagnostics_summary(
         source_path.clone(),
+        None,
         Vec::new(),
         Vec::new(),
         Vec::new(),
@@ -3736,6 +3838,7 @@ fn auto_discovered_lock_cannot_outrank_local_external_sif_regeneration() -> Resu
 
     let explicit_summary = style_diagnostics_summary(
         source_path.clone(),
+        None,
         Vec::new(),
         Vec::new(),
         Vec::new(),

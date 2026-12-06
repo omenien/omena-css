@@ -29,9 +29,12 @@ function omenaPostcss(options = {}) {
       const include = effectiveOptions.include ?? DEFAULT_INCLUDE;
       if (!matchesInclude(filePath, include)) return;
 
-      const source = root.source?.input?.css ?? root.toString();
+      const { source, previousMap, stageMutated } = readLivePostcssStageInput(
+        root,
+        result,
+        filePath,
+      );
       const output = await rebuildAndCache(filePath, source, effectiveOptions, state);
-      const previousMap = readPreviousSourceMap(root);
       const composition = composeWithPreviousSourceMap(output.map, filePath, previousMap);
       replacePostcssRoot(root, output.code, filePath, composition.sourceMap);
       result.messages.push({
@@ -42,12 +45,59 @@ function omenaPostcss(options = {}) {
         sourceMap: composition.sourceMap,
         sourceMapSources: composition.sourceMap?.sources ?? [],
         upstreamMapApplied: composition.upstreamMapApplied,
+        liveAstStageConsumed: stageMutated,
       });
     },
   };
 }
 
 omenaPostcss.postcss = true;
+
+function readLivePostcssStageInput(root, result, filePath) {
+  const stringifier = result?.opts?.syntax?.stringify ?? result?.opts?.stringifier;
+  const serializedAst = stringifier ? root.toString(stringifier) : root.toString();
+  const initialInputCss = root.source?.input?.css;
+  const upstreamMap = readPreviousSourceMap(root);
+
+  // When a preceding PostCSS plugin mutated the AST, `root.source.input.css`
+  // holds stale pre-plugin source. Serialize the live AST and generate a
+  // current-stage source map chained onto any upstream map so Omena analyzes
+  // the actual current stage bytes and preserves end-to-end map lineage.
+  if (typeof initialInputCss === "string" && serializedAst === initialInputCss) {
+    return {
+      source: serializedAst,
+      previousMap: upstreamMap,
+      stageMutated: false,
+    };
+  }
+
+  let stageMap = upstreamMap;
+  if (typeof root.toResult === "function") {
+    try {
+      const stageResult = root.toResult({
+        from: filePath,
+        to: filePath,
+        ...(result?.opts?.syntax ? { syntax: result.opts.syntax } : {}),
+        map: {
+          inline: false,
+          annotation: false,
+          prev: upstreamMap ?? false,
+        },
+      });
+      if (stageResult?.map) {
+        stageMap = stageResult.map.toJSON();
+      }
+    } catch {
+      stageMap = upstreamMap;
+    }
+  }
+
+  return {
+    source: serializedAst,
+    previousMap: stageMap,
+    stageMutated: typeof initialInputCss === "string" && serializedAst !== initialInputCss,
+  };
+}
 
 function readPreviousSourceMap(root) {
   const previousMap = root.source?.input?.map;

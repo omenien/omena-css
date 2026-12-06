@@ -64,22 +64,31 @@ impl OmenaStrictnessLevelV0 {
     }
 }
 
-/// Parse the file-scoped `@omena-strict: <level>` sigil. The directive is file-scoped like
-/// `omena-ignore-file`, so the last well-formed occurrence wins; an absent or malformed sigil
-/// yields the [`OmenaStrictnessLevelV0::DEFAULT`] level (today's behaviour).
+/// Parse the file-scoped `@omena-strict: <level>` sigil strictly from parser-lexed
+/// CSS (`/* ... */`) and SCSS/Less (`// ...`) comment tokens (RFC 0004 #28 / #35,
+/// PW17 g167 LANG-PRAGMA). String literals, URLs, and non-comment CSS text containing
+/// `@omena-strict` are never interpreted as pragmas.
 pub(super) fn parse_omena_query_style_strictness_level(source: &str) -> OmenaStrictnessLevelV0 {
     let mut level = OmenaStrictnessLevelV0::DEFAULT;
-    for line in source.lines() {
-        let Some(directive_offset) = line.find(OMENA_STRICT) else {
+    for token in omena_parser::lex(source, omena_parser::StyleDialect::Scss).tokens() {
+        if !matches!(
+            token.kind,
+            omena_syntax::SyntaxKind::BlockComment | omena_syntax::SyntaxKind::LineComment
+        ) {
             continue;
-        };
-        let tail = &line[directive_offset + OMENA_STRICT.len()..];
-        let codes = parse_omena_query_diagnostic_directive_codes(tail);
-        if let Some(parsed) = codes
-            .iter()
-            .find_map(|token| OmenaStrictnessLevelV0::from_token(token.as_str()))
-        {
-            level = parsed;
+        }
+        for line in token.text.lines() {
+            let Some(directive_offset) = line.find(OMENA_STRICT) else {
+                continue;
+            };
+            let tail = &line[directive_offset + OMENA_STRICT.len()..];
+            let codes = parse_omena_query_diagnostic_directive_codes(tail);
+            if let Some(parsed) = codes
+                .iter()
+                .find_map(|token| OmenaStrictnessLevelV0::from_token(token.as_str()))
+            {
+                level = parsed;
+            }
         }
     }
     level
@@ -280,48 +289,71 @@ fn file_directives_suppress_code(
 
 fn parse_omena_query_diagnostic_directives(source: &str) -> Vec<OmenaDiagnosticDirectiveV0> {
     let mut directives = Vec::new();
-    let mut line_start_offset = 0usize;
     let line_index = omena_query_line_index(source);
 
-    for (line_number, line) in source.split_inclusive('\n').enumerate() {
-        let line_without_newline = line.trim_end_matches(['\r', '\n']);
-        let line_context = OmenaDiagnosticDirectiveLineV0 {
-            source,
-            line: line_without_newline,
-            line_start_offset,
-        };
-        collect_line_directive(
-            line_context,
-            &line_index,
-            OmenaDiagnosticDirectiveSpecV0 {
-                name: OMENA_IGNORE_FILE,
-                kind: OmenaDiagnosticDirectiveKindV0::IgnoreFile,
-                target_line: None,
-            },
-            &mut directives,
-        );
-        collect_line_directive(
-            line_context,
-            &line_index,
-            OmenaDiagnosticDirectiveSpecV0 {
-                name: OMENA_IGNORE_NEXT_LINE,
-                kind: OmenaDiagnosticDirectiveKindV0::IgnoreNextLine,
-                target_line: Some(line_number + 1),
-            },
-            &mut directives,
-        );
-        collect_line_directive(
-            line_context,
-            &line_index,
-            OmenaDiagnosticDirectiveSpecV0 {
-                name: OMENA_EXPECT_ERROR,
-                kind: OmenaDiagnosticDirectiveKindV0::ExpectError,
-                target_line: Some(line_number + 1),
-            },
-            &mut directives,
-        );
-        collect_block_directive(line_context, &line_index, &mut directives);
-        line_start_offset += line.len();
+    // Restrict directive parsing strictly to parser-lexed comment tokens so
+    // string literals (`content: "omena-ignore-file"`), URLs, and identifiers
+    // can never forge diagnostic suppressions (PW17 g167 LANG-PRAGMA).
+    for token in omena_parser::lex(source, omena_parser::StyleDialect::Scss).tokens() {
+        if !matches!(
+            token.kind,
+            omena_syntax::SyntaxKind::BlockComment | omena_syntax::SyntaxKind::LineComment
+        ) {
+            continue;
+        }
+        let token_start = usize::from(token.range.start()).min(source.len());
+        let mut relative_offset = 0usize;
+        for segment in token.text.split_inclusive('\n') {
+            let abs_start = token_start + relative_offset;
+            let line_number = parser_range_for_byte_span_with_line_index(
+                source,
+                &line_index,
+                ParserByteSpanV0 {
+                    start: abs_start,
+                    end: abs_start,
+                },
+            )
+            .start
+            .line;
+            let line_without_newline = segment.trim_end_matches(['\r', '\n']);
+            let line_context = OmenaDiagnosticDirectiveLineV0 {
+                source,
+                line: line_without_newline,
+                line_start_offset: abs_start,
+            };
+            collect_line_directive(
+                line_context,
+                &line_index,
+                OmenaDiagnosticDirectiveSpecV0 {
+                    name: OMENA_IGNORE_FILE,
+                    kind: OmenaDiagnosticDirectiveKindV0::IgnoreFile,
+                    target_line: None,
+                },
+                &mut directives,
+            );
+            collect_line_directive(
+                line_context,
+                &line_index,
+                OmenaDiagnosticDirectiveSpecV0 {
+                    name: OMENA_IGNORE_NEXT_LINE,
+                    kind: OmenaDiagnosticDirectiveKindV0::IgnoreNextLine,
+                    target_line: Some(line_number + 1),
+                },
+                &mut directives,
+            );
+            collect_line_directive(
+                line_context,
+                &line_index,
+                OmenaDiagnosticDirectiveSpecV0 {
+                    name: OMENA_EXPECT_ERROR,
+                    kind: OmenaDiagnosticDirectiveKindV0::ExpectError,
+                    target_line: Some(line_number + 1),
+                },
+                &mut directives,
+            );
+            collect_block_directive(line_context, &line_index, &mut directives);
+            relative_offset += segment.len();
+        }
     }
 
     directives
@@ -520,5 +552,38 @@ fn directive_kind_label(kind: OmenaDiagnosticDirectiveKindV0) -> &'static str {
         OmenaDiagnosticDirectiveKindV0::IgnoreBlock => "ignoreBlock",
         OmenaDiagnosticDirectiveKindV0::IgnoreNextLine => "ignoreNextLine",
         OmenaDiagnosticDirectiveKindV0::ExpectError => "expectError",
+    }
+}
+
+#[cfg(test)]
+mod pragma_comment_token_tests {
+    use super::*;
+
+    #[test]
+    fn string_literals_do_not_trigger_strictness_or_suppression_pragmas() {
+        let string_only = r#".a { content: "@omena-strict: closed"; }
+.b { content: "omena-ignore-file"; }"#;
+        assert_eq!(
+            parse_omena_query_style_strictness_level(string_only),
+            OmenaStrictnessLevelV0::Standard
+        );
+        assert!(parse_omena_query_diagnostic_directives(string_only).is_empty());
+
+        let css_comment = "/* @omena-strict: closed */\n.a { color: red; }\n";
+        assert_eq!(
+            parse_omena_query_style_strictness_level(css_comment),
+            OmenaStrictnessLevelV0::Closed
+        );
+
+        let scss_comment =
+            "// @omena-strict: strict\n/* omena-ignore-file */\n.a { color: red; }\n";
+        assert_eq!(
+            parse_omena_query_style_strictness_level(scss_comment),
+            OmenaStrictnessLevelV0::Strict
+        );
+        assert_eq!(
+            parse_omena_query_diagnostic_directives(scss_comment).len(),
+            1
+        );
     }
 }

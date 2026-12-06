@@ -593,25 +593,25 @@ fn collect_sif_exported_sass_symbol_keys_inner(
     exported.extend(sif.exports.variables.iter().map(|variable| {
         (
             "variable",
-            variable.name.trim_start_matches('$').to_string(),
+            fold_sass_symbol_name(variable.name.trim_start_matches('$')),
         )
     }));
     exported.extend(
         sif.exports
             .mixins
             .iter()
-            .map(|mixin| ("mixin", mixin.name.clone())),
+            .map(|mixin| ("mixin", fold_sass_symbol_name(mixin.name.as_str()))),
     );
     exported.extend(
         sif.exports
             .functions
             .iter()
-            .map(|function| ("function", function.name.clone())),
+            .map(|function| ("function", fold_sass_symbol_name(function.name.as_str()))),
     );
     exported.extend(sif.exports.placeholders.iter().map(|placeholder| {
         (
             "placeholder",
-            placeholder.name.trim_start_matches('%').to_string(),
+            fold_sass_symbol_name(placeholder.name.trim_start_matches('%')),
         )
     }));
     for forward in &sif.exports.forwards {
@@ -628,7 +628,9 @@ fn collect_sif_exported_sass_symbol_keys_inner(
             }
             exported.insert((
                 symbol_kind,
-                apply_sass_forward_prefix(forward.prefix.as_deref(), name.as_str()),
+                fold_sass_symbol_name(
+                    apply_sass_forward_prefix(forward.prefix.as_deref(), name.as_str()).as_str(),
+                ),
             ));
         }
     }

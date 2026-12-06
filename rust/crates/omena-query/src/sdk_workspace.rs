@@ -590,8 +590,13 @@ impl OmenaSdkWorkspaceV0 {
         let workspace_digest = self.snapshot.workspace_inputs_digest;
         if let Ok(mut memo) = self.resident_memo.lock() {
             memo.sync_snapshot_with_hashes(snapshot_nonce, revision, &self.snapshot.file_hashes);
-            if let Some(graph) = BTreeMap::get(&memo.semantic_graph, &workspace_digest) {
-                return Arc::clone(graph);
+            if let Some(graph) = BTreeMap::get(&memo.semantic_graph, &workspace_digest).cloned() {
+                if graph.snapshot_id() == revision.value {
+                    return graph;
+                }
+                let rebound = Arc::new(graph.rebind_snapshot_id(revision.value));
+                memo.insert_semantic_graph(workspace_digest, Arc::clone(&rebound));
+                return rebound;
             }
         }
         let style_sources = self.style_source_inputs();

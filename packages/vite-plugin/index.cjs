@@ -132,19 +132,27 @@ function omenaCss(options = {}) {
       if (targetPaths.length === 0) return;
 
       const rebuiltTargets = await Promise.all(
-        targetPaths.filter(fs.existsSync).map(async (targetPath) => {
-          const source = await fs.promises.readFile(targetPath, "utf8");
-          const previousOutput = state.cache.get(targetPath)?.output;
-          const output = await rebuildViteSource(
-            targetPath,
-            source,
-            source,
-            null,
-            effectiveOptions,
-            state,
-          );
-          return { output, previousOutput, targetPath };
-        }),
+        targetPaths
+          .filter((targetPath) => targetPath === changedPath || fs.existsSync(targetPath))
+          .map(async (targetPath) => {
+            const diskSource = fs.existsSync(targetPath)
+              ? await fs.promises.readFile(targetPath, "utf8")
+              : null;
+            const source =
+              targetPath === changedPath && typeof ctx.read === "function"
+                ? await ctx.read()
+                : (diskSource ?? "");
+            const previousOutput = state.cache.get(targetPath)?.output;
+            const output = await rebuildViteSource(
+              targetPath,
+              source,
+              diskSource,
+              null,
+              effectiveOptions,
+              state,
+            );
+            return { output, previousOutput, targetPath };
+          }),
       );
       const invalidatedModules = [];
       for (const { output, previousOutput, targetPath } of rebuiltTargets) {

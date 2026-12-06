@@ -50,7 +50,7 @@
   "internalTypeCountByCrate": {
     "omena-abstract-value": 182,
     "omena-bridge": 121,
-    "omena-bundler": 74,
+    "omena-bundler": 75,
     "omena-cascade": 196,
     "omena-cascade-proof": 60,
     "omena-checker": 69,
@@ -1906,7 +1906,7 @@
       "crate": "omena-bundler",
       "typeName": "ActiveModuleStack",
       "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
-      "line": 428
+      "line": 463
     },
     {
       "crate": "omena-bundler",
@@ -2182,7 +2182,7 @@
       "crate": "omena-bundler",
       "typeName": "ModuleCstSegmentSafety",
       "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
-      "line": 753
+      "line": 911
     },
     {
       "crate": "omena-bundler",
@@ -2206,7 +2206,13 @@
       "crate": "omena-bundler",
       "typeName": "SegmentEmissionAccumulator",
       "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
-      "line": 359
+      "line": 394
+    },
+    {
+      "crate": "omena-bundler",
+      "typeName": "SegmentPreludeClassV0",
+      "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
+      "line": 789
     },
     {
       "crate": "omena-bundler",
@@ -7762,13 +7768,13 @@
       "crate": "omena-query",
       "typeName": "ClosedWorldStylesheetRequestV0",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 3894
+      "line": 3895
     },
     {
       "crate": "omena-query",
       "typeName": "ConsumerBuildPassSetV0",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 1144
+      "line": 1145
     },
     {
       "crate": "omena-query",
@@ -7798,7 +7804,7 @@
       "crate": "omena-query",
       "typeName": "DecodedSourceMapSegment",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 5561
+      "line": 5577
     },
     {
       "crate": "omena-query",
@@ -7888,7 +7894,7 @@
       "crate": "omena-query",
       "typeName": "ImportGraphSourceMapSegmentContext",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 2903
+      "line": 2904
     },
     {
       "crate": "omena-query",
@@ -7906,31 +7912,31 @@
       "crate": "omena-query",
       "typeName": "LinkedBundleExecutionV0",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 4793
+      "line": 4809
     },
     {
       "crate": "omena-query",
       "typeName": "LinkedFallbackSourceTokenRangeV0",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 2543
+      "line": 2544
     },
     {
       "crate": "omena-query",
       "typeName": "LinkedModuleExecutionInputV0",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 4721
+      "line": 4737
     },
     {
       "crate": "omena-query",
       "typeName": "LinkedModuleExecutionV0",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 4715
+      "line": 4731
     },
     {
       "crate": "omena-query",
       "typeName": "MergedWorkspaceTransformContextV0",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 3233
+      "line": 3234
     },
     {
       "crate": "omena-query",
@@ -7948,31 +7954,31 @@
       "crate": "omena-query",
       "typeName": "ModuleQualifiedExecutionInputsV0",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 1274
+      "line": 1275
     },
     {
       "crate": "omena-query",
       "typeName": "OmenaDiagnosticDirectiveKindV0",
       "sourcePath": "rust/crates/omena-query/src/style/diagnostic_suppressions.rs",
-      "line": 89
+      "line": 98
     },
     {
       "crate": "omena-query",
       "typeName": "OmenaDiagnosticDirectiveLineV0",
       "sourcePath": "rust/crates/omena-query/src/style/diagnostic_suppressions.rs",
-      "line": 107
+      "line": 116
     },
     {
       "crate": "omena-query",
       "typeName": "OmenaDiagnosticDirectiveSpecV0",
       "sourcePath": "rust/crates/omena-query/src/style/diagnostic_suppressions.rs",
-      "line": 114
+      "line": 123
     },
     {
       "crate": "omena-query",
       "typeName": "OmenaDiagnosticDirectiveV0",
       "sourcePath": "rust/crates/omena-query/src/style/diagnostic_suppressions.rs",
-      "line": 97
+      "line": 106
     },
     {
       "crate": "omena-query",
@@ -8086,7 +8092,7 @@
       "crate": "omena-query",
       "typeName": "OmenaQueryBundleExecutionRunV0",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 504
+      "line": 505
     },
     {
       "crate": "omena-query",
@@ -9370,7 +9376,7 @@
       "crate": "omena-query",
       "typeName": "OmenaQueryTargetConsumerBuildInputsV0",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 1804
+      "line": 1805
     },
     {
       "crate": "omena-query",
@@ -9568,7 +9574,7 @@
       "crate": "omena-query",
       "typeName": "PreparedTransformBundleLinkerProjectionV0",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 3961
+      "line": 3962
     },
     {
       "crate": "omena-query",
@@ -9694,7 +9700,7 @@
       "crate": "omena-query",
       "typeName": "SnapshotExternalSifAdmission",
       "sourcePath": "rust/crates/omena-query/src/sdk_workspace.rs",
-      "line": 1246
+      "line": 1251
     },
     {
       "crate": "omena-query",
@@ -9802,7 +9808,7 @@
       "crate": "omena-query",
       "typeName": "TransformBundleDependencyResolutionTemplateV0",
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
-      "line": 3971
+      "line": 3972
     },
     {
       "crate": "omena-query",
@@ -13600,13 +13606,13 @@
       "crate": "omena-transform-passes",
       "typeName": "CheckedModuleExportPreservationAdmissionV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 3065
+      "line": 3090
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "ClosedWorldAdmissionO3V0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 3479
+      "line": 3504
     },
     {
       "crate": "omena-transform-passes",
@@ -13966,7 +13972,7 @@
       "crate": "omena-transform-passes",
       "typeName": "ModuleExportObservationPhaseV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 3071
+      "line": 3096
     },
     {
       "crate": "omena-transform-passes",
@@ -14296,37 +14302,37 @@
       "crate": "omena-transform-passes",
       "typeName": "StringAuthorityStructuralGoldenEntryV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/structural_shadow.rs",
-      "line": 2111
+      "line": 2124
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "StructuralShadowModuleContextV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/structural_shadow.rs",
-      "line": 161
+      "line": 163
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "StructuralShadowModuleEgressValuesV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/structural_shadow.rs",
-      "line": 169
+      "line": 171
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "StructuralShadowPathSnapshotV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/structural_shadow.rs",
-      "line": 109
+      "line": 111
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "StructuralShadowReachabilityV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/structural_shadow.rs",
-      "line": 153
+      "line": 155
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "StructuralShadowTypedPayloadTelemetryV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/structural_shadow.rs",
-      "line": 126
+      "line": 128
     },
     {
       "crate": "omena-transform-passes",
@@ -14416,7 +14422,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformDecisionDraftV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 134
+      "line": 135
     },
     {
       "crate": "omena-transform-passes",
@@ -14470,7 +14476,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformExecutionDocumentV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 768
+      "line": 769
     },
     {
       "crate": "omena-transform-passes",
@@ -14482,7 +14488,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformExecutionRuntimePolicyV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 179
+      "line": 180
     },
     {
       "crate": "omena-transform-passes",
@@ -14578,7 +14584,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformModuleEvaluationMaterializedOutput",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 3946
+      "line": 3971
     },
     {
       "crate": "omena-transform-passes",
@@ -14644,7 +14650,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformPassDispatchResultV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 122
+      "line": 123
     },
     {
       "crate": "omena-transform-passes",
@@ -14746,13 +14752,13 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformRuntimePassEntryV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 254
+      "line": 255
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformRuntimePassImplementationV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 247
+      "line": 248
     },
     {
       "crate": "omena-transform-passes",
@@ -14806,7 +14812,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformSemanticPreservationEnforcementContextV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 3712
+      "line": 3737
     },
     {
       "crate": "omena-transform-passes",
@@ -14848,7 +14854,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformSemanticTrustRecordingV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 153
+      "line": 154
     },
     {
       "crate": "omena-transform-passes",
@@ -14860,13 +14866,13 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformSpanCoordinateMapV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 4033
+      "line": 4058
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformSpanMapSegmentV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 4026
+      "line": 4051
     },
     {
       "crate": "omena-transform-passes",
@@ -14902,13 +14908,13 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformStructuralDispatchContextV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 1868
+      "line": 1869
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformStructuralIrPipelineShadowFixtureInputV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/structural_shadow.rs",
-      "line": 101
+      "line": 103
     },
     {
       "crate": "omena-transform-passes",
@@ -14926,7 +14932,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformStructuralIrShadowFixtureInputV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/structural_shadow.rs",
-      "line": 92
+      "line": 94
     },
     {
       "crate": "omena-transform-passes",
@@ -14944,91 +14950,91 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformStructuralPassHandlerV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 702
+      "line": 703
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformStructuralPassInputV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 4709
+      "line": 4734
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformStructuralPassInputV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 707
+      "line": 708
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformStructuralRunnerV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 4736
+      "line": 4761
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformStructuralRunnerV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 698
+      "line": 699
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformTextLocalExecutionModeV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 117
+      "line": 118
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformTextLocalIrWindowV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 459
+      "line": 460
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformTextLocalPassHandlerV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 100
+      "line": 101
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformTextLocalPassInputV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 515
+      "line": 516
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformTextLocalPassOutputV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 605
+      "line": 606
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformTextLocalRunnerV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 4733
+      "line": 4758
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformTextLocalRunnerV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 96
+      "line": 97
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformTextLocalWindowRewriteV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 599
+      "line": 600
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformTextLocalWindowScopeV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 109
+      "line": 110
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformTextualBridgeSnapshotV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 297
+      "line": 298
     },
     {
       "crate": "omena-transform-passes",
@@ -15094,19 +15100,19 @@
       "crate": "omena-transform-passes",
       "typeName": "TypedPayloadProjectionKeyV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/structural_shadow.rs",
-      "line": 141
+      "line": 143
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TypedPayloadProjectionMemoV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/structural_shadow.rs",
-      "line": 148
+      "line": 150
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TypedPayloadProjectionV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/structural_shadow.rs",
-      "line": 132
+      "line": 134
     },
     {
       "crate": "omena-transform-passes",

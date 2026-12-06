@@ -187,20 +187,16 @@ fn animation_shorthand_token_can_be_name(tokens: &[Token<'_>], index: usize) -> 
     if animation_name_token_is_interpolation_adjacent(tokens, index) {
         return false;
     }
-    // Standalone CSS time-unit idents (`s` / `ms`) are durations, never animation names.
-    if animation_shorthand_ident_is_time_unit(token.text) {
-        return false;
-    }
+    // Note (PW17 g167 LANG-ANIMATION / RFC #52): numeric CSS durations (`1s`, `300ms`)
+    // are tokenized as `SyntaxKind::Dimension` (filtered out above), and interpolation
+    // unit suffixes (`#{$dur}s`) are filtered by `animation_name_token_is_interpolation_adjacent`.
+    // A standalone `Ident` token `s` or `ms` is a legal `<custom-ident>` `@keyframes` name.
     if let Some(next_index) = next_non_trivia_token_index_until(tokens, index + 1, tokens.len())
         && tokens[next_index].kind == SyntaxKind::LeftParen
     {
         return false;
     }
     !animation_shorthand_ident_is_non_name(token.text)
-}
-
-fn animation_shorthand_ident_is_time_unit(name: &str) -> bool {
-    matches_ignore_ascii_case(name, &["s", "ms"])
 }
 
 /// An ident is part of an interpolated (statically-unknown) animation name when it is
@@ -329,4 +325,41 @@ fn at_keyword_is_keyframes_rule(text: &str) -> bool {
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ParsedAnimationFactKind;
+    use crate::{StyleDialect, collect_style_facts};
+
+    #[test]
+    fn standalone_s_and_ms_keyframes_names_are_recognized_while_interpolated_suffixes_are_excluded()
+    {
+        let css = "@keyframes s { from { opacity: 0; } to { opacity: 1; } }\n.a { animation: 1s s; }\n.b { animation: 200ms ms; }\n";
+        let facts = collect_style_facts(css, StyleDialect::Css);
+        let refs = facts
+            .animations
+            .iter()
+            .filter(|r| r.kind == ParsedAnimationFactKind::AnimationNameReference)
+            .map(|r| r.name.as_str())
+            .collect::<Vec<_>>();
+        assert!(
+            refs.contains(&"s") && refs.contains(&"ms"),
+            "standalone custom-ident `s`/`ms` must be recognized as animation names, got: {refs:?}"
+        );
+
+        let scss = ".c { animation: #{$dur}s spin; }\n";
+        let scss_facts = collect_style_facts(scss, StyleDialect::Scss);
+        let scss_refs = scss_facts
+            .animations
+            .iter()
+            .filter(|r| r.kind == ParsedAnimationFactKind::AnimationNameReference)
+            .map(|r| r.name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            scss_refs,
+            vec!["spin"],
+            "interpolation unit suffix `#{{$dur}}s` must not be parsed as animation name"
+        );
+    }
 }

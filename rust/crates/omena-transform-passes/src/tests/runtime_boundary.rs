@@ -1184,6 +1184,38 @@ fn planner_rejects_unordered_color_lowering_conflict_without_reordering_other_se
         })
     );
 
+    // Production executor must consume checked planning and block the conflicting
+    // unordered peer fail-closed instead of running both unordered passes (PW17 g158).
+    let css =
+        ".swatch { color: color-mix(in srgb, red 50%, blue); background: oklch(60% 0.2 20); }";
+    let execution = execute_transform_passes_on_source_with_dialect_and_context(
+        css,
+        StyleDialect::Css,
+        &[
+            TransformPassKind::ColorMixLowering,
+            TransformPassKind::ColorFunctionLowering,
+            TransformPassKind::PrintCss,
+        ],
+        &TransformExecutionContextV0::default(),
+    );
+    assert!(
+        execution.executed_pass_ids.contains(&"color-mix-lowering"),
+        "primary pass should still execute deterministically, got {:?}",
+        execution.executed_pass_ids
+    );
+    assert!(
+        !execution
+            .executed_pass_ids
+            .contains(&"color-function-lowering"),
+        "unordered conflicting peer color-function-lowering must be blocked fail-closed, got {:?}",
+        execution.executed_pass_ids
+    );
+    assert!(
+        execution.output_css.contains("oklch(60% 0.2 20)"),
+        "blocked conflicting pass must not mutate oklch(), got: {}",
+        execution.output_css
+    );
+
     let accepted_plan = plan_transform_passes(&[
         TransformPassKind::ColorMixLowering,
         TransformPassKind::LightDarkLowering,

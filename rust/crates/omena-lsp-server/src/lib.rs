@@ -445,7 +445,7 @@ fn resolve_lsp_definition(state: &dyn LspQueryReadView, params: Option<&Value>) 
     ])
 }
 
-fn resolve_lsp_references(state: &LspShellState, params: Option<&Value>) -> Value {
+fn resolve_lsp_references(state: &dyn LspQueryReadView, params: Option<&Value>) -> Value {
     let document_uri = document_uri_from_params(params);
     let Some(position) = lsp_position_from_params(params) else {
         return Value::Null;
@@ -733,7 +733,7 @@ pub(crate) fn resolve_lsp_style_uri_for_specifier(
     )
 }
 
-fn resolve_lsp_prepare_rename(state: &LspShellState, params: Option<&Value>) -> Value {
+fn resolve_lsp_prepare_rename(state: &dyn LspQueryReadView, params: Option<&Value>) -> Value {
     if let Some((_, candidate)) = source_selector_candidate_for_params(state, params) {
         return json!({
             "range": candidate.range,
@@ -802,7 +802,7 @@ fn resolve_lsp_rename(state: &LspShellState, params: Option<&Value>) -> Value {
 }
 
 fn style_candidates_for_params(
-    state: &LspShellState,
+    state: &dyn LspQueryReadView,
     params: Option<&Value>,
 ) -> Option<(String, LspStyleHoverCandidate, Vec<LspStyleHoverCandidate>)> {
     let document_uri = document_uri_from_params(params);
@@ -1283,7 +1283,7 @@ fn resolve_source_lsp_definition(
 }
 
 fn resolve_source_lsp_references(
-    state: &LspShellState,
+    state: &dyn LspQueryReadView,
     document: &LspTextDocumentState,
     position: ParserPositionV0,
     params: Option<&Value>,

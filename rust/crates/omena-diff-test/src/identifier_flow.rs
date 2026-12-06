@@ -75,9 +75,21 @@ pub enum FieldTypeClass {
     StringLike,
     ContainerOfString,
     OptionOfString,
+    AuthoredText,
+    OptionOfAuthoredText,
+    ContainerOfAuthoredText,
     NamedStruct(SymId),
     ContainerOfNamed(SymId),
     Other,
+}
+
+impl FieldTypeClass {
+    const fn is_authored_carrier(self) -> bool {
+        matches!(
+            self,
+            Self::AuthoredText | Self::OptionOfAuthoredText | Self::ContainerOfAuthoredText
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -317,10 +329,24 @@ struct WorkspaceTypeIndex {
 const AUTHORED_SOURCE_FUNCTIONS: &[&str] = &[
     "authored_name",
     "authored_property_text",
+    "authored_text",
+    "render_authored",
+    "write_into",
     "raw_name",
     "into_raw",
     "as_authored_str",
     "raw_text",
+];
+
+const WORKSPACE_PINNED_COMPARATOR_TESTS: &[(&str, &str)] = &[
+    (
+        "workspace_occurrence_identity_uses_custom_property_keys_without_changing_wire_name",
+        "custom_property_workspace_occurrence",
+    ),
+    (
+        "style_symbol_occurrence_identity_uses_custom_property_keys_without_changing_wire_name",
+        "custom_property_style_occurrence",
+    ),
 ];
 
 const CONTAINER_INGEST_METHODS: &[&str] = &[
@@ -433,10 +459,12 @@ fn classify_type(
             let name = seg.ident.to_string();
             let resolved_name = aliases.get(&name).cloned().unwrap_or(name);
             match resolved_name.as_str() {
-                "String" | "str" | "Cow" | "AuthoredPropertyTextV0" => FieldTypeClass::StringLike,
+                "AuthoredPropertyTextV0" => FieldTypeClass::AuthoredText,
+                "String" | "str" | "Cow" => FieldTypeClass::StringLike,
                 "Option" => {
                     if let Some(inner) = first_generic_type_arg(&seg.arguments) {
                         match classify_type(inner, aliases, interner, depth + 1) {
+                            FieldTypeClass::AuthoredText => FieldTypeClass::OptionOfAuthoredText,
                             FieldTypeClass::StringLike => FieldTypeClass::OptionOfString,
                             FieldTypeClass::NamedStruct(id) => FieldTypeClass::NamedStruct(id),
                             other => other,
@@ -448,6 +476,9 @@ fn classify_type(
                 "Vec" | "VecDeque" | "BTreeSet" | "HashSet" | "SmallVec" | "IndexSet" => {
                     if let Some(inner) = first_generic_type_arg(&seg.arguments) {
                         match classify_type(inner, aliases, interner, depth + 1) {
+                            FieldTypeClass::AuthoredText | FieldTypeClass::OptionOfAuthoredText => {
+                                FieldTypeClass::ContainerOfAuthoredText
+                            }
                             FieldTypeClass::StringLike | FieldTypeClass::OptionOfString => {
                                 FieldTypeClass::ContainerOfString
                             }
@@ -462,6 +493,9 @@ fn classify_type(
                     let args = all_generic_type_args(&seg.arguments);
                     for arg in args {
                         match classify_type(arg, aliases, interner, depth + 1) {
+                            FieldTypeClass::AuthoredText | FieldTypeClass::OptionOfAuthoredText => {
+                                return FieldTypeClass::ContainerOfAuthoredText;
+                            }
                             FieldTypeClass::StringLike | FieldTypeClass::OptionOfString => {
                                 return FieldTypeClass::ContainerOfString;
                             }
@@ -811,6 +845,9 @@ fn collect_types_and_functions_from_file(
                             FieldTypeClass::StringLike
                                 | FieldTypeClass::ContainerOfString
                                 | FieldTypeClass::OptionOfString
+                                | FieldTypeClass::AuthoredText
+                                | FieldTypeClass::OptionOfAuthoredText
+                                | FieldTypeClass::ContainerOfAuthoredText
                         ) {
                             type_index
                                 .string_field_owners
@@ -1152,9 +1189,8 @@ impl<'a> FunctionEvalContext<'a> {
                 let name = seg.ident.to_string();
                 let resolved = self.type_index.aliases.get(&name).cloned().unwrap_or(name);
                 match resolved.as_str() {
-                    "String" | "str" | "Cow" | "AuthoredPropertyTextV0" => {
-                        FieldTypeClass::StringLike
-                    }
+                    "AuthoredPropertyTextV0" => FieldTypeClass::AuthoredText,
+                    "String" | "str" | "Cow" => FieldTypeClass::StringLike,
                     "Vec" | "VecDeque" | "BTreeSet" | "HashSet" | "BTreeMap" | "HashMap" => {
                         FieldTypeClass::ContainerOfString
                     }
@@ -1176,6 +1212,9 @@ impl<'a> FunctionEvalContext<'a> {
                 FieldTypeClass::StringLike
                     | FieldTypeClass::ContainerOfString
                     | FieldTypeClass::OptionOfString
+                    | FieldTypeClass::AuthoredText
+                    | FieldTypeClass::OptionOfAuthoredText
+                    | FieldTypeClass::ContainerOfAuthoredText
             )
         )
     }
@@ -1536,7 +1575,25 @@ impl<'a> FunctionEvalContext<'a> {
                     .map(|s| s.ident.to_string())
                     .unwrap_or_default();
                 let text = m.mac.tokens.to_string();
-                if matches!(mac_name.as_str(), "vec" | "format") {
+                if matches!(mac_name.as_str(), "write" | "writeln") {
+                    for (local, taint) in self.local_taints.clone() {
+                        if !taint.is_empty() && text.contains(local.as_str()) {
+                            let first_arg = text.split(',').next().unwrap_or("").trim();
+                            let target = first_arg
+                                .trim_start_matches('&')
+                                .trim()
+                                .trim_start_matches("mut")
+                                .trim();
+                            if !target.is_empty() && target != local {
+                                self.propagate_into_named_target(
+                                    target,
+                                    taint.with_flag(TaintBits::PLACE_MUTATION),
+                                );
+                            }
+                        }
+                    }
+                    TaintBits::NONE
+                } else if matches!(mac_name.as_str(), "vec" | "format") {
                     let mut out = TaintBits::NONE;
                     for (local, taint) in &self.local_taints {
                         if !taint.is_empty() && text.contains(local.as_str()) {
@@ -1644,8 +1701,22 @@ impl<'a> FunctionEvalContext<'a> {
             return prev;
         }
 
-        // Known authored-source constructors/accessors.
+        // Known authored-source constructors/accessors, including out-param
+        // renderers `render_authored(src, &mut dst)` and `write_into(src, &mut dst)`.
         if AUTHORED_SOURCE_FUNCTIONS.contains(&callee_name.as_str()) {
+            if matches!(callee_name.as_str(), "render_authored" | "write_into") {
+                for (is_mut, place) in &arg_places {
+                    if *is_mut && let Some(place) = place {
+                        if !place.is_bare() && self.collect_diagnostics {
+                            self.classification.complex_place_mutation_count += 1;
+                        }
+                        self.propagate_into_named_target(
+                            &place.root,
+                            TaintBits::authored_direct().with_flag(TaintBits::PLACE_MUTATION),
+                        );
+                    }
+                }
+            }
             return TaintBits::authored_direct();
         }
 
@@ -1754,8 +1825,21 @@ impl<'a> FunctionEvalContext<'a> {
             .copied()
             .fold(TaintBits::NONE, TaintBits::join);
 
-        // 1. Authored-source accessors (`.authored_name()`, `.raw_name()`, `.into_raw()`).
+        // 1. Authored-source accessors (`.authored_text()`, `.authored_name()`, `.raw_name()`, `.into_raw()`).
         if AUTHORED_SOURCE_FUNCTIONS.contains(&method.as_str()) {
+            if method == "write_into" {
+                for arg in &mc.args {
+                    if let Expr::Reference(r) = arg
+                        && r.mutability.is_some()
+                        && let Some(place) = extract_place_expr(&r.expr)
+                    {
+                        self.propagate_into_named_target(
+                            &place.root,
+                            TaintBits::authored_direct().with_flag(TaintBits::PLACE_MUTATION),
+                        );
+                    }
+                }
+            }
             return TaintBits::authored_direct();
         }
 
@@ -1854,6 +1938,15 @@ impl<'a> FunctionEvalContext<'a> {
                 | "ok"
                 | "collect"
                 | "trim"
+                | "trim_matches"
+                | "trim_start_matches"
+                | "trim_end_matches"
+                | "strip_prefix"
+                | "strip_suffix"
+                | "to_uppercase"
+                | "to_lowercase"
+                | "to_ascii_uppercase"
+                | "to_ascii_lowercase"
                 | "as_bytes"
         ) {
             return recv_taint.join(joined_args);
@@ -1938,7 +2031,12 @@ fn evaluate_function_once(
     let mut local_types = BTreeMap::new();
     for (idx, (param_sym, _, class)) in func.params.iter().enumerate() {
         let pname = interner.resolve(*param_sym).to_string();
-        local_taints.insert(pname.clone(), TaintBits::from_param(idx));
+        let initial_taint = if class.is_authored_carrier() {
+            TaintBits::from_param(idx).join(TaintBits::authored_direct())
+        } else {
+            TaintBits::from_param(idx)
+        };
+        local_taints.insert(pname.clone(), initial_taint);
         if *class != FieldTypeClass::Other {
             local_types.insert(pname, *class);
         }
@@ -2143,7 +2241,13 @@ pub fn solve_identifier_flow_for_sources(
     let sccs = tarjan_sccs_bottom_up(selected_indices.len(), &adj);
 
     let mut summaries_by_name: BTreeMap<SymId, FnRelationalSummary> = BTreeMap::new();
-    let mut authored_carrier_fields: BTreeSet<(SymId, SymId)> = BTreeSet::new();
+    let mut authored_carrier_fields: BTreeSet<(SymId, SymId)> = type_index
+        .struct_fields
+        .iter()
+        .filter_map(|(&(st_sym, fld_sym), &class)| {
+            class.is_authored_carrier().then_some((st_sym, fld_sym))
+        })
+        .collect();
     let mut total_scc_iterations = 0usize;
     let mut outer_carrier_iterations = 0usize;
     let mut converged = true;
@@ -2318,7 +2422,19 @@ pub fn solve_workspace_identifier_flow(
         Some((crate_name, root_fn)) => format!("closure:{crate_name}::{root_fn}"),
         None => "workspace:all-production-engine-crates".to_string(),
     };
-    solve_identifier_flow_for_sources(&scope, &refs, root_function_in_crate, &[])
+    solve_identifier_flow_for_sources(
+        &scope,
+        &refs,
+        root_function_in_crate,
+        WORKSPACE_PINNED_COMPARATOR_TESTS,
+    )
+}
+
+impl IdentifierFlowSolveReportV0 {
+    #[cfg(test)]
+    fn carrier_field_read_site_count_nonzero(&self) -> bool {
+        self.classification.carrier_field_read_site_count > 0
+    }
 }
 
 #[cfg(test)]
@@ -2515,5 +2631,82 @@ mod tests {
             "expected fast Rust solve (<15s vs 487.96s V8 OOM), got {}ms",
             report.elapsed_ms
         );
+        assert!(
+            report.authored_bearing_carrier_field_count > 0,
+            "expected real AuthoredPropertyTextV0 carrier fields in workspace"
+        );
+        assert!(
+            report.carrier_field_read_site_count_nonzero(),
+            "expected non-zero carrier field read sites in real transform-passes closure"
+        );
+        assert_eq!(
+            report.pinned_test_audits.len(),
+            WORKSPACE_PINNED_COMPARATOR_TESTS.len(),
+            "expected all pinned comparator product tests audited"
+        );
+        assert!(
+            report.pinned_test_audits.iter().all(|audit| audit.passed),
+            "all pinned comparator product tests must pass body-integrity: {:?}",
+            report.pinned_test_audits
+        );
+    }
+
+    #[test]
+    fn real_authored_property_text_escape_mutations_are_detected_on_production_apis() {
+        let src = r#"
+            struct StyleDecl {
+                property: AuthoredPropertyTextV0,
+            }
+            fn leak_via_render_authored(decl: &StyleDecl, expected: &str) -> bool {
+                let mut out = String::new();
+                render_authored(&decl.property, &mut out).unwrap();
+                out == expected
+            }
+            fn leak_via_write_into_cmp(prop: &AuthoredPropertyTextV0, expected: &str) -> std::cmp::Ordering {
+                let mut buf = String::new();
+                AuthoredPropertyTextV0::write_into(prop, &mut buf).unwrap();
+                buf.as_str().cmp(expected)
+            }
+            fn leak_via_to_string_uppercase(prop: &AuthoredPropertyTextV0) -> bool {
+                prop.to_string().to_uppercase() == "--PROBE"
+            }
+            fn leak_via_authored_text_accessor(prop_name: &PropertyNameV0, expected: &str) -> bool {
+                let text = prop_name.authored_text();
+                let mut rendered = String::new();
+                render_authored(&text, &mut rendered).unwrap();
+                rendered == expected
+            }
+            fn leak_via_write_macro_debug(prop: &AuthoredPropertyTextV0) -> bool {
+                let mut out = String::new();
+                write!(&mut out, "{prop:?}").unwrap();
+                out == "--probe"
+            }
+        "#;
+        let report = solve_identifier_flow_for_sources(
+            "test-real-authored-mutations",
+            &[("omena-transform-passes", "src/injected_leaks.rs", src)],
+            None,
+            &[],
+        );
+        assert!(report.converged);
+        assert!(report.authored_bearing_carrier_field_count >= 1);
+        assert!(report.classification.carrier_field_read_site_count >= 1);
+        let hit_fns = report
+            .identity_sink_findings
+            .iter()
+            .map(|f| f.function.as_str())
+            .collect::<BTreeSet<_>>();
+        for expected_fn in [
+            "leak_via_render_authored",
+            "leak_via_write_into_cmp",
+            "leak_via_to_string_uppercase",
+            "leak_via_authored_text_accessor",
+            "leak_via_write_macro_debug",
+        ] {
+            assert!(
+                hit_fns.contains(expected_fn),
+                "expected identity sink finding for {expected_fn}, got: {hit_fns:?}"
+            );
+        }
     }
 }

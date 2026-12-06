@@ -463,6 +463,8 @@ fn dispatchable_query_request_id(message: &Value) -> Option<Value> {
     let method = message.get("method").and_then(Value::as_str)?;
     if method != "textDocument/hover"
         && method != "textDocument/definition"
+        && method != "textDocument/references"
+        && method != "textDocument/prepareRename"
         && method != "textDocument/documentColor"
         && method != "textDocument/documentLink"
         && method != "workspace/symbol"
@@ -473,17 +475,22 @@ fn dispatchable_query_request_id(message: &Value) -> Option<Value> {
     message.get("id").cloned()
 }
 
-/// Lane routing for dispatched queries: HEAVY dispatches (codeLens, whose
-/// occurrence-index rebuild is a whole-corpus scan, and the internal
-/// substrate warmups) run on their own worker so an interactive hover /
-/// definition / documentColor never queues behind a multi-second compute.
+/// Lane routing for dispatched queries: HEAVY dispatches (codeLens, references,
+/// prepareRename, whose scans may touch multiple workspace documents, and the
+/// internal substrate warmups) run on their own worker so an interactive
+/// hover / definition / documentColor never queues behind a multi-second compute.
 /// Head-of-line blocking on the single lane was measured live: a
 /// documentColor answered 3ms of work 20 SECONDS after dispatch because a
 /// codeLens rebuild held the worker.
 pub fn dispatched_query_is_heavy(dispatch: &LspQueryDispatchV0) -> bool {
     matches!(
         dispatch.message.get("method").and_then(Value::as_str),
-        Some("textDocument/codeLens") | Some(HOVER_SUBSTRATE_WARMUP_METHOD)
+        Some(
+            "textDocument/codeLens"
+                | "textDocument/references"
+                | "textDocument/prepareRename"
+                | HOVER_SUBSTRATE_WARMUP_METHOD
+        )
     )
 }
 
@@ -577,6 +584,20 @@ pub fn resolve_dispatched_query_response(dispatch: &LspQueryDispatchV0) -> Optio
         "textDocument/definition" => {
             if state.query_features().definition {
                 resolve_lsp_definition(state, params)
+            } else {
+                Value::Null
+            }
+        }
+        "textDocument/references" => {
+            if state.query_features().references {
+                resolve_lsp_references(state, params)
+            } else {
+                Value::Null
+            }
+        }
+        "textDocument/prepareRename" => {
+            if state.query_features().rename {
+                resolve_lsp_prepare_rename(state, params)
             } else {
                 Value::Null
             }

@@ -177,6 +177,8 @@ fn is_dispatchable_query_request(message: &Value) -> bool {
         Some(
             "textDocument/hover"
                 | "textDocument/definition"
+                | "textDocument/references"
+                | "textDocument/prepareRename"
                 | "textDocument/documentColor"
                 | "textDocument/documentLink"
                 | "workspace/symbol"
@@ -579,6 +581,141 @@ mod tests {
         assert!(
             response_ids.contains(&4),
             "expected shutdown response: {response_ids:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn multilane_dispatches_references_and_honors_cancel_request_with_32800()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let encode_frame = |payload: &Value| -> Vec<u8> {
+            let body = payload.to_string();
+            format!("Content-Length: {}\r\n\r\n{}", body.len(), body).into_bytes()
+        };
+        let mut input = Vec::new();
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "capabilities": {} }
+        })));
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "method": "initialized",
+            "params": {}
+        })));
+        let style_uri = "file:///virtual/multilane-cancel/Button.module.css";
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": style_uri,
+                    "languageId": "css",
+                    "version": 1,
+                    "text": ".primary { color: red; }\n"
+                }
+            }
+        })));
+        // Pre-cancel request id 10 before sending `textDocument/references` to
+        // deterministically verify `-32800 RequestCancelled` on the heavy lane,
+        // followed by a live `textDocument/prepareRename` (id 11) and `hover` (id 12).
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "method": "$/cancelRequest",
+            "params": { "id": 10 }
+        })));
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": style_uri },
+                "position": { "line": 0, "character": 3 },
+                "context": { "includeDeclaration": true }
+            }
+        })));
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "textDocument/prepareRename",
+            "params": {
+                "textDocument": { "uri": style_uri },
+                "position": { "line": 0, "character": 3 }
+            }
+        })));
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "textDocument/hover",
+            "params": {
+                "textDocument": { "uri": style_uri },
+                "position": { "line": 0, "character": 3 }
+            }
+        })));
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "id": 13,
+            "method": "shutdown",
+            "params": null
+        })));
+        input.extend(encode_frame(&json!({
+            "jsonrpc": "2.0",
+            "method": "exit",
+            "params": null
+        })));
+
+        let output_buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+        struct SharedVecWriter(Arc<Mutex<Vec<u8>>>);
+        impl Write for SharedVecWriter {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                if let Ok(mut guard) = self.0.lock() {
+                    guard.extend_from_slice(buf);
+                }
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let state = build_inproc_lsp_state();
+        run_multilane_inproc_stdio_server(
+            BufReader::new(io::Cursor::new(input)),
+            SharedVecWriter(Arc::clone(&output_buf)),
+            state,
+        )?;
+
+        let bytes = output_buf.lock().map_err(|_| "lock poisoned")?.clone();
+        let mut cursor = BufReader::new(io::Cursor::new(bytes));
+        let mut responses_by_id = std::collections::BTreeMap::<i64, Value>::new();
+        while let Some(frame) = read_lsp_frame(&mut cursor)? {
+            if let Some(id) = frame.get("id").and_then(Value::as_i64) {
+                responses_by_id.insert(id, frame);
+            }
+        }
+        let cancelled = responses_by_id
+            .get(&10)
+            .ok_or("missing cancelled response 10")?;
+        assert_eq!(
+            cancelled.pointer("/error/code").and_then(Value::as_i64),
+            Some(-32800),
+            "expected RequestCancelled (-32800), got {cancelled}"
+        );
+        let prep = responses_by_id
+            .get(&11)
+            .ok_or("missing prepareRename response 11")?;
+        assert_eq!(
+            prep.pointer("/result/placeholder").and_then(Value::as_str),
+            Some("primary")
+        );
+        assert!(
+            responses_by_id.contains_key(&12),
+            "missing hover response 12"
+        );
+        assert!(
+            responses_by_id.contains_key(&13),
+            "missing shutdown response 13"
         );
         Ok(())
     }

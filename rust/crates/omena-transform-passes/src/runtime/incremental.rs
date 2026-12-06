@@ -15,6 +15,7 @@ use crate::{
     TransformExecutionContextV0, TransformExecutionSummaryV0,
     TransformIncrementalExecutionSummaryV0,
     execute_transform_passes_on_source_with_dialect_and_context, plan_transform_passes,
+    plan_transform_passes_checked,
 };
 
 pub fn execute_transform_passes_incremental_with_database(
@@ -63,7 +64,18 @@ pub fn transform_pass_incremental_graph_input(
     context: &TransformExecutionContextV0,
     revision: IncrementalRevisionV0,
 ) -> IncrementalGraphInputV0 {
-    let pass_plan = plan_transform_passes(requested);
+    let pass_plan = match plan_transform_passes_checked(requested) {
+        Ok(plan) => plan,
+        Err(crate::TransformPassPlanningErrorV0::DependencyCycle { cycle }) => {
+            #[allow(clippy::panic)]
+            {
+                panic!("checked transform pass planner detected dependency cycle: {cycle:?}");
+            }
+        }
+        Err(crate::TransformPassPlanningErrorV0::UnorderedPassConflict { .. }) => {
+            plan_transform_passes(requested)
+        }
+    };
     let dialect_label = transform_style_dialect_label(dialect);
     let context_digest = transform_execution_context_digest(context);
     let ordered_pass_ids = pass_plan.ordered_pass_ids.join("|");

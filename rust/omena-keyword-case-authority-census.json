@@ -87,7 +87,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/animations.rs",
-      "line": 320,
+      "line": 316,
       "function": "at_keyword_is_keyframes_rule",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "keyframes",
@@ -98,7 +98,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/animations.rs",
-      "line": 327,
+      "line": 323,
       "function": "at_keyword_is_keyframes_rule",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "keyframes",
@@ -802,7 +802,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/cascade_checker/source_scanner.rs",
-      "line": 249,
+      "line": 247,
       "function": "query_at_root_selector_from_prelude",
       "idiom": "strip-prefix",
       "keyword": "@at-root",
@@ -2143,7 +2143,7 @@
       "evidence": ".all(|removal| removal.symbol_kind == \"keyframes\")"
     }
   ],
-  "siteDigest": "sha256:0d4bf5714fab4baf39212b3e326bf056f180835033825d32747db6586a456982",
+  "siteDigest": "sha256:c3a635cf4e1fe5aa9a17e3ace2da64fc2238955cd892dbc2f28840ceb1ae735d",
   "helperAuthority": {
     "helper": "css_keyword",
     "functionKeys": [

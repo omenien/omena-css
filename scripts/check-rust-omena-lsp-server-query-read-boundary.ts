@@ -121,6 +121,8 @@ assert.deepEqual(
     "resolve_lsp_document_color",
     "resolve_lsp_document_links",
     "resolve_lsp_hover",
+    "resolve_lsp_prepare_rename",
+    "resolve_lsp_references",
     "resolve_lsp_workspace_symbols",
   ],
   "the dispatched provider entry census must stay explicit and scan-derived",

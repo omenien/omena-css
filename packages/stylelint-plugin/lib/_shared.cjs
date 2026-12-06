@@ -46,7 +46,8 @@ function createFindingRule({ stylelint, ruleName, code, possible = [true] }) {
 
       const filePath = root.source?.input?.file;
       if (!filePath || !STYLE_MODULE_FILE_PATTERN.test(filePath)) return;
-      const sourceText = root.source?.input?.css ?? root.toString();
+      const stringifier = result?.opts?.syntax?.stringify ?? result?.opts?.stringifier;
+      const sourceText = stringifier ? root.toString(stringifier) : root.toString();
 
       const ruleOptions = getRuleOptions(filePath, secondaryOptions);
       const findings = runStyleChecks(filePath, ruleOptions, [code], sourceText);
@@ -79,7 +80,7 @@ function runStyleChecks(
   filePath,
   ruleOptions,
   includeCodes = ["unused-selector"],
-  sourceText = "",
+  sourceText = undefined,
 ) {
   return readDirectStyleDiagnostics(filePath, ruleOptions, includeCodes, sourceText);
 }
@@ -114,6 +115,7 @@ function readDirectStyleDiagnostics(filePath, ruleOptions, includeCodes, sourceT
           ruleOptions,
           workspaceStylePaths,
           workspaceSourceDocumentPaths,
+          sourceText,
         );
 
     allFindings = (report.diagnostics ?? [])
@@ -151,9 +153,7 @@ function readOmenaNapiStyleDiagnostics(
   workspaceSourceDocumentPaths,
 ) {
   const targetSource =
-    typeof sourceText === "string" && sourceText.length > 0
-      ? sourceText
-      : fs.readFileSync(filePath, "utf8");
+    typeof sourceText === "string" ? sourceText : fs.readFileSync(filePath, "utf8");
   const styleSources = [
     { stylePath: filePath, styleSource: targetSource },
     ...workspaceStylePaths.map((stylePath) => ({
@@ -208,6 +208,7 @@ function readOmenaCliStyleDiagnostics(
   ruleOptions,
   workspaceStylePaths,
   workspaceSourceDocumentPaths,
+  sourceText = undefined,
 ) {
   const invocation = resolveOmenaCliInvocation();
   if (!invocation) {
@@ -215,6 +216,9 @@ function readOmenaCliStyleDiagnostics(
   }
 
   const args = [...invocation.args, "style-diagnostics", filePath, "--json"];
+  if (typeof sourceText === "string") {
+    args.push("--stdin");
+  }
   for (const sourcePath of workspaceStylePaths) {
     args.push("--source", sourcePath);
   }
@@ -225,6 +229,7 @@ function readOmenaCliStyleDiagnostics(
     cwd: ruleOptions.workspaceRoot,
     encoding: "utf8",
     env: process.env,
+    ...(typeof sourceText === "string" ? { input: sourceText } : {}),
   });
   return unwrapOmenaCliResponse(JSON.parse(stdout), "omena-cli.style-diagnostics");
 }

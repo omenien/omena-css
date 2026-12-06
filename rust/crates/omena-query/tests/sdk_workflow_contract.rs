@@ -1319,5 +1319,35 @@ fn resident_semantic_graph_is_shared_by_ownership_explain_and_rename_with_real_s
     })?;
     assert_eq!(rename.payload["selectorName"], "base");
     assert_eq!(rename.payload["newName"], "foundation");
+
+    // A -> B -> A revert: revision advances to 3 and cached semantic graph
+    // must rebind its snapshotId to 3 (never leak stale snapshotId 1).
+    let rev3 = workspace
+        .replace_style_sources([
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/base.module.css".to_string(),
+                style_source: ".base { color: red; }".to_string(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/btn.module.css".to_string(),
+                style_source: ".btn { composes: base from './base.module.css'; }".to_string(),
+            },
+        ])?
+        .snapshot_id;
+    assert_eq!(rev3.revision().value, 3);
+
+    let ownership_rev3 = workspace.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id: rev3,
+        query_kind: "semanticGraphOwnership".to_string(),
+        input: Some(serde_json::json!({
+            "stylePath": "src/base.module.css",
+            "className": "base"
+        })),
+    })?;
+    assert_eq!(ownership_rev3.snapshot_id, rev3);
+    assert_eq!(
+        ownership_rev3.payload["snapshotId"], 3,
+        "A->B->A revert must report current revision 3, not stale rev 1"
+    );
     Ok(())
 }

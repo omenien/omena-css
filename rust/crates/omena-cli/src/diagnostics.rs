@@ -49,10 +49,21 @@ pub(crate) fn style_diagnostics(
     external_sif_selection: CliExternalSifSelectionV0,
     external: Option<String>,
     deep_analysis: bool,
+    stdin: bool,
     json: bool,
 ) -> Result<(), String> {
+    let source_override = if stdin {
+        let mut buf = String::new();
+        let mut stdin_handle = std::io::stdin();
+        std::io::Read::read_to_string(&mut stdin_handle, &mut buf)
+            .map_err(|error| format!("failed to read style source from stdin: {error}"))?;
+        Some(buf)
+    } else {
+        None
+    };
     let summary = style_diagnostics_summary(
         path,
+        source_override,
         source_paths,
         source_document_paths,
         package_manifest_paths,
@@ -80,6 +91,7 @@ pub(crate) fn style_diagnostics(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn style_diagnostics_summary(
     path: PathBuf,
+    source_override: Option<String>,
     source_paths: Vec<PathBuf>,
     source_document_paths: Vec<PathBuf>,
     package_manifest_paths: Vec<PathBuf>,
@@ -87,7 +99,10 @@ pub(crate) fn style_diagnostics_summary(
     external: Option<String>,
     deep_analysis: bool,
 ) -> Result<OmenaQueryStyleDiagnosticsForFileV0, String> {
-    let source = read_source(&path)?;
+    let source = match source_override {
+        Some(live_source) => live_source,
+        None => read_source(&path)?,
+    };
     let style_path = path_string(&path);
     let package_manifests = read_package_manifests(&package_manifest_paths)?;
     let external_mode = resolve_external_module_mode_for_style_diagnostics(external.as_deref())?;

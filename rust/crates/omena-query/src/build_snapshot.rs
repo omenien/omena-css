@@ -1,6 +1,6 @@
 use omena_query_transform_runner::{
     TargetTransformOptionsV0, all_transform_pass_kinds, plan_target_transforms_from_query,
-    plan_transform_passes,
+    plan_transform_passes_checked,
 };
 use omena_resolver::omena_resolver_style_identity_generation;
 use omena_sif::{compute_omena_sif_leaf_hash_v1, write_omena_canonical_json_bytes_v1};
@@ -138,7 +138,8 @@ fn compute_build_snapshot_identity_with_native_facts(
             None => unknown_pass_ids.push(pass_id.clone()),
         }
     }
-    let pass_plan = plan_transform_passes(requested_passes.as_slice());
+    let pass_plan = plan_transform_passes_checked(requested_passes.as_slice())
+        .map_err(|error| format!("transform pass planning rejected: {error:?}"))?;
     let ordered_pass_ids = pass_plan
         .ordered_pass_ids
         .iter()

@@ -358,6 +358,9 @@ pub(crate) enum Command {
         /// (off by default; deduplicated against the circular-var warning). Single-file path only.
         #[arg(long)]
         deep_analysis: bool,
+        /// Read the target style file's live source text from stdin instead of reading `path` from disk.
+        #[arg(long)]
+        stdin: bool,
         /// Print machine-readable JSON.
         #[arg(long)]
         json: bool,

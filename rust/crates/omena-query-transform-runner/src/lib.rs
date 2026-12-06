@@ -99,7 +99,7 @@ pub use omena_transform_passes::{
     expand_css_nested_selector, external_css_adoption_boundary_is_complete_v0,
     external_css_semantic_diff_is_total_v0, inline_css_imports,
     inline_css_imports_for_static_module_evaluation, parse_static_css_cascade_value,
-    plan_transform_passes, reduce_static_numeric_expression,
+    plan_transform_passes, plan_transform_passes_checked, reduce_static_numeric_expression,
     resolve_static_css_modules_local_value_resolutions_from_source,
     restore_less_inline_literal_placeholders,
     summarize_static_css_custom_property_fixed_point_from_source,
