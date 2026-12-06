@@ -6,8 +6,7 @@ use omena_parser::{
 };
 #[cfg(test)]
 use omena_query_transform_runner::{
-    BundleResolutionAuthorityV0, LinkedEmissionModuleRegionV0, LinkedEmissionOrderEntryRegionV0,
-    link_omena_transform_bundle_modules, link_resolved_bundle,
+    BundleResolutionAuthorityV0, link_omena_transform_bundle_modules, link_resolved_bundle,
     materialize_omena_transform_bundle_linked_stylesheet,
 };
 use omena_query_transform_runner::{
@@ -18,8 +17,8 @@ use omena_query_transform_runner::{
 #[allow(deprecated)]
 use omena_query_transform_runner::{
     EmissionOrderingPolicyV0, InstanceReachabilityDerivationV0, LinkedEmissionArtifactV0,
-    LinkedEmissionSegmentPlanV0, LinkedEmissionSegmentRefusalReasonV0,
-    LinkedStylesheetWithEmissionItemsV0, TransformBundleDependencyResolutionV0,
+    LinkedEmissionModuleRegionV0, LinkedEmissionOrderEntryRegionV0, LinkedEmissionSegmentPlanV0,
+    LinkedEmissionSegmentRefusalReasonV0, LinkedStylesheetWithEmissionItemsV0, TransformBundleDependencyResolutionV0,
     TransformBundleEdgeKind, TransformBundleEmissionAdmissionV0,
     TransformBundleEmissionItemProjectionV0, TransformBundleInstanceReachabilityInputV0,
     TransformBundleLinkErrorV0, TransformBundleLinkOptionsV0, TransformBundleLinkerProjectionV0,
@@ -2344,8 +2343,17 @@ fn linked_bundle_source_map_segments(
                 generated_css.len()
             ));
         }
+        let region_css = generated_css
+            .get(region.generated_start..region.generated_end)
+            .unwrap_or(module_execution.output_css.as_str());
+        let effective_generated_module_css =
+            if region_css.len() != module_execution.output_css.len() {
+                region_css
+            } else {
+                module_execution.output_css.as_str()
+            };
         let (mut module_segments, granularity, fallback_reason) =
-            if source == module_execution.output_css {
+            if source == effective_generated_module_css {
                 let artifact = print_omena_query_transform_source_with_pretty_options(
                     source_path,
                     source,
@@ -2367,7 +2375,7 @@ fn linked_bundle_source_map_segments(
                 let (segment, fallback_reason) = linked_whole_module_fallback_segment(
                     source_path,
                     source,
-                    module_execution.output_css.as_str(),
+                    effective_generated_module_css,
                 );
                 (
                     vec![segment],
@@ -2379,7 +2387,7 @@ fn linked_bundle_source_map_segments(
             validate_linked_source_map_original_segment(
                 source_path,
                 source,
-                module_execution.output_css.as_str(),
+                effective_generated_module_css,
                 segment,
                 granularity,
                 fallback_reason,
@@ -4316,24 +4324,62 @@ fn execute_linked_bundle_modules(
         &transformed_modules,
     ) {
         Ok(plan) => {
-            if plan.interleaved_module_transition_count > 0 || plan.has_non_default_wrappers() {
+            if plan.has_non_default_wrappers() {
                 let LinkedEmissionArtifactV0 {
                     schema_version,
                     product,
-                    emitted_module_count,
+                    emitted_module_count: _,
                     global_order_entry_count,
                     output_css: _,
-                    module_regions,
-                    order_entry_regions,
+                    module_regions: prior_module_regions,
+                    order_entry_regions: prior_order_regions,
                 } = materialized;
+                let first_order_by_instance = prior_module_regions
+                    .iter()
+                    .map(|region| (region.module_instance.clone(), region.first_global_order_index))
+                    .collect::<BTreeMap<_, _>>();
+                let mut first_span_by_instance = BTreeMap::new();
+                let segment_module_regions = plan
+                    .segments
+                    .iter()
+                    .map(|segment| {
+                        first_span_by_instance
+                            .entry(segment.module_instance.clone())
+                            .or_insert((segment.generated_start, segment.generated_end));
+                        LinkedEmissionModuleRegionV0 {
+                            first_global_order_index: first_order_by_instance
+                                .get(&segment.module_instance)
+                                .copied()
+                                .flatten(),
+                            module_instance: segment.module_instance.clone(),
+                            generated_start: segment.generated_start,
+                            generated_end: segment.generated_end,
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                let segment_order_regions = prior_order_regions
+                    .into_iter()
+                    .map(|entry| {
+                        let (generated_start, generated_end) = first_span_by_instance
+                            .get(&entry.module_instance)
+                            .copied()
+                            .unwrap_or((0, 0));
+                        LinkedEmissionOrderEntryRegionV0 {
+                            global_order_index: entry.global_order_index,
+                            module_instance: entry.module_instance,
+                            generated_start,
+                            generated_end,
+                        }
+                    })
+                    .collect::<Vec<_>>();
                 materialized = LinkedEmissionArtifactV0 {
                     schema_version,
                     product,
-                    emitted_module_count,
+                    emitted_module_count: segment_module_regions.len(),
                     global_order_entry_count,
                     output_css: plan.output_css.clone(),
-                    module_regions,
-                    order_entry_regions,
+                    module_regions: segment_module_regions,
+                    order_entry_regions: segment_order_regions,
                 };
             }
             Some(plan)
@@ -4368,7 +4414,7 @@ fn execute_linked_bundle_modules(
         entry_module_instance: target_instance.clone(),
         module_executions,
         materialization: materialized,
-        _segment_plan: segment_plan,
+        segment_plan,
         asset_rewrites: Vec::new(),
     })
 }
@@ -4637,7 +4683,7 @@ struct LinkedBundleExecutionV0 {
     entry_module_instance: omena_parser::ModuleInstanceKeyV0,
     module_executions: Vec<LinkedModuleExecutionV0>,
     materialization: LinkedEmissionArtifactV0,
-    _segment_plan: Option<LinkedEmissionSegmentPlanV0>,
+    segment_plan: Option<LinkedEmissionSegmentPlanV0>,
     asset_rewrites: Vec<TransformBundleAssetUrlRewriteSummaryV0>,
 }
 
@@ -4694,6 +4740,10 @@ fn summarize_bundle_execution(linked: &LinkedBundleExecutionV0) -> BundleExecuti
 fn summarize_linked_bundle_execution_scope(
     linked: &LinkedBundleExecutionV0,
 ) -> Result<OmenaQueryBundleExecutionScopeEvidenceV0, String> {
+    let segmented_active = linked
+        .segment_plan
+        .as_ref()
+        .is_some_and(LinkedEmissionSegmentPlanV0::has_non_default_wrappers);
     let mut module_executions = Vec::with_capacity(linked.module_executions.len());
     for module in &linked.module_executions {
         let region = linked
@@ -4707,8 +4757,18 @@ fn summarize_linked_bundle_execution_scope(
                     module.module_instance
                 )
             })?;
-        let generated_len = region.generated_end.saturating_sub(region.generated_start);
-        if generated_len != module.execution.output_byte_len {
+        let generated_len = if segmented_active {
+            linked
+                .materialization
+                .module_regions
+                .iter()
+                .filter(|candidate| candidate.module_instance == module.module_instance)
+                .map(|candidate| candidate.generated_end.saturating_sub(candidate.generated_start))
+                .sum::<usize>()
+        } else {
+            region.generated_end.saturating_sub(region.generated_start)
+        };
+        if !segmented_active && generated_len != module.execution.output_byte_len {
             return Err(format!(
                 "linked execution evidence byte mismatch for {:?}: execution={}, materialized={generated_len}",
                 module.module_instance, module.execution.output_byte_len
@@ -4717,13 +4777,17 @@ fn summarize_linked_bundle_execution_scope(
         module_executions.push(OmenaQueryBundleModuleExecutionByteFactsV0 {
             module_instance: module.module_instance.clone(),
             input_byte_len: module.execution.input_byte_len,
-            output_byte_len: module.execution.output_byte_len,
+            output_byte_len: if segmented_active {
+                generated_len
+            } else {
+                module.execution.output_byte_len
+            },
             generated_start: region.generated_start,
             generated_end: region.generated_end,
         });
     }
 
-    if module_executions.len() != linked.materialization.module_regions.len() {
+    if !segmented_active && module_executions.len() != linked.materialization.module_regions.len() {
         return Err(format!(
             "linked execution evidence cardinality mismatch: executions={}, regions={}",
             module_executions.len(),

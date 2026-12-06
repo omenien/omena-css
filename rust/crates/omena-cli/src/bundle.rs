@@ -20,10 +20,10 @@ use crate::{
         resolve_cli_external_sif_authority,
     },
     io::{read_package_manifests, read_source, read_workspace_sources},
-    output::{commit_json_artifact, stage_text_artifact},
     paths::path_string,
+    publication_scope::PublicationScopeV0,
     workspace_edit_transaction::{
-        ExpectedContentDigestV0, WorkspaceEditSafetyClassV0, WorkspaceEditTransaction,
+        ExpectedContentDigestV0, WorkspaceEditPostconditionV0, WorkspaceEditSafetyClassV0,
     },
 };
 
@@ -65,74 +65,75 @@ pub(crate) fn bundle_command(options: BundleCommandOptions) -> Result<(), String
             ));
         }
         if let Some(evidence_path) = options.evidence_path.as_deref() {
+            let (mut scope, token) = PublicationScopeV0::open(
+                "bundle-refusal-evidence",
+                WorkspaceEditSafetyClassV0::EvidenceRequired,
+            );
             stage_bundle_evidence(
-                WorkspaceEditTransaction::new(None, WorkspaceEditSafetyClassV0::EvidenceRequired),
+                &mut scope,
                 evidence_path,
                 expected_evidence_digest.ok_or_else(|| {
                     "bundle evidence digest was not captured before analysis".to_string()
                 })?,
                 &plan,
-            )?
-            .commit()
-            .map_err(|error| error.to_string())?;
+            )?;
+            scope
+                .seal_and_commit(token)
+                .map_err(|error| error.to_string())?;
         }
         return Err(format!(
             "closed-world bundle admission failed with typed blockers: {blockers}"
         ));
     }
 
-    let mut transaction =
-        WorkspaceEditTransaction::new(None, WorkspaceEditSafetyClassV0::EvidenceRequired);
-    let mut artifact_count = 0usize;
+    let (mut scope, token) =
+        PublicationScopeV0::open("bundle", WorkspaceEditSafetyClassV0::EvidenceRequired);
     if let Some(evidence_path) = options.evidence_path.as_deref() {
-        transaction = stage_bundle_evidence(
-            transaction,
+        stage_bundle_evidence(
+            &mut scope,
             evidence_path,
             expected_evidence_digest.ok_or_else(|| {
                 "bundle evidence digest was not captured before analysis".to_string()
             })?,
             &plan,
         )?;
-        artifact_count += 1;
     }
 
     if let Some(css_out) = options.css_out.as_deref() {
-        transaction = stage_text_artifact(
-            transaction,
+        scope.stage_bytes(
             css_out,
             expected_css_digest
                 .ok_or_else(|| "bundle CSS digest was not captured before analysis".to_string())?,
-            plan.result.artifact.output_css.as_bytes(),
-        );
-        artifact_count += 1;
+            plan.result.artifact.output_css.as_bytes().to_vec(),
+            Some(WorkspaceEditPostconditionV0::text_reparse_for_destination()),
+        )?;
     } else {
         print!("{}", plan.result.artifact.output_css);
     }
-    if artifact_count > 0 {
-        transaction.commit().map_err(|error| error.to_string())?;
-    }
+    scope
+        .seal_and_commit(token)
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
 
 fn stage_bundle_evidence(
-    transaction: WorkspaceEditTransaction,
+    scope: &mut PublicationScopeV0,
     evidence_path: &Path,
     expected_evidence_digest: ExpectedContentDigestV0,
     plan: &BundlePlanV0,
-) -> Result<WorkspaceEditTransaction, String> {
-    match commit_json_artifact(
+) -> Result<(), String> {
+    let mut json = serde_json::to_string_pretty(&BundleEvidenceOutputV0 {
+        evidence: &plan.evidence,
+        execution_scope: plan.execution_scope.as_ref(),
+    })
+    .map_err(|error| format!("failed to serialize {}: {error}", evidence_path.display()))?;
+    json.push('\n');
+    scope.stage_bytes(
         evidence_path,
         expected_evidence_digest,
-        WorkspaceEditSafetyClassV0::EvidenceRequired,
-        &BundleEvidenceOutputV0 {
-            evidence: &plan.evidence,
-            execution_scope: plan.execution_scope.as_ref(),
-        },
-        Some(transaction),
-    )? {
-        Some(transaction) => Ok(transaction),
-        None => Err("bundle evidence unexpectedly committed before CSS staging".to_string()),
-    }
+        json.into_bytes(),
+        Some(WorkspaceEditPostconditionV0::json_reparse()),
+    )
 }
 
 pub(crate) fn plan_bundle(options: &BundleCommandOptions) -> Result<BundlePlanV0, String> {

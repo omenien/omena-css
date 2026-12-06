@@ -33,6 +33,7 @@ mod perceptual;
 mod postcss_compat;
 mod product_verb;
 mod provenance;
+mod publication_scope;
 mod query;
 mod reports;
 mod sass;
