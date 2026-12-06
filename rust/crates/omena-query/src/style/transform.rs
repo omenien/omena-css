@@ -7,7 +7,7 @@ use omena_parser::{
 #[cfg(test)]
 use omena_query_transform_runner::{
     BundleResolutionAuthorityV0, LinkedEmissionModuleRegionV0, LinkedEmissionOrderEntryRegionV0,
-    TransformBundleModuleInputV0, link_omena_transform_bundle_modules, link_resolved_bundle,
+    link_omena_transform_bundle_modules, link_resolved_bundle,
     materialize_omena_transform_bundle_linked_stylesheet,
 };
 use omena_query_transform_runner::{
@@ -18,18 +18,20 @@ use omena_query_transform_runner::{
 #[allow(deprecated)]
 use omena_query_transform_runner::{
     EmissionOrderingPolicyV0, InstanceReachabilityDerivationV0, LinkedEmissionArtifactV0,
+    LinkedEmissionSegmentPlanV0, LinkedEmissionSegmentRefusalReasonV0,
     LinkedStylesheetWithEmissionItemsV0, TransformBundleDependencyResolutionV0,
     TransformBundleEdgeKind, TransformBundleEmissionAdmissionV0,
     TransformBundleEmissionItemProjectionV0, TransformBundleInstanceReachabilityInputV0,
     TransformBundleLinkErrorV0, TransformBundleLinkOptionsV0, TransformBundleLinkerProjectionV0,
-    TransformBundleParsedModuleInputV0, TransformBundleReachabilityAnalysisV0,
-    TransformBundleReachabilityUnanalyzedCauseV0, TransformBundleResolvedDependencyV0,
-    TransformBundleSemanticReachabilityInputV0, TransformBundleTransformedModuleV0,
-    TransformModuleQualifiedExecutionErrorV0, bundle_edge_is_module_dependency,
-    classify_transform_reachability_precision,
+    TransformBundleModuleInputV0, TransformBundleParsedModuleInputV0,
+    TransformBundleReachabilityAnalysisV0, TransformBundleReachabilityUnanalyzedCauseV0,
+    TransformBundleResolvedDependencyV0, TransformBundleSemanticReachabilityInputV0,
+    TransformBundleTransformedModuleV0, TransformModuleQualifiedExecutionErrorV0,
+    bundle_edge_is_module_dependency, classify_transform_reachability_precision,
     evaluate_omena_transform_bundle_projection_emission_admission_with_resolved_dependencies_and_options,
     execute_transform_passes_on_module_with_dialect_context_policy_and_closed_world_bundle_and_retained_class_names,
     link_omena_transform_bundle_projection_with_resolved_dependencies_and_options,
+    materialize_linked_emission_segments_for_bundle_v0,
     materialize_omena_transform_bundle_linked_stylesheet_with_emission_items,
     normalize_omena_transform_bundle_path,
     project_omena_transform_bundle_linker_and_emission_items_from_parsed_modules_with_instance_reachability,
@@ -4281,11 +4283,74 @@ fn execute_linked_bundle_modules(
         });
     }
 
-    let materialized = materialize_omena_transform_bundle_linked_stylesheet_with_emission_items(
+    let mut materialized = materialize_omena_transform_bundle_linked_stylesheet_with_emission_items(
         linked,
         &transformed_modules,
     )
     .map_err(|error| format!("linked bundle materialization failed: {error:?}"))?;
+
+    let bundle_source_modules = module_inputs
+        .iter()
+        .map(|module_input| {
+            let path = module_input.module_instance.module().as_str();
+            let dialect = if path.ends_with(".sass") {
+                omena_parser::StyleDialect::Sass
+            } else if path.ends_with(".scss") {
+                omena_parser::StyleDialect::Scss
+            } else if path.ends_with(".less") {
+                omena_parser::StyleDialect::Less
+            } else {
+                omena_parser::StyleDialect::Css
+            };
+            TransformBundleModuleInputV0 {
+                source_path: path.to_string(),
+                source: module_input.style_source.clone(),
+                dialect,
+                configuration_hash: module_input.module_instance.configuration().clone(),
+            }
+        })
+        .collect::<Vec<_>>();
+    let segment_plan = match materialize_linked_emission_segments_for_bundle_v0(
+        target_instance,
+        &bundle_source_modules,
+        &transformed_modules,
+    ) {
+        Ok(plan) => {
+            if plan.interleaved_module_transition_count > 0 || plan.has_non_default_wrappers() {
+                let LinkedEmissionArtifactV0 {
+                    schema_version,
+                    product,
+                    emitted_module_count,
+                    global_order_entry_count,
+                    output_css: _,
+                    module_regions,
+                    order_entry_regions,
+                } = materialized;
+                materialized = LinkedEmissionArtifactV0 {
+                    schema_version,
+                    product,
+                    emitted_module_count,
+                    global_order_entry_count,
+                    output_css: plan.output_css.clone(),
+                    module_regions,
+                    order_entry_regions,
+                };
+            }
+            Some(plan)
+        }
+        Err(
+            reason @ (LinkedEmissionSegmentRefusalReasonV0::AnonymousLayerReopen
+            | LinkedEmissionSegmentRefusalReasonV0::NamespaceSensitiveRule),
+        ) => {
+            return Err(format!(
+                "linked bundle segment materialization refused fail-closed: {reason:?}"
+            ));
+        }
+        Err(
+            LinkedEmissionSegmentRefusalReasonV0::MissingEntrypoint
+            | LinkedEmissionSegmentRefusalReasonV0::UnresolvedOccurrenceCycle,
+        ) => None,
+    };
     let Some(entry_execution) = module_executions
         .iter()
         .find(|module| &module.module_instance == target_instance)
@@ -4303,6 +4368,7 @@ fn execute_linked_bundle_modules(
         entry_module_instance: target_instance.clone(),
         module_executions,
         materialization: materialized,
+        _segment_plan: segment_plan,
         asset_rewrites: Vec::new(),
     })
 }
@@ -4571,6 +4637,7 @@ struct LinkedBundleExecutionV0 {
     entry_module_instance: omena_parser::ModuleInstanceKeyV0,
     module_executions: Vec<LinkedModuleExecutionV0>,
     materialization: LinkedEmissionArtifactV0,
+    _segment_plan: Option<LinkedEmissionSegmentPlanV0>,
     asset_rewrites: Vec<TransformBundleAssetUrlRewriteSummaryV0>,
 }
 
@@ -7065,6 +7132,99 @@ mod closed_set_precision_tests {
                     },
                 ],
             })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn live_linked_bundle_emits_interleaved_segments_and_refuses_namespace_inlining()
+    -> Result<(), String> {
+        let style_sources = vec![
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/a.css".to_string(),
+                style_source:
+                    ".a1 { color: red; }\n@import \"./b.css\" layer(mid);\n.a2 { color: green; }\n"
+                        .to_string(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/b.css".to_string(),
+                style_source: ".b1 { color: blue; }\n".to_string(),
+            },
+        ];
+        let linked_options = OmenaQueryConsumerBuildOptionsV0 {
+            bundle_emission_path: OmenaQueryBundleEmissionPathV0::LinkedOrder,
+            ..OmenaQueryConsumerBuildOptionsV0::default()
+        };
+        let resolution_inputs = OmenaQueryStyleResolutionInputsV0::default();
+        let context = TransformExecutionContextV0::default();
+        let run = run_omena_query_bundle_with_optional_module_reachability(
+            OmenaQueryBundlePlanInputV0 {
+                target_style_path: "src/a.css",
+                style_sources: &style_sources,
+                source_map_sources: &style_sources,
+                requested_pass_ids: &[],
+                context: &context,
+                resolution_inputs: &resolution_inputs,
+                asset_rewrites: Vec::new(),
+                bundle_entry_style_paths: &[],
+            },
+            &[],
+            &linked_options,
+            &[],
+            None,
+            None,
+        )?;
+        let css = run.bundle_result.artifact.output_css.as_str();
+        let a1 = css
+            .find(".a1")
+            .ok_or_else(|| format!("expected .a1 in {css}"))?;
+        let b1 = css
+            .find(".b1")
+            .ok_or_else(|| format!("expected .b1 in {css}"))?;
+        let a2 = css
+            .find(".a2")
+            .ok_or_else(|| format!("expected .a2 in {css}"))?;
+        assert!(
+            a1 < b1 && b1 < a2,
+            "expected A1 -> B1 -> A2 order in: {css}"
+        );
+        assert!(
+            css.contains("@layer mid"),
+            "expected @layer mid wrapper in: {css}"
+        );
+
+        let namespace_sources = vec![
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/ns.css".to_string(),
+                style_source:
+                    "@namespace svg url(http://www.w3.org/2000/svg);\n@import \"./child.css\";\nsvg|a { fill: red; }\n"
+                        .to_string(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/child.css".to_string(),
+                style_source: "a { color: blue; }\n".to_string(),
+            },
+        ];
+        let refused = run_omena_query_bundle_with_optional_module_reachability(
+            OmenaQueryBundlePlanInputV0 {
+                target_style_path: "src/ns.css",
+                style_sources: &namespace_sources,
+                source_map_sources: &namespace_sources,
+                requested_pass_ids: &[],
+                context: &context,
+                resolution_inputs: &resolution_inputs,
+                asset_rewrites: Vec::new(),
+                bundle_entry_style_paths: &[],
+            },
+            &[],
+            &linked_options,
+            &[],
+            None,
+            None,
+        );
+        assert!(
+            refused.is_err(),
+            "expected fail-closed refusal for @namespace cross-module inlining"
         );
         Ok(())
     }
