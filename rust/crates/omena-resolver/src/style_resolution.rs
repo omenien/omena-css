@@ -725,12 +725,22 @@ pub fn canonicalize_omena_resolver_style_identity_path(path: &str) -> String {
 }
 
 fn style_identity_path_input(path: &str) -> &str {
-    if let Some(path) = path.strip_prefix("file://") {
-        return path;
+    let raw = if let Some(path) = path.strip_prefix("file://localhost") {
+        path
+    } else if let Some(path) = path.strip_prefix("file://") {
+        path
+    } else {
+        path.strip_prefix("file:")
+            .filter(|path| path.starts_with('/'))
+            .unwrap_or(path)
+    };
+    if let Some(rest) = raw.strip_prefix('/') {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return rest;
+        }
     }
-    path.strip_prefix("file:")
-        .filter(|path| path.starts_with('/'))
-        .unwrap_or(path)
+    raw
 }
 
 pub(super) fn canonicalize_omena_resolver_style_identity_existing_path(

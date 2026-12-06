@@ -221,9 +221,9 @@ export function createInProcessServer(options: InProcessServerOptions = {}): Lsp
   const ownsTempWorkspace = !customWorkspacePath;
   const workspacePath = customWorkspacePath
     ? existsSync(customWorkspacePath)
-      ? realpathSync(customWorkspacePath)
+      ? realpathSync.native(customWorkspacePath)
       : customWorkspacePath
-    : realpathSync(mkdtempSync(path.join(os.tmpdir(), "omena-protocol-")));
+    : realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "omena-protocol-")));
   const workspaceUri = pathToFileURL(workspacePath).toString();
   const fromUriRoot = ownsTempWorkspace ? LEGACY_FAKE_ROOT_URI : LEGACY_WORKSPACE_URI;
   const toUriRoot = workspaceUri;

@@ -778,6 +778,11 @@ pub trait LspQueryReadView {
     #[doc(hidden)]
     fn query_tide_ledger(&self) -> &crate::tide::TideEpochLedgerV0;
 
+    #[doc(hidden)]
+    fn query_workspace_index_incomplete(&self) -> bool {
+        false
+    }
+
     #[cfg(feature = "salsa-style-diagnostics")]
     #[doc(hidden)]
     fn query_style_workspace_snapshot_revision_hint(&self) -> u64;
@@ -1464,6 +1469,10 @@ impl LspQueryReadView for LspShellState {
     ) -> &Arc<Mutex<Option<LspResolverIdentityIndexMemo>>> {
         &self.resolver_identity_index_memo
     }
+
+    fn query_workspace_index_incomplete(&self) -> bool {
+        self.source_type_fact_workspace_index_incomplete
+    }
 }
 
 /// Copy-on-write read model for dispatched queries and deferred read workers.
@@ -1544,6 +1553,10 @@ impl LspQueryReadView for LspQuerySnapshotV0 {
         &self,
     ) -> &Arc<Mutex<Option<LspResolverIdentityIndexMemo>>> {
         &self.state.resolver_identity_index_memo
+    }
+
+    fn query_workspace_index_incomplete(&self) -> bool {
+        self.state.source_type_fact_workspace_index_incomplete
     }
 }
 

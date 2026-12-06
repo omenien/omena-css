@@ -38,8 +38,10 @@ pub(crate) fn resolve_style_diagnostics_for_uri(
         document.workspace_folder_uri.as_deref(),
         Some(document.uri.as_str()),
     );
-    let source_documents =
-        source_documents_from_open_documents(state, document.workspace_folder_uri.as_deref());
+    let source_documents = source_documents_for_style_absence_diagnostics(
+        state,
+        document.workspace_folder_uri.as_deref(),
+    );
     let external_sifs = state.resolution.external_sifs.as_slice();
     // Resolve aliases identically across usage collection and navigation.
     let resolution_inputs =
@@ -76,12 +78,8 @@ pub(crate) fn resolve_style_diagnostics_for_uri(
             );
         }
     }
-    // RFC 0009 Pillar B (rfcs#65): the workspace entry point runs through the
-    // salsa-memoized host (input diff-sync + tracked query) so an unchanged
-    // corpus revalidates instead of recomputing. `--no-default-features`
-    // preserves the straight-line call; byte-identity between the two is
-    // enforced by omena-diff-test's salsaMemoizedVsFromScratchEquivalence
-    // gate. Both arms use query-level per-edge external classification.
+    // Use the salsa-memoized host (or straight-line fallback without the feature);
+    // both arms share query-level per-edge external classification.
     #[cfg(feature = "salsa-style-diagnostics")]
     let (workspace_diagnostics_summary, committed_cross_file_summary, workspace_snapshot_id) = {
         let ledger_epoch = state.tide_ledger.epoch();
@@ -185,8 +183,10 @@ pub(crate) fn prepare_deferred_style_diagnostics_for_uri(
             document.workspace_folder_uri.as_deref(),
             Some(document.uri.as_str()),
         );
-        let source_documents =
-            source_documents_from_open_documents(state, document.workspace_folder_uri.as_deref());
+        let source_documents = source_documents_for_style_absence_diagnostics(
+            state,
+            document.workspace_folder_uri.as_deref(),
+        );
         let resolution_inputs =
             resolution_inputs_for_workspace_uri(state, document.workspace_folder_uri.as_deref());
         let disk_cache_slot = crate::disk_cache::disk_diagnostics_cache_slot_for_serial_resolve(
@@ -252,9 +252,10 @@ pub(crate) fn prepare_deferred_style_diagnostics_for_uri(
 
 #[cfg(feature = "salsa-style-diagnostics")]
 pub(crate) fn owned_style_diagnostics_render_inputs_for_uri(
-    state: &dyn LspQueryReadView,
+    snapshot: &LspQuerySnapshotV0,
     document_uri: &str,
 ) -> Option<LspOwnedStyleDiagnosticsRenderInputsV0> {
+    let state = &snapshot.state;
     let document = state.document(document_uri)?;
     let (_, candidates) = style_hover_candidates_for_document(document)?;
     let query_candidates = candidates
@@ -266,8 +267,10 @@ pub(crate) fn owned_style_diagnostics_render_inputs_for_uri(
         document.workspace_folder_uri.as_deref(),
         Some(document.uri.as_str()),
     );
-    let source_documents =
-        source_documents_from_open_documents(state, document.workspace_folder_uri.as_deref());
+    let source_documents = source_documents_for_style_absence_diagnostics(
+        state,
+        document.workspace_folder_uri.as_deref(),
+    );
     let resolution_inputs =
         resolution_inputs_for_workspace_uri(state, document.workspace_folder_uri.as_deref());
     Some(LspOwnedStyleDiagnosticsRenderInputsV0 {
@@ -285,11 +288,7 @@ pub(crate) fn owned_style_diagnostics_render_inputs_for_uri(
     })
 }
 
-/// RFC 0009 Pillar F (rfcs#68): the worker-safe tail of the style
-/// diagnostics pipeline — per-file fallback summarize, demand-sliced-monotone-fact-propagation
-/// extend, opt-in deep analysis, severity mapping and LSP JSON rendering.
-/// Pure of its arguments, so the serial resolve and the parallel wave share
-/// ONE implementation and cannot drift byte-wise.
+/// Worker-safe tail of the style diagnostics pipeline shared by serial and wave paths.
 pub(crate) fn finish_style_diagnostics_value(
     inputs: &LspStyleDiagnosticsRenderInputsV0<'_>,
     workspace_diagnostics_summary: Option<omena_query::OmenaQueryStyleDiagnosticsForFileV0>,
@@ -303,10 +302,7 @@ pub(crate) fn finish_style_diagnostics_value(
     )
 }
 
-/// The wave arm passes a per-wave shared SCC condensation so the streaming
-/// reachability append is a BFS instead of a full graph rebuild per target
-/// (rfcs#111, the first C1 slice); `None` keeps the per-call arm — the two
-/// are byte-identical, gated by the omena-streaming-ifds parity test.
+/// Shared SCC reachability variant used by parallel waves (`None` keeps per-call arm).
 pub(crate) fn finish_style_diagnostics_value_with_shared_reachability(
     inputs: &LspStyleDiagnosticsRenderInputsV0<'_>,
     workspace_diagnostics_summary: Option<omena_query::OmenaQueryStyleDiagnosticsForFileV0>,

@@ -21,7 +21,7 @@ describe("source-watcher → semantic reference freshness", () => {
   });
 
   it("source file save invalidates type facts and refreshes semantic reference expansions", async () => {
-    workspaceDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "omena-src-watch-")));
+    workspaceDir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "omena-src-watch-")));
     const srcDir = path.join(workspaceDir, "src");
     mkdirSync(srcDir, { recursive: true });
     writeFileSync(
@@ -106,7 +106,7 @@ export function App() {
   });
 
   it("unrelated source file save does not reschedule open docs", async () => {
-    workspaceDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "omena-src-watch-")));
+    workspaceDir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "omena-src-watch-")));
     const srcDir = path.join(workspaceDir, "src");
     mkdirSync(srcDir, { recursive: true });
     const tsxPath = path.join(srcDir, "App.tsx");

@@ -1653,9 +1653,49 @@ fn is_indexable_style_path(path: &Path) -> bool {
     is_omena_resolver_indexable_style_module_path(path.to_string_lossy().as_ref())
 }
 
+fn is_windows_drive_path(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+fn strip_windows_verbatim_prefix(path: &str) -> String {
+    if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(stripped) = path.strip_prefix(r"\\?\") {
+        stripped.to_string()
+    } else if let Some(unc) = path.strip_prefix("//?/UNC/") {
+        format!("//{unc}")
+    } else if let Some(stripped) = path.strip_prefix("//?/") {
+        stripped.to_string()
+    } else {
+        path.to_string()
+    }
+}
+
+fn normalize_windows_drive_letter(path: &str) -> String {
+    if is_windows_drive_path(path) {
+        let mut chars = path.chars();
+        if let Some(first) = chars.next() {
+            return format!("{}{}", first.to_ascii_uppercase(), chars.as_str());
+        }
+    }
+    path.to_string()
+}
+
 fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
-    let raw_path = uri.strip_prefix("file://")?;
-    Some(PathBuf::from(percent_decode_uri_path(raw_path)?))
+    let raw_path = uri
+        .strip_prefix("file://localhost")
+        .or_else(|| uri.strip_prefix("file://"))?;
+    let decoded = percent_decode_uri_path(raw_path)?;
+    let stripped = strip_windows_verbatim_prefix(decoded.as_str());
+    if let Some(rest) = stripped.strip_prefix('/')
+        && is_windows_drive_path(rest)
+    {
+        return Some(PathBuf::from(normalize_windows_drive_letter(rest)));
+    }
+    Some(PathBuf::from(normalize_windows_drive_letter(
+        stripped.as_str(),
+    )))
 }
 
 fn percent_decode_uri_path(raw_path: &str) -> Option<String> {
@@ -1687,10 +1727,15 @@ fn hex_value(byte: u8) -> Option<u8> {
 
 fn path_to_file_uri(path: &Path) -> String {
     let path = normalize_path(path.to_path_buf());
-    format!(
-        "file://{}",
-        percent_encode_uri_path(path.to_string_lossy().as_ref())
-    )
+    let lossy = path.to_string_lossy();
+    let stripped = strip_windows_verbatim_prefix(lossy.as_ref());
+    let normalized = normalize_windows_drive_letter(stripped.replace('\\', "/").as_str());
+    let encoded = percent_encode_uri_path(normalized.as_str());
+    if is_windows_drive_path(normalized.as_str()) {
+        format!("file:///{encoded}")
+    } else {
+        format!("file://{encoded}")
+    }
 }
 
 fn percent_encode_uri_path(path: &str) -> String {
@@ -1729,8 +1774,15 @@ fn normalize_path(path: PathBuf) -> PathBuf {
     normalize_path_lexical(path)
 }
 
+fn canonicalize_path_stripped(path: &Path) -> std::io::Result<PathBuf> {
+    fs::canonicalize(path).map(|canonical| {
+        let lossy = canonical.to_string_lossy();
+        PathBuf::from(strip_windows_verbatim_prefix(lossy.as_ref()))
+    })
+}
+
 fn canonicalize_existing_path_or_parent(path: &Path) -> Option<PathBuf> {
-    if let Ok(canonical) = fs::canonicalize(path) {
+    if let Ok(canonical) = canonicalize_path_stripped(path) {
         return Some(canonical);
     }
 
@@ -1740,7 +1792,7 @@ fn canonicalize_existing_path_or_parent(path: &Path) -> Option<PathBuf> {
         if let Some(file_name) = current.file_name() {
             suffix.push(file_name.to_os_string());
         }
-        if let Ok(mut canonical_parent) = fs::canonicalize(parent) {
+        if let Ok(mut canonical_parent) = canonicalize_path_stripped(parent) {
             for segment in suffix.iter().rev() {
                 canonical_parent.push(segment);
             }
@@ -1776,6 +1828,26 @@ mod tests {
     use std::{fs, time::SystemTime};
 
     use super::*;
+
+    #[test]
+    fn windows_verbatim_and_drive_file_uris_normalize_cleanly() {
+        assert_eq!(
+            file_uri_to_path("file:///C:/Users/runner/App.tsx"),
+            Some(PathBuf::from("C:/Users/runner/App.tsx"))
+        );
+        assert_eq!(
+            file_uri_to_path("file:///c%3A/Users/runner/App.tsx"),
+            Some(PathBuf::from("C:/Users/runner/App.tsx"))
+        );
+        assert_eq!(
+            path_to_file_uri(Path::new(r"\\?\C:\Users\runner\App.tsx")),
+            "file:///C:/Users/runner/App.tsx"
+        );
+        assert_eq!(
+            path_to_file_uri(Path::new(r"c:\Users\runner\styles\_vars.scss")),
+            "file:///C:/Users/runner/styles/_vars.scss"
+        );
+    }
 
     #[test]
     fn snapshot_storage_keeps_importer_verdict_without_regenerable_cache() {

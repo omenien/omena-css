@@ -54,7 +54,9 @@ describe("SCSS path alias token protocol integration", () => {
   });
 
   it("keeps @use path-alias modules indexed and resolves forwarded package tokens", async () => {
-    workspacePath = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cme-scss-use-alias-")));
+    workspacePath = fs.realpathSync.native(
+      fs.mkdtempSync(path.join(os.tmpdir(), "cme-scss-use-alias-")),
+    );
     const componentScssUri = pathToFileURL(
       path.join(workspacePath, "src/components/ItemList.module.scss"),
     ).toString();
@@ -115,7 +117,7 @@ export function ItemList() {
   });
 
   it("resolves legacy @import path-alias forwards to package token definitions", async () => {
-    workspacePath = fs.realpathSync(
+    workspacePath = fs.realpathSync.native(
       fs.mkdtempSync(path.join(os.tmpdir(), "cme-scss-import-alias-")),
     );
     const componentScssUri = pathToFileURL(

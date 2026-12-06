@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -1448,7 +1449,7 @@ function sumBy<T>(values: readonly T[], select: (value: T) => number): number {
 
 async function runFarm(entries: readonly ExternalCorpusEnvelopeV1[]): Promise<FactSetRecordV0[]> {
   const criteria = readManifest().selectionCriteria;
-  const tempRoot = mkdtempSync(path.join(tmpdir(), "omena-oss-corpus-farm-"));
+  const tempRoot = realpathSync.native(mkdtempSync(path.join(tmpdir(), "omena-oss-corpus-farm-")));
   try {
     const records: FactSetRecordV0[] = [];
     for (const entry of entries.filter(isPinnedRepositoryEntry)) {
@@ -1506,6 +1507,7 @@ async function projectWorkspaceFactSet(input: {
           stderr += message;
         },
         cwd: () => repoRoot,
+        listWorkspaceFiles: (workspaceRoot) => listTrackedFiles(workspaceRoot),
       },
     );
   } catch (error) {

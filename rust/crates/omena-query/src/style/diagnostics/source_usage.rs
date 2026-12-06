@@ -241,7 +241,7 @@ fn export_usage_skip_reasons(
     if has_unresolved_import_edge {
         reasons.insert(OmenaQueryCssModulesUnusedExportSkipReasonV0::UnresolvedImportEdge);
     }
-    if shared.is_some_and(|shared| shared.has_unresolved_style_import) {
+    if shared.is_some_and(|shared| shared.target_has_unresolved_style_import(style_path)) {
         reasons.insert(OmenaQueryCssModulesUnusedExportSkipReasonV0::UnresolvedStyleImport);
     }
     if shared.is_some_and(|shared| shared.unresolved_dynamic_usage.contains(style_path)) {
@@ -327,7 +327,7 @@ pub(in crate::style) fn summarize_omena_query_unused_selector_style_diagnostics_
     // ambiguity; the negative assertion (`unusedSelector`) must be conservative to match, instead
     // of dimming every selector in the file. Treat such documents as "possibly using" and skip the
     // lint for this target rather than emitting a wall of false positives.
-    if shared.has_unresolved_style_import {
+    if shared.target_has_unresolved_style_import(target_style_path) {
         return Vec::new();
     }
 
@@ -426,14 +426,16 @@ struct SourceSelectorUsageResolutionContext<'a> {
 
 fn collect_omena_query_source_selector_usage_by_style(
     context: SourceSelectorUsageResolutionContext<'_>,
-) -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<String>, bool) {
+) -> (
+    BTreeMap<String, BTreeSet<String>>,
+    BTreeSet<String>,
+    BTreeSet<String>,
+    bool,
+) {
     let mut used_selectors = BTreeMap::<String, BTreeSet<String>>::new();
     let mut unresolved_dynamic_usage = BTreeSet::<String>::new();
-    // RFC-0007-J (#50): tracks whether any document imports a style-like specifier we failed to
-    // resolve (an unwired workspace alias). Such a document's selector usages cannot be attributed
-    // to a concrete module, so the caller treats the file as "possibly used" instead of dimming
-    // every selector.
-    let mut has_unresolved_style_import = false;
+    let mut unresolved_style_import_targets = BTreeSet::<String>::new();
+    let mut has_unbounded_unresolved_style_import = false;
 
     for document in context.source_documents {
         if let Some(index) = document
@@ -446,7 +448,15 @@ fn collect_omena_query_source_selector_usage_by_style(
                 &mut index.selector_references,
             );
             if document.has_unresolved_style_import {
-                has_unresolved_style_import = true;
+                match shared_walk::classify_syntax_index_unresolved_import_scope(document, &context)
+                {
+                    shared_walk::UnresolvedStyleImportScopeV0::UnboundedWorkspace => {
+                        has_unbounded_unresolved_style_import = true;
+                    }
+                    shared_walk::UnresolvedStyleImportScopeV0::BoundedTargets(targets) => {
+                        unresolved_style_import_targets.extend(targets);
+                    }
+                }
             }
             collect_omena_query_source_selector_usage_from_syntax_index(
                 document,
@@ -482,7 +492,20 @@ fn collect_omena_query_source_selector_usage_by_style(
                 )
             else {
                 if specifier_targets_style_module(&import.specifier) {
-                    has_unresolved_style_import = true;
+                    match shared_walk::classify_unresolved_style_import_scope(
+                        document.source_path.as_str(),
+                        import.specifier.as_str(),
+                        context.available_style_paths,
+                        context.bundler_path_mappings,
+                        context.tsconfig_path_mappings,
+                    ) {
+                        shared_walk::UnresolvedStyleImportScopeV0::UnboundedWorkspace => {
+                            has_unbounded_unresolved_style_import = true;
+                        }
+                        shared_walk::UnresolvedStyleImportScopeV0::BoundedTargets(targets) => {
+                            unresolved_style_import_targets.extend(targets);
+                        }
+                    }
                 }
                 continue;
             };
@@ -524,7 +547,8 @@ fn collect_omena_query_source_selector_usage_by_style(
     (
         used_selectors,
         unresolved_dynamic_usage,
-        has_unresolved_style_import,
+        unresolved_style_import_targets,
+        has_unbounded_unresolved_style_import,
     )
 }
 
@@ -638,8 +662,17 @@ fn source_usage_style_identity(path_or_uri: &str) -> String {
 }
 
 fn source_usage_file_uri_path(uri: &str) -> Option<String> {
-    let path = uri.strip_prefix("file://")?;
-    source_usage_percent_decode_uri_path(path)
+    let path = uri
+        .strip_prefix("file://localhost")
+        .or_else(|| uri.strip_prefix("file://"))?;
+    let decoded = source_usage_percent_decode_uri_path(path)?;
+    if let Some(rest) = decoded.strip_prefix('/') {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return Some(rest.to_string());
+        }
+    }
+    Some(decoded)
 }
 
 fn source_usage_percent_decode_uri_path(raw_path: &str) -> Option<String> {

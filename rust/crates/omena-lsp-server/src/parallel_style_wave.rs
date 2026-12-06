@@ -36,7 +36,7 @@ use crate::style_diagnostics_snapshot::{
 use crate::{
     LspQueryReadView, LspShellState, LspStyleDiagnosticsRenderInputsV0,
     protocol::is_style_document_uri, query_adapter::query_style_hover_candidate_from_lsp,
-    resolution_inputs_for_workspace_uri, source_documents_from_open_documents,
+    resolution_inputs_for_workspace_uri, source_documents_for_style_absence_diagnostics,
     state::LspResolverIdentityIndexMemo, style_hover_candidates_for_document,
     style_sources_from_open_documents,
 };
@@ -318,7 +318,7 @@ fn resolved_parallel_style_wave_targets_with_host(
                 document.workspace_folder_uri.as_deref(),
                 Some(document.uri.as_str()),
             ),
-            source_documents: source_documents_from_open_documents(
+            source_documents: source_documents_for_style_absence_diagnostics(
                 state,
                 document.workspace_folder_uri.as_deref(),
             ),

@@ -68,6 +68,17 @@ pub(crate) fn style_path_inputs_from_open_documents(
     sources
 }
 
+pub(crate) fn source_documents_for_style_absence_diagnostics(
+    state: &dyn LspQueryReadView,
+    workspace_folder_uri: Option<&str>,
+) -> Vec<OmenaQuerySourceDocumentInputV0> {
+    if state.query_workspace_index_incomplete() {
+        Vec::new()
+    } else {
+        source_documents_from_open_documents(state, workspace_folder_uri)
+    }
+}
+
 pub(crate) fn source_documents_from_open_documents(
     state: &dyn LspQueryReadView,
     workspace_folder_uri: Option<&str>,

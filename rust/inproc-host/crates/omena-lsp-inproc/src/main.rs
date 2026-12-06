@@ -31,10 +31,15 @@ pub fn build_inproc_lsp_state() -> LspShellState {
 pub fn build_inproc_lsp_state_for_backend(backend: Option<&str>) -> LspShellState {
     let mut state = LspShellState::default();
     let normalized = backend.map(str::trim).unwrap_or("tsrs");
-    if normalized.is_empty()
+    let explicit_external_tsgo = std::env::var("OMENA_TSGO_PATH")
+        .ok()
+        .is_some_and(|value| !value.trim().is_empty())
+        || std::env::var("OMENA_TSGO_RESOLUTION").ok().as_deref() == Some("workspace");
+    let use_inproc_tsrs = normalized.is_empty()
         || normalized.eq_ignore_ascii_case("tsrs")
         || normalized.eq_ignore_ascii_case("tsrs-inproc")
-    {
+        || (normalized.eq_ignore_ascii_case("tsgo") && !explicit_external_tsgo);
+    if use_inproc_tsrs {
         let oracle = Arc::new(Mutex::new(TsrsInProcessTypeFactOracleV0::new()));
         state.set_custom_type_fact_oracle(oracle);
     }
@@ -462,12 +467,14 @@ mod tests {
     fn backend_routing_selects_inproc_tsrs_by_default_and_honors_workspace_opt_out() {
         let default_state = build_inproc_lsp_state_for_backend(None);
         let tsrs_state = build_inproc_lsp_state_for_backend(Some("tsrs"));
+        let tsgo_inproc_state = build_inproc_lsp_state_for_backend(Some("tsgo"));
         let workspace_tsc_state = build_inproc_lsp_state_for_backend(Some("tsc-workspace"));
         let workspace_tsgo_state = build_inproc_lsp_state_for_backend(Some("tsgo-workspace"));
         let disabled_state = build_inproc_lsp_state_for_backend(Some("disabled"));
 
         assert!(format!("{default_state:?}").contains("LspCustomTypeFactOracleHandle"));
         assert!(format!("{tsrs_state:?}").contains("LspCustomTypeFactOracleHandle"));
+        assert!(format!("{tsgo_inproc_state:?}").contains("LspCustomTypeFactOracleHandle"));
         assert!(!format!("{workspace_tsc_state:?}").contains("LspCustomTypeFactOracleHandle"));
         assert!(!format!("{workspace_tsgo_state:?}").contains("LspCustomTypeFactOracleHandle"));
         assert!(!format!("{disabled_state:?}").contains("LspCustomTypeFactOracleHandle"));

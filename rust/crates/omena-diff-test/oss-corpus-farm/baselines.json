@@ -7,8 +7,8 @@
       "id": "react-ts-css-css-modules",
       "repository": "https://github.com/Viijay-Kr/react-ts-css",
       "pin": "Viijay-Kr/react-ts-css@8bf4e2091a6ca1fe28e8517d1c059691337ece74",
-      "factSetHash": "6e9ed9ac52f10d8b690f58c6080259eee9ab4560c02abff29e38f76347eb9f61",
-      "factCount": 9
+      "factSetHash": "5f9f42c7bfed81c555c7d0a56496eb4ddb7e4ada00a4423953be67a1cedc35a0",
+      "factCount": 15
     },
     {
       "id": "react-ts-css-scss-modules",
@@ -21,8 +21,8 @@
       "id": "mkn-less-modules",
       "repository": "https://github.com/SolidZORO/mkn",
       "pin": "SolidZORO/mkn@b51ee2faa4e9b23862ebd532759f8ef860b9fb15",
-      "factSetHash": "02771226b829de9d89407d63d740d9b4dc6a5c38dee2045a1b8ed9df0acdcbf5",
-      "factCount": 7
+      "factSetHash": "420051bf4f0ba058fab994bb653954ca16ab6fed77fff3945f0749ae22504bdd",
+      "factCount": 24
     }
   ]
 }

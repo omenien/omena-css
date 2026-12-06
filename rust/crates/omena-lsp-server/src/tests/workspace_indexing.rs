@@ -5825,3 +5825,69 @@ fn change_occurrence_style_document(
         }),
     );
 }
+
+#[test]
+fn partial_workspace_index_refuses_false_unused_selector_until_complete() {
+    let mut state = LspShellState::default();
+    let style_uri = "file:///workspace/src/Button.module.scss";
+    let source_a_uri = "file:///workspace/src/Alpha.tsx";
+    let source_b_uri = "file:///workspace/src/Beta.tsx";
+    handle_lsp_message(
+        &mut state,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "workspaceFolders": [{ "uri": "file:///workspace", "name": "ws" }] },
+        }),
+    );
+    open_occurrence_style_document(
+        &mut state,
+        style_uri,
+        ".usedInA { color: red; }\n.usedInB { color: blue; }\n.ghost { color: gray; }\n",
+    );
+    open_occurrence_source_document(
+        &mut state,
+        source_a_uri,
+        "import styles from './Button.module.scss';\nexport const A = () => <div className={styles.usedInA} />;\n",
+    );
+
+    // While background indexing is still incomplete (Beta.tsx not yet admitted),
+    // non-empty partial source corpus must NOT claim `.usedInB` or `.ghost` is unused.
+    state.source_type_fact_workspace_index_incomplete = true;
+    let partial_diags = crate::resolve_style_diagnostics_for_uri(&state, style_uri);
+    let partial_unused: Vec<&str> = partial_diags
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|diag| diag.get("code").and_then(Value::as_str) == Some("unusedSelector"))
+        .filter_map(|diag| diag.get("message").and_then(Value::as_str))
+        .collect();
+    assert!(
+        partial_unused.is_empty(),
+        "incomplete workspace index must not emit unusedSelector from partial corpus: {partial_unused:?}"
+    );
+
+    // Once Beta.tsx is admitted and workspace indexing completes, genuine `.ghost` is flagged
+    // while `.usedInA` and `.usedInB` stay clean.
+    open_occurrence_source_document(
+        &mut state,
+        source_b_uri,
+        "import styles from './Button.module.scss';\nexport const B = () => <div className={styles.usedInB} />;\n",
+    );
+    state.source_type_fact_workspace_index_incomplete = false;
+    let complete_diags = crate::resolve_style_diagnostics_for_uri(&state, style_uri);
+    let complete_unused: Vec<&str> = complete_diags
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|diag| diag.get("code").and_then(Value::as_str) == Some("unusedSelector"))
+        .filter_map(|diag| diag.get("message").and_then(Value::as_str))
+        .collect();
+    assert_eq!(
+        complete_unused.len(),
+        1,
+        "expected only .ghost unused: {complete_unused:?}"
+    );
+    assert!(complete_unused[0].contains(".ghost"));
+}

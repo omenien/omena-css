@@ -141,3 +141,115 @@ export const Safe = () => <div className={styles.safe} />;"#
     }));
     assert_eq!(report.diagnostics[0].precision, FactPrecision::Conservative);
 }
+
+#[test]
+fn target_local_unresolved_relative_import_preserves_unrelated_unused_diagnostics() {
+    let style_sources = vec![
+        OmenaQueryStyleSourceInputV0 {
+            style_path: "/workspace/src/Alpha.module.scss".to_string(),
+            style_source: ".used {} .alphaGhost {}".to_string(),
+        },
+        OmenaQueryStyleSourceInputV0 {
+            style_path: "/workspace/src/Beta.module.scss".to_string(),
+            style_source: ".betaUsed {} .betaGhost {}".to_string(),
+        },
+    ];
+    // App.tsx imports Alpha.module.scss AND an unresolved relative ./Missing.module.scss.
+    // Because ./Missing.module.scss is bounded to /workspace/src/Missing.module.scss, it cannot
+    // target Beta.module.scss or Alpha.module.scss, so genuine unused selectors stay reported.
+    let source_documents = vec![
+        OmenaQuerySourceDocumentInputV0 {
+            source_path: "/workspace/src/App.tsx".to_string(),
+            source_source: r#"import alpha from "./Alpha.module.scss";
+import missing from "./Missing.module.scss";
+export const App = () => <div className={alpha.used}><span className={missing.x} /></div>;"#
+                .to_string(),
+            source_syntax_index: None,
+            has_unresolved_style_import: true,
+        },
+        OmenaQuerySourceDocumentInputV0 {
+            source_path: "/workspace/src/Beta.tsx".to_string(),
+            source_source: r#"import beta from "./Beta.module.scss";
+export const Beta = () => <div className={beta.betaUsed} />;"#
+                .to_string(),
+            source_syntax_index: None,
+            has_unresolved_style_import: false,
+        },
+    ];
+
+    let report = summarize_omena_query_css_modules_export_usage(
+        &style_sources,
+        &source_documents,
+        &[],
+        None,
+    );
+    assert_eq!(report.skipped_export_count, 0);
+    assert_eq!(report.used_export_count, 2);
+    assert_eq!(report.unused_export_count, 2);
+    let unused_names: Vec<&str> = report
+        .diagnostics
+        .iter()
+        .map(|diag| diag.export_name.as_str())
+        .collect();
+    assert!(unused_names.contains(&"alphaGhost"));
+    assert!(unused_names.contains(&"betaGhost"));
+
+    let beta_diags = super::source_usage::summarize_omena_query_unused_selector_style_diagnostics(
+        "/workspace/src/Beta.module.scss",
+        ".betaUsed {} .betaGhost {}",
+        &style_sources,
+        &source_documents,
+        &[],
+        None,
+    );
+    assert_eq!(beta_diags.len(), 1);
+    assert!(beta_diags[0].message.contains(".betaGhost"));
+}
+
+#[test]
+fn unbounded_unconfigured_alias_still_conservatively_suppresses_unused_diagnostics() {
+    let style_sources = vec![
+        OmenaQueryStyleSourceInputV0 {
+            style_path: "/workspace/src/Alpha.module.scss".to_string(),
+            style_source: ".used {} .alphaGhost {}".to_string(),
+        },
+        OmenaQueryStyleSourceInputV0 {
+            style_path: "/workspace/src/Beta.module.scss".to_string(),
+            style_source: ".betaUsed {} .betaGhost {}".to_string(),
+        },
+    ];
+    // Unconfigured alias `@/styles/Alpha.module.scss` has no path mapping; its target cannot be
+    // bounded from raw facts, so conservative suppression protects both targets from false unused.
+    let source_documents = vec![OmenaQuerySourceDocumentInputV0 {
+        source_path: "/workspace/src/App.tsx".to_string(),
+        source_source: r#"import styles from "@/styles/Alpha.module.scss";
+export const App = () => <div className={styles.used} />;"#
+            .to_string(),
+        source_syntax_index: None,
+        has_unresolved_style_import: true,
+    }];
+
+    let report = summarize_omena_query_css_modules_export_usage(
+        &style_sources,
+        &source_documents,
+        &[],
+        None,
+    );
+    assert_eq!(report.unused_export_count, 0);
+    assert_eq!(report.skipped_export_count, 4);
+    assert!(report.exports.iter().all(|export| {
+        export
+            .skip_reasons
+            .contains(&OmenaQueryCssModulesUnusedExportSkipReasonV0::UnresolvedStyleImport)
+    }));
+
+    let beta_diags = super::source_usage::summarize_omena_query_unused_selector_style_diagnostics(
+        "/workspace/src/Beta.module.scss",
+        ".betaUsed {} .betaGhost {}",
+        &style_sources,
+        &source_documents,
+        &[],
+        None,
+    );
+    assert!(beta_diags.is_empty());
+}

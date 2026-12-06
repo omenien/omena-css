@@ -626,7 +626,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-        "line": 519,
+        "line": 542,
         "function": "collect_omena_query_source_selector_usage_by_style",
         "operation": "insert",
         "evidence": "used_for_style.insert(selector_name);",
@@ -635,7 +635,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-        "line": 727,
+        "line": 760,
         "function": "record_omena_query_used_source_selector",
         "operation": "insert",
         "evidence": "used_for_style.insert(selector_name);",
@@ -644,7 +644,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-        "line": 742,
+        "line": 775,
         "function": "class_name_aliases",
         "operation": "map-get",
         "evidence": "aliases.get(selector_name).or_else(|| {",
@@ -653,7 +653,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-        "line": 780,
+        "line": 813,
         "function": "collect_classname_transform_aliases",
         "operation": "insert",
         "evidence": ".insert(selector_name.clone());",
@@ -662,7 +662,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-        "line": 856,
+        "line": 889,
         "function": "propagate_omena_query_composes_usage",
         "operation": "insert",
         "evidence": ".insert(target.selector_name.clone());",
@@ -958,7 +958,7 @@
         "reason": "idiom site reviewed in the initial authored census."
       }
     ],
-    "siteDigest": "sha256:c1acde320fe6ba0450840877e4e12d07a59528cd7fa55978d7e33a8a8d49ee32"
+    "siteDigest": "sha256:3d6e8bf09c240c2f308d52cb501d77b0b1912d8c6ba93d57f49b3501aa24c5c3"
   },
   "predicateCopies": {
     "derivation": "direct-character-predicate-body",
@@ -1989,7 +1989,7 @@
       },
       {
         "path": "rust/crates/omena-lsp-server/src/lib.rs",
-        "line": 1187,
+        "line": 1189,
         "function": "style_hover_trace_definitions",
         "operation": "sealed-property-key",
         "evidence": "&& candidate.property_key.is_some()",
@@ -1997,7 +1997,7 @@
       },
       {
         "path": "rust/crates/omena-lsp-server/src/lib.rs",
-        "line": 1190,
+        "line": 1192,
         "function": "style_hover_trace_definitions",
         "operation": "sealed-property-key",
         "evidence": "&& target.property_key == candidate.property_key",
@@ -6996,7 +6996,7 @@
         "role": "producer"
       }
     ],
-    "siteDigest": "sha256:800567b9c6ff7409f20a3bd71abaa13050b1c11731f2649864128750e51f106b",
+    "siteDigest": "sha256:1d202f56e91feff102f5fd7c25e2cc24993d1f79f41d9db72280daf056368ed2",
     "residualRawCarrierDirection": "decrease-only",
     "residualRawCarrierSiteCount": 128,
     "residualRawCarrierSites": [
@@ -14836,7 +14836,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/source.rs",
-          "line": 920,
+          "line": 932,
           "function": "serialize",
           "escapeId": "serializer-impl",
           "evidence": "serializer.serialize_str(self.as_str())",
@@ -16944,7 +16944,7 @@
           "reachingIdentitySinks": []
         }
       ],
-      "escapeSiteDigest": "sha256:65fca422defb09cff9bfe993a5bf668ae22b78c9aea9df8408b4f4a269a3133b",
+      "escapeSiteDigest": "sha256:5208497fc7dbc792db5a392ff5cb7f1a2ea800c84cc5da81b64f85cc81e130bd",
       "identityFlowCount": 17,
       "identityFlows": [
         {
@@ -19741,7 +19741,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/lib.rs",
-              "line": 1201,
+              "line": 1203,
               "function": "hover_trace_definition_values",
               "operation": "carrier-field-spelling:closure-binder",
               "evidence": ".map(|(uri, definition)| {",
@@ -23277,7 +23277,7 @@
               "reason": "A property-shaped String field with a spelling other than `name` is outside the carrier-source recognizer's field-name bound."
             }
           ],
-          "siteDigest": "sha256:b72f367e6de95e9c9d834c629cc7acfd150dfe7e5d915dc2127d50bad502964f",
+          "siteDigest": "sha256:20165f369c24f0d58db4d7222bf3016a274e1701fb947062daf0f36dcf05bbf3",
           "reason": "Carrier-source discovery is bound to a literal String field named `name` and direct `.name` or `Type { name }` reads. The /property|custom|declaration|reference|identity|selector|class|key/ regex governs only the `field-name-not-name` operation; match-arm, closure-binder, and explicit Deref field reads are separately counted lexical upper bounds, not affirmed non-property flows."
         },
         {
@@ -23321,7 +23321,7 @@
           "id": "place-expression-mutation-grammar",
           "direction": "decrease-only",
           "operations": ["complex-method-receiver", "complex-mutable-argument"],
-          "siteCount": 1181,
+          "siteCount": 1180,
           "sites": [
             {
               "path": "rust/crates/omena-abstract-value/src/automaton.rs",
@@ -26943,7 +26943,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/lib.rs",
-              "line": 1424,
+              "line": 1426,
               "function": "resolve_source_lsp_completion",
               "operation": "place-expression-argument:&mut",
               "evidence": "for item in &mut completion.items {",
@@ -27456,7 +27456,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/state.rs",
-              "line": 1097,
+              "line": 1102,
               "function": "allocate_work_done_progress_request",
               "operation": "place-expression-receiver:insert",
               "evidence": "self.pending_server_progress_request_tokens",
@@ -27465,7 +27465,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/state.rs",
-              "line": 1131,
+              "line": 1136,
               "function": "document_mut",
               "operation": "place-expression-argument:&mut",
               "evidence": "pub(crate) fn document_mut(&mut self, uri: &str) -> Option<&mut LspTextDocumentState> {",
@@ -27474,7 +27474,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/state.rs",
-              "line": 1178,
+              "line": 1183,
               "function": "insert_open_document_uri",
               "operation": "place-expression-receiver:insert",
               "evidence": "self.open_document_uris.insert(file_id);",
@@ -27483,7 +27483,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/state.rs",
-              "line": 1198,
+              "line": 1203,
               "function": "insert_document",
               "operation": "place-expression-receiver:insert",
               "evidence": "self.documents.insert(file_id, Arc::new(document));",
@@ -27510,7 +27510,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/style_diagnostics.rs",
-              "line": 343,
+              "line": 339,
               "function": "finish_style_diagnostics_value_with_shared_reachability",
               "operation": "place-expression-receiver:extend",
               "evidence": ".diagnostics",
@@ -29445,7 +29445,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1124,
+              "line": 1136,
               "function": "class_site_value_from_binding_fact",
               "operation": "place-expression-receiver:push",
               "evidence": ".or_default()",
@@ -29454,7 +29454,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1398,
+              "line": 1410,
               "function": "source_precision_predecessor_block_ids",
               "operation": "place-expression-receiver:push",
               "evidence": ".or_default()",
@@ -29463,7 +29463,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1609,
+              "line": 1621,
               "function": "canonicalize_omena_query_source_selector_references",
               "operation": "place-expression-argument:&mut",
               "evidence": "references: &mut Vec<OmenaQuerySourceSelectorReferenceFactV0>,",
@@ -29921,15 +29921,6 @@
               "reason": "A mutable argument is a field, index, dereference, or call-chain place rather than a bare binding or named alias."
             },
             {
-              "path": "rust/crates/omena-query/src/style/diagnostics/external_sif.rs",
-              "line": 731,
-              "function": "normalize_sif_file_uri_path",
-              "operation": "place-expression-receiver:replace",
-              "evidence": "path.to_string_lossy().replace('\\\\', \"/\")",
-              "disposition": "named-exempt",
-              "reason": "A known mutation method is invoked through a non-bare place expression that the receiver resolver cannot bind."
-            },
-            {
               "path": "rust/crates/omena-query/src/style/diagnostics/mod.rs",
               "line": 269,
               "function": "summarize_omena_query_style_diagnostics_for_file_with_local_composes_and_deep_analysis",
@@ -30111,7 +30102,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-              "line": 446,
+              "line": 448,
               "function": "collect_omena_query_source_selector_usage_by_style",
               "operation": "place-expression-argument:&mut",
               "evidence": "&mut index.selector_references,",
@@ -30120,7 +30111,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-              "line": 536,
+              "line": 560,
               "function": "collect_omena_query_source_selector_usage_from_syntax_index",
               "operation": "place-expression-argument:&mut",
               "evidence": "used_selectors: &mut BTreeMap<String, BTreeSet<String>>,",
@@ -30129,7 +30120,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-              "line": 537,
+              "line": 561,
               "function": "collect_omena_query_source_selector_usage_from_syntax_index",
               "operation": "place-expression-argument:&mut",
               "evidence": "unresolved_dynamic_usage: &mut BTreeSet<String>,",
@@ -30138,7 +30129,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-              "line": 636,
+              "line": 660,
               "function": "source_usage_style_identity",
               "operation": "place-expression-receiver:replace",
               "evidence": ".to_string_lossy()",
@@ -30147,7 +30138,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-              "line": 718,
+              "line": 751,
               "function": "record_omena_query_used_source_selector",
               "operation": "place-expression-argument:&mut",
               "evidence": "used_selectors: &mut BTreeMap<String, BTreeSet<String>>,",
@@ -30156,7 +30147,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-              "line": 779,
+              "line": 812,
               "function": "collect_classname_transform_aliases",
               "operation": "place-expression-receiver:insert",
               "evidence": ".or_default()",
@@ -30165,7 +30156,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-              "line": 833,
+              "line": 866,
               "function": "propagate_omena_query_composes_usage",
               "operation": "place-expression-argument:&mut",
               "evidence": "used_selectors: &mut BTreeMap<String, BTreeSet<String>>,",
@@ -30174,7 +30165,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-              "line": 855,
+              "line": 888,
               "function": "propagate_omena_query_composes_usage",
               "operation": "place-expression-receiver:insert",
               "evidence": ".or_default()",
@@ -31479,7 +31470,7 @@
             },
             {
               "path": "rust/crates/omena-resolver/src/style_resolution.rs",
-              "line": 772,
+              "line": 782,
               "function": "style_identity_canonicalize_cache_insert",
               "operation": "place-expression-receiver:insert",
               "evidence": "cache.paths.insert(path, (canonical, identity));",
@@ -31488,7 +31479,7 @@
             },
             {
               "path": "rust/crates/omena-resolver/src/style_resolution.rs",
-              "line": 814,
+              "line": 824,
               "function": "style_identity_read_link_cache_insert",
               "operation": "place-expression-receiver:insert",
               "evidence": "cache.links.insert(path, target);",
@@ -31497,7 +31488,7 @@
             },
             {
               "path": "rust/crates/omena-resolver/src/style_resolution.rs",
-              "line": 1085,
+              "line": 1095,
               "function": "push_style_module_path_candidates",
               "operation": "place-expression-argument:&mut",
               "evidence": "candidates: &mut Vec<String>,",
@@ -31506,7 +31497,7 @@
             },
             {
               "path": "rust/crates/omena-resolver/src/style_resolution.rs",
-              "line": 1112,
+              "line": 1122,
               "function": "push_unique_pathbuf",
               "operation": "place-expression-argument:&mut",
               "evidence": "fn push_unique_pathbuf(candidates: &mut Vec<PathBuf>, value: PathBuf) {",
@@ -31515,7 +31506,7 @@
             },
             {
               "path": "rust/crates/omena-resolver/src/style_resolution.rs",
-              "line": 1118,
+              "line": 1128,
               "function": "push_partial_style_path_candidate",
               "operation": "place-expression-argument:&mut",
               "evidence": "fn push_partial_style_path_candidate(candidates: &mut Vec<String>, path: &Path) {",
@@ -31524,7 +31515,7 @@
             },
             {
               "path": "rust/crates/omena-resolver/src/style_resolution.rs",
-              "line": 1130,
+              "line": 1140,
               "function": "push_style_path_candidate",
               "operation": "place-expression-argument:&mut",
               "evidence": "fn push_style_path_candidate(candidates: &mut Vec<String>, path: PathBuf) {",
@@ -31533,7 +31524,7 @@
             },
             {
               "path": "rust/crates/omena-resolver/src/style_resolution.rs",
-              "line": 1149,
+              "line": 1159,
               "function": "normalize_style_path",
               "operation": "place-expression-receiver:replace",
               "evidence": "let path = percent_decode_style_path(&normalized.to_string_lossy().replace('\\\\', \"/\"));",
@@ -33953,7 +33944,7 @@
               "reason": "A mutable argument is a field, index, dereference, or call-chain place rather than a bare binding or named alias."
             }
           ],
-          "siteDigest": "sha256:4db667a4168a00d24370f86d57a7fb96024eb0c30a29cf2b55a62a9474eccc8c",
+          "siteDigest": "sha256:8a0910afe1f80ddacdfc5415f569af6ee0efa1685eab5d06060f8e19efa425cb",
           "reason": "The mutable-flow resolver follows bare bindings and named aliases. Index, field, call-chain, dereference, and other place-expression receivers or mutable arguments are a conservative product-closure upper bound that also includes type-annotation `&mut` fragments and pure temporaries."
         },
         {
@@ -36781,7 +36772,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/lib.rs",
-              "line": 549,
+              "line": 551,
               "function": "resolve_lsp_completion",
               "operation": "non-string-container-egress:Vec.into_iter",
               "evidence": ".items",
@@ -36790,7 +36781,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/lib.rs",
-              "line": 1438,
+              "line": 1440,
               "function": "resolve_source_lsp_completion",
               "operation": "non-string-container-egress:Vec.iter_mut",
               "evidence": ".items",
@@ -36799,7 +36790,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/lib.rs",
-              "line": 1487,
+              "line": 1489,
               "function": "resolve_source_lsp_completion",
               "operation": "non-string-container-egress:Vec.into_iter",
               "evidence": ".items",
@@ -37798,7 +37789,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1140,
+              "line": 1152,
               "function": "class_site_value_from_binding_fact",
               "operation": "non-string-container-egress:BTreeSet.iter",
               "evidence": ".then(|| TokenSupportV0::new(must.iter().cloned(), may.iter().cloned()))",
@@ -37807,7 +37798,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1150,
+              "line": 1162,
               "function": "class_site_value_from_binding_fact",
               "operation": "non-string-container-egress:BTreeSet.iter",
               "evidence": "let mut token_provenance = may",
@@ -37816,7 +37807,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1268,
+              "line": 1280,
               "function": "class_site_projection_from_values",
               "operation": "non-string-container-egress:Vec.iter",
               "evidence": "let may = words",
@@ -37825,7 +37816,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1272,
+              "line": 1284,
               "function": "class_site_projection_from_values",
               "operation": "non-string-container-egress:Vec.first",
               "evidence": "let mut must = words",
@@ -37834,7 +37825,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1275,
+              "line": 1287,
               "function": "class_site_projection_from_values",
               "operation": "non-string-container-egress:Vec.iter",
               "evidence": "for word in words.iter().skip(1) {",
@@ -37843,7 +37834,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1279,
+              "line": 1291,
               "function": "class_site_projection_from_values",
               "operation": "non-string-container-egress:Vec.iter",
               "evidence": "let ordered_word = words",
@@ -37852,7 +37843,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1410,
+              "line": 1422,
               "function": "source_precision_incoming_state",
               "operation": "non-string-container-egress:BTreeMap.get",
               "evidence": "predecessors",
@@ -37861,7 +37852,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/source.rs",
-              "line": 1414,
+              "line": 1426,
               "function": "source_precision_incoming_state",
               "operation": "non-string-container-egress:BTreeMap.get",
               "evidence": ".filter_map(|id| states.get(id).and_then(Clone::clone))",
@@ -38311,7 +38302,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-              "line": 611,
+              "line": 635,
               "function": "source_usage_available_style_path",
               "operation": "non-string-container-egress:BTreeSet.iter",
               "evidence": "available_style_paths",
@@ -38320,7 +38311,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-              "line": 721,
+              "line": 754,
               "function": "record_omena_query_used_source_selector",
               "operation": "non-string-container-egress:BTreeMap.get",
               "evidence": "if let Some(canonical_names) = aliases_by_path",
@@ -38329,7 +38320,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-              "line": 733,
+              "line": 766,
               "function": "class_name_set_contains",
               "operation": "non-string-container-egress:BTreeSet.iter",
               "evidence": "names",
@@ -38338,7 +38329,7 @@
             },
             {
               "path": "rust/crates/omena-query/src/style/diagnostics/source_usage.rs",
-              "line": 835,
+              "line": 868,
               "function": "propagate_omena_query_composes_usage",
               "operation": "non-string-container-egress:BTreeMap.iter",
               "evidence": "let mut used_nodes = used_selectors",
@@ -39175,7 +39166,7 @@
             },
             {
               "path": "rust/crates/omena-resolver/src/style_resolution.rs",
-              "line": 940,
+              "line": 950,
               "function": "build_omena_resolver_style_module_confirmation_identity_index",
               "operation": "non-string-container-egress:BTreeSet.iter",
               "evidence": "let available_by_identity = available_style_paths",
@@ -41928,7 +41919,7 @@
               "reason": "A known non-String container method can return an element or iterator, but container taint is not generally transferred to that scalar result."
             }
           ],
-          "siteDigest": "sha256:ee2eab52997b61e89a44ba4264b15dc654502dbe545a13e40f6a3a17973e5775",
+          "siteDigest": "sha256:91b8101e318e1a72eb742f7f6079d82430b995cbe3a304e83799260c240eeb6a",
           "reason": "The flow engine tracks authored sources into known non-String containers but does not generally transfer a container source back into scalars returned by these egress methods."
         },
         {

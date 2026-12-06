@@ -7,6 +7,7 @@ export interface RunOmenaCliCheckerOptions {
   readonly stdout: (message: string) => void;
   readonly stderr: (message: string) => void;
   readonly cwd?: () => string;
+  readonly listWorkspaceFiles?: (workspaceRoot: string) => readonly string[];
 }
 
 interface OmenaCliLintFindingV0 {
@@ -54,13 +55,19 @@ function classifyWorkspaceFiles(
   repoRoot: string,
   workspaceRoot: string,
   findings: readonly { readonly filePath: string }[],
+  listWorkspaceFiles?: (workspaceRoot: string) => readonly string[],
 ): {
   readonly sourceFiles: readonly string[];
   readonly styleFiles: readonly string[];
 } {
   const candidates = isInsideRepoRoot(repoRoot, workspaceRoot)
     ? listLocalWorkspaceCorpusFiles(repoRoot, workspaceRoot)
-    : [...new Set(findings.map((finding) => finding.filePath).filter(Boolean))];
+    : [
+        ...new Set([
+          ...(listWorkspaceFiles ? listWorkspaceFiles(workspaceRoot) : []),
+          ...findings.map((finding) => finding.filePath).filter(Boolean),
+        ]),
+      ];
   const sourceFiles: string[] = [];
   const styleFiles: string[] = [];
   for (const filePath of candidates) {
@@ -142,7 +149,12 @@ export async function runCheckerCli(
       range: finding.range ?? null,
     })),
   );
-  const { sourceFiles, styleFiles } = classifyWorkspaceFiles(repoRoot, workspaceRoot, findings);
+  const { sourceFiles, styleFiles } = classifyWorkspaceFiles(
+    repoRoot,
+    workspaceRoot,
+    findings,
+    options.listWorkspaceFiles,
+  );
   const warnings = findings.filter(
     (finding) => finding.severity === "warning" || finding.severity === "error",
   ).length;

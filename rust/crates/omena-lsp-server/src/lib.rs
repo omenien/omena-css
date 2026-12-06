@@ -163,10 +163,12 @@ pub(crate) use omena_query::{
 };
 #[cfg(test)]
 pub(crate) use omena_tsgo_client::{TsgoResolvedTypeV0, TsgoTypeFactResultEntryV0};
+#[cfg(test)]
+pub(crate) use open_document_inputs::source_documents_from_open_documents;
 #[cfg(feature = "salsa-style-diagnostics")]
 pub(crate) use open_document_inputs::style_path_inputs_from_open_documents;
 pub(crate) use open_document_inputs::{
-    source_documents_from_open_documents, style_sources_for_hover_render,
+    source_documents_for_style_absence_diagnostics, style_sources_for_hover_render,
     style_sources_from_open_documents,
 };
 use protocol::*;

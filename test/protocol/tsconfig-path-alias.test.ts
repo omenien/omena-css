@@ -20,7 +20,9 @@ export default function Some() {
 test("tsconfig paths aliases resolve CSS Module imports across definition and codeLens", async ({
   makeClient,
 }) => {
-  const workspacePath = fs.mkdtempSync(path.join(os.tmpdir(), "cme-ts-path-"));
+  const workspacePath = fs.realpathSync.native(
+    fs.mkdtempSync(path.join(os.tmpdir(), "cme-ts-path-")),
+  );
   const tsx = TSX_WORKSPACE.file(TSX_URI).content;
   const scss = `.something {\n  display: flex;\n}\n`;
 

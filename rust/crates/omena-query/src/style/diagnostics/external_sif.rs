@@ -724,11 +724,31 @@ fn push_file_uri_style_path_candidates(candidates: &mut BTreeSet<String>, path: 
 }
 
 fn push_file_uri_candidate(candidates: &mut BTreeSet<String>, path: &Path) {
-    candidates.insert(format!("file://{}", normalize_sif_file_uri_path(path)));
+    let normalized = normalize_sif_file_uri_path(path);
+    let bytes = normalized.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        candidates.insert(format!("file:///{normalized}"));
+    } else {
+        candidates.insert(format!("file://{normalized}"));
+    }
 }
 
 fn normalize_sif_file_uri_path(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
+    let lossy = path.to_string_lossy();
+    let stripped = lossy
+        .strip_prefix(r"\\?\UNC\")
+        .map(|unc| format!(r"\\{unc}"))
+        .or_else(|| lossy.strip_prefix(r"\\?\").map(str::to_string))
+        .unwrap_or_else(|| lossy.into_owned());
+    let slash_path = stripped.replace('\\', "/");
+    let bytes = slash_path.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        let mut chars = slash_path.chars();
+        if let Some(drive) = chars.next() {
+            return format!("{}{}", drive.to_ascii_uppercase(), chars.as_str());
+        }
+    }
+    slash_path
 }
 
 fn find_omena_query_external_sif<'a>(

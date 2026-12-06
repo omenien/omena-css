@@ -706,10 +706,22 @@ pub(crate) fn bridge_external_sif_specifier_is_readable(specifier: &str) -> bool
 
 fn style_source_path_as_file_uri(path: &str) -> String {
     if path.starts_with("file://") {
-        path.to_string()
-    } else {
-        format!("file://{path}")
+        return path.to_string();
     }
+    let stripped = path
+        .strip_prefix(r"\\?\UNC\")
+        .map(|unc| format!(r"\\{unc}"))
+        .or_else(|| path.strip_prefix(r"\\?\").map(str::to_string))
+        .unwrap_or_else(|| path.to_string());
+    let slash_path = stripped.replace('\\', "/");
+    let bytes = slash_path.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        let mut chars = slash_path.chars();
+        if let Some(drive) = chars.next() {
+            return format!("file:///{}{}", drive.to_ascii_uppercase(), chars.as_str());
+        }
+    }
+    format!("file://{slash_path}")
 }
 
 pub fn summarize_omena_query_source_syntax_index(

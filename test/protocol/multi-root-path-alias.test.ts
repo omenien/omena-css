@@ -20,7 +20,7 @@ describe("multi-root pathAlias", () => {
   });
 
   it("resolves tsconfig path aliases per workspace folder", async () => {
-    tempRoot = realpathSync(mkdtempSync(path.join(os.tmpdir(), "omena-multi-alias-")));
+    tempRoot = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "omena-multi-alias-")));
     const rootA = path.join(tempRoot, "workspace-a");
     const rootB = path.join(tempRoot, "workspace-b");
     mkdirSync(path.join(rootA, "src/styles-a"), { recursive: true });
