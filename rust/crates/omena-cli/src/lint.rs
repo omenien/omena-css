@@ -149,6 +149,127 @@ pub(crate) fn lint_report(
     Ok(build_lint_execution(root, profile, stylelint_config, false)?.report)
 }
 
+pub(crate) fn lint_report_from_resident_sources(
+    workspace_root: &str,
+    style_sources: &[omena_query::OmenaQueryStyleSourceInputV0],
+    profile: Option<LintProfile>,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<LintReportV0, String> {
+    let profile = resolve_lint_profile(profile, None)?;
+    let descriptors = active_rule_descriptors(profile, &BTreeSet::new());
+    let tier_coverage = summarize_omena_checker_lint_tier_coverage_v0();
+    if !tier_coverage.coverage_passed {
+        return Err(format!(
+            "lint tier mapping is incomplete: missing={:?}, extra={:?}, duplicate={:?}",
+            tier_coverage.missing_rule_names,
+            tier_coverage.extra_rule_names,
+            tier_coverage.duplicate_rule_names
+        ));
+    }
+    let tier_by_rule = list_omena_checker_lint_tier_mappings_v0()
+        .into_iter()
+        .map(|mapping| (mapping.rule_code_name, mapping.lint_tier))
+        .collect::<HashMap<_, _>>();
+    let active_rule_ids = descriptors
+        .iter()
+        .map(|descriptor| descriptor.code_name)
+        .collect::<Vec<_>>();
+    let active_rule_set = active_rule_ids.iter().copied().collect::<BTreeSet<_>>();
+    let mut findings = Vec::new();
+    let mut unmapped_diagnostic_codes = BTreeSet::new();
+
+    let style_summaries =
+        crate::diagnostics::workspace_style_diagnostics_summaries_from_resident_sources(
+            style_sources,
+            is_cancelled,
+        )?;
+    for summary in style_summaries {
+        if is_cancelled() {
+            return Err("lint cancelled".to_string());
+        }
+        for diagnostic in summary.diagnostics {
+            let Some(rule_id) = checker_rule_id_for_diagnostic(diagnostic.code) else {
+                unmapped_diagnostic_codes.insert(diagnostic.code.to_string());
+                continue;
+            };
+            if !active_rule_set.contains(rule_id.as_str()) {
+                continue;
+            }
+            findings.push(LintFindingV0 {
+                file_path: summary.file_uri.clone(),
+                category: "style",
+                rule_id,
+                severity: diagnostic.severity,
+                range: diagnostic.range,
+                message: diagnostic.message,
+                provenance: diagnostic.provenance,
+            });
+        }
+    }
+
+    findings.sort_by(|left, right| {
+        (
+            left.file_path.as_str(),
+            left.range.start.line,
+            left.range.start.character,
+            left.rule_id.as_str(),
+        )
+            .cmp(&(
+                right.file_path.as_str(),
+                right.range.start.line,
+                right.range.start.character,
+                right.rule_id.as_str(),
+            ))
+    });
+    let rule_parity = rule_parity();
+    let write_report = apply_lint_fix_requests(&[], false)?;
+    let finding_count = findings.len();
+    let tiers = [
+        OmenaCheckerLintTierV0::Syntax,
+        OmenaCheckerLintTierV0::Semantic,
+        OmenaCheckerLintTierV0::SourceAware,
+    ]
+    .into_iter()
+    .map(|tier| {
+        let active_rule_count = active_rule_ids
+            .iter()
+            .filter(|rule_id| tier_by_rule.get(**rule_id) == Some(&tier))
+            .count();
+        let tier_findings = findings
+            .iter()
+            .filter(|finding| tier_by_rule.get(finding.rule_id.as_str()) == Some(&tier))
+            .cloned()
+            .collect::<Vec<_>>();
+        LintTierGroupV0 {
+            tier,
+            tier_name: tier.as_str(),
+            active_rule_count,
+            finding_count: tier_findings.len(),
+            findings: tier_findings,
+        }
+    })
+    .collect();
+
+    Ok(LintReportV0 {
+        schema_version: "0",
+        product: "omena-cli.lint-report",
+        workspace_root: workspace_root.to_string(),
+        profile: profile.as_str(),
+        style_file_count: style_sources.len(),
+        source_file_count: 0,
+        package_manifest_count: 0,
+        active_rule_count: active_rule_ids.len(),
+        active_rule_ids,
+        finding_count,
+        lint_tier_coverage_passed: tier_coverage.coverage_passed,
+        tiers,
+        unmapped_diagnostic_codes: unmapped_diagnostic_codes.into_iter().collect(),
+        rule_parity,
+        stylelint_compatibility: None,
+        write: write_report,
+    })
+}
+
 fn build_lint_execution(
     root: Option<PathBuf>,
     profile: Option<LintProfile>,

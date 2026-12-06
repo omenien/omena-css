@@ -27,11 +27,13 @@ use crate::{
     summarize_omena_query_style_document, summarize_omena_query_style_hover_candidates,
 };
 
+use crate::workspace_engine::WorkspaceEngineMemoV0;
+
 #[derive(Debug)]
 pub struct OmenaSdkWorkspaceV0 {
     snapshot: Arc<OmenaSdkWorkspaceSnapshotData>,
     bound_owner: Option<crate::OmenaWorkspaceSnapshotPublisherV0>,
-    resident_memo: Arc<Mutex<OmenaSdkResidentMemoV0>>,
+    resident_memo: Arc<Mutex<WorkspaceEngineMemoV0>>,
 }
 
 impl Clone for OmenaSdkWorkspaceV0 {
@@ -51,74 +53,6 @@ struct OmenaSdkWorkspaceSnapshotData {
     style_resolution_inputs: OmenaQueryStyleResolutionInputsV0,
     revision: IncrementalRevisionV0,
     bound_snapshot: Option<Arc<BoundWorkspaceSnapshot>>,
-}
-
-#[derive(Debug)]
-struct OmenaSdkResidentMemoV0 {
-    cached_revision: IncrementalRevisionV0,
-    style_summary: BTreeMap<String, serde_json::Value>,
-    hover_candidates: BTreeMap<String, serde_json::Value>,
-    diagnostics: BTreeMap<String, OmenaSdkDiagnosticsResponseV0>,
-    consumer_check: BTreeMap<String, serde_json::Value>,
-    cache_hits: u64,
-    cache_misses: u64,
-}
-
-impl Default for OmenaSdkResidentMemoV0 {
-    fn default() -> Self {
-        Self {
-            cached_revision: IncrementalRevisionV0 { value: 0 },
-            style_summary: BTreeMap::new(),
-            hover_candidates: BTreeMap::new(),
-            diagnostics: BTreeMap::new(),
-            consumer_check: BTreeMap::new(),
-            cache_hits: 0,
-            cache_misses: 0,
-        }
-    }
-}
-
-impl OmenaSdkResidentMemoV0 {
-    fn ensure_revision(&mut self, revision: IncrementalRevisionV0) {
-        if self.cached_revision == revision {
-            return;
-        }
-        let Self {
-            cached_revision,
-            style_summary,
-            hover_candidates,
-            diagnostics,
-            consumer_check,
-            ..
-        } = self;
-        *cached_revision = revision;
-        style_summary.clear();
-        hover_candidates.clear();
-        diagnostics.clear();
-        consumer_check.clear();
-    }
-
-    fn insert_style_summary(&mut self, style_path: String, value: serde_json::Value) {
-        let Self { style_summary, .. } = self;
-        style_summary.insert(style_path, value);
-    }
-
-    fn insert_hover_candidates(&mut self, style_path: String, value: serde_json::Value) {
-        let Self {
-            hover_candidates, ..
-        } = self;
-        hover_candidates.insert(style_path, value);
-    }
-
-    fn insert_diagnostics(&mut self, key: String, value: OmenaSdkDiagnosticsResponseV0) {
-        let Self { diagnostics, .. } = self;
-        diagnostics.insert(key, value);
-    }
-
-    fn insert_consumer_check(&mut self, style_path: String, value: serde_json::Value) {
-        let Self { consumer_check, .. } = self;
-        consumer_check.insert(style_path, value);
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -231,7 +165,7 @@ impl OmenaSdkWorkspaceV0 {
                 bound_snapshot: None,
             }),
             bound_owner: None,
-            resident_memo: Arc::new(Mutex::new(OmenaSdkResidentMemoV0::default())),
+            resident_memo: Arc::new(Mutex::new(WorkspaceEngineMemoV0::default())),
         })
     }
 
@@ -459,6 +393,12 @@ impl OmenaSdkWorkspaceV0 {
         self.resident_memo.lock().map_or(0, |memo| memo.cache_hits)
     }
 
+    pub fn resident_preserved_entry_count(&self) -> u64 {
+        self.resident_memo
+            .lock()
+            .map_or(0, |memo| memo.preserved_entries_on_revision_bump)
+    }
+
     pub fn replace_style_sources(
         &mut self,
         style_sources: impl IntoIterator<Item = OmenaQueryStyleSourceInputV0>,
@@ -623,7 +563,7 @@ impl OmenaSdkWorkspaceV0 {
         let (style_path, style_source) = self.style_source(input.style_path.as_str())?;
         let revision = self.snapshot.revision;
         if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.ensure_revision(revision);
+            memo.sync_revision_with_sources(revision, &self.snapshot.style_sources);
             let cached = match request.query_kind.as_str() {
                 "styleSummary" => memo.style_summary.get(style_path).cloned(),
                 "hoverCandidates" => memo.hover_candidates.get(style_path).cloned(),
@@ -674,7 +614,7 @@ impl OmenaSdkWorkspaceV0 {
             }
         };
         if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.ensure_revision(revision);
+            memo.sync_revision_with_sources(revision, &self.snapshot.style_sources);
             match request.query_kind.as_str() {
                 "styleSummary" => {
                     memo.insert_style_summary(style_path.to_string(), payload.clone())
@@ -708,17 +648,26 @@ impl OmenaSdkWorkspaceV0 {
         }
         let revision = self.snapshot.revision;
         if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.ensure_revision(revision);
+            memo.sync_revision_with_sources(revision, &self.snapshot.style_sources);
             if let Some(cached) = memo.diagnostics.get(style_path).cloned() {
                 memo.cache_hits = memo.cache_hits.saturating_add(1);
-                return Ok(cached);
+                let OmenaSdkDiagnosticsResponseV0 {
+                    snapshot_id: _,
+                    partition,
+                    summary,
+                } = cached;
+                return Ok(OmenaSdkDiagnosticsResponseV0 {
+                    snapshot_id: self.snapshot_id(),
+                    partition,
+                    summary,
+                });
             }
             memo.cache_misses = memo.cache_misses.saturating_add(1);
         }
         request.style_path = style_path.to_string();
         let response = execute_omena_sdk_diagnostics_workflow(request, self.snapshot_id())?;
         if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.ensure_revision(revision);
+            memo.sync_revision_with_sources(revision, &self.snapshot.style_sources);
             memo.insert_diagnostics(style_path.to_string(), response.clone());
         }
         Ok(response)
@@ -733,7 +682,7 @@ impl OmenaSdkWorkspaceV0 {
         let (style_path, style_source) = self.style_source(style_path)?;
         let revision = self.snapshot.revision;
         if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.ensure_revision(revision);
+            memo.sync_revision_with_sources(revision, &self.snapshot.style_sources);
             if let Some(cached) = memo.consumer_check.get(style_path).cloned() {
                 memo.cache_hits = memo.cache_hits.saturating_add(1);
                 return Ok(cached);
@@ -746,7 +695,7 @@ impl OmenaSdkWorkspaceV0 {
         ))
         .map_err(serialize_error)?;
         if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.ensure_revision(revision);
+            memo.sync_revision_with_sources(revision, &self.snapshot.style_sources);
             memo.insert_consumer_check(style_path.to_string(), response.clone());
         }
         Ok(response)

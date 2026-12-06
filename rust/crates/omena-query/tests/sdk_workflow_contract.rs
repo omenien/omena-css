@@ -1089,3 +1089,70 @@ fn five_carrier_identity_spine_enforces_sealing_and_canonical_collapse() {
     assert!(g1.node(n1).is_ok());
     assert!(g2.node(n1).is_err());
 }
+
+#[test]
+fn workspace_engine_preserves_unchanged_file_memo_entries_across_single_file_edit()
+-> Result<(), OmenaError> {
+    let mut workspace = OmenaSdkWorkspaceV0::open(
+        OmenaSdkSnapshotRequestV0 {
+            workspace_root: "/workspace".to_string(),
+        },
+        vec![
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/A.module.css".to_string(),
+                style_source: ".a { color: red; }".to_string(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/B.module.css".to_string(),
+                style_source: ".b { color: blue; }".to_string(),
+            },
+        ],
+    )?;
+    let rev1 = workspace.snapshot_id();
+    let a_before = workspace.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id: rev1,
+        query_kind: "styleSummary".to_string(),
+        input: Some(serde_json::json!({ "stylePath": "src/A.module.css" })),
+    })?;
+    let b_before = workspace.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id: rev1,
+        query_kind: "styleSummary".to_string(),
+        input: Some(serde_json::json!({ "stylePath": "src/B.module.css" })),
+    })?;
+    assert_eq!(workspace.resident_cache_hit_count(), 0);
+
+    // Edit ONLY B.module.css; A.module.css stays byte-identical.
+    let rev2 = workspace
+        .replace_style_sources(vec![
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/A.module.css".to_string(),
+                style_source: ".a { color: red; }".to_string(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "src/B.module.css".to_string(),
+                style_source: ".b { color: green; } .b2 { margin: 0; }".to_string(),
+            },
+        ])?
+        .snapshot_id;
+    assert_ne!(rev1, rev2);
+
+    // Querying unchanged A.module.css hits the preserved resident memo entry!
+    let a_after = workspace.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id: rev2,
+        query_kind: "styleSummary".to_string(),
+        input: Some(serde_json::json!({ "stylePath": "src/A.module.css" })),
+    })?;
+    assert_eq!(a_after.payload, a_before.payload);
+    assert_eq!(workspace.resident_cache_hit_count(), 1);
+    assert!(workspace.resident_preserved_entry_count() >= 1);
+
+    // Querying edited B.module.css recomputes cleanly.
+    let b_after = workspace.execute_query(OmenaSdkQueryRequestV0 {
+        snapshot_id: rev2,
+        query_kind: "styleSummary".to_string(),
+        input: Some(serde_json::json!({ "stylePath": "src/B.module.css" })),
+    })?;
+    assert_ne!(b_after.payload, b_before.payload);
+    assert_eq!(workspace.resident_cache_hit_count(), 1);
+    Ok(())
+}

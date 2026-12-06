@@ -37,7 +37,7 @@ use crate::{
         build_format_report, build_format_report_from_resident_sources,
         build_format_report_with_cancel,
     },
-    lint::{discover_style_paths, lint_report},
+    lint::{discover_style_paths, lint_report, lint_report_from_resident_sources},
 };
 
 const DEFAULT_IDLE_TIMEOUT_MS: u64 = 300_000;
@@ -242,6 +242,8 @@ impl OmenadWorkerToken {
     }
 }
 
+const MAX_CONCURRENT_OMENAD_WORKERS: usize = 16;
+
 struct ActiveWorkerGuard {
     active_worker_count: Arc<AtomicUsize>,
 }
@@ -276,6 +278,8 @@ struct LintRequestPayloadV0 {
     root: Option<PathBuf>,
     profile: Option<String>,
     stylelint_config: Option<PathBuf>,
+    #[serde(default)]
+    use_resident_snapshot: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1444,10 +1448,7 @@ fn execute_bound_session_request(
     }
     let request: OmenaWorkspaceSessionRequestV0 =
         serde_json::from_value(envelope.request).map_err(serialization_error)?;
-    if matches!(
-        request.operation,
-        OmenaWorkspaceSessionOperationV0::Format | OmenaWorkspaceSessionOperationV0::Lint
-    ) || request
+    if request
         .payload
         .as_ref()
         .is_some_and(|payload| payload.get("cliRequest").is_some())
@@ -1701,9 +1702,24 @@ fn execute_session_request_inner_with_binding(
         request.request_id.as_str(),
         Arc::clone(&worker_token.cancelled),
     );
+    let started_at = Instant::now();
+    // Enforce bounded worker concurrency before spawning a worker thread.
+    while state.active_worker_count.load(Ordering::Acquire) >= MAX_CONCURRENT_OMENAD_WORKERS {
+        if worker_token.is_cancelled() || started_at.elapsed() >= deadline {
+            state.clear_in_flight_token(request.request_id.as_str());
+            return Err(daemon_error(
+                OmenaErrorClassV0::Analysis,
+                "omenad request exceeded its deadline waiting for worker capacity",
+                "daemon.deadline-exceeded",
+                OmenaErrorRecoverabilityV0::Retry,
+            ));
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
     let active_workers = Arc::clone(&state.active_worker_count);
     let worker_request = request.clone();
     let worker_token_for_thread = worker_token.clone();
+    let is_bound_session = binding.is_some();
     let (sender, receiver) = mpsc::sync_channel(1);
     thread::spawn(move || {
         let _guard = ActiveWorkerGuard::enter(active_workers);
@@ -1711,10 +1727,10 @@ fn execute_session_request_inner_with_binding(
             workspace,
             &worker_request,
             &worker_token_for_thread,
+            is_bound_session,
         ));
     });
 
-    let started_at = Instant::now();
     let result = loop {
         if state
             .cancelled_request_ids
@@ -1770,6 +1786,7 @@ fn execute_read_operation(
     workspace: OmenaSdkWorkspaceV0,
     request: &OmenaWorkspaceSessionRequestV0,
     token: &OmenadWorkerToken,
+    is_bound_session: bool,
 ) -> Result<serde_json::Value, OmenaError> {
     token.check_cancelled()?;
     let payload = match request.operation {
@@ -1821,7 +1838,8 @@ fn execute_read_operation(
         OmenaWorkspaceSessionOperationV0::Format => {
             let payload = parse_payload::<FormatRequestPayloadV0>(request, "format")?;
             let mode = parse_format_mode(payload.mode.as_deref())?;
-            let prefer_resident = payload.use_resident_snapshot.unwrap_or(false)
+            let prefer_resident = is_bound_session
+                || payload.use_resident_snapshot.unwrap_or(false)
                 || payload.path.is_none()
                 || payload.path.as_ref().is_some_and(|path| !path.exists());
             let resident_sources = if prefer_resident {
@@ -1860,11 +1878,41 @@ fn execute_read_operation(
         OmenaWorkspaceSessionOperationV0::Lint => {
             let payload = parse_payload::<LintRequestPayloadV0>(request, "lint")?;
             let profile = parse_lint_profile(payload.profile.as_deref())?;
-            serde_json::to_value(
+            let prefer_resident = is_bound_session
+                || payload.use_resident_snapshot.unwrap_or(false)
+                || payload.root.is_none()
+                || payload.root.as_ref().is_some_and(|path| !path.exists());
+            let resident_sources = if prefer_resident && payload.stylelint_config.is_none() {
+                select_resident_format_sources(&workspace, payload.root.as_ref())
+            } else {
+                Vec::new()
+            };
+            let lint_result = if !resident_sources.is_empty() {
+                let root_label = payload
+                    .root
+                    .as_ref()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| workspace.snapshot().workspace_root);
+                lint_report_from_resident_sources(
+                    root_label.as_str(),
+                    resident_sources.as_slice(),
+                    profile,
+                    &|| token.is_cancelled(),
+                )
+            } else {
                 lint_report(payload.root, profile, payload.stylelint_config)
-                    .map_err(operation_error)?,
-            )
-            .map_err(serialization_error)?
+            };
+            let report = lint_result.map_err(|error| {
+                if token.is_cancelled() {
+                    token
+                        .check_cancelled()
+                        .err()
+                        .unwrap_or_else(|| operation_error(error))
+                } else {
+                    operation_error(error)
+                }
+            })?;
+            serde_json::to_value(report).map_err(serialization_error)?
         }
         OmenaWorkspaceSessionOperationV0::ReplaceStyleSources
         | OmenaWorkspaceSessionOperationV0::Cancel
@@ -2372,14 +2420,35 @@ mod tests {
             })),
         };
         let active_token = OmenadWorkerToken::new(Duration::from_secs(5));
-        let formatted = execute_read_operation(workspace.clone(), &format_request, &active_token)
-            .map_err(|error| error.to_string())?;
+        let formatted =
+            execute_read_operation(workspace.clone(), &format_request, &active_token, true)
+                .map_err(|error| error.to_string())?;
         assert_eq!(formatted["fileCount"], 1);
         assert_eq!(formatted["changedFileCount"], 1);
 
+        let lint_request = OmenaWorkspaceSessionRequestV0 {
+            request_id: "resident-lint-1".to_string(),
+            protocol_version: OMENA_WORKSPACE_SESSION_PROTOCOL_VERSION_V0.to_string(),
+            snapshot_id,
+            operation: OmenaWorkspaceSessionOperationV0::Lint,
+            limits: omena_query::OmenaWorkspaceSessionLimitsV0 {
+                deadline_ms: 5_000,
+                max_response_bytes: 1024 * 1024,
+            },
+            payload: Some(serde_json::json!({
+                "root": "/virtual/omena-resident-format",
+                "useResidentSnapshot": true
+            })),
+        };
+        let linted = execute_read_operation(workspace.clone(), &lint_request, &active_token, true)
+            .map_err(|error| error.to_string())?;
+        assert_eq!(linted["product"], "omena-cli.lint-report");
+        assert_eq!(linted["styleFileCount"], 1);
+
         let cancelled_token = OmenadWorkerToken::new(Duration::from_secs(5));
         cancelled_token.cancel();
-        let cancelled = execute_read_operation(workspace, &format_request, &cancelled_token);
+        let cancelled =
+            execute_read_operation(workspace.clone(), &format_request, &cancelled_token, true);
         assert!(
             cancelled.is_err(),
             "cancelled worker token must stop execution"
@@ -2387,6 +2456,12 @@ mod tests {
         if let Err(error) = cancelled {
             assert_eq!(error.context.code, "daemon.request-cancelled");
         }
+        let cancelled_lint =
+            execute_read_operation(workspace, &lint_request, &cancelled_token, true);
+        assert!(
+            cancelled_lint.is_err(),
+            "cancelled worker token must stop resident lint execution"
+        );
 
         let active_count = Arc::new(AtomicUsize::new(0));
         {

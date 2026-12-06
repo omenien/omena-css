@@ -279,7 +279,53 @@ fn workspace_style_diagnostics_summaries_with_identity_index_mode(
     Ok(summaries)
 }
 
-/// Surface a real cross-file dataflow reachability fact through the product diagnostics.
+pub(crate) fn workspace_style_diagnostics_summaries_from_resident_sources(
+    style_sources: &[omena_query::OmenaQueryStyleSourceInputV0],
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<OmenaQueryStyleDiagnosticsForFileV0>, String> {
+    if style_sources.is_empty() {
+        return Ok(Vec::new());
+    }
+    if is_cancelled() {
+        return Err("lint cancelled".to_string());
+    }
+    let resolution_inputs = omena_query::OmenaQueryStyleResolutionInputsV0::default();
+    let mut host = OmenaQueryStyleMemoHostV0::new();
+    let selector = host
+        .workspace_revision_selector(
+            style_sources,
+            &[],
+            &[],
+            &[],
+            &resolution_inputs,
+        )
+        .ok_or_else(|| "failed to commit resident workspace lint diagnostics".to_string())?;
+    let cross_file_summary = selector.workspace_cross_file_summary();
+    let mut summaries = Vec::with_capacity(style_sources.len());
+    for source in style_sources {
+        if is_cancelled() {
+            return Err("lint cancelled".to_string());
+        }
+        let style_path = source.style_path.as_str();
+        let mut summary = selector
+            .workspace_style_diagnostics_with_external_mode(
+                style_path,
+                OmenaQueryExternalModuleModeV0::Sif,
+            )
+            .ok_or_else(|| {
+                format!("failed to read committed resident lint diagnostics for {style_path}")
+            })?;
+        summary.diagnostics.extend(
+            summarize_cross_file_streaming_reachability_diagnostics_from_summary(
+                style_path,
+                cross_file_summary,
+            ),
+        );
+        summary.diagnostic_count = summary.diagnostics.len();
+        summaries.push(summary);
+    }
+    Ok(summaries)
+}
 ///
 /// The demand-sliced-monotone-fact-propagation crate projects the resolved workspace cross-file summary
 /// to the unified hypergraph — the SAME real `composes`/`@use`/`@forward`/
