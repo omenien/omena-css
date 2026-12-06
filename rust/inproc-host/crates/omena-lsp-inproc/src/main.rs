@@ -7,20 +7,13 @@ use std::{
     io::{self, BufRead, BufReader, Read, Write},
     sync::{Arc, Mutex, mpsc},
     thread::{self, JoinHandle},
-    time::Duration,
 };
 
-#[cfg(test)]
-use omena_lsp_server::handle_lsp_message_outputs;
 use omena_lsp_server::{
-    LspLoopTurnV0, LspQueryDispatchV0, LspShellState, LspWorkspaceIndexCacheStorageV0,
-    LspWorkspaceIndexJobV0, LspWorkspaceIndexResultV0, ScheduledLspOutput,
-    apply_background_workspace_index_result, collect_background_workspace_index_with_cache_storage,
-    complete_dispatched_query_response, dispatched_query_internal_error_response,
-    dispatched_query_is_heavy, handle_lsp_message_scheduled_outputs_or_dispatch,
-    prepare_background_workspace_index_cache_storage,
-    prepare_background_workspace_index_continuation_job, resolve_dispatched_query_response,
-    workspace_index_progress_end_output,
+    LspLoopTurnV0, LspQueryDispatchV0, LspShellState, complete_dispatched_query_response,
+    dispatched_query_internal_error_response, dispatched_query_is_heavy,
+    handle_lsp_message_outputs, handle_lsp_message_scheduled_outputs_or_dispatch,
+    resolve_dispatched_query_response,
 };
 use omena_tsgo_client::{
     SourceTypeFactOracleV0, TsgoNeverCancelledTokenV0, TsgoSpanTypeFactRequestV0,
@@ -175,15 +168,21 @@ fn run_collect_type_facts_cli() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn write_scheduled_output<W: Write>(
-    writer: &Arc<Mutex<W>>,
-    output: ScheduledLspOutput,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let mut guard = writer
-        .lock()
-        .map_err(|_| io::Error::other("stdout lock poisoned"))?;
-    write_lsp_frame(&mut *guard, &output.value)?;
-    Ok(())
+fn is_dispatchable_query_request(message: &Value) -> bool {
+    if message.get("id").is_none() {
+        return false;
+    }
+    matches!(
+        message.get("method").and_then(Value::as_str),
+        Some(
+            "textDocument/hover"
+                | "textDocument/definition"
+                | "textDocument/documentColor"
+                | "textDocument/documentLink"
+                | "workspace/symbol"
+                | "textDocument/codeLens"
+        )
+    )
 }
 
 fn spawn_inproc_query_worker<W: Write + Send + 'static>(
@@ -208,11 +207,11 @@ fn spawn_inproc_query_worker<W: Write + Send + 'static>(
     })
 }
 
-/// Non-blocking multi-lane LSP stdio server loop matching `omena-lsp-server`:
+/// Non-blocking multi-lane LSP stdio server loop:
 /// - Dedicated stdin reader thread prevents head-of-line blocking behind queries
-/// - Separate interactive and heavy (`codeLens`/warmup) worker lanes
-/// - Background workspace index worker
+/// - Separate interactive and heavy (`codeLens`) worker lanes for read-only queries
 /// - Immediate `$/cancelRequest` and `didChange` ingestion on the main loop
+/// - Single-wave full optimizing diagnostics on document open/edit/watch events
 pub fn run_multilane_inproc_stdio_server<R: BufRead + Send + 'static, W: Write + Send + 'static>(
     mut reader: R,
     writer: W,
@@ -222,20 +221,6 @@ pub fn run_multilane_inproc_stdio_server<R: BufRead + Send + 'static, W: Write +
     let (query_sender, query_receiver) = mpsc::sync_channel::<Box<LspQueryDispatchV0>>(256);
     let (heavy_query_sender, heavy_query_receiver) =
         mpsc::sync_channel::<Box<LspQueryDispatchV0>>(256);
-    let (workspace_index_sender, workspace_index_receiver) =
-        mpsc::channel::<(LspWorkspaceIndexJobV0, LspWorkspaceIndexCacheStorageV0)>();
-    let (workspace_index_result_sender, workspace_index_result_receiver) =
-        mpsc::channel::<LspWorkspaceIndexResultV0>();
-
-    let workspace_index_worker: JoinHandle<Result<(), String>> = thread::spawn(move || {
-        while let Ok((job, cache_storage)) = workspace_index_receiver.recv() {
-            let result = collect_background_workspace_index_with_cache_storage(job, cache_storage);
-            if workspace_index_result_sender.send(result).is_err() {
-                break;
-            }
-        }
-        Ok(())
-    });
 
     let (input_sender, input_receiver) = mpsc::channel::<Result<Option<Value>, String>>();
     let _input_reader = thread::spawn(move || {
@@ -260,86 +245,56 @@ pub fn run_multilane_inproc_stdio_server<R: BufRead + Send + 'static, W: Write +
 
     let query_worker = spawn_inproc_query_worker(Arc::clone(&writer), query_receiver);
     let heavy_query_worker = spawn_inproc_query_worker(Arc::clone(&writer), heavy_query_receiver);
-    let mut workspace_index_in_flight = 0usize;
 
-    loop {
-        while let Ok(result) = workspace_index_result_receiver.try_recv() {
-            let progress_end = workspace_index_progress_end_output(&result);
-            let continuation_file_uris = result.pending_file_uris.clone();
-            let is_exhausted = result.exhausted;
-            let applied = apply_background_workspace_index_result(&mut state, result);
-            workspace_index_in_flight = workspace_index_in_flight.saturating_sub(1);
-            if let Some(end_output) = progress_end {
-                write_scheduled_output(&writer, end_output)?;
-            }
-            if applied && is_exhausted && !continuation_file_uris.is_empty() && !state.should_exit {
-                let next_job = prepare_background_workspace_index_continuation_job(
-                    &mut state,
-                    continuation_file_uris,
-                );
-                let _ = workspace_index_sender.send((
-                    next_job,
-                    prepare_background_workspace_index_cache_storage(&state),
-                ));
-                workspace_index_in_flight = workspace_index_in_flight.saturating_add(1);
-            }
-        }
-
-        let next_message = if workspace_index_in_flight > 0 {
-            match input_receiver.recv_timeout(Duration::from_millis(10)) {
-                Ok(item) => item,
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(mpsc::RecvTimeoutError::Disconnected) => Ok(None),
-            }
-        } else {
-            match input_receiver.recv() {
-                Ok(item) => item,
-                Err(_) => Ok(None),
-            }
-        };
-
+    while let Ok(next_message) = input_receiver.recv() {
         let message = match next_message {
             Ok(Some(msg)) => msg,
             Ok(None) => break,
             Err(err) => return Err(io::Error::other(err).into()),
         };
 
-        match handle_lsp_message_scheduled_outputs_or_dispatch(&mut state, message) {
-            LspLoopTurnV0::DispatchQuery(dispatch) => {
-                if dispatched_query_is_heavy(&dispatch) {
-                    heavy_query_sender
-                        .send(dispatch)
-                        .map_err(|_| "heavy query worker exited before shutdown")?;
-                } else {
-                    query_sender
-                        .send(dispatch)
-                        .map_err(|_| "query worker exited before shutdown")?;
+        if is_dispatchable_query_request(&message) {
+            match handle_lsp_message_scheduled_outputs_or_dispatch(&mut state, message) {
+                LspLoopTurnV0::DispatchQuery(dispatch) => {
+                    if dispatched_query_is_heavy(&dispatch) {
+                        heavy_query_sender
+                            .send(dispatch)
+                            .map_err(|_| "heavy query worker exited before shutdown")?;
+                    } else {
+                        query_sender
+                            .send(dispatch)
+                            .map_err(|_| "query worker exited before shutdown")?;
+                    }
+                }
+                LspLoopTurnV0::Outputs(outputs) => {
+                    let mut guard = writer
+                        .lock()
+                        .map_err(|_| io::Error::other("stdout lock poisoned"))?;
+                    for output in outputs {
+                        write_lsp_frame(&mut *guard, &output.value)?;
+                    }
+                }
+                LspLoopTurnV0::OutputsAndDeferredDiagnostics { outputs, .. } => {
+                    let mut guard = writer
+                        .lock()
+                        .map_err(|_| io::Error::other("stdout lock poisoned"))?;
+                    for output in outputs {
+                        write_lsp_frame(&mut *guard, &output.value)?;
+                    }
                 }
             }
-            LspLoopTurnV0::Outputs(outputs) => {
+        } else {
+            let outputs = handle_lsp_message_outputs(&mut state, message);
+            if !outputs.is_empty() {
+                let mut guard = writer
+                    .lock()
+                    .map_err(|_| io::Error::other("stdout lock poisoned"))?;
                 for output in outputs {
-                    write_scheduled_output(&writer, output)?;
-                }
-            }
-            LspLoopTurnV0::OutputsAndDeferredDiagnostics {
-                outputs,
-                deferred_diagnostics: _,
-                workspace_index_jobs,
-            } => {
-                for output in outputs {
-                    write_scheduled_output(&writer, output)?;
-                }
-                for job in workspace_index_jobs {
-                    workspace_index_sender
-                        .send((
-                            job,
-                            prepare_background_workspace_index_cache_storage(&state),
-                        ))
-                        .map_err(|_| "workspace index worker exited before shutdown")?;
-                    workspace_index_in_flight = workspace_index_in_flight.saturating_add(1);
+                    write_lsp_frame(&mut *guard, &output)?;
                 }
             }
         }
+
         if state.should_exit {
             break;
         }
@@ -347,10 +302,8 @@ pub fn run_multilane_inproc_stdio_server<R: BufRead + Send + 'static, W: Write +
 
     drop(query_sender);
     drop(heavy_query_sender);
-    drop(workspace_index_sender);
     let _ = query_worker.join();
     let _ = heavy_query_worker.join();
-    let _ = workspace_index_worker.join();
     Ok(())
 }
 

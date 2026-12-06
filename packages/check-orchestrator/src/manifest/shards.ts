@@ -17,11 +17,11 @@ export const BUNDLE_SHARDS: { readonly [bundleId: string]: BundleShardTable } = 
       "rust/omena-query/visibility-experiment",
       "rust/omena-query/public-surface-all-features",
     ],
-    "query-transform-language": [
+    "query-transform-lsp": [
       "rust/omena-query/transform-contract",
       "rust/omena-lsp-server/boundary",
-      "rust/omena-cascade/boundary",
     ],
+    "query-cascade": ["rust/omena-cascade/boundary"],
     "diff-core": [
       "rust/omena-diff-test-core",
       "rust/omena-diff-test-extended",

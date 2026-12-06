@@ -1301,7 +1301,7 @@
     {
       "fingerprint": "9b0f0d632d2c26171785f33a5b1b58b50f56b6f835b3c1350249385db4b0bef9",
       "writerScript": "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
-      "line": 1090,
+      "line": 1087,
       "writeApi": "copyFileSync",
       "writeExpression": "path.join(repoRoot, file)",
       "disposition": "outside-registry-writer"
@@ -1309,7 +1309,7 @@
     {
       "fingerprint": "c49f2c32af612a8f253229849b9afe695a19688174064d4aa700ad39b942d28d",
       "writerScript": "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
-      "line": 1093,
+      "line": 1090,
       "writeApi": "writeFileSync",
       "writeExpression": "mutationTarget",
       "disposition": "outside-registry-writer"

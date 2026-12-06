@@ -524,10 +524,7 @@ if (args.has("--inject-reordered-evaluator")) {
     locationSubstitutionMutation: string;
   };
   if (skipHeavyMutations) {
-    const attributionScript = readFileSync(
-      path.join(repoRoot, diagnosticTransitionAttributionPath),
-      "utf8",
-    );
+    const attributionScript = readFileSync(diagnosticTransitionAttributionPath, "utf8");
     assert.ok(
       attributionScript.includes("76574230a2e807f243f04e09944f6696d51541b8") &&
         attributionScript.includes("26450dbf146807be958b14547393dd57852dbc45"),

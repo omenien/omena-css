@@ -37,27 +37,31 @@ describe("product-test CI structure (registry-anchored classguard, g131-S0)", ()
   });
 
   it("STRUCTURE RED-PROOF: a classguard home that does not reach ci-required REDs", () => {
-    // Move the classguard line to an advisory job outside the required graph.
-    const jobs = realJobs().map((job) => {
-      if (job.name === "rust-product-test-crates") {
-        return {
-          ...job,
-          block: job.block.filter(
-            (line) => !line.includes("rust/product-test-coverage-classguard"),
-          ),
-        };
-      }
-      if (job.name === "resolver-path-identity-advisory") {
-        return {
-          ...job,
-          block: [
-            ...job.block,
-            "      - run: pnpm omena-check run rust/product-test-coverage-classguard --summary",
-          ],
-        };
-      }
-      return job;
-    });
+    // Move the classguard line to a synthetic advisory job outside the required graph.
+    const jobs = [
+      ...realJobs().map((job) => {
+        if (job.name === "rust-product-test-crates") {
+          return {
+            ...job,
+            block: job.block.filter(
+              (line) => !line.includes("rust/product-test-coverage-classguard"),
+            ),
+          };
+        }
+        return job;
+      }),
+      {
+        name: "advisory-outside-required",
+        block: [
+          "  advisory-outside-required:",
+          "    # omena-ci-required: false",
+          "    needs: preflight",
+          "    steps:",
+          "      - run: pnpm omena-check run rust/product-test-coverage-classguard --summary",
+        ],
+        needs: ["preflight"],
+      },
+    ];
     expect(findProductTestCiStructureErrors(jobs, EXPECTED).join(";")).toContain(
       "does not reach ci-required",
     );

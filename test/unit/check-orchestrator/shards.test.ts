@@ -10,8 +10,8 @@ describe("check orchestrator bundle shards", () => {
     const closureFast = resolveGateTarget(loadCheckManifest(), "rust/closure-fast");
     const deps = closureFast?.referencedTargets ?? [];
 
-    expect(resolveShardMembers("rust/closure-fast", "query-api", deps)).toEqual(
-      new Set(["rust/runtime-query-api-hardening"]),
+    expect(resolveShardMembers("rust/closure-fast", "query-api-authority", deps)).toEqual(
+      new Set(["rust/runtime-query-api-hardening", "rust/omena-syntax-authority-raw-scan-census"]),
     );
     expect(resolveShardMembers("rust/closure-fast", "query-core", deps)).toEqual(
       new Set([
@@ -25,7 +25,7 @@ describe("check orchestrator bundle shards", () => {
     expect(resolveShardMembers("rust/closure-fast", "rest", deps)).not.toContain(
       "rust/runtime-query-api-hardening",
     );
-    expect(bundleShardNames("rust/closure-fast")).toContain("query-api");
+    expect(bundleShardNames("rust/closure-fast")).toContain("query-api-authority");
     expect(bundleShardNames("rust/closure-fast").at(-1)).toBe("rest");
   }, 5_000);
 
