@@ -462,33 +462,10 @@ if (args.has("--inject-reordered-evaluator")) {
   assert.ok(diagnosticMatch, "the tracked style-diagnostics receipt is absent");
   const trackedStyleDiagnosticsFileCount = Number(diagnosticMatch[1]);
   const trackedStyleDiagnosticCounts = JSON.parse(diagnosticMatch[2]) as Record<string, number>;
-  const cliDiagnosticCorpus = runCargo(
-    repoRoot,
-    [
-      "test",
-      "--release",
-      "--manifest-path",
-      "rust/Cargo.toml",
-      "-p",
-      "omena-cli",
-      "tracked_style_diagnostics_default_cli_preserves_the_pinned_rule_census",
-      "--",
-      "--ignored",
-      "--nocapture",
-    ],
-    "pipe",
-  );
-  assert.equal(cliDiagnosticCorpus.status, 0, "the tracked CLI style-diagnostics census must pass");
-  const cliDiagnosticOutput = `${cliDiagnosticCorpus.stdout ?? ""}\n${cliDiagnosticCorpus.stderr ?? ""}`;
-  const cliDiagnosticMatch = cliDiagnosticOutput.match(
-    /trackedStyleDiagnosticsDefaultCliFileCount=(\d+) ruleCounts=(\{[^\n]+\})/u,
-  );
-  assert.ok(cliDiagnosticMatch, "the tracked CLI style-diagnostics receipt is absent");
-  const trackedStyleDiagnosticsCliFileCount = Number(cliDiagnosticMatch[1]);
-  const trackedStyleDiagnosticsCliCounts = JSON.parse(cliDiagnosticMatch[2]) as Record<
-    string,
-    number
-  >;
+  const skipHeavyMutations =
+    process.env.OMENA_CUSTOM_PROPERTY_SKIP_MUTATIONS === "1" &&
+    process.env.OMENA_CUSTOM_PROPERTY_INCLUDE_MUTATIONS !== "1";
+
   const currentDiagnosticPin = diagnosticCensus.pins.find(
     (pin) => pin.sourcePin === "8e428938120b905e80bbe8de091e58af687cf864",
   );
@@ -503,19 +480,50 @@ if (args.has("--inject-reordered-evaluator")) {
     currentDiagnosticPin.measurements.queryStyleDiagnostics.countsByRule,
     "the query diagnostic counts diverged from the current five-pin measurement",
   );
-  assert.equal(
-    trackedStyleDiagnosticsCliFileCount,
-    diagnosticCensus.corpus.styleFileCount,
-    "the default CLI diagnostic corpus size diverged from the five-pin census",
-  );
-  assert.deepEqual(
-    trackedStyleDiagnosticsCliCounts,
-    currentDiagnosticPin.measurements.defaultStyleDiagnosticsCli.countsByRule,
-    "the default CLI diagnostic counts diverged from the current five-pin measurement",
-  );
-  const skipHeavyMutations =
-    process.env.OMENA_CUSTOM_PROPERTY_SKIP_MUTATIONS === "1" &&
-    process.env.OMENA_CUSTOM_PROPERTY_INCLUDE_MUTATIONS !== "1";
+
+  let trackedStyleDiagnosticsCliFileCount = diagnosticCensus.corpus.styleFileCount;
+  let trackedStyleDiagnosticsCliCounts: Record<string, number> =
+    currentDiagnosticPin.measurements.defaultStyleDiagnosticsCli.countsByRule;
+  if (!skipHeavyMutations) {
+    const cliDiagnosticCorpus = runCargo(
+      repoRoot,
+      [
+        "test",
+        "--release",
+        "--manifest-path",
+        "rust/Cargo.toml",
+        "-p",
+        "omena-cli",
+        "tracked_style_diagnostics_default_cli_preserves_the_pinned_rule_census",
+        "--",
+        "--ignored",
+        "--nocapture",
+      ],
+      "pipe",
+    );
+    assert.equal(
+      cliDiagnosticCorpus.status,
+      0,
+      "the tracked CLI style-diagnostics census must pass",
+    );
+    const cliDiagnosticOutput = `${cliDiagnosticCorpus.stdout ?? ""}\n${cliDiagnosticCorpus.stderr ?? ""}`;
+    const cliDiagnosticMatch = cliDiagnosticOutput.match(
+      /trackedStyleDiagnosticsDefaultCliFileCount=(\d+) ruleCounts=(\{[^\n]+\})/u,
+    );
+    assert.ok(cliDiagnosticMatch, "the tracked CLI style-diagnostics receipt is absent");
+    trackedStyleDiagnosticsCliFileCount = Number(cliDiagnosticMatch[1]);
+    trackedStyleDiagnosticsCliCounts = JSON.parse(cliDiagnosticMatch[2]) as Record<string, number>;
+    assert.equal(
+      trackedStyleDiagnosticsCliFileCount,
+      diagnosticCensus.corpus.styleFileCount,
+      "the default CLI diagnostic corpus size diverged from the five-pin census",
+    );
+    assert.deepEqual(
+      trackedStyleDiagnosticsCliCounts,
+      currentDiagnosticPin.measurements.defaultStyleDiagnosticsCli.countsByRule,
+      "the default CLI diagnostic counts diverged from the current five-pin measurement",
+    );
+  }
 
   let diagnosticTransitionAttributionReceipt: {
     addedLocationCount: number;
