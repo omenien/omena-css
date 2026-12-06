@@ -740,7 +740,7 @@ impl TsgoTypeFactRpcClientV0 {
     ) -> Result<TsgoJsonRpcOutboundRequestV0, serde_json::Error> {
         self.get_type_at_position_with_snapshot(
             &serde_json::Value::String(snapshot.to_string()),
-            project,
+            &serde_json::Value::String(project.to_string()),
             target,
         )
     }
@@ -748,7 +748,7 @@ impl TsgoTypeFactRpcClientV0 {
     fn get_type_at_position_with_snapshot(
         &mut self,
         snapshot: &serde_json::Value,
-        project: &str,
+        project: &serde_json::Value,
         target: &TsgoTypeFactTargetV0,
     ) -> Result<TsgoJsonRpcOutboundRequestV0, serde_json::Error> {
         self.request(
@@ -770,7 +770,7 @@ impl TsgoTypeFactRpcClientV0 {
     ) -> Result<TsgoJsonRpcOutboundRequestV0, serde_json::Error> {
         self.get_source_file_with_snapshot(
             &serde_json::Value::String(snapshot.to_string()),
-            project,
+            &serde_json::Value::String(project.to_string()),
             file_path,
         )
     }
@@ -778,7 +778,7 @@ impl TsgoTypeFactRpcClientV0 {
     fn get_source_file_with_snapshot(
         &mut self,
         snapshot: &serde_json::Value,
-        project: &str,
+        project: &serde_json::Value,
         file_path: &str,
     ) -> Result<TsgoJsonRpcOutboundRequestV0, serde_json::Error> {
         self.request(
@@ -799,7 +799,7 @@ impl TsgoTypeFactRpcClientV0 {
     ) -> Result<TsgoJsonRpcOutboundRequestV0, serde_json::Error> {
         self.get_type_at_exact_span_with_snapshot(
             &serde_json::Value::String(snapshot.to_string()),
-            project,
+            &serde_json::Value::String(project.to_string()),
             location,
         )
     }
@@ -807,7 +807,7 @@ impl TsgoTypeFactRpcClientV0 {
     fn get_type_at_exact_span_with_snapshot(
         &mut self,
         snapshot: &serde_json::Value,
-        project: &str,
+        project: &serde_json::Value,
         location: &str,
     ) -> Result<TsgoJsonRpcOutboundRequestV0, serde_json::Error> {
         self.request(
@@ -836,7 +836,7 @@ impl TsgoTypeFactRpcClientV0 {
         &mut self,
         snapshot: &serde_json::Value,
         type_id: &serde_json::Value,
-        project: Option<&str>,
+        project: Option<&serde_json::Value>,
     ) -> Result<TsgoJsonRpcOutboundRequestV0, serde_json::Error> {
         self.request(
             "getTypesOfType",
@@ -1532,17 +1532,15 @@ where
                         resolved_type: unresolvable_tsgo_type(),
                     });
                 };
-                let type_request = self.rpc_client.get_type_at_position_with_snapshot(
-                    snapshot,
-                    project.as_str(),
-                    target,
-                )?;
+                let type_request = self
+                    .rpc_client
+                    .get_type_at_position_with_snapshot(snapshot, project, target)?;
                 let type_response =
                     self.send_result(request.workspace_root.as_str(), &type_request)?;
                 let resolved_type = self.resolve_type_response(
                     request.workspace_root.as_str(),
                     snapshot,
-                    project.as_str(),
+                    project,
                     &type_response,
                 )?;
                 Ok(TsgoTypeFactResultEntryV0 {
@@ -1554,11 +1552,23 @@ where
             .collect()
     }
 
+    fn extract_project_handle(project_response: &serde_json::Value) -> Option<serde_json::Value> {
+        project_response
+            .get("handle")
+            .filter(|value| value.is_number() || value.is_string())
+            .or_else(|| {
+                project_response
+                    .get("id")
+                    .filter(|value| value.is_number() || value.is_string())
+            })
+            .cloned()
+    }
+
     fn resolve_projects_by_file(
         &mut self,
         request: &TsgoTypeFactRequestV0,
         snapshot: &serde_json::Value,
-    ) -> Result<BTreeMap<String, Option<String>>, TsgoJsonRpcProviderErrorV0> {
+    ) -> Result<BTreeMap<String, Option<serde_json::Value>>, TsgoJsonRpcProviderErrorV0> {
         let unique_files = request
             .targets
             .iter()
@@ -1573,10 +1583,7 @@ where
                 self.send_result(request.workspace_root.as_str(), &project_request)?;
             projects.insert(
                 file_path.to_string(),
-                project_response
-                    .get("id")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_string),
+                Self::extract_project_handle(&project_response),
             );
         }
         Ok(projects)
@@ -1603,10 +1610,7 @@ where
                 self.send_result(request.workspace_root.as_str(), &project_request)?;
             project_by_file.insert(
                 file_path.to_string(),
-                project_response
-                    .get("id")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_string),
+                Self::extract_project_handle(&project_response),
             );
         }
         let mut source_by_file: BTreeMap<String, Option<ParsedBinaryAstSourceFile>> =
@@ -1617,7 +1621,7 @@ where
             };
             let source_request = self.rpc_client.get_source_file_with_snapshot(
                 snapshot,
-                project.as_str(),
+                project,
                 file_path.as_str(),
             )?;
             let source_response =
@@ -1665,7 +1669,7 @@ where
                 };
                 let type_request = self.rpc_client.get_type_at_exact_span_with_snapshot(
                     snapshot,
-                    project.as_str(),
+                    project,
                     location.as_str(),
                 )?;
                 let type_response =
@@ -1673,7 +1677,7 @@ where
                 self.resolve_exact_span_type_response(
                     request.workspace_root.as_str(),
                     snapshot,
-                    project.as_str(),
+                    project,
                     target,
                     &type_response,
                 )
@@ -1685,7 +1689,7 @@ where
         &mut self,
         workspace_root: &str,
         snapshot: &serde_json::Value,
-        project: &str,
+        project: &serde_json::Value,
         target: &TsgoSpanTypeFactTargetV0,
         type_response: &serde_json::Value,
     ) -> Result<TsgoSpanTypeFactResultEntryV0, TsgoJsonRpcProviderErrorV0> {
@@ -1770,7 +1774,7 @@ where
         &mut self,
         workspace_root: &str,
         snapshot: &serde_json::Value,
-        project: &str,
+        project: &serde_json::Value,
         type_response: &serde_json::Value,
     ) -> Result<TsgoResolvedTypeV0, TsgoJsonRpcProviderErrorV0> {
         if let Some(value) = literal_type_response_value(type_response) {
@@ -1938,6 +1942,7 @@ fn refused_span_type_fact(
 struct ParsedBinaryAstSourceFile {
     source_text: String,
     source_path: String,
+    source_file_id: Option<u64>,
     utf16_to_byte: Vec<Option<usize>>,
     nodes_by_end: BTreeMap<u32, Vec<(usize, u32, u32)>>,
 }
@@ -1951,6 +1956,16 @@ impl ParsedBinaryAstSourceFile {
         if bytes.len() < HEADER_SIZE {
             return None;
         }
+        let protocol_version = bytes.get(3).copied().unwrap_or_default();
+        let source_file_id = if protocol_version >= 9 {
+            bytes
+                .get(44..52)
+                .and_then(|slice| <[u8; 8]>::try_from(slice).ok())
+                .map(u64::from_le_bytes)
+                .filter(|&id| id != 0)
+        } else {
+            None
+        };
         let offset_nodes = read_u32_le(bytes.as_slice(), HEADER_OFFSET_NODES)? as usize;
         let offset_extended_data =
             read_u32_le(bytes.as_slice(), HEADER_OFFSET_EXTENDED_DATA)? as usize;
@@ -2010,6 +2025,7 @@ impl ParsedBinaryAstSourceFile {
         Some(Self {
             source_text,
             source_path,
+            source_file_id,
             utf16_to_byte,
             nodes_by_end,
         })
@@ -2075,6 +2091,9 @@ impl ParsedBinaryAstSourceFile {
         }
         let (index, kind, pos) = exact_node?;
         if indexed_handle {
+            if let Some(source_file_id) = self.source_file_id {
+                return Some(format!("{index}.#{source_file_id}"));
+            }
             return Some(format!("{index}.{kind}.{}", self.source_path));
         }
         // Binary AST spans use UTF-16 offsets, while the raw location API expects byte offsets.
@@ -2572,12 +2591,13 @@ mod tests {
             position: 42,
         };
         let snapshot = json!(7);
+        let project = json!("project-1");
         let type_id = json!(90);
         let mut client = TsgoTypeFactRpcClientV0::default();
         let requests = [
             client.get_default_project_for_file_with_snapshot(&snapshot, "/repo/src/App.tsx")?,
-            client.get_type_at_position_with_snapshot(&snapshot, "project-1", &target)?,
-            client.get_types_of_type_with_handles(&snapshot, &type_id, Some("project-1"))?,
+            client.get_type_at_position_with_snapshot(&snapshot, &project, &target)?,
+            client.get_types_of_type_with_handles(&snapshot, &type_id, Some(&project))?,
             client.release_snapshot_handle(&snapshot)?,
         ];
 
@@ -2816,7 +2836,7 @@ mod tests {
         let result = provider.resolve_exact_span_type_response(
             "/repo",
             &json!("snapshot-1"),
-            "project-1",
+            &json!("project-1"),
             &target,
             &json!({ "id": "union-1", "flags": TSGO_TYPE_FLAGS_UNION }),
         )?;
@@ -2847,7 +2867,7 @@ mod tests {
         let result = provider.resolve_exact_span_type_response(
             "/repo",
             &json!("snapshot-1"),
-            "project-1",
+            &json!("project-1"),
             &target,
             &json!({ "id": "union-1", "flags": TSGO_TYPE_FLAGS_UNION }),
         )?;

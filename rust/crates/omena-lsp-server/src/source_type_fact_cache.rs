@@ -5,7 +5,10 @@ use crate::cache_limits::{
 };
 use crate::protocol::file_uri_to_path;
 use omena_sif::{compute_omena_sif_leaf_hash_v1, write_omena_canonical_json_bytes_v1};
-use omena_tsgo_client::{TsgoResolvedTypeV0, TsgoTypeFactResultEntryV0};
+use omena_tsgo_client::{
+    TSGO_SPAN_TYPE_FACT_REASON_VOCABULARY_V0, TsgoResolvedTypeV0, TsgoSpanTypeFactResultEntryV0,
+    TsgoTypeFactResultEntryV0,
+};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -39,6 +42,7 @@ impl SourceTypeFactSidecarRefusalReasonV0 {
     }
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SourceTypeFactSidecarLoadV0 {
     Miss,
@@ -46,6 +50,17 @@ pub(crate) enum SourceTypeFactSidecarLoadV0 {
     Hit(Vec<TsgoTypeFactResultEntryV0>),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SourceTypeFactSidecarLoadWithSpanV0 {
+    Miss,
+    Refused(SourceTypeFactSidecarRefusalReasonV0),
+    Hit {
+        entries: Vec<TsgoTypeFactResultEntryV0>,
+        span_entries: Option<(String, Vec<TsgoSpanTypeFactResultEntryV0>)>,
+    },
+}
+
+#[cfg(test)]
 pub(crate) fn load_source_type_fact_sidecar_with_freshness(
     state: &LspShellState,
     workspace_folder_uri: Option<&str>,
@@ -53,30 +68,58 @@ pub(crate) fn load_source_type_fact_sidecar_with_freshness(
     key: &str,
     freshness: &SourceTypeFactSidecarFreshnessV0,
 ) -> SourceTypeFactSidecarLoadV0 {
+    match load_source_type_fact_sidecar_with_span_entries(
+        state,
+        workspace_folder_uri,
+        document_uri,
+        key,
+        freshness,
+    ) {
+        SourceTypeFactSidecarLoadWithSpanV0::Miss => SourceTypeFactSidecarLoadV0::Miss,
+        SourceTypeFactSidecarLoadWithSpanV0::Refused(reason) => {
+            SourceTypeFactSidecarLoadV0::Refused(reason)
+        }
+        SourceTypeFactSidecarLoadWithSpanV0::Hit { entries, .. } => {
+            SourceTypeFactSidecarLoadV0::Hit(entries)
+        }
+    }
+}
+
+pub(crate) fn load_source_type_fact_sidecar_with_span_entries(
+    state: &LspShellState,
+    workspace_folder_uri: Option<&str>,
+    document_uri: &str,
+    key: &str,
+    freshness: &SourceTypeFactSidecarFreshnessV0,
+) -> SourceTypeFactSidecarLoadWithSpanV0 {
     let Some(path) = source_type_fact_sidecar_path(state, workspace_folder_uri, document_uri)
     else {
-        return SourceTypeFactSidecarLoadV0::Miss;
+        return SourceTypeFactSidecarLoadWithSpanV0::Miss;
     };
     let Some(bytes) = read_source_type_fact_shard(path.as_path(), &SOURCE_TYPE_FACT_SIDECAR_LIMITS)
     else {
-        return SourceTypeFactSidecarLoadV0::Miss;
+        return SourceTypeFactSidecarLoadWithSpanV0::Miss;
     };
     let Ok(shard) = serde_json::from_slice::<Value>(bytes.as_slice()) else {
-        return SourceTypeFactSidecarLoadV0::Refused(SourceTypeFactSidecarRefusalReasonV0::Schema);
+        return SourceTypeFactSidecarLoadWithSpanV0::Refused(
+            SourceTypeFactSidecarRefusalReasonV0::Schema,
+        );
     };
     if shard.pointer("/schemaVersion").and_then(Value::as_str) != Some("1")
         || shard.pointer("/product").and_then(Value::as_str)
             != Some(SOURCE_TYPE_FACT_SIDECAR_PRODUCT)
         || shard.pointer("/workspaceFolderUri").and_then(Value::as_str) != workspace_folder_uri
     {
-        return SourceTypeFactSidecarLoadV0::Refused(SourceTypeFactSidecarRefusalReasonV0::Schema);
+        return SourceTypeFactSidecarLoadWithSpanV0::Refused(
+            SourceTypeFactSidecarRefusalReasonV0::Schema,
+        );
     }
     if shard
         .pointer("/environmentFingerprint")
         .and_then(Value::as_str)
         != Some(freshness.environment_fingerprint.as_str())
     {
-        return SourceTypeFactSidecarLoadV0::Refused(
+        return SourceTypeFactSidecarLoadWithSpanV0::Refused(
             SourceTypeFactSidecarRefusalReasonV0::Environment,
         );
     }
@@ -85,26 +128,47 @@ pub(crate) fn load_source_type_fact_sidecar_with_freshness(
         .and_then(Value::as_str)
         != Some(freshness.tsgo_binary_fingerprint.as_str())
     {
-        return SourceTypeFactSidecarLoadV0::Refused(SourceTypeFactSidecarRefusalReasonV0::Binary);
+        return SourceTypeFactSidecarLoadWithSpanV0::Refused(
+            SourceTypeFactSidecarRefusalReasonV0::Binary,
+        );
     }
     if shard.pointer("/key").and_then(Value::as_str) != Some(key) {
-        return SourceTypeFactSidecarLoadV0::Refused(SourceTypeFactSidecarRefusalReasonV0::Digest);
+        return SourceTypeFactSidecarLoadWithSpanV0::Refused(
+            SourceTypeFactSidecarRefusalReasonV0::Digest,
+        );
     }
     let Some(payload) = shard.pointer("/payload") else {
-        return SourceTypeFactSidecarLoadV0::Refused(SourceTypeFactSidecarRefusalReasonV0::Schema);
+        return SourceTypeFactSidecarLoadWithSpanV0::Refused(
+            SourceTypeFactSidecarRefusalReasonV0::Schema,
+        );
     };
     let Some(payload_digest) = source_type_fact_sidecar_digest(payload) else {
-        return SourceTypeFactSidecarLoadV0::Refused(SourceTypeFactSidecarRefusalReasonV0::Digest);
+        return SourceTypeFactSidecarLoadWithSpanV0::Refused(
+            SourceTypeFactSidecarRefusalReasonV0::Digest,
+        );
     };
     if shard.pointer("/payloadDigest").and_then(Value::as_str) != Some(payload_digest.as_str()) {
-        return SourceTypeFactSidecarLoadV0::Refused(SourceTypeFactSidecarRefusalReasonV0::Digest);
+        return SourceTypeFactSidecarLoadWithSpanV0::Refused(
+            SourceTypeFactSidecarRefusalReasonV0::Digest,
+        );
     }
     let Some(entries) = source_type_fact_entries_from_payload(payload) else {
-        return SourceTypeFactSidecarLoadV0::Refused(SourceTypeFactSidecarRefusalReasonV0::Schema);
+        return SourceTypeFactSidecarLoadWithSpanV0::Refused(
+            SourceTypeFactSidecarRefusalReasonV0::Schema,
+        );
     };
-    SourceTypeFactSidecarLoadV0::Hit(entries)
+    let Some(span_entries) = source_type_fact_span_entries_from_payload(payload) else {
+        return SourceTypeFactSidecarLoadWithSpanV0::Refused(
+            SourceTypeFactSidecarRefusalReasonV0::Schema,
+        );
+    };
+    SourceTypeFactSidecarLoadWithSpanV0::Hit {
+        entries,
+        span_entries,
+    }
 }
 
+#[cfg(test)]
 pub(crate) fn store_source_type_fact_sidecar_with_freshness(
     state: &LspShellState,
     workspace_folder_uri: Option<&str>,
@@ -113,14 +177,43 @@ pub(crate) fn store_source_type_fact_sidecar_with_freshness(
     entries: &[TsgoTypeFactResultEntryV0],
     freshness: &SourceTypeFactSidecarFreshnessV0,
 ) -> bool {
+    store_source_type_fact_sidecar_with_span_entries(
+        state,
+        workspace_folder_uri,
+        document_uri,
+        key,
+        entries,
+        None,
+        freshness,
+    )
+}
+
+pub(crate) fn store_source_type_fact_sidecar_with_span_entries(
+    state: &LspShellState,
+    workspace_folder_uri: Option<&str>,
+    document_uri: &str,
+    key: &str,
+    entries: &[TsgoTypeFactResultEntryV0],
+    span_entries: Option<(&str, &[TsgoSpanTypeFactResultEntryV0])>,
+    freshness: &SourceTypeFactSidecarFreshnessV0,
+) -> bool {
     let Some(path) = source_type_fact_sidecar_path(state, workspace_folder_uri, document_uri)
     else {
         return false;
     };
-    let payload = json!({
-        "entries": entries,
-        "entryCount": entries.len(),
-    });
+    let payload = match span_entries {
+        Some((span_digest, span_rows)) => json!({
+            "entries": entries,
+            "entryCount": entries.len(),
+            "spanTargetsDigest": span_digest,
+            "spanEntries": span_rows,
+            "spanEntryCount": span_rows.len(),
+        }),
+        None => json!({
+            "entries": entries,
+            "entryCount": entries.len(),
+        }),
+    };
     let Some(payload_digest) = source_type_fact_sidecar_digest(&payload) else {
         return false;
     };
@@ -221,6 +314,67 @@ fn source_type_fact_entries_from_payload(
         return None;
     }
     Some(entries)
+}
+
+fn source_type_fact_span_entries_from_payload(
+    payload: &Value,
+) -> Option<Option<(String, Vec<TsgoSpanTypeFactResultEntryV0>)>> {
+    let has_any = payload.get("spanTargetsDigest").is_some()
+        || payload.get("spanEntries").is_some()
+        || payload.get("spanEntryCount").is_some();
+    if !has_any {
+        return Some(None);
+    }
+    let digest = payload.get("spanTargetsDigest")?.as_str()?.to_string();
+    let entries = payload
+        .get("spanEntries")?
+        .as_array()?
+        .iter()
+        .map(source_type_fact_span_entry_from_value)
+        .collect::<Option<Vec<_>>>()?;
+    let entry_count = payload.get("spanEntryCount")?.as_u64()? as usize;
+    if entry_count != entries.len() {
+        return None;
+    }
+    Some(Some((digest, entries)))
+}
+
+fn source_type_fact_span_entry_from_value(value: &Value) -> Option<TsgoSpanTypeFactResultEntryV0> {
+    let file_path = value.get("filePath")?.as_str()?.to_string();
+    let expression_id = value.get("expressionId")?.as_str()?.to_string();
+    let reason_raw = value.get("reason")?.as_str()?;
+    let reason = TSGO_SPAN_TYPE_FACT_REASON_VOCABULARY_V0
+        .iter()
+        .copied()
+        .find(|&candidate| candidate == reason_raw)?;
+    let span_exact = value.get("spanExact")?.as_bool()?;
+    let non_nullish_member_count = value.get("nonNullishMemberCount")?.as_u64()? as usize;
+    let resolved_member_count = value.get("resolvedMemberCount")?.as_u64()? as usize;
+    match value.get("outcome")?.as_str()? {
+        "resolved" => {
+            if !span_exact || non_nullish_member_count != resolved_member_count {
+                return None;
+            }
+            let resolved_type =
+                source_type_fact_resolved_type_from_value(value.get("resolvedType")?)?;
+            Some(TsgoSpanTypeFactResultEntryV0::resolved(
+                file_path,
+                expression_id,
+                reason,
+                non_nullish_member_count,
+                resolved_type,
+            ))
+        }
+        "refused" => Some(TsgoSpanTypeFactResultEntryV0::refused(
+            file_path,
+            expression_id,
+            reason,
+            span_exact,
+            non_nullish_member_count,
+            resolved_member_count,
+        )),
+        _ => None,
+    }
 }
 
 fn source_type_fact_entry_from_value(value: &Value) -> Option<TsgoTypeFactResultEntryV0> {
@@ -346,6 +500,67 @@ mod cache_limit_tests {
         );
         eprintln!(
             "storeEntryCaps cache=source-type-fact-sidecar resolvedEditorRoot=true defaultCount=true defaultTotalBytes=true defaultMaxShardRefused=true lowLevelCount=true lowLevelTotalBytes=true lowLevelShardBytes=true"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn source_type_fact_sidecar_round_trips_span_entries() {
+        let root = std::env::temp_dir().join(format!(
+            "omena-source-type-fact-span-sidecar-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(root.as_path());
+        assert!(std::fs::create_dir_all(root.join("src")).is_ok());
+        let workspace_uri = path_to_file_uri(root.as_path());
+        let mut state = LspShellState::default();
+        state.resolution.cache_storage = crate::cache_root::LspCacheStorageConfigV0 {
+            initialization_global_storage: Some(root.join("editor-storage").join("global")),
+            initialization_workspace_storage: Some(root.join("editor-storage").join("workspace")),
+            location: crate::cache_root::CacheLocationV0::Editor,
+            ..crate::cache_root::LspCacheStorageConfigV0::default()
+        };
+        state
+            .workspace_runtime_registry
+            .insert(workspace_uri.clone(), workspace_uri.clone());
+        let freshness = SourceTypeFactSidecarFreshnessV0 {
+            environment_fingerprint: "environment:span-fixture".to_string(),
+            tsgo_binary_fingerprint: "inproc:tsrs-7.1.0-rc.1".to_string(),
+            collection_provenance: json!({"fixture": "span"}),
+        };
+        let document_uri = path_to_file_uri(root.join("src/App.tsx").as_path());
+        let span_entry = TsgoSpanTypeFactResultEntryV0::resolved(
+            root.join("src/App.tsx").to_string_lossy().to_string(),
+            "expr-span-1".to_string(),
+            omena_tsgo_client::TSGO_SPAN_TYPE_FACT_REASON_EXACT_FINITE_DOMAIN_V0,
+            2,
+            TsgoResolvedTypeV0 {
+                kind: "union",
+                values: vec!["ghost".to_string(), "primary".to_string()],
+            },
+        );
+        assert!(store_source_type_fact_sidecar_with_span_entries(
+            &state,
+            Some(workspace_uri.as_str()),
+            document_uri.as_str(),
+            "blake3:span-key-1",
+            &[],
+            Some(("blake3:span-targets-digest", &[span_entry.clone()])),
+            &freshness,
+        ));
+        let loaded = load_source_type_fact_sidecar_with_span_entries(
+            &state,
+            Some(workspace_uri.as_str()),
+            document_uri.as_str(),
+            "blake3:span-key-1",
+            &freshness,
+        );
+        assert_eq!(
+            loaded,
+            SourceTypeFactSidecarLoadWithSpanV0::Hit {
+                entries: Vec::new(),
+                span_entries: Some(("blake3:span-targets-digest".to_string(), vec![span_entry])),
+            }
         );
         let _ = std::fs::remove_dir_all(root);
     }

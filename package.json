@@ -469,7 +469,7 @@
     "check:engine-v2-contract-idl-decisions": "node --import tsx ./scripts/check-engine-v2-contract-idl-decisions.ts",
     "check:engine-v2-contract-idl-fixtures": "node --import tsx ./scripts/check-engine-v2-contract-idl-fixtures.ts",
     "check:engine-v2-contract-idl-generated": "node --import tsx ./scripts/generate-engine-v2-contract-idl.ts --check",
-    "check:external-corpus-envelope-contract-idl-generated": "node --import tsx ./scripts/generate-engine-v2-contract-idl.ts --write && git diff --exit-code -- server/engine-core-ts/src/contracts/external-corpus-envelope-idl.generated.ts rust/crates/omena-diff-test/src/external_corpus_envelope_idl_generated.rs",
+    "check:external-corpus-envelope-contract-idl-generated": "node --import tsx ./scripts/generate-engine-v2-contract-idl.ts --write && git diff --exit-code -- rust/crates/omena-diff-test/src/external_corpus_envelope_idl_generated.rs",
     "check:engine-v2-contract-idl-rust-roundtrip": "cargo test --manifest-path rust/Cargo.toml -p omena-engine-input-producers engine_contract_v2_idl",
     "check:engine-v2-contract-idl-toolchain": "node --import tsx ./scripts/check-engine-v2-contract-idl-toolchain.ts",
     "test:protocol": "vitest run test/protocol",

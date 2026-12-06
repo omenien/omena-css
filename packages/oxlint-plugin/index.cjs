@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
@@ -5,7 +6,10 @@ const { execFileSync } = require("node:child_process");
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const SOURCE_FILE_PATTERN = /\.[cm]?[jt]sx?$/;
 const STYLE_MODULE_FILE_PATTERN = /\.module\.(css|scss|sass|less)$/;
+const MAX_CACHED_WORKSPACE_SESSIONS = 8;
 const SOURCE_DIAGNOSTICS_CACHE = new Map();
+const WORKSPACE_SESSION_CACHE = new Map();
+let resolvedNapiBinding;
 const DIAGNOSTIC_RULES = new Map([
   [
     "missing-module",
@@ -86,7 +90,11 @@ function createDiagnosticRule(ruleName, rule) {
         "Program:exit"() {
           const options = context.options?.[0] ?? {};
           const workspaceRoot = resolveWorkspaceRoot(filename, options.workspaceRoot);
-          const report = readOmenaSourceDiagnostics(filename, workspaceRoot, options);
+          const sourceText =
+            typeof context.sourceCode?.text === "string"
+              ? context.sourceCode.text
+              : fs.readFileSync(filename, "utf8");
+          const report = readOmenaSourceDiagnostics(filename, sourceText, workspaceRoot, options);
           for (const diagnostic of report.diagnostics ?? []) {
             if (diagnostic.code !== rule.queryCode) continue;
             context.report({
@@ -109,9 +117,52 @@ function fileStatSignature(filePath) {
   }
 }
 
-function readOmenaSourceDiagnostics(filePath, workspaceRoot, options) {
-  const invocation = resolveOmenaCliInvocation(options);
+function readOmenaSourceDiagnostics(filePath, sourceText, workspaceRoot, options) {
   const stylePaths = resolveWorkspaceStyleModulePaths(workspaceRoot);
+  const napiBinding = !options.omenaBin ? resolveOmenaNapiBinding() : null;
+  if (napiBinding) {
+    const styleSnapshot = readWorkspaceStyleSnapshot(stylePaths);
+    const configContentDigest = resolveConfigContentDigest(workspaceRoot);
+    const cacheKey = JSON.stringify({
+      filePath,
+      sourceText,
+      workspaceRoot,
+      styleDigest: styleSnapshot.digest,
+      configContentDigest,
+      backend: "napi-session",
+    });
+    const cached = SOURCE_DIAGNOSTICS_CACHE.get(cacheKey);
+    if (cached) return cached;
+
+    const sessionKey = `${path.resolve(workspaceRoot)}\0${configContentDigest}`;
+    let sessionEntry = WORKSPACE_SESSION_CACHE.get(sessionKey);
+    if (!sessionEntry) {
+      sessionEntry = {
+        session: new napiBinding.CachedWorkspace(
+          workspaceRoot,
+          configContentDigest,
+          JSON.stringify(styleSnapshot.sources),
+        ),
+        styleDigest: styleSnapshot.digest,
+      };
+      WORKSPACE_SESSION_CACHE.set(sessionKey, sessionEntry);
+      while (WORKSPACE_SESSION_CACHE.size > MAX_CACHED_WORKSPACE_SESSIONS) {
+        const oldestKey = WORKSPACE_SESSION_CACHE.keys().next().value;
+        if (oldestKey === undefined) break;
+        WORKSPACE_SESSION_CACHE.delete(oldestKey);
+      }
+    } else if (sessionEntry.styleDigest !== styleSnapshot.digest) {
+      sessionEntry.session.replaceStyleSourcesJson(JSON.stringify(styleSnapshot.sources));
+      sessionEntry.styleDigest = styleSnapshot.digest;
+    }
+    const report = JSON.parse(
+      sessionEntry.session.sourceDiagnosticsJson(filePath, sourceText, "[]"),
+    );
+    SOURCE_DIAGNOSTICS_CACHE.set(cacheKey, report);
+    return report;
+  }
+
+  const invocation = resolveOmenaCliInvocation(options);
   const cacheKey = JSON.stringify({
     file: fileStatSignature(filePath),
     workspaceRoot,
@@ -141,6 +192,60 @@ function readOmenaSourceDiagnostics(filePath, workspaceRoot, options) {
   const report = unwrapOmenaCliResponse(JSON.parse(stdout), "omena-cli.source-diagnostics");
   SOURCE_DIAGNOSTICS_CACHE.set(cacheKey, report);
   return report;
+}
+
+function resolveOmenaNapiBinding() {
+  if (resolvedNapiBinding !== undefined) return resolvedNapiBinding;
+  if (process.env.OMENA_DISABLE_NAPI_SESSION === "1" || process.env.OMENA_CLI_BIN) {
+    resolvedNapiBinding = null;
+    return null;
+  }
+  const candidates = [
+    process.env.OMENA_NAPI_BINDING,
+    path.join(REPO_ROOT, "rust/crates/omena-napi/pkg"),
+    "@omena/napi",
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    try {
+      const binding = require(candidate);
+      if (typeof binding.CachedWorkspace === "function") {
+        resolvedNapiBinding = binding;
+        return binding;
+      }
+    } catch {
+      // Native addon is optional; CLI remains the fallback path.
+    }
+  }
+  resolvedNapiBinding = null;
+  return null;
+}
+
+function readWorkspaceStyleSnapshot(paths) {
+  const digest = crypto.createHash("sha256");
+  const sources = paths.map((stylePath) => {
+    const styleSource = fs.readFileSync(stylePath, "utf8");
+    digest.update(stylePath);
+    digest.update("\0");
+    digest.update(styleSource);
+    digest.update("\0");
+    return { stylePath, styleSource };
+  });
+  return { sources, digest: digest.digest("hex") };
+}
+
+function resolveConfigContentDigest(workspaceRoot) {
+  const digest = crypto.createHash("sha256");
+  digest.update(path.resolve(workspaceRoot));
+  for (const fileName of ["omena.toml", "omena.config.toml", "omena.config.json"]) {
+    const candidate = path.join(workspaceRoot, fileName);
+    if (fs.existsSync(candidate)) {
+      digest.update("\0");
+      digest.update(candidate);
+      digest.update("\0");
+      digest.update(fs.readFileSync(candidate));
+    }
+  }
+  return digest.digest("hex");
 }
 
 function unwrapOmenaCliResponse(value, expectedProduct) {

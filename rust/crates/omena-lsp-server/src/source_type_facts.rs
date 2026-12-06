@@ -1,7 +1,13 @@
 use crate::protocol::{file_uri_to_path, workspace_folder_compatible};
 use crate::source_type_fact_cache::{
-    SourceTypeFactSidecarFreshnessV0, SourceTypeFactSidecarLoadV0,
-    load_source_type_fact_sidecar_with_freshness, store_source_type_fact_sidecar_with_freshness,
+    SourceTypeFactSidecarFreshnessV0, SourceTypeFactSidecarLoadWithSpanV0,
+    load_source_type_fact_sidecar_with_span_entries,
+    store_source_type_fact_sidecar_with_span_entries,
+};
+#[cfg(test)]
+use crate::source_type_fact_cache::{
+    SourceTypeFactSidecarLoadV0, load_source_type_fact_sidecar_with_freshness,
+    store_source_type_fact_sidecar_with_freshness,
 };
 use crate::{
     LspShellState, LspSourceTypeFactCacheEntryV0, LspSourceTypeFactTierAttemptV0,
@@ -343,14 +349,17 @@ fn cached_source_type_fact_entries(
             .saturating_add(1);
         return Some(entry.entries.clone());
     }
-    match load_source_type_fact_sidecar_with_freshness(
+    match load_source_type_fact_sidecar_with_span_entries(
         state,
         document.workspace_folder_uri.as_deref(),
         document.uri.as_str(),
         cache_key,
         freshness,
     ) {
-        SourceTypeFactSidecarLoadV0::Hit(entries) => {
+        SourceTypeFactSidecarLoadWithSpanV0::Hit {
+            entries,
+            span_entries,
+        } => {
             state.source_type_fact_cache_telemetry.hit_count = state
                 .source_type_fact_cache_telemetry
                 .hit_count
@@ -363,14 +372,14 @@ fn cached_source_type_fact_entries(
                 cache_key.to_string(),
                 LspSourceTypeFactCacheEntryV0 {
                     entries: entries.clone(),
-                    span_entries: None,
+                    span_entries,
                     last_used,
                 },
             );
             trim_source_type_fact_cache(state);
             Some(entries)
         }
-        SourceTypeFactSidecarLoadV0::Refused(reason) => {
+        SourceTypeFactSidecarLoadWithSpanV0::Refused(reason) => {
             increment_reason_counter(
                 &mut state
                     .source_type_fact_cache_telemetry
@@ -383,7 +392,7 @@ fn cached_source_type_fact_entries(
                 .saturating_add(1);
             None
         }
-        SourceTypeFactSidecarLoadV0::Miss => {
+        SourceTypeFactSidecarLoadWithSpanV0::Miss => {
             state.source_type_fact_cache_telemetry.miss_count = state
                 .source_type_fact_cache_telemetry
                 .miss_count
@@ -765,12 +774,13 @@ fn cache_source_type_fact_results(
     context: &SourceTypeFactCacheContextV0,
 ) {
     if context.closure_incomplete_reasons.is_empty() {
-        let _ = store_source_type_fact_sidecar_with_freshness(
+        let _ = store_source_type_fact_sidecar_with_span_entries(
             state,
             document.workspace_folder_uri.as_deref(),
             document.uri.as_str(),
             cache_key,
             entries,
+            span_entries,
             &context.freshness,
         );
     }

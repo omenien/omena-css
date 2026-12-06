@@ -5,6 +5,7 @@ const { execFileSync } = require("node:child_process");
 const STYLE_MODULE_FILE_PATTERN = /\.module\.(css|scss|less)$/;
 const REPO_ROOT = path.resolve(__dirname, "../../../");
 const DIRECT_STYLE_DIAGNOSTICS_CACHE = new Map();
+let resolvedNapiBinding;
 const DIRECT_STYLE_DIAGNOSTIC_CODES = new Set([
   "missing-custom-property",
   "missing-keyframes",
@@ -90,21 +91,30 @@ function readDirectStyleDiagnostics(filePath, ruleOptions, includeCodes, sourceT
     ruleOptions.workspaceRoot,
   );
 
+  const napiBinding = resolveOmenaNapiBinding();
   const cacheKey = JSON.stringify({
     filePath,
     sourceText,
     workspaceStylePaths: workspaceStylePathSignature(workspaceStylePaths),
     workspaceSourceDocumentPaths: workspaceStylePathSignature(workspaceSourceDocumentPaths),
-    cli: process.env.OMENA_CLI_BIN ?? null,
+    backend: napiBinding ? "napi-direct" : (process.env.OMENA_CLI_BIN ?? "cargo-cli"),
   });
   let allFindings = DIRECT_STYLE_DIAGNOSTICS_CACHE.get(cacheKey);
   if (!allFindings) {
-    const report = readOmenaCliStyleDiagnostics(
-      filePath,
-      ruleOptions,
-      workspaceStylePaths,
-      workspaceSourceDocumentPaths,
-    );
+    const report = napiBinding
+      ? readOmenaNapiStyleDiagnostics(
+          napiBinding,
+          filePath,
+          sourceText,
+          workspaceStylePaths,
+          workspaceSourceDocumentPaths,
+        )
+      : readOmenaCliStyleDiagnostics(
+          filePath,
+          ruleOptions,
+          workspaceStylePaths,
+          workspaceSourceDocumentPaths,
+        );
 
     allFindings = (report.diagnostics ?? [])
       .map((diagnostic) => {
@@ -131,6 +141,66 @@ function readDirectStyleDiagnostics(filePath, ruleOptions, includeCodes, sourceT
 function canUseDirectStyleDiagnostics(includeCodes) {
   if (!includeCodes.every((code) => DIRECT_STYLE_DIAGNOSTIC_CODES.has(code))) return false;
   return true;
+}
+
+function readOmenaNapiStyleDiagnostics(
+  binding,
+  filePath,
+  sourceText,
+  workspaceStylePaths,
+  workspaceSourceDocumentPaths,
+) {
+  const targetSource =
+    typeof sourceText === "string" && sourceText.length > 0
+      ? sourceText
+      : fs.readFileSync(filePath, "utf8");
+  const styleSources = [
+    { stylePath: filePath, styleSource: targetSource },
+    ...workspaceStylePaths.map((stylePath) => ({
+      stylePath,
+      styleSource: fs.readFileSync(stylePath, "utf8"),
+    })),
+  ];
+  const sourceDocuments = workspaceSourceDocumentPaths.map((sourcePath) => ({
+    sourcePath,
+    sourceSource: fs.readFileSync(sourcePath, "utf8"),
+  }));
+  return JSON.parse(
+    binding.readWorkspaceStyleDiagnosticsJson(
+      filePath,
+      JSON.stringify(styleSources),
+      JSON.stringify(sourceDocuments),
+      "[]",
+      null,
+      null,
+    ),
+  );
+}
+
+function resolveOmenaNapiBinding() {
+  if (resolvedNapiBinding !== undefined) return resolvedNapiBinding;
+  if (process.env.OMENA_DISABLE_NAPI_SESSION === "1" || process.env.OMENA_CLI_BIN) {
+    resolvedNapiBinding = null;
+    return null;
+  }
+  const candidates = [
+    process.env.OMENA_NAPI_BINDING,
+    path.join(REPO_ROOT, "rust/crates/omena-napi/pkg"),
+    "@omena/napi",
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    try {
+      const binding = require(candidate);
+      if (typeof binding.readWorkspaceStyleDiagnosticsJson === "function") {
+        resolvedNapiBinding = binding;
+        return binding;
+      }
+    } catch {
+      // Native addon is optional; CLI remains the fallback path.
+    }
+  }
+  resolvedNapiBinding = null;
+  return null;
 }
 
 function readOmenaCliStyleDiagnostics(

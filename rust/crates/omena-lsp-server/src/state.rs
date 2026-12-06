@@ -894,6 +894,25 @@ impl LspCustomTypeFactOracleHandle {
     }
 }
 
+/// Copy-on-write shared handle for [`LspResolutionSettings`] so `query_snapshot()`
+/// shares `external_sifs` and `package_manifests` in O(1) without deep cloning.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SharedLspResolutionSettings(Arc<LspResolutionSettings>);
+
+impl std::ops::Deref for SharedLspResolutionSettings {
+    type Target = LspResolutionSettings;
+
+    fn deref(&self) -> &Self::Target {
+        self.0.as_ref()
+    }
+}
+
+impl std::ops::DerefMut for SharedLspResolutionSettings {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct LspShellState {
     pub(crate) snapshot_source_provider_inputs:
@@ -904,7 +923,7 @@ pub struct LspShellState {
     pub should_exit: bool,
     pub(crate) features: LspFeatureSettings,
     pub(crate) diagnostics: LspDiagnosticSettings,
-    pub(crate) resolution: LspResolutionSettings,
+    pub(crate) resolution: SharedLspResolutionSettings,
     pub(crate) cancelled_request_ids: IncrementalCancellationRegistryV0,
     pub(crate) in_flight_requests: LspInFlightRequestRegistry,
     pub(crate) workspace_style_index_exhausted_count: usize,
@@ -1205,7 +1224,7 @@ impl LspShellState {
             should_exit: self.should_exit,
             features: self.features.clone(),
             diagnostics: self.diagnostics.clone(),
-            resolution: self.resolution.clone(),
+            resolution: (*self.resolution).clone(),
             cancelled_request_count: self.cancelled_request_ids.len(),
             suppressed_dispatched_result_count: self.in_flight_requests.suppressed_result_count(),
             workspace_style_index_exhausted_count: self.workspace_style_index_exhausted_count,

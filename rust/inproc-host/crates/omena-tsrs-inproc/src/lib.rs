@@ -6,9 +6,12 @@
 //! child processes, zero stdio pipes, and zero disk writes for unsaved overlays.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt,
-    sync::{Arc, RwLock},
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicU64, AtomicUsize, Ordering},
+    },
     time::SystemTime,
 };
 
@@ -99,26 +102,73 @@ impl<B: FS> FS for OmenaOverlayFs<B> {
     }
 }
 
+#[derive(Debug, Default, Clone)]
+struct PendingOverlayChanges {
+    changed: BTreeSet<String>,
+    created: BTreeSet<String>,
+    deleted: BTreeSet<String>,
+}
+
+impl PendingOverlayChanges {
+    fn is_empty(&self) -> bool {
+        self.changed.is_empty() && self.created.is_empty() && self.deleted.is_empty()
+    }
+
+    fn take_for_workspace(&mut self) -> Self {
+        std::mem::take(self)
+    }
+}
+
 /// In-process `TsgoJsonRpcProviderTransportV0` dispatching directly into
 /// `tsrs_api::Session::handle_request` without spawning any child process.
+///
+/// Retains live `tsrs_api::Session` instances and pinned base snapshot handles
+/// per workspace so editor overlay edits advance via incremental `updateSnapshot`
+/// (`fileNotifications`) instead of tearing down and rebuilding the session.
 pub struct TsrsInProcessTransport {
     overlays: SharedOverlayMap,
+    pending_changes: Arc<RwLock<PendingOverlayChanges>>,
     sessions: BTreeMap<String, Arc<Session>>,
+    base_snapshots: BTreeMap<String, serde_json::Value>,
+    incremental_update_count: Arc<AtomicU64>,
+    session_creation_count: Arc<AtomicUsize>,
 }
 
 impl fmt::Debug for TsrsInProcessTransport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TsrsInProcessTransport")
             .field("workspace_count", &self.sessions.len())
+            .field(
+                "incremental_update_count",
+                &self.incremental_update_count.load(Ordering::Relaxed),
+            )
             .finish()
     }
 }
 
 impl TsrsInProcessTransport {
     pub fn new(overlays: SharedOverlayMap) -> Self {
+        Self::new_with_shared(
+            overlays,
+            Arc::new(RwLock::new(PendingOverlayChanges::default())),
+            Arc::new(AtomicU64::new(0)),
+            Arc::new(AtomicUsize::new(0)),
+        )
+    }
+
+    fn new_with_shared(
+        overlays: SharedOverlayMap,
+        pending_changes: Arc<RwLock<PendingOverlayChanges>>,
+        incremental_update_count: Arc<AtomicU64>,
+        session_creation_count: Arc<AtomicUsize>,
+    ) -> Self {
         Self {
             overlays,
+            pending_changes,
             sessions: BTreeMap::new(),
+            base_snapshots: BTreeMap::new(),
+            incremental_update_count,
+            session_creation_count,
         }
     }
 
@@ -135,15 +185,24 @@ impl TsrsInProcessTransport {
             false,
         );
         let session = Session::new(options);
+        self.session_creation_count.fetch_add(1, Ordering::Relaxed);
         self.sessions
             .insert(workspace_root.to_string(), Arc::clone(&session));
         session
     }
 
+    fn release_pinned_snapshot(session: &Session, snapshot: &serde_json::Value) {
+        if let Ok(bytes) = serde_json::to_vec(&serde_json::json!({ "snapshot": snapshot })) {
+            let _ = session.handle_request("release", bytes.as_slice());
+        }
+    }
+
     fn extract_method_and_params(
+        &mut self,
+        workspace_root: &str,
         method: &str,
         frame: &[u8],
-    ) -> Result<(String, Vec<u8>), TsgoJsonRpcIoErrorV0> {
+    ) -> Result<(String, serde_json::Value), TsgoJsonRpcIoErrorV0> {
         let header_end = frame
             .windows(4)
             .position(|window| window == b"\r\n\r\n")
@@ -164,24 +223,66 @@ impl TsrsInProcessTransport {
             .get("params")
             .cloned()
             .unwrap_or_else(|| serde_json::json!({}));
-        // TypeScript 7.1 split initial snapshot creation (`createSnapshot`) from
-        // incremental snapshot updates (`updateSnapshot` with a parent snapshot ID).
-        let effective_method = if method == "updateSnapshot"
+
+        // TypeScript 7.1 / tsrs 7.1 split initial snapshot creation (`createSnapshot`)
+        // from incremental snapshot updates (`updateSnapshot` with a parent snapshot ID).
+        // When we already hold a pinned base snapshot for this workspace, advance it
+        // incrementally using `changes.fileNotifications` instead of rebuilding from scratch.
+        if method == "updateSnapshot"
             && params
                 .get("snapshot")
                 .is_none_or(serde_json::Value::is_null)
         {
-            "createSnapshot".to_string()
-        } else {
-            method.to_string()
-        };
-        let params_bytes = serde_json::to_vec(&params).map_err(|err| {
-            TsgoJsonRpcIoErrorV0::Io(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                err.to_string(),
-            ))
-        })?;
-        Ok((effective_method, params_bytes))
+            let pending = self
+                .pending_changes
+                .write()
+                .map(|mut guard| guard.take_for_workspace())
+                .unwrap_or_default();
+            if let Some(base_snapshot) = self.base_snapshots.get(workspace_root).cloned() {
+                let mut changes_obj = serde_json::Map::new();
+                if let Some(open_projects) = params.get("openProjects") {
+                    changes_obj.insert("openProjects".to_string(), open_projects.clone());
+                } else if let Some(open_project) = params.get("openProject") {
+                    changes_obj.insert(
+                        "openProjects".to_string(),
+                        serde_json::Value::Array(vec![open_project.clone()]),
+                    );
+                }
+                if !pending.is_empty() {
+                    let mut notifications = serde_json::Map::new();
+                    if !pending.changed.is_empty() {
+                        notifications.insert(
+                            "changed".to_string(),
+                            serde_json::json!(pending.changed.into_iter().collect::<Vec<_>>()),
+                        );
+                    }
+                    if !pending.created.is_empty() {
+                        notifications.insert(
+                            "created".to_string(),
+                            serde_json::json!(pending.created.into_iter().collect::<Vec<_>>()),
+                        );
+                    }
+                    if !pending.deleted.is_empty() {
+                        notifications.insert(
+                            "deleted".to_string(),
+                            serde_json::json!(pending.deleted.into_iter().collect::<Vec<_>>()),
+                        );
+                    }
+                    changes_obj.insert(
+                        "fileNotifications".to_string(),
+                        serde_json::Value::Object(notifications),
+                    );
+                }
+                let incremental_params = serde_json::json!({
+                    "snapshot": base_snapshot,
+                    "changes": serde_json::Value::Object(changes_obj),
+                });
+                return Ok(("updateSnapshot".to_string(), incremental_params));
+            }
+            return Ok(("createSnapshot".to_string(), params));
+        }
+
+        Ok((method.to_string(), params))
     }
 }
 
@@ -191,45 +292,115 @@ impl TsgoJsonRpcProviderTransportV0 for TsrsInProcessTransport {
         workspace_root: &str,
         request: &TsgoJsonRpcOutboundRequestV0,
     ) -> Result<Option<serde_json::Value>, TsgoJsonRpcIoErrorV0> {
-        let (effective_method, params_bytes) =
-            Self::extract_method_and_params(request.method.as_str(), request.frame.as_slice())?;
+        let (effective_method, params) = self.extract_method_and_params(
+            workspace_root,
+            request.method.as_str(),
+            request.frame.as_slice(),
+        )?;
+
+        // Keep our pinned base snapshot alive across batches so subsequent edits
+        // reuse the incremental snapshot graph; previous snapshots are released
+        // immediately once replaced.
+        if effective_method == "release"
+            && let Some(handle) = params.get("snapshot")
+            && self.base_snapshots.get(workspace_root) == Some(handle)
+        {
+            return Ok(Some(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": request.id,
+                "result": true,
+            })));
+        }
+
+        let params_bytes = serde_json::to_vec(&params).map_err(|err| {
+            TsgoJsonRpcIoErrorV0::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                err.to_string(),
+            ))
+        })?;
         let session = self.session_for_workspace(workspace_root);
-        let envelope =
-            match session.handle_request(effective_method.as_str(), params_bytes.as_slice()) {
-                Ok(Response::Json(json_text)) => {
-                    let result: serde_json::Value = serde_json::from_str(json_text.as_str())
-                        .map_err(|err| {
-                            TsgoJsonRpcIoErrorV0::Io(std::io::Error::new(
-                                std::io::ErrorKind::InvalidData,
-                                err.to_string(),
-                            ))
-                        })?;
-                    serde_json::json!({
-                        "jsonrpc": "2.0",
-                        "id": request.id,
-                        "result": result,
-                    })
+        let response = session.handle_request(effective_method.as_str(), params_bytes.as_slice());
+
+        // If an incremental `updateSnapshot` ever fails (e.g. stale base handle),
+        // fall back cleanly to `createSnapshot` on the same resident session.
+        let (final_method, response) = match response {
+            Err(_) if effective_method == "updateSnapshot" => {
+                if let Some(stale) = self.base_snapshots.remove(workspace_root) {
+                    Self::release_pinned_snapshot(session.as_ref(), &stale);
                 }
-                Ok(Response::Binary(bytes)) => serde_json::json!({
+                let fallback_params = params
+                    .get("changes")
+                    .and_then(|changes| changes.get("openProjects"))
+                    .map(|open_projects| serde_json::json!({ "openProjects": open_projects }))
+                    .unwrap_or_else(|| serde_json::json!({}));
+                let fallback_bytes = serde_json::to_vec(&fallback_params).map_err(|err| {
+                    TsgoJsonRpcIoErrorV0::Io(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        err.to_string(),
+                    ))
+                })?;
+                (
+                    "createSnapshot",
+                    session.handle_request("createSnapshot", fallback_bytes.as_slice()),
+                )
+            }
+            other => (effective_method.as_str(), other),
+        };
+
+        let envelope = match response {
+            Ok(Response::Json(json_text)) => {
+                let result: serde_json::Value =
+                    serde_json::from_str(json_text.as_str()).map_err(|err| {
+                        TsgoJsonRpcIoErrorV0::Io(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            err.to_string(),
+                        ))
+                    })?;
+                if matches!(final_method, "createSnapshot" | "updateSnapshot")
+                    && let Some(new_snapshot) = result
+                        .get("snapshot")
+                        .filter(|value| value.is_number() || value.is_string())
+                        .cloned()
+                {
+                    if final_method == "updateSnapshot" {
+                        self.incremental_update_count
+                            .fetch_add(1, Ordering::Relaxed);
+                    }
+                    if let Some(previous) = self
+                        .base_snapshots
+                        .insert(workspace_root.to_string(), new_snapshot.clone())
+                        && previous != new_snapshot
+                    {
+                        Self::release_pinned_snapshot(session.as_ref(), &previous);
+                    }
+                }
+                serde_json::json!({
                     "jsonrpc": "2.0",
                     "id": request.id,
-                    "result": {
-                        "data": base64::engine::general_purpose::STANDARD.encode(bytes),
-                    },
-                }),
-                Err(api_error) => serde_json::json!({
-                    "jsonrpc": "2.0",
-                    "id": request.id,
-                    "error": {
-                        "code": -32603,
-                        "message": api_error.to_string(),
-                    },
-                }),
-            };
+                    "result": result,
+                })
+            }
+            Ok(Response::Binary(bytes)) => serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": request.id,
+                "result": {
+                    "data": base64::engine::general_purpose::STANDARD.encode(bytes),
+                },
+            }),
+            Err(api_error) => serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": request.id,
+                "error": {
+                    "code": -32603,
+                    "message": api_error.to_string(),
+                },
+            }),
+        };
         Ok(Some(envelope))
     }
 
     fn recover_workspace(&mut self, workspace_root: &str) -> Result<bool, TsgoJsonRpcIoErrorV0> {
+        self.base_snapshots.remove(workspace_root);
         self.sessions.remove(workspace_root);
         Ok(true)
     }
@@ -238,6 +409,9 @@ impl TsgoJsonRpcProviderTransportV0 for TsrsInProcessTransport {
 /// First-party in-process `SourceTypeFactOracleV0` backed by `oxc-project/tsrs`.
 pub struct TsrsInProcessTypeFactOracleV0 {
     overlays: SharedOverlayMap,
+    pending_changes: Arc<RwLock<PendingOverlayChanges>>,
+    incremental_update_count: Arc<AtomicU64>,
+    session_creation_count: Arc<AtomicUsize>,
     provider: TsgoJsonRpcTypeFactProviderV0<TsrsInProcessTransport>,
     fingerprint: String,
     last_snapshot_id: u64,
@@ -261,13 +435,32 @@ impl Default for TsrsInProcessTypeFactOracleV0 {
 impl TsrsInProcessTypeFactOracleV0 {
     pub fn new() -> Self {
         let overlays: SharedOverlayMap = Arc::new(RwLock::new(BTreeMap::new()));
-        let transport = TsrsInProcessTransport::new(Arc::clone(&overlays));
+        let pending_changes = Arc::new(RwLock::new(PendingOverlayChanges::default()));
+        let incremental_update_count = Arc::new(AtomicU64::new(0));
+        let session_creation_count = Arc::new(AtomicUsize::new(0));
+        let transport = TsrsInProcessTransport::new_with_shared(
+            Arc::clone(&overlays),
+            Arc::clone(&pending_changes),
+            Arc::clone(&incremental_update_count),
+            Arc::clone(&session_creation_count),
+        );
         Self {
             overlays,
+            pending_changes,
+            incremental_update_count,
+            session_creation_count,
             provider: TsgoJsonRpcTypeFactProviderV0::new(transport),
-            fingerprint: "inproc:tsrs-7.1.0-beta.tsrs9".to_string(),
+            fingerprint: "inproc:tsrs-7.1.0-rc.1".to_string(),
             last_snapshot_id: 0,
         }
+    }
+
+    pub fn incremental_update_count(&self) -> u64 {
+        self.incremental_update_count.load(Ordering::Relaxed)
+    }
+
+    pub fn session_creation_count(&self) -> usize {
+        self.session_creation_count.load(Ordering::Relaxed)
     }
 }
 
@@ -281,21 +474,51 @@ impl SourceTypeFactOracleV0 for TsrsInProcessTypeFactOracleV0 {
     }
 
     fn sync_overlay_documents(&mut self, snapshot_id: u64, overlays: &[TypeFactDocumentOverlayV0]) {
+        let mut next_map = BTreeMap::new();
+        for overlay in overlays {
+            next_map.insert(
+                normalize_overlay_key(overlay.file_path.as_str()),
+                overlay.content.clone(),
+            );
+        }
+
+        let mut changed = Vec::new();
+        let mut created = Vec::new();
+        let mut deleted = Vec::new();
+        let disk_fs = osvfs::fs();
+
         if let Ok(mut guard) = self.overlays.write() {
-            guard.clear();
-            for overlay in overlays {
-                guard.insert(
-                    normalize_overlay_key(overlay.file_path.as_str()),
-                    overlay.content.clone(),
-                );
+            for (path, content) in &next_map {
+                match guard.get(path.as_str()) {
+                    Some(previous) if previous == content => {}
+                    Some(_) => changed.push(path.clone()),
+                    None => {
+                        if disk_fs.file_exists(path.as_str()) {
+                            changed.push(path.clone());
+                        } else {
+                            created.push(path.clone());
+                        }
+                    }
+                }
             }
+            for old_path in guard.keys() {
+                if !next_map.contains_key(old_path.as_str()) {
+                    if disk_fs.file_exists(old_path.as_str()) {
+                        changed.push(old_path.clone());
+                    } else {
+                        deleted.push(old_path.clone());
+                    }
+                }
+            }
+            *guard = next_map;
         }
-        if snapshot_id != self.last_snapshot_id {
-            self.last_snapshot_id = snapshot_id;
-            // Recreate session snapshots cleanly when workspace overlays advance.
-            let fresh_transport = TsrsInProcessTransport::new(Arc::clone(&self.overlays));
-            self.provider = TsgoJsonRpcTypeFactProviderV0::new(fresh_transport);
+
+        if let Ok(mut pending) = self.pending_changes.write() {
+            pending.changed.extend(changed);
+            pending.created.extend(created);
+            pending.deleted.extend(deleted);
         }
+        self.last_snapshot_id = snapshot_id;
     }
 
     fn collect_type_facts_batch(
@@ -625,6 +848,92 @@ mod tests {
             );
         }
 
+        Ok(())
+    }
+
+    #[test]
+    fn reuses_resident_tsrs_session_incrementally_across_overlay_edits()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let workspace_root = std::env::temp_dir().join(format!(
+            "omena-tsrs-inproc-incremental-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&workspace_root);
+        std::fs::create_dir_all(workspace_root.join("src"))?;
+        let tsconfig_path = workspace_root.join("tsconfig.json");
+        std::fs::write(
+            &tsconfig_path,
+            r#"{"compilerOptions":{"strict":true,"jsx":"preserve","noEmit":true},"include":["src/**/*"]}"#,
+        )?;
+        let source_path = workspace_root.join("src/Button.tsx");
+        let initial_text = "type Variant = 'primary' | 'ghost';\nexport function pick(variant: Variant) { return variant; }\n";
+        std::fs::write(&source_path, initial_text)?;
+
+        let mut oracle = TsrsInProcessTypeFactOracleV0::new();
+        let initial_pos = initial_text.rfind("variant").ok_or("locate variant")? as u32;
+        let first_req = TsgoTypeFactRequestV0 {
+            workspace_root: workspace_root.to_string_lossy().to_string(),
+            config_path: tsconfig_path.to_string_lossy().to_string(),
+            targets: vec![TsgoTypeFactTargetV0 {
+                file_path: source_path.to_string_lossy().to_string(),
+                expression_id: "expr-variant".to_string(),
+                position: initial_pos,
+            }],
+        };
+        let empty_span = TsgoSpanTypeFactRequestV0::new(
+            workspace_root.to_string_lossy().to_string(),
+            tsconfig_path.to_string_lossy().to_string(),
+            Vec::new(),
+        );
+        let first =
+            oracle.collect_type_facts_batch(&first_req, &empty_span, &TsgoNeverCancelledTokenV0)?;
+        assert_eq!(
+            first.type_fact_entries[0].resolved_type.values,
+            vec!["ghost".to_string(), "primary".to_string()]
+        );
+        assert_eq!(oracle.session_creation_count(), 1);
+        assert_eq!(oracle.incremental_update_count(), 0);
+
+        // Apply an unsaved overlay edit without touching disk and verify incremental updateSnapshot reuse.
+        let edited_text = "type Variant = 'primary' | 'danger';\nexport function pick(variant: Variant) { return variant; }\n";
+        oracle.sync_overlay_documents(
+            2,
+            &[TypeFactDocumentOverlayV0 {
+                file_path: source_path.to_string_lossy().to_string(),
+                content: edited_text.to_string(),
+            }],
+        );
+        let edited_pos = edited_text.rfind("variant").ok_or("locate variant")? as u32;
+        let second_req = TsgoTypeFactRequestV0 {
+            workspace_root: workspace_root.to_string_lossy().to_string(),
+            config_path: tsconfig_path.to_string_lossy().to_string(),
+            targets: vec![TsgoTypeFactTargetV0 {
+                file_path: source_path.to_string_lossy().to_string(),
+                expression_id: "expr-variant".to_string(),
+                position: edited_pos,
+            }],
+        };
+        let second = oracle.collect_type_facts_batch(
+            &second_req,
+            &empty_span,
+            &TsgoNeverCancelledTokenV0,
+        )?;
+        assert_eq!(
+            second.type_fact_entries[0].resolved_type.values,
+            vec!["danger".to_string(), "primary".to_string()]
+        );
+        assert_eq!(
+            oracle.session_creation_count(),
+            1,
+            "resident tsrs Session must be reused across overlay edits"
+        );
+        assert_eq!(
+            oracle.incremental_update_count(),
+            1,
+            "second batch must advance via incremental updateSnapshot"
+        );
+
+        let _ = std::fs::remove_dir_all(&workspace_root);
         Ok(())
     }
 }
