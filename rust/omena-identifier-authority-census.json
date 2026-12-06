@@ -923,7 +923,7 @@
       },
       {
         "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-        "line": 3147,
+        "line": 3136,
         "function": "module_export_observations_from_emitted_css_v0",
         "operation": "contains",
         "evidence": ".find(|(canonical, _)| observed_class_names.contains(*canonical))",
@@ -958,7 +958,7 @@
         "reason": "idiom site reviewed in the initial authored census."
       }
     ],
-    "siteDigest": "sha256:a9029ff2cf2d438859f966bf7be6129b068e05f85ae6b5f75f995fef33525461"
+    "siteDigest": "sha256:c1acde320fe6ba0450840877e4e12d07a59528cd7fa55978d7e33a8a8d49ee32"
   },
   "predicateCopies": {
     "derivation": "direct-character-predicate-body",
@@ -16368,7 +16368,7 @@
         },
         {
           "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-          "line": 3266,
+          "line": 3255,
           "function": "checked_module_export_preservation_admission_v0",
           "escapeId": "debug-format-spec",
           "evidence": ".map_err(|rejection| format!(\"{:?}\", rejection.rejection))?;",
@@ -16944,7 +16944,7 @@
           "reachingIdentitySinks": []
         }
       ],
-      "escapeSiteDigest": "sha256:7e5ead4c6156825e6db481445b75b5fe8aceb4067a06d5106a35aec023b50283",
+      "escapeSiteDigest": "sha256:d5f48280be549bed172bf88c9b6f87b6945f2b9a344da870a29adfdc4c3ba793",
       "identityFlowCount": 17,
       "identityFlows": [
         {
@@ -23026,7 +23026,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 3114,
+              "line": 3103,
               "function": "module_export_observations_from_emitted_css_v0",
               "operation": "carrier-field-spelling:closure-binder",
               "evidence": ".filter(|selector| selector.kind == ParsedSelectorFactKind::Class)",
@@ -23035,7 +23035,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 3115,
+              "line": 3104,
               "function": "module_export_observations_from_emitted_css_v0",
               "operation": "carrier-field-spelling:closure-binder",
               "evidence": ".map(|selector| ClassNameV0::new(selector.name).decoded().to_owned())",
@@ -23295,7 +23295,7 @@
               "reason": "A property-shaped String field with a spelling other than `name` is outside the carrier-source recognizer's field-name bound."
             }
           ],
-          "siteDigest": "sha256:0df5e259dfa23762842283b22afe8cf9ab57167b53ca81c6dceb7a19dbc5789f",
+          "siteDigest": "sha256:84393393e1691d055762f54719386e0033c779874383e106420a6ff741ebd9ad",
           "reason": "Carrier-source discovery is bound to a literal String field named `name` and direct `.name` or `Type { name }` reads. The /property|custom|declaration|reference|identity|selector|class|key/ regex governs only the `field-name-not-name` operation; match-arm, closure-binder, and explicit Deref field reads are separately counted lexical upper bounds, not affirmed non-property flows."
         },
         {
@@ -33486,7 +33486,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 2876,
+              "line": 2865,
               "function": "execute_transform_passes_on_source_with_active_lex_cache",
               "operation": "place-expression-receiver:push",
               "evidence": "module_export_preservation_telemetry.evidence.push(evidence);",
@@ -33495,7 +33495,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 3956,
+              "line": 3945,
               "function": "remap_composed_generated_spans",
               "operation": "place-expression-argument:&mut",
               "evidence": "composed_spans: &mut [TransformProvenanceMutationSpanV0],",
@@ -33504,7 +33504,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 4135,
+              "line": 4124,
               "function": "push_mapped_piece",
               "operation": "place-expression-argument:&mut",
               "evidence": "next_segments: &mut Vec<TransformSpanMapSegmentV0>,",
@@ -33513,7 +33513,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 4199,
+              "line": 4188,
               "function": "stamp_mutation_span_node_keys",
               "operation": "place-expression-argument:&mut",
               "evidence": "mutation_spans: &mut [TransformProvenanceMutationSpanV0],",
@@ -33971,7 +33971,7 @@
               "reason": "A mutable argument is a field, index, dereference, or call-chain place rather than a bare binding or named alias."
             }
           ],
-          "siteDigest": "sha256:eae77ee5950273402b922b0106d236b1a2b5aac36f29d217326a217f0968b595",
+          "siteDigest": "sha256:f2f8831e54c20fb2b14a5edea0e198b98d06b67c42ae4ccccb2648a1812d54af",
           "reason": "The mutable-flow resolver follows bare bindings and named aliases. Index, field, call-chain, dereference, and other place-expression receivers or mutable arguments are a conservative product-closure upper bound that also includes type-annotation `&mut` fragments and pure temporaries."
         },
         {
@@ -34540,7 +34540,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 2917,
+              "line": 2906,
               "function": "execute_transform_passes_on_source_with_active_lex_cache",
               "operation": "assignment-form-container-write:Vec",
               "evidence": "css_import_inlines = dispatched_css_import_inlines;",
@@ -34549,7 +34549,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 2920,
+              "line": 2909,
               "function": "execute_transform_passes_on_source_with_active_lex_cache",
               "operation": "assignment-form-container-write:Vec",
               "evidence": "css_module_composes_exports = dispatched_css_module_composes_exports;",
@@ -34558,7 +34558,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 2923,
+              "line": 2912,
               "function": "execute_transform_passes_on_source_with_active_lex_cache",
               "operation": "assignment-form-container-write:Vec",
               "evidence": "design_token_routes = dispatched_design_token_routes;",
@@ -34629,7 +34629,7 @@
               "reason": "A known non-String container is written through assignment syntax, which is outside the method/macro mutation table."
             }
           ],
-          "siteDigest": "sha256:e17b4d0e748db6dae47a4ce681ab6706b8bd805f7fb454ff32e4b03686db6607",
+          "siteDigest": "sha256:dbec3f831873b97a716dc692616742d7ff5fa0ee8b61af74d72e39f063679763",
           "reason": "The container mutation table models method and selected macro/add-assign writes, not reassignment or indexed/place assignment into a known non-String container."
         },
         {
@@ -41425,7 +41425,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 2994,
+              "line": 2983,
               "function": "execute_transform_passes_on_source_with_active_lex_cache",
               "operation": "non-string-container-egress:Vec.iter",
               "evidence": "let executed_pass_ids = outcomes",
@@ -41434,7 +41434,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 2999,
+              "line": 2988,
               "function": "execute_transform_passes_on_source_with_active_lex_cache",
               "operation": "non-string-container-egress:Vec.iter",
               "evidence": "let planned_only_pass_ids = outcomes",
@@ -41443,7 +41443,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 3004,
+              "line": 2993,
               "function": "execute_transform_passes_on_source_with_active_lex_cache",
               "operation": "non-string-container-egress:Vec.iter",
               "evidence": "let mutation_count = outcomes",
@@ -41452,7 +41452,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 3008,
+              "line": 2997,
               "function": "execute_transform_passes_on_source_with_active_lex_cache",
               "operation": "non-string-container-egress:Vec.iter",
               "evidence": "let provenance_preserved = outcomes.iter().all(|outcome| outcome.provenance_preserved);",
@@ -41461,7 +41461,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 3026,
+              "line": 3015,
               "function": "execute_transform_passes_on_source_with_active_lex_cache",
               "operation": "non-string-container-egress:Vec.iter",
               "evidence": "removed_count: semantic_removals",
@@ -41470,7 +41470,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 3705,
+              "line": 3694,
               "function": "strict_rollback_reasons",
               "operation": "non-string-container-egress:BTreeSet.into_iter",
               "evidence": "axes: changed_axes.into_iter().collect(),",
@@ -41479,7 +41479,7 @@
             },
             {
               "path": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-              "line": 3945,
+              "line": 3934,
               "function": "compose_ir_transaction_mutation_span_batches",
               "operation": "non-string-container-egress:Vec.iter",
               "evidence": "if composed_spans",
@@ -41946,7 +41946,7 @@
               "reason": "A known non-String container method can return an element or iterator, but container taint is not generally transferred to that scalar result."
             }
           ],
-          "siteDigest": "sha256:d844465a1ff6030c12ac77a0acb850473ba5c5900b8c4a69c348379baea258dc",
+          "siteDigest": "sha256:e9aec9d2ddaf67309638547d499df8f383179c0e27f76f614d0e4db1eaa8f21f",
           "reason": "The flow engine tracks authored sources into known non-String containers but does not generally transfer a container source back into scalars returned by these egress methods."
         },
         {

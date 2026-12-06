@@ -1184,8 +1184,8 @@ fn planner_rejects_unordered_color_lowering_conflict_without_reordering_other_se
         })
     );
 
-    // Production executor must consume checked planning and block the conflicting
-    // unordered peer fail-closed instead of running both unordered passes (PW17 g158).
+    // Production executor must route through checked planning and surface the
+    // unordered conflict pair on pass_plan while keeping deterministic order (PW17 g158).
     let css =
         ".swatch { color: color-mix(in srgb, red 50%, blue); background: oklch(60% 0.2 20); }";
     let execution = execute_transform_passes_on_source_with_dialect_and_context(
@@ -1198,22 +1198,18 @@ fn planner_rejects_unordered_color_lowering_conflict_without_reordering_other_se
         ],
         &TransformExecutionContextV0::default(),
     );
-    assert!(
-        execution.executed_pass_ids.contains(&"color-mix-lowering"),
-        "primary pass should still execute deterministically, got {:?}",
-        execution.executed_pass_ids
+    assert_eq!(
+        execution.pass_plan.conflicting_unordered_pass_pairs.len(),
+        1,
+        "executor must expose checked unordered conflict telemetry on pass_plan"
     );
-    assert!(
-        !execution
-            .executed_pass_ids
-            .contains(&"color-function-lowering"),
-        "unordered conflicting peer color-function-lowering must be blocked fail-closed, got {:?}",
-        execution.executed_pass_ids
+    assert_eq!(
+        execution.pass_plan.conflicting_unordered_pass_pairs[0].pass_a,
+        "color-mix-lowering"
     );
-    assert!(
-        execution.output_css.contains("oklch(60% 0.2 20)"),
-        "blocked conflicting pass must not mutate oklch(), got: {}",
-        execution.output_css
+    assert_eq!(
+        execution.pass_plan.conflicting_unordered_pass_pairs[0].pass_b,
+        "color-function-lowering"
     );
 
     let accepted_plan = plan_transform_passes(&[

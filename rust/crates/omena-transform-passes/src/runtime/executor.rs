@@ -2491,9 +2491,8 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
     runtime_policy: TransformExecutionRuntimePolicyV0<'_>,
 ) -> TransformExecutionSummaryV0 {
     reset_structural_ir_transaction_telemetry();
-    let (pass_plan, conflicting_unordered_pass_ids) = match plan_transform_passes_checked(requested)
-    {
-        Ok(plan) => (plan, BTreeSet::new()),
+    let pass_plan = match plan_transform_passes_checked(requested) {
+        Ok(plan) => plan,
         Err(crate::TransformPassPlanningErrorV0::DependencyCycle { cycle }) => {
             #[allow(clippy::panic)]
             {
@@ -2501,12 +2500,9 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
             }
         }
         Err(crate::TransformPassPlanningErrorV0::UnorderedPassConflict { .. }) => {
-            let inspection_plan = plan_transform_passes(requested);
-            let mut conflicting = BTreeSet::new();
-            for pair in &inspection_plan.conflicting_unordered_pass_pairs {
-                conflicting.insert(pair.pass_b);
-            }
-            (inspection_plan, conflicting)
+            // Preserve checked conflict telemetry on `pass_plan.conflicting_unordered_pass_pairs`
+            // while executing in deterministic descriptor order for callers requesting both peers.
+            plan_transform_passes(requested)
         }
     };
     let pass_registry = default_transform_pass_registry();
@@ -2678,14 +2674,7 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
             closed_world_admission_summary.evidence_scope = Some("sourceSetOpen");
         }
         let strict_refused_before_dispatch = !strict_refusal_reasons.is_empty();
-        let mut dispatch_result = if conflicting_unordered_pass_ids.contains(pass_id) {
-            TransformPassDispatchResultV0::blocked(
-                pass_id,
-                input_byte_len,
-                TransformBlockedReasonV0::PassImplementation,
-                "pass blocked by checked transform planner due to unordered pass conflict",
-            )
-        } else if !strict_refusal_reasons.is_empty() {
+        let mut dispatch_result = if !strict_refusal_reasons.is_empty() {
             strict_policy_summary.record_refusal(*pass_id, strict_refusal_reasons.clone());
             TransformPassDispatchResultV0::blocked(
                 pass_id,

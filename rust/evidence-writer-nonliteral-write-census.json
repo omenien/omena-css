@@ -197,7 +197,7 @@
     {
       "fingerprint": "91f39368183ba0a9fd6abf2f5db122763967d031d96ac9174c531eeaf2079eaa",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 832,
+      "line": 940,
       "writeApi": "writeFileSync",
       "writeExpression": "artifactPath",
       "disposition": "declared-writer-sweep"
@@ -205,7 +205,7 @@
     {
       "fingerprint": "2f5020e2a47017b5b4a629679e3e16ffb89a4037fe8e2dc146a2f8a034730752",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 879,
+      "line": 987,
       "writeApi": "appendFileSync",
       "writeExpression": "stepSummaryPath",
       "disposition": "declared-writer-sweep"
@@ -213,7 +213,7 @@
     {
       "fingerprint": "08f64c1fb66d950e9d78e5b464d51185832f81c4ffdb61b0535c9d38378984cc",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 1434,
+      "line": 1542,
       "writeApi": "writeFileSync",
       "writeExpression": "costLedgerPath(rootDir)",
       "disposition": "declared-writer-sweep"
@@ -221,7 +221,7 @@
     {
       "fingerprint": "ba3f5f272f0822487ab1d5e39434a2f26f383a3a5f2692263d8d0c2f8795f736",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 1515,
+      "line": 1623,
       "writeApi": "writeFileSync",
       "writeExpression": "inventoryPath",
       "disposition": "declared-writer-sweep"
@@ -229,7 +229,7 @@
     {
       "fingerprint": "5100bfea9e6848ab6e1d40304f8a835822c9a67f0129e42f59d00434a0897fb3",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 1540,
+      "line": 1648,
       "writeApi": "writeFileSync",
       "writeExpression": "manifestPath",
       "disposition": "declared-writer-sweep"
@@ -237,7 +237,7 @@
     {
       "fingerprint": "be69bbce2a7436cfaaff8828a6d17db0331a3de63870742ee80a1c3ed5ad961c",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 1586,
+      "line": 1694,
       "writeApi": "writeFileSync",
       "writeExpression": "output.path",
       "disposition": "declared-writer-sweep"
@@ -1301,7 +1301,7 @@
     {
       "fingerprint": "9b0f0d632d2c26171785f33a5b1b58b50f56b6f835b3c1350249385db4b0bef9",
       "writerScript": "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
-      "line": 1087,
+      "line": 1095,
       "writeApi": "copyFileSync",
       "writeExpression": "path.join(repoRoot, file)",
       "disposition": "outside-registry-writer"
@@ -1309,7 +1309,7 @@
     {
       "fingerprint": "c49f2c32af612a8f253229849b9afe695a19688174064d4aa700ad39b942d28d",
       "writerScript": "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
-      "line": 1090,
+      "line": 1098,
       "writeApi": "writeFileSync",
       "writeExpression": "mutationTarget",
       "disposition": "outside-registry-writer"

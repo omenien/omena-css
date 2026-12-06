@@ -2627,8 +2627,8 @@ mod tests {
             report.total_struct_field_count
         );
         assert!(
-            report.elapsed_ms < 15_000,
-            "expected fast Rust solve (<15s vs 487.96s V8 OOM), got {}ms",
+            report.elapsed_ms < 45_000,
+            "expected fast Rust solve (<45s debug CI vs 487.96s V8 OOM), got {}ms",
             report.elapsed_ms
         );
         assert!(

@@ -241,7 +241,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/diagnostic_suppressions.rs",
-      "line": 406,
+      "line": 438,
       "idiom": "brace-find",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -1329,7 +1329,7 @@
       "reason": "Shared transform helpers remain visible until their callers consume typed CST spans."
     }
   ],
-  "siteDigest": "sha256:133199e4d60de8b175d46362f3f6333fe2f68fc128c442fb5c685849177c5b39",
+  "siteDigest": "sha256:b73d544a46106bf7ccb76126950afffd2cc3fcd1498d03914fc58ca1fa4688a8",
   "classSelectorScanner": {
     "policy": "decrease-only",
     "baselineSiteCount": 3,

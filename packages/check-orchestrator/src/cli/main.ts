@@ -773,7 +773,7 @@ function isParallelizableReadOnlySummaryMember(
     return false;
   }
   const display = command.display.join(" ").toLowerCase();
-  return !(
+  if (
     display.includes("--write") ||
     display.includes("cargo") ||
     display.includes("selftest") ||
@@ -783,8 +783,27 @@ function isParallelizableReadOnlySummaryMember(
     display.includes("instrument-s0") ||
     display.includes("build-omena-napi") ||
     display.includes("writer") ||
-    display.includes("sync-")
+    display.includes("sync-") ||
+    display.includes("public-surface")
+  ) {
+    return false;
+  }
+  // Never run scripts that internally invoke cargo/rustup/pnpm in parallel:
+  // they share ~/.rustup toolchains and rust/target build locks.
+  const scriptArg = command.args.find(
+    (arg) => /\.(?:[cm]?ts|[cm]?js)$/iu.test(arg) && !arg.startsWith("-"),
   );
+  if (!scriptArg) return false;
+  const scriptPath = path.resolve(manifest.rootDir, scriptArg);
+  try {
+    const source = readFileSync(scriptPath, "utf8");
+    if (/\b(?:cargo|rustup|rustc|public-api|pnpm)\b/u.test(source)) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 function runCommandWithCapturedOutput(

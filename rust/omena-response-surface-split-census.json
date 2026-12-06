@@ -13606,13 +13606,13 @@
       "crate": "omena-transform-passes",
       "typeName": "CheckedModuleExportPreservationAdmissionV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 3090
+      "line": 3079
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "ClosedWorldAdmissionO3V0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 3504
+      "line": 3493
     },
     {
       "crate": "omena-transform-passes",
@@ -13972,7 +13972,7 @@
       "crate": "omena-transform-passes",
       "typeName": "ModuleExportObservationPhaseV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 3096
+      "line": 3085
     },
     {
       "crate": "omena-transform-passes",
@@ -14584,7 +14584,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformModuleEvaluationMaterializedOutput",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 3971
+      "line": 3960
     },
     {
       "crate": "omena-transform-passes",
@@ -14812,7 +14812,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformSemanticPreservationEnforcementContextV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 3737
+      "line": 3726
     },
     {
       "crate": "omena-transform-passes",
@@ -14866,13 +14866,13 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformSpanCoordinateMapV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 4058
+      "line": 4047
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "TransformSpanMapSegmentV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 4051
+      "line": 4040
     },
     {
       "crate": "omena-transform-passes",
@@ -14956,7 +14956,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformStructuralPassInputV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 4734
+      "line": 4723
     },
     {
       "crate": "omena-transform-passes",
@@ -14968,7 +14968,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformStructuralRunnerV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 4761
+      "line": 4750
     },
     {
       "crate": "omena-transform-passes",
@@ -15010,7 +15010,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformTextLocalRunnerV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
-      "line": 4758
+      "line": 4747
     },
     {
       "crate": "omena-transform-passes",

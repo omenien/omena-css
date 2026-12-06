@@ -131,7 +131,7 @@
   "sites": [
     {
       "path": "rust/crates/omena-cli/src/diagnostics.rs",
-      "line": 242,
+      "line": 257,
       "caller": "workspace_style_diagnostics_summaries_with_identity_index_mode",
       "callee": "workspace_revision_selector_with_identity_index",
       "callOrdinal": 0,
@@ -141,7 +141,7 @@
     },
     {
       "path": "rust/crates/omena-cli/src/diagnostics.rs",
-      "line": 649,
+      "line": 664,
       "caller": "workspace_source_diagnostics_summaries_with_identity_index_mode",
       "callee": "summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -1276,5 +1276,5 @@
     "justifiedNoneCount": 16,
     "violationCount": 0
   },
-  "siteDigest": "sha256:fa27337a6c3787fd0f34f9e85d98a767560d8afbae782a7cb15f0a46fc1da9dc"
+  "siteDigest": "sha256:78135c443fafabf5ea04abd5015350c7bc442523eb92cf11fb27466ca347c048"
 }
