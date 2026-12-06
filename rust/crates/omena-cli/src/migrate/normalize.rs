@@ -103,22 +103,11 @@ pub(super) fn is_css_module_path(path: &Path) -> bool {
 }
 
 pub(super) fn exact_workspace_safety() -> FixSafetyEvidenceInputV0 {
-    FixSafetyEvidenceInputV0 {
-        syntax_preserving: true,
-        local_semantics_required: true,
-        local_semantics_ready: true,
-        closed_world_required: true,
-        closed_world_ready: true,
-        reference_precision_required: true,
-        reference_precision: Some(FactPrecision::Exact),
-    }
+    FixSafetyEvidenceInputV0::exact_workspace()
 }
 
 pub(super) fn conservative_workspace_safety() -> FixSafetyEvidenceInputV0 {
-    FixSafetyEvidenceInputV0 {
-        reference_precision: Some(FactPrecision::Conservative),
-        ..exact_workspace_safety()
-    }
+    FixSafetyEvidenceInputV0::conservative_workspace()
 }
 
 pub(super) fn manual_review_safety() -> FixSafetyEvidenceInputV0 {

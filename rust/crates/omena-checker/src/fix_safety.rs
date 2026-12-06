@@ -37,6 +37,27 @@ pub struct FixSafetyEvidenceInputV0 {
     pub reference_precision: Option<FactPrecision>,
 }
 
+impl FixSafetyEvidenceInputV0 {
+    pub const fn exact_workspace() -> Self {
+        Self {
+            syntax_preserving: true,
+            local_semantics_required: true,
+            local_semantics_ready: true,
+            closed_world_required: true,
+            closed_world_ready: true,
+            reference_precision_required: true,
+            reference_precision: Some(FactPrecision::Exact),
+        }
+    }
+
+    pub const fn conservative_workspace() -> Self {
+        Self {
+            reference_precision: Some(FactPrecision::Conservative),
+            ..Self::exact_workspace()
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FixSafetyAssessmentV0 {
