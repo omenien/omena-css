@@ -1910,4 +1910,99 @@ export function Card(cond: boolean) {
         assert_eq!(abstract_class_value_kind(&unconverged.value), "top");
         assert_eq!(unconverged.top_cause, Some("flowDidNotConverge"));
     }
+
+    #[test]
+    fn try_catch_preserves_mid_block_exception_states_into_catch() {
+        let mid_throw_after_try = r#"
+export function Card(callback: () => void) {
+  let cls = "base";
+  try {
+    cls = "middle";
+    callback();
+    cls = "base";
+  } catch {
+    // keep intermediate state
+  }
+  return cls;
+}
+"#;
+        let resolved = resolve_last(mid_throw_after_try, "cls");
+        assert_eq!(resolved.resolved_tier, "finiteSet");
+        assert_eq!(
+            resolved.resolved_value,
+            AbstractClassValueV0::FiniteSet {
+                values: vec!["base".to_string(), "middle".to_string()]
+            }
+        );
+
+        let mid_throw_in_catch = r#"
+export function Card(callback: () => void) {
+  let cls = "base";
+  try {
+    cls = "middle";
+    callback();
+    cls = "base";
+  } catch {
+    return cls;
+  }
+  return "unused";
+}
+"#;
+        let in_catch = resolve_last(mid_throw_in_catch, "cls");
+        assert_eq!(in_catch.resolved_tier, "finiteSet");
+        assert_eq!(
+            in_catch.resolved_value,
+            AbstractClassValueV0::FiniteSet {
+                values: vec!["base".to_string(), "middle".to_string()]
+            }
+        );
+
+        let explicit_throw = r#"
+export function Card() {
+  let cls = "base";
+  try {
+    cls = "middle";
+    throw new Error("boom");
+    cls = "dead";
+  } catch {
+    return cls;
+  }
+  return "unused";
+}
+"#;
+        let thrown = resolve_last(explicit_throw, "cls");
+        assert_eq!(thrown.resolved_tier, "finiteSet");
+        assert_eq!(
+            thrown.resolved_value,
+            AbstractClassValueV0::FiniteSet {
+                values: vec!["base".to_string(), "middle".to_string()]
+            }
+        );
+
+        let nested_try_finally = r#"
+export function Card(callback: () => void) {
+  let cls = "base";
+  try {
+    try {
+      cls = "middle";
+      callback();
+      cls = "base";
+    } finally {
+      // propagate exception without reassigning cls
+    }
+  } catch {
+    // keep intermediate state from inner try
+  }
+  return cls;
+}
+"#;
+        let nested = resolve_last(nested_try_finally, "cls");
+        assert_eq!(nested.resolved_tier, "finiteSet");
+        assert_eq!(
+            nested.resolved_value,
+            AbstractClassValueV0::FiniteSet {
+                values: vec!["base".to_string(), "middle".to_string()]
+            }
+        );
+    }
 }

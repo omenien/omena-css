@@ -1920,6 +1920,49 @@ fn build_strict_verification_refuses_unestablished_winner_evidence() -> Result<(
 }
 
 #[test]
+fn build_refuses_conflicting_unordered_passes_with_zero_output_and_error() -> Result<(), String> {
+    let source_path = temp_path("conflict-passes-input.css");
+    let output_path = temp_path("conflict-passes-output.css");
+    let source = ".swatch { color: color-mix(in srgb, red 50%, blue); }\n";
+    fs::write(&source_path, source)
+        .map_err(|error| format!("fixture source should be writable: {error}"))?;
+    cleanup(&output_path);
+
+    let strict_cli = Cli::try_parse_from([
+        "omena".to_string(),
+        "build".to_string(),
+        path_string(&source_path),
+        "--output".to_string(),
+        path_string(&output_path),
+        "--pass".to_string(),
+        "color-mix-lowering".to_string(),
+        "--pass".to_string(),
+        "color-function-lowering".to_string(),
+        "--strict-verification".to_string(),
+    ])
+    .map_err(|error| error.to_string())?;
+
+    let Err(error) = run(strict_cli) else {
+        return Err(
+            "conflicting unordered pass pairs must fail build before publishing output".to_string(),
+        );
+    };
+    assert!(
+        error.contains("color-mix-lowering") && error.contains("color-function-lowering"),
+        "expected conflicting pass pair names in error, got: {error}"
+    );
+    assert!(
+        !output_path.exists(),
+        "refused build must not publish output file at {}",
+        output_path.display()
+    );
+
+    cleanup(&source_path);
+    cleanup(&output_path);
+    Ok(())
+}
+
+#[test]
 fn build_config_runs_the_manifest_bound_postcss_compatibility_stage() -> Result<(), String> {
     let fixture_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/postcss-compat");
     let output_root = temp_dir("postcss-compat-output");

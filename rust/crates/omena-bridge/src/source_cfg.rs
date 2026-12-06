@@ -92,11 +92,19 @@ enum SourceFlowNode<'a> {
         then_nodes: Vec<SourceFlowNode<'a>>,
         else_nodes: Vec<SourceFlowNode<'a>>,
     },
+    Try {
+        try_nodes: Vec<SourceFlowNode<'a>>,
+        catch_nodes: Option<Vec<SourceFlowNode<'a>>>,
+        finally_nodes: Vec<SourceFlowNode<'a>>,
+        reference_in_catch: bool,
+        reference_in_finally: bool,
+    },
     Loop {
         body_nodes: Vec<SourceFlowNode<'a>>,
     },
     Continue,
     Break,
+    Throw,
     Terminate,
 }
 
@@ -1213,7 +1221,7 @@ fn build_flow_nodes_inner<'a>(
                     active_callees,
                     callee_depth,
                 ));
-                nodes.push(SourceFlowNode::Terminate);
+                nodes.push(SourceFlowNode::Throw);
                 break;
             }
             _ => nodes.extend(assignment_nodes_for_statement(
@@ -1326,7 +1334,16 @@ fn build_flow_nodes_for_try<'a>(
         callee_depth,
     );
 
-    if let Some(handler) = &try_statement.handler {
+    let reference_in_catch = try_statement
+        .handler
+        .as_ref()
+        .is_some_and(|handler| span_contains(handler.span, reference_byte_offset));
+    let reference_in_finally = try_statement
+        .finalizer
+        .as_ref()
+        .is_some_and(|finalizer| span_contains(finalizer.span, reference_byte_offset));
+
+    let catch_nodes = try_statement.handler.as_ref().map(|handler| {
         let mut catch_nodes = Vec::new();
         if let Some(param) = &handler.param {
             catch_nodes.extend(collect_opaque_binding_pattern_effects(
@@ -1349,50 +1366,44 @@ fn build_flow_nodes_for_try<'a>(
             active_callees,
             callee_depth,
         ));
+        catch_nodes
+    });
 
-        // An exception can be thrown either before or after try assignments; model both paths into catch.
-        let mut try_then_catch = try_nodes.clone();
-        try_then_catch.retain(|node| !matches!(node, SourceFlowNode::Terminate));
-        try_then_catch.extend(catch_nodes.clone());
-        let catch_paths = vec![SourceFlowNode::Branch {
-            then_nodes: catch_nodes,
-            else_nodes: try_then_catch,
-        }];
-
-        if span_contains(handler.span, reference_byte_offset) {
-            nodes.extend(catch_paths);
-            return nodes;
-        }
-
-        nodes.push(SourceFlowNode::Branch {
-            then_nodes: try_nodes,
-            else_nodes: catch_paths,
-        });
-    } else {
-        nodes.extend(try_nodes);
-    }
-
-    if let Some(finalizer) = &try_statement.finalizer {
-        // `finally` executes on normal AND abrupt completion paths, overriding bindings unconditionally.
+    let finally_nodes = if reference_in_catch {
+        Vec::new()
+    } else if let Some(finalizer) = &try_statement.finalizer {
         let finally_stop = if span_contains(finalizer.span, reference_byte_offset) {
             reference_byte_offset
         } else {
             usize::MAX
         };
-        let finally_nodes = build_flow_nodes_inner(
+        build_flow_nodes_inner(
             &finalizer.body,
             lowering_ctx,
             finally_stop,
             active_callees,
             callee_depth,
-        );
-        if !finally_nodes.is_empty() {
-            let mut combined = strip_trailing_terminates(nodes);
-            combined.extend(finally_nodes);
-            return combined;
-        }
-    }
+        )
+    } else {
+        Vec::new()
+    };
 
+    let (try_nodes, catch_nodes) = if reference_in_finally {
+        (
+            strip_trailing_terminates(try_nodes),
+            catch_nodes.map(strip_trailing_terminates),
+        )
+    } else {
+        (try_nodes, catch_nodes)
+    };
+
+    nodes.push(SourceFlowNode::Try {
+        try_nodes,
+        catch_nodes,
+        finally_nodes,
+        reference_in_catch,
+        reference_in_finally,
+    });
     nodes
 }
 
@@ -1407,10 +1418,26 @@ fn strip_trailing_terminates<'a>(nodes: Vec<SourceFlowNode<'a>>) -> Vec<SourceFl
                 then_nodes: strip_trailing_terminates(then_nodes),
                 else_nodes: strip_trailing_terminates(else_nodes),
             },
+            SourceFlowNode::Try {
+                try_nodes,
+                catch_nodes,
+                finally_nodes,
+                reference_in_catch,
+                reference_in_finally,
+            } => SourceFlowNode::Try {
+                try_nodes: strip_trailing_terminates(try_nodes),
+                catch_nodes: catch_nodes.map(strip_trailing_terminates),
+                finally_nodes: strip_trailing_terminates(finally_nodes),
+                reference_in_catch,
+                reference_in_finally,
+            },
             other => other,
         });
     }
-    while matches!(cleaned.as_slice(), [.., SourceFlowNode::Terminate]) {
+    while matches!(
+        cleaned.as_slice(),
+        [.., SourceFlowNode::Terminate | SourceFlowNode::Throw]
+    ) {
         cleaned.truncate(cleaned.len() - 1);
     }
     cleaned
@@ -2581,7 +2608,7 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
 
     fn build(mut self, nodes: &[SourceFlowNode<'_>]) -> SourceFlowBlockGraphSnapshotV0 {
         let entry_block_id = self.add_block("entry", Some("entry"), None, None);
-        let tails = self.append_nodes(nodes, vec![entry_block_id], None, None);
+        let tails = self.append_nodes(nodes, vec![entry_block_id], None, None, None);
         let exit_block_id = self.add_block("exit", Some("exit"), None, None);
         self.connect(tails.as_slice(), exit_block_id.as_str());
         SourceFlowBlockGraphSnapshotV0 {
@@ -2596,13 +2623,25 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
         incoming_block_ids: Vec<String>,
         break_target_block_id: Option<&str>,
         continue_target_block_id: Option<&str>,
+        throw_target_block_id: Option<&str>,
     ) -> Vec<String> {
         let mut tails = incoming_block_ids;
         for node in nodes {
             if tails.is_empty() {
                 return Vec::new();
             }
-            tails = self.append_node(node, tails, break_target_block_id, continue_target_block_id);
+            tails = self.append_node(
+                node,
+                tails,
+                break_target_block_id,
+                continue_target_block_id,
+                throw_target_block_id,
+            );
+            if let Some(throw_target) = throw_target_block_id
+                && !tails.is_empty()
+            {
+                self.connect(tails.as_slice(), throw_target);
+            }
         }
         tails
     }
@@ -2613,6 +2652,7 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
         incoming_block_ids: Vec<String>,
         break_target_block_id: Option<&str>,
         continue_target_block_id: Option<&str>,
+        throw_target_block_id: Option<&str>,
     ) -> Vec<String> {
         match node {
             SourceFlowNode::Assignment {
@@ -2634,8 +2674,28 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
                 incoming_block_ids,
                 break_target_block_id,
                 continue_target_block_id,
+                throw_target_block_id,
             ),
-            SourceFlowNode::Loop { body_nodes } => self.append_loop(body_nodes, incoming_block_ids),
+            SourceFlowNode::Try {
+                try_nodes,
+                catch_nodes,
+                finally_nodes,
+                reference_in_catch,
+                reference_in_finally,
+            } => self.append_try(
+                try_nodes,
+                catch_nodes.as_deref(),
+                finally_nodes,
+                *reference_in_catch,
+                *reference_in_finally,
+                incoming_block_ids,
+                break_target_block_id,
+                continue_target_block_id,
+                throw_target_block_id,
+            ),
+            SourceFlowNode::Loop { body_nodes } => {
+                self.append_loop(body_nodes, incoming_block_ids, throw_target_block_id)
+            }
             SourceFlowNode::Continue => {
                 let continue_block_id = self.add_block("continue", None, None, None);
                 self.connect(incoming_block_ids.as_slice(), continue_block_id.as_str());
@@ -2649,6 +2709,15 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
                 self.connect(incoming_block_ids.as_slice(), break_block_id.as_str());
                 if let Some(target) = break_target_block_id {
                     self.connect(std::slice::from_ref(&break_block_id), target);
+                }
+                Vec::new()
+            }
+            SourceFlowNode::Throw => {
+                if let Some(target) = throw_target_block_id {
+                    self.connect(incoming_block_ids.as_slice(), target);
+                } else {
+                    let terminate_block_id = self.add_block("terminate", None, None, None);
+                    self.connect(incoming_block_ids.as_slice(), terminate_block_id.as_str());
                 }
                 Vec::new()
             }
@@ -2794,6 +2863,7 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
         incoming_block_ids: Vec<String>,
         break_target_block_id: Option<&str>,
         continue_target_block_id: Option<&str>,
+        throw_target_block_id: Option<&str>,
     ) -> Vec<String> {
         let branch_block_id = self.add_block("branch", None, None, None);
         let join_block_id = self.add_block("join", None, None, None);
@@ -2803,6 +2873,7 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
             vec![branch_block_id.clone()],
             break_target_block_id,
             continue_target_block_id,
+            throw_target_block_id,
         );
         let else_tails = if else_nodes.is_empty() {
             vec![branch_block_id]
@@ -2812,6 +2883,7 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
                 vec![branch_block_id],
                 break_target_block_id,
                 continue_target_block_id,
+                throw_target_block_id,
             )
         };
         self.connect(then_tails.as_slice(), join_block_id.as_str());
@@ -2819,10 +2891,155 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
         vec![join_block_id]
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn append_try(
+        &mut self,
+        try_nodes: &[SourceFlowNode<'_>],
+        catch_nodes: Option<&[SourceFlowNode<'_>]>,
+        finally_nodes: &[SourceFlowNode<'_>],
+        reference_in_catch: bool,
+        reference_in_finally: bool,
+        incoming_block_ids: Vec<String>,
+        break_target_block_id: Option<&str>,
+        continue_target_block_id: Option<&str>,
+        outer_throw_target_block_id: Option<&str>,
+    ) -> Vec<String> {
+        if let Some(catch_nodes) = catch_nodes {
+            // Every pre-statement and post-statement state inside `try` can throw into `catch`.
+            let catch_entry_block_id = self.add_block("join", None, None, None);
+            self.connect(incoming_block_ids.as_slice(), catch_entry_block_id.as_str());
+            let try_tails = self.append_nodes(
+                try_nodes,
+                incoming_block_ids,
+                break_target_block_id,
+                continue_target_block_id,
+                Some(catch_entry_block_id.as_str()),
+            );
+            let abrupt_after_catch = if !finally_nodes.is_empty()
+                && (reference_in_finally || outer_throw_target_block_id.is_some())
+            {
+                let abrupt_id = self.add_block("join", None, None, None);
+                self.connect(
+                    std::slice::from_ref(&catch_entry_block_id),
+                    abrupt_id.as_str(),
+                );
+                Some(abrupt_id)
+            } else {
+                None
+            };
+            let catch_throw_target = abrupt_after_catch
+                .as_deref()
+                .or(outer_throw_target_block_id);
+            let catch_tails = self.append_nodes(
+                catch_nodes,
+                vec![catch_entry_block_id],
+                break_target_block_id,
+                continue_target_block_id,
+                catch_throw_target,
+            );
+            if reference_in_catch {
+                return catch_tails;
+            }
+            let join_block_id = self.add_block("join", None, None, None);
+            self.connect(try_tails.as_slice(), join_block_id.as_str());
+            self.connect(catch_tails.as_slice(), join_block_id.as_str());
+            if finally_nodes.is_empty() {
+                return vec![join_block_id];
+            }
+            if reference_in_finally {
+                if let Some(abrupt_target) = abrupt_after_catch.as_ref() {
+                    self.connect(std::slice::from_ref(abrupt_target), join_block_id.as_str());
+                }
+                return self.append_nodes(
+                    finally_nodes,
+                    vec![join_block_id],
+                    break_target_block_id,
+                    continue_target_block_id,
+                    outer_throw_target_block_id,
+                );
+            }
+            if let (Some(abrupt_target), Some(outer_target)) =
+                (abrupt_after_catch, outer_throw_target_block_id)
+            {
+                let abrupt_after_finally = self.append_nodes(
+                    finally_nodes,
+                    vec![abrupt_target],
+                    break_target_block_id,
+                    continue_target_block_id,
+                    Some(outer_target),
+                );
+                self.connect(abrupt_after_finally.as_slice(), outer_target);
+            }
+            return self.append_nodes(
+                finally_nodes,
+                vec![join_block_id],
+                break_target_block_id,
+                continue_target_block_id,
+                outer_throw_target_block_id,
+            );
+        }
+
+        // `try { ... } finally { ... }` without `catch`: exceptions propagate after running `finally`.
+        if finally_nodes.is_empty() {
+            return self.append_nodes(
+                try_nodes,
+                incoming_block_ids,
+                break_target_block_id,
+                continue_target_block_id,
+                outer_throw_target_block_id,
+            );
+        }
+        let abrupt_entry_block_id = self.add_block("join", None, None, None);
+        self.connect(
+            incoming_block_ids.as_slice(),
+            abrupt_entry_block_id.as_str(),
+        );
+        let try_tails = self.append_nodes(
+            try_nodes,
+            incoming_block_ids,
+            break_target_block_id,
+            continue_target_block_id,
+            Some(abrupt_entry_block_id.as_str()),
+        );
+        if reference_in_finally {
+            let finally_entry_block_id = self.add_block("join", None, None, None);
+            self.connect(try_tails.as_slice(), finally_entry_block_id.as_str());
+            self.connect(
+                std::slice::from_ref(&abrupt_entry_block_id),
+                finally_entry_block_id.as_str(),
+            );
+            return self.append_nodes(
+                finally_nodes,
+                vec![finally_entry_block_id],
+                break_target_block_id,
+                continue_target_block_id,
+                outer_throw_target_block_id,
+            );
+        }
+        if let Some(outer_target) = outer_throw_target_block_id {
+            let abrupt_after_finally = self.append_nodes(
+                finally_nodes,
+                vec![abrupt_entry_block_id],
+                break_target_block_id,
+                continue_target_block_id,
+                Some(outer_target),
+            );
+            self.connect(abrupt_after_finally.as_slice(), outer_target);
+        }
+        self.append_nodes(
+            finally_nodes,
+            try_tails,
+            break_target_block_id,
+            continue_target_block_id,
+            outer_throw_target_block_id,
+        )
+    }
+
     fn append_loop(
         &mut self,
         body_nodes: &[SourceFlowNode<'_>],
         incoming_block_ids: Vec<String>,
+        throw_target_block_id: Option<&str>,
     ) -> Vec<String> {
         let loop_index = self.next_index("loop");
         let header_block_id = format!("loop:{loop_index}:header");
@@ -2845,6 +3062,7 @@ impl<'a> SourceFlowBlockGraphSnapshotBuilder<'a> {
             vec![body_block_id],
             Some(exit_block_id.as_str()),
             Some(header_block_id.as_str()),
+            throw_target_block_id,
         );
         self.connect(body_tails.as_slice(), header_block_id.as_str());
         vec![exit_block_id]

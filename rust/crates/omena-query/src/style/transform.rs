@@ -281,9 +281,16 @@ fn summarize_omena_query_transform_plan_from_parts(
     combined_passes.push(TransformPassKind::PrintCss);
     combined_passes.sort_by_key(|pass| transform_pass_sort_ordinal(*pass));
     combined_passes.dedup();
+    // Auto-merged target plans may request both `color-mix-lowering` and
+    // `color-function-lowering` for legacy browsers, which are declared as an
+    // unordered conflict pair. Keep the auto-merged plan conflict-free while
+    // still letting explicit caller pass lists fail closed in checked planning.
+    if combined_passes.contains(&TransformPassKind::ColorMixLowering)
+        && combined_passes.contains(&TransformPassKind::ColorFunctionLowering)
+    {
+        combined_passes.retain(|pass| *pass != TransformPassKind::ColorFunctionLowering);
+    }
 
-    let combined_plan = plan_transform_passes_checked(&combined_passes)
-        .unwrap_or_else(|_| plan_transform_passes(&combined_passes));
     let semantic_signature = format!(
         "omena-query-transform:{}:{}",
         parts.style_path,
@@ -295,6 +302,7 @@ fn summarize_omena_query_transform_plan_from_parts(
         &combined_passes,
         parts.context,
     );
+    let combined_plan = execution.pass_plan.clone();
     let print = print_transform_execution_artifact_with_dialect_and_source(
         parts.style_path,
         parts.style_source,
@@ -1163,6 +1171,7 @@ fn compute_effective_pass_ids(requested_pass_ids: &[String]) -> Vec<String> {
         .into_iter()
         .filter(|pass| {
             *pass != TransformPassKind::NativeCssStaticEval
+                && *pass != TransformPassKind::ColorFunctionLowering
                 && !transform_pass_requires_closed_world_bundle(*pass)
         })
         .map(|pass| pass.id().to_string())

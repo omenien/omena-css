@@ -364,7 +364,6 @@ use omena_query_transform_runner::{
     execute_transform_passes_on_source_with_dialect_context_and_policy,
     execute_transform_passes_on_source_with_dialect_context_closed_world_bundle_precision_and_policy,
     plan_egg_rewrite_passes_for_source, plan_target_transforms, plan_target_transforms_from_query,
-    plan_transform_passes, plan_transform_passes_checked,
     print_transform_execution_artifact_with_dialect_and_source,
     serialize_transform_source_map_v3_with_source_contents,
     summarize_static_css_custom_property_fixed_point_from_source, transform_source_map_point,

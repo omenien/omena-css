@@ -28,7 +28,8 @@ use omena_syntax::ident::ClassNameV0;
 use omena_transform_cst::{
     IrNodeKindV0, StableTransformIrNodeV0, TransformIrV0, TransformPassClassV0, TransformPassKind,
     build_stable_transform_ir_from_source, lower_transform_ir_from_source,
-    strict_verification_build_profile, transform_pass_requires_closed_world_bundle,
+    strict_verification_build_profile, transform_build_profile_from_passes,
+    transform_pass_requires_closed_world_bundle,
 };
 
 use super::{
@@ -38,8 +39,7 @@ use super::{
     },
     outcome::{mutation_outcome, no_change_outcome, planned_only_outcome},
     planner::{
-        default_transform_pass_registry, plan_transform_passes, plan_transform_passes_checked,
-        transform_pass_kind_from_id,
+        default_transform_pass_registry, plan_transform_passes_checked, transform_pass_kind_from_id,
     },
     provenance::{derive_transform_mutation_spans, provenance_derivation_forest_from_outcomes},
     semantic_preservation::{
@@ -2493,16 +2493,17 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
     reset_structural_ir_transaction_telemetry();
     let pass_plan = match plan_transform_passes_checked(requested) {
         Ok(plan) => plan,
-        Err(crate::TransformPassPlanningErrorV0::DependencyCycle { cycle }) => {
-            #[allow(clippy::panic)]
-            {
-                panic!("checked transform pass planner detected dependency cycle: {cycle:?}");
-            }
-        }
-        Err(crate::TransformPassPlanningErrorV0::UnorderedPassConflict { .. }) => {
-            // Preserve checked conflict telemetry on `pass_plan.conflicting_unordered_pass_pairs`
-            // while executing in deterministic descriptor order for callers requesting both peers.
-            plan_transform_passes(requested)
+        Err(planning_error) => {
+            return refused_transform_execution_summary(
+                source,
+                requested,
+                planning_error,
+                runtime_policy
+                    .verification
+                    .strict_policy
+                    .as_ref()
+                    .map(|policy| policy.profile_id),
+            );
         }
     };
     let pass_registry = default_transform_pass_registry();
@@ -3046,6 +3047,103 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
         module_export_preservation_telemetry,
         strict_policy: strict_policy_summary,
         closed_world_admission: closed_world_admission_summary,
+        decisions,
+        outcomes,
+        pass_plan,
+    }
+}
+
+fn refused_transform_execution_summary(
+    source: &str,
+    requested: &[TransformPassKind],
+    planning_error: crate::TransformPassPlanningErrorV0,
+    strict_policy_profile_id: Option<&str>,
+) -> TransformExecutionSummaryV0 {
+    let requested_pass_ids = requested.iter().map(|pass| pass.id()).collect::<Vec<_>>();
+    let (detail, violated_dag_edge_count, conflicting_unordered_pass_pairs) = match planning_error {
+        crate::TransformPassPlanningErrorV0::UnorderedPassConflict { conflict } => (
+            "refused by checked transform pass planner due to unordered pass conflict",
+            0,
+            vec![conflict],
+        ),
+        crate::TransformPassPlanningErrorV0::DependencyCycle { cycle } => (
+            "refused by checked transform pass planner due to dependency cycle",
+            cycle.dependency_edges.len().max(1),
+            Vec::new(),
+        ),
+    };
+    let mut strict_policy_summary = strict_policy_profile_id.map_or_else(
+        TransformStrictPolicySummaryV0::default,
+        TransformStrictPolicySummaryV0::for_profile,
+    );
+    let mut decisions = Vec::with_capacity(requested_pass_ids.len());
+    let mut outcomes = Vec::with_capacity(requested_pass_ids.len());
+    let mut outcome_mutation_spans = Vec::with_capacity(requested_pass_ids.len());
+    for &pass_id in &requested_pass_ids {
+        let outcome = no_change_outcome(pass_id, source.len(), source.len(), detail);
+        let decision = if strict_policy_profile_id.is_some() {
+            let reasons = vec![TransformStrictPolicyReasonV0::EvidenceUnavailable];
+            strict_policy_summary.record_refusal(pass_id, reasons.clone());
+            TransformDecision::Blocked {
+                reason: TransformBlockedReasonV0::StrictVerification { reasons },
+                outcome: outcome.clone(),
+            }
+        } else {
+            TransformDecision::Blocked {
+                reason: TransformBlockedReasonV0::PassImplementation,
+                outcome: outcome.clone(),
+            }
+        };
+        decisions.push(decision);
+        outcomes.push(outcome);
+        outcome_mutation_spans.push(Vec::new());
+    }
+    let provenance_derivation_forest =
+        provenance_derivation_forest_from_outcomes(&outcomes, &outcome_mutation_spans);
+    let cascade_proof_obligations = summarize_cascade_proof_obligations(Vec::new());
+    let discharge_ledger_telemetry =
+        summarize_discharge_ledger_telemetry(&cascade_proof_obligations);
+    let structural_ir_transaction_telemetry = structural_ir_transaction_telemetry_snapshot();
+    let pass_plan = crate::TransformPassPlanV0 {
+        schema_version: "0",
+        product: "omena-transform-passes.plan",
+        build_profile: transform_build_profile_from_passes("refused-checked-transform-plan", &[]),
+        requested_pass_ids: requested_pass_ids.clone(),
+        ordered_pass_ids: Vec::new(),
+        satisfied_dag_edge_count: 0,
+        violated_dag_edge_count,
+        all_requested_registered: true,
+        conflicting_unordered_pass_pairs,
+    };
+
+    TransformExecutionSummaryV0 {
+        schema_version: "1",
+        product: "omena-transform-passes.execution",
+        input_byte_len: source.len(),
+        output_byte_len: source.len(),
+        requested_pass_ids,
+        ordered_pass_ids: Vec::new(),
+        executed_pass_ids: Vec::new(),
+        planned_only_pass_ids: Vec::new(),
+        mutation_count: 0,
+        provenance_preserved: true,
+        output_css: source.to_string(),
+        css_module_evaluation: None,
+        css_import_inlines: Vec::new(),
+        css_module_composes_exports: Vec::new(),
+        design_token_routes: Vec::new(),
+        semantic_removals: Vec::new(),
+        module_qualified_shake: None,
+        cascade_proof_obligations,
+        winner_equality_obligations: Vec::new(),
+        provenance_derivation_forest,
+        structural_ir_transaction_telemetry,
+        semantic_preservation_telemetry: TransformSemanticPreservationTelemetryV0::default(),
+        discharge_ledger_telemetry,
+        module_export_preservation_telemetry: TransformModuleExportPreservationTelemetryV0::default(
+        ),
+        strict_policy: strict_policy_summary,
+        closed_world_admission: TransformClosedWorldAdmissionSummaryV0::default(),
         decisions,
         outcomes,
         pass_plan,

@@ -246,49 +246,40 @@ impl LinkedEmissionSegmentPlanV0 {
     }
 
     pub fn has_interleaved_or_repeated_occurrences(&self) -> bool {
-        // 1. Spec-valid CSS interleaving: a module emits a CSS-spec-valid
-        //    `@import` prelude (`@charset` and/or statement-form `@layer a, b;`
-        //    with optional comments/trivia and case-insensitive keywords) before
-        //    an imported module, and then emits more rules after that import.
-        if self.interleaved_module_transition_count > 0 {
-            for i in 0..self.segments.len() {
-                let candidate = &self.segments[i];
-                let mut saw_other_module = false;
-                let mut reappears_after_other = false;
-                for later in &self.segments[(i + 1)..] {
-                    if later.module_instance == candidate.module_instance {
-                        if saw_other_module {
-                            reappears_after_other = true;
-                            break;
-                        }
-                    } else {
-                        saw_other_module = true;
-                    }
-                }
-                if !reappears_after_other {
-                    continue;
-                }
-                let prelude = self
-                    .output_css
-                    .get(candidate.generated_start..candidate.generated_end)
-                    .unwrap_or("");
-                if classify_css_text_prelude(prelude)
-                    == SegmentPreludeClassV0::SpecValidAtImportPrelude
-                {
-                    return true;
-                }
+        // 1. Spec-valid CSS `@import` prelude (`@charset` and/or statement-form
+        //    `@layer a, b;` with optional comments/trivia and case-insensitive
+        //    keywords) emitted before any later imported module segment. This
+        //    applies whether or not the parent emits additional rules after the
+        //    `@import` — otherwise topological post-order emission would hoist
+        //    imported `@layer` blocks ahead of the parent's `@layer` order
+        //    declaration.
+        for i in 0..self.segments.len() {
+            let candidate = &self.segments[i];
+            let has_later_other_module = self.segments[(i + 1)..]
+                .iter()
+                .any(|later| later.module_instance != candidate.module_instance);
+            if !has_later_other_module {
+                continue;
+            }
+            let prelude = self
+                .output_css
+                .get(candidate.generated_start..candidate.generated_end)
+                .unwrap_or("");
+            if classify_css_text_prelude(prelude) == SegmentPreludeClassV0::SpecValidAtImportPrelude
+            {
+                return true;
             }
         }
 
-        // 2. Repeated occurrence-semantics imports (e.g. two `@import "./b.css";`
-        //    statements in a spec-valid prelude position) must emit each
-        //    occurrence rather than collapsing onto the legacy module-dedup path.
-        //    Legacy post-rule `@import` diamond fixtures (where an importer emitted
-        //    a style rule or non-prelude block before its `@import`) retain
-        //    legacy module deduplication.
+        // 2. Repeated occurrence-semantics CSS `@import` targets (both within
+        //    one importer and across distinct importers in a valid CSS diamond)
+        //    must emit each occurrence in cascade order rather than collapsing
+        //    onto the legacy module-dedup path. Legacy post-rule `@import`
+        //    fixtures (where an importer emitted a style rule or non-prelude
+        //    block before its `@import`) retain legacy module deduplication.
         let mut importers_with_post_rule_prelude = BTreeSet::<&ModuleInstanceKeyV0>::new();
         let mut seen_occurrence_targets =
-            BTreeMap::<(&ModuleInstanceKeyV0, &ModuleInstanceKeyV0), &ImportOccurrenceIdV0>::new();
+            BTreeMap::<&ModuleInstanceKeyV0, &ImportOccurrenceIdV0>::new();
         for segment in &self.segments {
             let text = self
                 .output_css
@@ -302,13 +293,12 @@ impl LinkedEmissionSegmentPlanV0 {
             {
                 let importer = occ.importer();
                 if !importers_with_post_rule_prelude.contains(importer) {
-                    let key = (importer, &segment.module_instance);
-                    if let Some(first_occ) = seen_occurrence_targets.get(&key) {
+                    if let Some(first_occ) = seen_occurrence_targets.get(&segment.module_instance) {
                         if *first_occ != occ {
                             return true;
                         }
                     } else {
-                        seen_occurrence_targets.insert(key, occ);
+                        seen_occurrence_targets.insert(&segment.module_instance, occ);
                     }
                 }
             }
@@ -1541,6 +1531,97 @@ mod tests {
         .map_err(|err| format!("{err:?}"))?;
         assert!(!scss_plan.has_interleaved_or_repeated_occurrences());
         assert_eq!(scss_plan.segments.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn parent_ending_at_import_preserves_layer_order_prelude_ahead_of_imported_blocks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let b = module_input(
+            "src/b.css",
+            "@layer second { .x { color: blue; } }\n@layer first { .x { color: red; } }\n",
+            StyleDialect::Css,
+            false,
+        );
+        for entry_src in [
+            "@layer first, second;\n@import \"./b.css\";\n",
+            "/* header */\n@layer first, second;\n@import \"./b.css\";\n",
+        ] {
+            let a = module_input("src/a.css", entry_src, StyleDialect::Css, true);
+            let plan =
+                materialize_linked_emission_segments_v0(&a.module_instance_key(), &[a, b.clone()])
+                    .map_err(|err| format!("{err:?}"))?;
+            assert!(
+                plan.has_interleaved_or_repeated_occurrences(),
+                "parent ending at @import after @layer order must activate segment emission:\n{entry_src}"
+            );
+            let order_stmt = plan
+                .output_css
+                .find("@layer first, second;")
+                .ok_or("missing layer order statement")?;
+            let second_block = plan
+                .output_css
+                .find("@layer second")
+                .ok_or("missing imported second layer")?;
+            assert!(
+                order_stmt < second_block,
+                "expected @layer order statement ahead of imported block, got:\n{}",
+                plan.output_css
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spec_valid_diamond_css_import_preserves_blue_red_blue_cascade_occurrences()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let entry = module_input(
+            "src/app.css",
+            "@import \"./left.css\";\n@import \"./right.css\";\n",
+            StyleDialect::Css,
+            true,
+        );
+        let left = module_input(
+            "src/left.css",
+            "@import \"./blue.css\";\n.x { color: red; }\n",
+            StyleDialect::Css,
+            false,
+        );
+        let right = module_input(
+            "src/right.css",
+            "@import \"./blue.css\";\n",
+            StyleDialect::Css,
+            false,
+        );
+        let blue = module_input(
+            "src/blue.css",
+            ".x { color: blue; }\n",
+            StyleDialect::Css,
+            false,
+        );
+        let plan = materialize_linked_emission_segments_v0(
+            &entry.module_instance_key(),
+            &[entry, left, right, blue],
+        )
+        .map_err(|err| format!("{err:?}"))?;
+        assert!(
+            plan.has_interleaved_or_repeated_occurrences(),
+            "spec-valid cross-importer CSS diamond must activate segment emission"
+        );
+        let first_blue = plan
+            .output_css
+            .find("color: blue")
+            .ok_or("missing first blue")?;
+        let red = plan.output_css.find("color: red").ok_or("missing red")?;
+        let last_blue = plan
+            .output_css
+            .rfind("color: blue")
+            .ok_or("missing last blue")?;
+        assert!(
+            first_blue < red && red < last_blue,
+            "expected blue -> red -> blue, got:\n{}",
+            plan.output_css
+        );
         Ok(())
     }
 }

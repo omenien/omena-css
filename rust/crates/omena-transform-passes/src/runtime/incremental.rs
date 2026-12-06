@@ -14,8 +14,7 @@ use omena_transform_cst::TransformPassKind;
 use crate::{
     TransformExecutionContextV0, TransformExecutionSummaryV0,
     TransformIncrementalExecutionSummaryV0,
-    execute_transform_passes_on_source_with_dialect_and_context, plan_transform_passes,
-    plan_transform_passes_checked,
+    execute_transform_passes_on_source_with_dialect_and_context, plan_transform_passes_checked,
 };
 
 pub fn execute_transform_passes_incremental_with_database(
@@ -64,21 +63,22 @@ pub fn transform_pass_incremental_graph_input(
     context: &TransformExecutionContextV0,
     revision: IncrementalRevisionV0,
 ) -> IncrementalGraphInputV0 {
-    let pass_plan = match plan_transform_passes_checked(requested) {
-        Ok(plan) => plan,
-        Err(crate::TransformPassPlanningErrorV0::DependencyCycle { cycle }) => {
-            #[allow(clippy::panic)]
-            {
-                panic!("checked transform pass planner detected dependency cycle: {cycle:?}");
-            }
+    let (ordered_pass_ids_vec, plan_key) = match plan_transform_passes_checked(requested) {
+        Ok(plan) => {
+            let joined = plan.ordered_pass_ids.join("|");
+            (plan.ordered_pass_ids, joined)
         }
-        Err(crate::TransformPassPlanningErrorV0::UnorderedPassConflict { .. }) => {
-            plan_transform_passes(requested)
-        }
+        Err(crate::TransformPassPlanningErrorV0::DependencyCycle { cycle }) => (
+            Vec::new(),
+            format!("refused:cycle:{}", cycle.cycle_path.join("->")),
+        ),
+        Err(crate::TransformPassPlanningErrorV0::UnorderedPassConflict { conflict }) => (
+            Vec::new(),
+            format!("refused:conflict:{}:{}", conflict.pass_a, conflict.pass_b),
+        ),
     };
     let dialect_label = transform_style_dialect_label(dialect);
     let context_digest = transform_execution_context_digest(context);
-    let ordered_pass_ids = pass_plan.ordered_pass_ids.join("|");
     let mut nodes = vec![
         IncrementalNodeInputV0 {
             id: "transform:source".to_string(),
@@ -92,13 +92,13 @@ pub fn transform_pass_incremental_graph_input(
         },
         IncrementalNodeInputV0 {
             id: "transform:plan".to_string(),
-            digest: stable_transform_digest(&["plan", ordered_pass_ids.as_str()]),
+            digest: stable_transform_digest(&["plan", plan_key.as_str()]),
             dependency_ids: Vec::new(),
         },
     ];
 
     let mut previous_pass_node_id = None;
-    for pass_id in pass_plan.ordered_pass_ids {
+    for pass_id in ordered_pass_ids_vec {
         let node_id = format!("transform:pass:{pass_id}");
         let mut dependency_ids = vec![
             "transform:source".to_string(),
@@ -127,7 +127,7 @@ pub fn transform_pass_incremental_graph_input(
     }
     nodes.push(IncrementalNodeInputV0 {
         id: "transform:execution".to_string(),
-        digest: stable_transform_digest(&["execution", ordered_pass_ids.as_str()]),
+        digest: stable_transform_digest(&["execution", plan_key.as_str()]),
         dependency_ids: execution_dependency_ids,
     });
 

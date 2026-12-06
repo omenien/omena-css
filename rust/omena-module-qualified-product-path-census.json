@@ -97,11 +97,11 @@
       }
     },
     "moduleQualifiedShake": {
-      "totalOccurrences": 8,
+      "totalOccurrences": 9,
       "definitionOccurrences": 0,
       "reexportOccurrences": 0,
       "testOccurrences": 5,
-      "otherProductionOccurrences": 3,
+      "otherProductionOccurrences": 4,
       "productOccurrencesByCrate": {
         "omena-query": 0,
         "omena-cli": 0,

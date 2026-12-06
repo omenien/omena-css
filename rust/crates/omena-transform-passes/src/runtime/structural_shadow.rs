@@ -19,9 +19,7 @@ use omena_transform_cst::{
     default_transform_pass_descriptors, lower_transform_ir_from_source, print_transform_ir_css,
 };
 
-use super::planner::{
-    plan_transform_passes, plan_transform_passes_checked, transform_pass_kind_from_id,
-};
+use super::planner::{plan_transform_passes_checked, transform_pass_kind_from_id};
 use super::provenance::derive_transform_mutation_spans;
 use super::semantic_preservation::{
     SemanticObservationProjectionV0, SemanticObservationScopeV0,
@@ -1448,17 +1446,8 @@ fn structural_pipeline_passes() -> Vec<TransformPassKind> {
         .filter(|descriptor| descriptor.pass_class == TransformPassClassV0::Structural)
         .map(|descriptor| descriptor.kind)
         .collect::<Vec<_>>();
-    let plan = match plan_transform_passes_checked(structural_passes.as_slice()) {
-        Ok(plan) => plan,
-        Err(crate::TransformPassPlanningErrorV0::DependencyCycle { cycle }) => {
-            #[allow(clippy::panic)]
-            {
-                panic!("checked transform pass planner detected dependency cycle: {cycle:?}");
-            }
-        }
-        Err(crate::TransformPassPlanningErrorV0::UnorderedPassConflict { .. }) => {
-            plan_transform_passes(structural_passes.as_slice())
-        }
+    let Ok(plan) = plan_transform_passes_checked(structural_passes.as_slice()) else {
+        return Vec::new();
     };
     plan.ordered_pass_ids
         .iter()

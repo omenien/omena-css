@@ -516,6 +516,32 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
         ));
     }
 
+    if !summary
+        .execution
+        .pass_plan
+        .conflicting_unordered_pass_pairs
+        .is_empty()
+    {
+        let conflicts = summary
+            .execution
+            .pass_plan
+            .conflicting_unordered_pass_pairs
+            .iter()
+            .map(|pair| format!("{} vs {}", pair.pass_a, pair.pass_b))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!(
+            "transform pass planning refused conflicting unordered pass pairs: {conflicts}"
+        ));
+    }
+
+    if summary.execution.pass_plan.violated_dag_edge_count > 0 {
+        return Err(format!(
+            "transform pass planning refused dependency cycle ({} violated DAG edges)",
+            summary.execution.pass_plan.violated_dag_edge_count
+        ));
+    }
+
     let native_output_css = summary.execution.output_css.clone();
     let mut postcss_native_differential = None;
     let postcss_compat_report = if let Some(plugin_id) = postcss_compat.as_deref() {

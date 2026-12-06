@@ -1184,8 +1184,8 @@ fn planner_rejects_unordered_color_lowering_conflict_without_reordering_other_se
         })
     );
 
-    // Production executor must route through checked planning and surface the
-    // unordered conflict pair on pass_plan while keeping deterministic order (PW17 g158).
+    // Production executor must route through checked planning and refuse execution
+    // with zero applied mutations and unchanged CSS on unordered pass conflicts.
     let css =
         ".swatch { color: color-mix(in srgb, red 50%, blue); background: oklch(60% 0.2 20); }";
     let execution = execute_transform_passes_on_source_with_dialect_and_context(
@@ -1210,6 +1210,29 @@ fn planner_rejects_unordered_color_lowering_conflict_without_reordering_other_se
     assert_eq!(
         execution.pass_plan.conflicting_unordered_pass_pairs[0].pass_b,
         "color-function-lowering"
+    );
+    assert!(
+        execution.ordered_pass_ids.is_empty(),
+        "conflicting pass plan must not schedule passes"
+    );
+    assert!(
+        execution.executed_pass_ids.is_empty(),
+        "conflicting pass plan must not execute passes"
+    );
+    assert_eq!(
+        execution.mutation_count, 0,
+        "conflicting pass plan must apply zero mutations"
+    );
+    assert_eq!(
+        execution.output_css, css,
+        "conflicting pass plan must preserve input CSS byte-for-byte"
+    );
+    assert!(
+        execution
+            .decisions
+            .iter()
+            .all(|decision| matches!(decision, crate::TransformDecision::Blocked { .. })),
+        "every requested pass must record a blocked decision when checked planning refuses"
     );
 
     let accepted_plan = plan_transform_passes(&[
