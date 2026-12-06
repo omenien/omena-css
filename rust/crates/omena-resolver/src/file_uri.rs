@@ -169,7 +169,8 @@ pub fn canonicalize_existing_path_or_parent(path: &Path) -> Option<PathBuf> {
             suffix.push(file_name.to_os_string());
         }
         if let Ok(mut canonical_parent) = canonicalize_path_stripped(parent) {
-            for segment in suffix.iter().rev() {
+            suffix.reverse();
+            for segment in suffix {
                 canonical_parent.push(segment);
             }
             return Some(canonical_parent);

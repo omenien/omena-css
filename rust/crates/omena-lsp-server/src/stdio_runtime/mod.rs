@@ -1,11 +1,16 @@
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
+use std::ops::DerefMut;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 #[cfg(feature = "salsa-style-diagnostics")]
 use std::time::Instant;
+
+type DelayedOutputHandles = Vec<JoinHandle<Result<(), String>>>;
+#[cfg(feature = "parallel-style-diagnostics")]
+type PendingTideRepublishSlot = Option<PendingTideRepublishApplyV0>;
 
 #[cfg(not(feature = "parallel-style-diagnostics"))]
 use crate::tide_workspace_republish_flush_effects;
@@ -56,7 +61,7 @@ fn spawn_query_worker<W: Write + Send + 'static>(
             let mut writer = writer
                 .lock()
                 .map_err(|_| "stdout lock poisoned".to_string())?;
-            write_lsp_response(&mut *writer, &response).map_err(|error| error.to_string())?;
+            write_lsp_response(writer.deref_mut(), &response).map_err(|error| error.to_string())?;
         }
         Ok(())
     })
@@ -276,7 +281,7 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
                     continue;
                 }
                 write_lsp_response_with_diagnostics_receipt(
-                    &mut *writer,
+                    writer.deref_mut(),
                     &notification,
                     receipt.as_ref(),
                 )
@@ -379,7 +384,7 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
                 .lock()
                 .map_err(|_| "stdout lock poisoned".to_string())?;
             write_lsp_response(
-                &mut *writer_guard,
+                writer_guard.deref_mut(),
                 &crate::workspace_status_notification(workspace_status),
             )
             .map_err(|error| error.to_string())?;
@@ -547,6 +552,44 @@ struct PendingTideRepublishApplyV0 {
 }
 
 #[cfg(feature = "parallel-style-diagnostics")]
+impl PendingTideRepublishApplyV0 {
+    fn new(generation: u64) -> Self {
+        Self {
+            generation,
+            items: std::collections::VecDeque::new(),
+            uncovered_uris: Vec::new(),
+            final_chunk_seen: false,
+        }
+    }
+
+    fn push_chunk(&mut self, result: TideWorkspaceRepublishResultV0) {
+        let Self {
+            items,
+            uncovered_uris,
+            final_chunk_seen,
+            ..
+        } = self;
+        items.extend(result.items);
+        uncovered_uris.extend(result.uncovered_uris);
+        *final_chunk_seen |= result.final_chunk;
+    }
+
+    fn pop_next_item(&mut self) -> Option<TideWorkspaceRepublishItemV0> {
+        let Self { items, .. } = self;
+        items.pop_front()
+    }
+
+    fn is_drained(&self) -> bool {
+        self.final_chunk_seen && self.items.is_empty()
+    }
+
+    fn take_uncovered_uris(&mut self) -> Vec<String> {
+        let Self { uncovered_uris, .. } = self;
+        std::mem::take(uncovered_uris)
+    }
+}
+
+#[cfg(feature = "parallel-style-diagnostics")]
 const TIDE_REPUBLISH_APPLY_CHUNK: usize = 8;
 
 #[cfg(feature = "parallel-style-diagnostics")]
@@ -573,7 +616,7 @@ fn dispatch_tide_workspace_republish_if_needed(
 struct TideRepublishPumpIo<'a, W: Write + Send + 'static> {
     writer: &'a Arc<Mutex<W>>,
     coalescer: &'a Arc<Mutex<ScheduledOutputCoalescer>>,
-    delayed_outputs: &'a mut Vec<JoinHandle<Result<(), String>>>,
+    delayed_outputs: &'a mut DelayedOutputHandles,
     #[cfg(feature = "salsa-style-diagnostics")]
     diagnostics_sender: &'a mpsc::SyncSender<DeferredDiagnosticsWorkV0>,
 }
@@ -583,7 +626,7 @@ fn drain_and_pump_tide_republish<W: Write + Send + 'static>(
     state: &mut LspShellState,
     receiver: &mpsc::Receiver<TideWorkspaceRepublishResultV0>,
     in_flight: &mut usize,
-    pending: &mut Option<PendingTideRepublishApplyV0>,
+    pending: &mut PendingTideRepublishSlot,
     io: TideRepublishPumpIo<'_, W>,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     let mut completed_current_tide = false;
@@ -600,27 +643,22 @@ fn drain_and_pump_tide_republish<W: Write + Send + 'static>(
             }
             continue;
         }
-        let active = pending.get_or_insert_with(|| PendingTideRepublishApplyV0 {
-            generation: result.generation,
-            items: std::collections::VecDeque::new(),
-            uncovered_uris: Vec::new(),
-            final_chunk_seen: false,
-        });
-        active.items.extend(result.items);
-        active.uncovered_uris.extend(result.uncovered_uris);
-        active.final_chunk_seen |= result.final_chunk;
+        let active =
+            pending.get_or_insert_with(|| PendingTideRepublishApplyV0::new(result.generation));
+        active.push_chunk(result);
     }
     let mut completed: Option<(u64, Vec<String>)> = None;
     if let Some(active) = pending.as_mut() {
-        if state.tide_republish_lane_generation() != active.generation {
+        let active_generation = active.generation;
+        if state.tide_republish_lane_generation() != active_generation {
             // The settle window reopened while applies were pending: drop the
             // stale items — the reopened window's tide republishes their keys
             // and the publication order key forbids stale overwrites.
-            completed = Some((active.generation, Vec::new()));
+            completed = Some((active_generation, Vec::new()));
         } else {
             let mut applied = 0usize;
             while applied < TIDE_REPUBLISH_APPLY_CHUNK {
-                let Some(item) = active.items.pop_front() else {
+                let Some(item) = active.pop_next_item() else {
                     break;
                 };
                 for output in apply_tide_workspace_republish_item(state, item) {
@@ -628,7 +666,7 @@ fn drain_and_pump_tide_republish<W: Write + Send + 'static>(
                         io.writer,
                         io.coalescer,
                         output,
-                        &mut *io.delayed_outputs,
+                        io.delayed_outputs,
                     )?;
                 }
                 applied = applied.saturating_add(1);
@@ -640,11 +678,8 @@ fn drain_and_pump_tide_republish<W: Write + Send + 'static>(
             // window reopen into a no-op (no disown, no abort, no demand
             // carry-over) while the wave keeps publishing against the
             // pre-reopen snapshot.
-            if active.final_chunk_seen && active.items.is_empty() {
-                completed = Some((
-                    active.generation,
-                    std::mem::take(&mut active.uncovered_uris),
-                ));
+            if active.is_drained() {
+                completed = Some((active_generation, active.take_uncovered_uris()));
             }
         }
     }
@@ -653,7 +688,7 @@ fn drain_and_pump_tide_republish<W: Write + Send + 'static>(
         completed_current_tide = state.tide_republish_lane_generation() == generation;
         let effects = complete_tide_workspace_republish(state, generation, uncovered_uris);
         for output in effects.outputs {
-            write_scheduled_lsp_output(io.writer, io.coalescer, output, &mut *io.delayed_outputs)?;
+            write_scheduled_lsp_output(io.writer, io.coalescer, output, io.delayed_outputs)?;
         }
         for dispatch in effects.deferred_diagnostics {
             #[cfg(feature = "salsa-style-diagnostics")]
@@ -674,7 +709,7 @@ fn drain_workspace_index_results<W: Write + Send + 'static>(
     in_flight: &mut usize,
     writer: &Arc<Mutex<W>>,
     coalescer: &Arc<Mutex<ScheduledOutputCoalescer>>,
-    delayed_outputs: &mut Vec<JoinHandle<Result<(), String>>>,
+    delayed_outputs: &mut DelayedOutputHandles,
 ) -> Result<(), Box<dyn std::error::Error>> {
     while let Ok(result) = receiver.try_recv() {
         let progress_end = workspace_index_progress_end_output(&result);
@@ -703,7 +738,7 @@ fn drain_external_sif_refresh_results<W: Write + Send + 'static>(
     in_flight: &mut usize,
     writer: &Arc<Mutex<W>>,
     coalescer: &Arc<Mutex<ScheduledOutputCoalescer>>,
-    delayed_outputs: &mut Vec<JoinHandle<Result<(), String>>>,
+    delayed_outputs: &mut DelayedOutputHandles,
     #[cfg(feature = "salsa-style-diagnostics")] diagnostics_sender: &mpsc::SyncSender<
         DeferredDiagnosticsWorkV0,
     >,
@@ -774,7 +809,7 @@ struct DeferredDiagnosticsWorkV0 {
 #[cfg(feature = "salsa-style-diagnostics")]
 #[derive(Debug, Clone)]
 struct DeferredDiagnosticsCompletionV0 {
-    coalesce_key: String,
+    coalesce_slot: String,
     revision: u64,
     /// The reverse-dependency refresh the worker's selector build produced
     /// (None for source dispatches and early-outs): the loop applies it so
@@ -800,7 +835,7 @@ fn send_deferred_diagnostics_completion_with_refresh(
 ) -> Result<(), String> {
     sender
         .send(DeferredDiagnosticsCompletionV0 {
-            coalesce_key: dispatch.coalesce_key.clone(),
+            coalesce_slot: dispatch.coalesce_key.clone(),
             revision,
             reverse_refresh,
         })
@@ -816,7 +851,7 @@ fn drain_deferred_diagnostics_completions(
         if let Some(refresh) = completion.reverse_refresh.as_ref() {
             crate::apply_reverse_dependency_refresh(state, refresh);
         }
-        let _ = (completion.coalesce_key, completion.revision);
+        let _ = (completion.coalesce_slot, completion.revision);
     }
 }
 
@@ -901,7 +936,7 @@ fn write_scheduled_lsp_output<W: Write + Send + 'static>(
     writer: &Arc<Mutex<W>>,
     coalescer: &Arc<Mutex<ScheduledOutputCoalescer>>,
     output: ScheduledLspOutput,
-    delayed_outputs: &mut Vec<JoinHandle<Result<(), String>>>,
+    delayed_outputs: &mut DelayedOutputHandles,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let scheduled_revision = output
         .coalesce_key
@@ -927,7 +962,7 @@ fn write_scheduled_lsp_output<W: Write + Send + 'static>(
                 return Ok(());
             }
             write_lsp_response_with_diagnostics_receipt(
-                &mut *writer,
+                writer.deref_mut(),
                 &output.value,
                 output.diagnostics_publish_receipt.as_ref(),
             )
@@ -939,7 +974,7 @@ fn write_scheduled_lsp_output<W: Write + Send + 'static>(
 
     let mut writer = writer.lock().map_err(|_| "stdout lock poisoned")?;
     write_lsp_response_with_diagnostics_receipt(
-        &mut *writer,
+        writer.deref_mut(),
         &output.value,
         output.diagnostics_publish_receipt.as_ref(),
     )

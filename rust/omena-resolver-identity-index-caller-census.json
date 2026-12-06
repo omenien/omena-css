@@ -151,7 +151,7 @@
     },
     {
       "path": "rust/crates/omena-lsp-server/src/parallel_style_wave.rs",
-      "line": 512,
+      "line": 511,
       "caller": "resolved_parallel_style_wave_targets_with_host",
       "callee": "prepare_committed_workspace_wave_substrate",
       "callOrdinal": 0,
@@ -161,7 +161,7 @@
     },
     {
       "path": "rust/crates/omena-lsp-server/src/parallel_style_wave.rs",
-      "line": 562,
+      "line": 561,
       "caller": "resolved_parallel_style_wave_targets_with_host",
       "callee": "resolve_committed_workspace_style_diagnostics_from_view_with_identity_index_and_wave_substrate",
       "callOrdinal": 0,
@@ -1286,5 +1286,5 @@
     "justifiedNoneCount": 16,
     "violationCount": 0
   },
-  "siteDigest": "sha256:89ec77bc874d90c95ee995551cf95a73c136bb424cc643871fc99fae3f0bda79"
+  "siteDigest": "sha256:86265aac584b3b85b064426b2634d8cf81dc099b679ed623bc1a31e7d5da9418"
 }

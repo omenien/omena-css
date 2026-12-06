@@ -1146,11 +1146,11 @@
       },
       "current": {
         "authority": 730,
-        "authoredEscape": 329,
+        "authoredEscape": 330,
         "writeInto": 68,
         "residualConsumer": 254
       },
-      "removedRowCount": 202,
+      "removedRowCount": 201,
       "reason": "The four inventory builders now consume the same #[cfg(test)]-masked production source set. Removed rows are test-only scope corrections, not accepted product decreases."
     },
     "authoritySiteCount": 730,
@@ -12858,7 +12858,7 @@
         "escape-position"
       ],
       "externalLeafTypes": [],
-      "escapeSiteCount": 329,
+      "escapeSiteCount": 330,
       "escapeSites": [
         {
           "path": "rust/crates/omena-abstract-value/src/flow.rs",
@@ -14308,6 +14308,18 @@
           "operandDerivation": "self.name=>non-property",
           "disposition": "presentation",
           "resultBindings": ["name"],
+          "reachingIdentitySinks": []
+        },
+        {
+          "path": "rust/crates/omena-lsp-server/src/stdio_runtime/mod.rs",
+          "line": 913,
+          "function": "write_lsp_response",
+          "escapeId": "serde-json-to-vec",
+          "evidence": "let body = serde_json::to_vec(response)?;",
+          "operandClasses": ["non-property"],
+          "operandDerivation": "response=>non-property",
+          "disposition": "egress",
+          "resultBindings": ["body"],
           "reachingIdentitySinks": []
         },
         {
@@ -16944,7 +16956,7 @@
           "reachingIdentitySinks": []
         }
       ],
-      "escapeSiteDigest": "sha256:e44e6e1e1e23d9df51ba2904d290141e2f99080db910f1a148cb77b907f6d799",
+      "escapeSiteDigest": "sha256:ee57ddbfda6f9e2e71bf6db6eccbb960f904dcf15da73ff097372c2676f485ea",
       "identityFlowCount": 17,
       "identityFlows": [
         {
@@ -36790,7 +36802,7 @@
             },
             {
               "path": "rust/crates/omena-lsp-server/src/parallel_style_wave.rs",
-              "line": 473,
+              "line": 472,
               "function": "resolved_parallel_style_wave_targets_with_host",
               "operation": "non-string-container-egress:Vec.into_iter",
               "evidence": "let pool_items = group",
@@ -41910,7 +41922,7 @@
               "reason": "A known non-String container method can return an element or iterator, but container taint is not generally transferred to that scalar result."
             }
           ],
-          "siteDigest": "sha256:d6d71e14ceca98226a100b2d3dec171a75f706465dd918e58a62cdd7cb2b187d",
+          "siteDigest": "sha256:7de22cb960585ab248463715ed05c6b43ae0a6419004158d8b916304b2fdd4fc",
           "reason": "The flow engine tracks authored sources into known non-String containers but does not generally transfer a container source back into scalars returned by these egress methods."
         },
         {

@@ -519,7 +519,7 @@ function parseTypes(sources: readonly RustSource[]): {
   const definitions: TypeDefinition[] = [];
   const aliases: AliasDefinition[] = [];
   const declaration =
-    /^[\t ]*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(struct|enum|type)\s+([A-Z][A-Za-z0-9_]*)/gmu;
+    /^[\t ]*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(struct|enum|type|trait)\s+([A-Z][A-Za-z0-9_]*)/gmu;
   for (const entry of sources) {
     for (const match of entry.code.matchAll(declaration)) {
       const start = match.index ?? 0;
@@ -547,6 +547,23 @@ function parseTypes(sources: readonly RustSource[]): {
       const identity = rustPublicIdentity(entry, modulePath, name);
       const symbolKey = rustSymbolKey(entry.crate, entry.targetRoot, modulePath, name);
       const header = entry.source.slice(start, cursor);
+      if (kind === "trait") {
+        definitions.push({
+          identity,
+          symbolKey,
+          crate: entry.crate,
+          targetRoot: entry.targetRoot,
+          targetKind: entry.targetKind,
+          modulePath,
+          name,
+          file: entry.file,
+          body: "",
+          fieldTypes: [],
+          derivesDeserialize: false,
+          genericParameters: genericNames(header),
+        });
+        continue;
+      }
       if (kind === "type") {
         const equals = header.indexOf("=");
         if (equals < 0) continue;
