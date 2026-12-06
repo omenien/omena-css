@@ -545,7 +545,10 @@ mod cache_limit_tests {
             document_uri.as_str(),
             "blake3:span-key-1",
             &[],
-            Some(("blake3:span-targets-digest", &[span_entry.clone()])),
+            Some((
+                "blake3:span-targets-digest",
+                std::slice::from_ref(&span_entry),
+            )),
             &freshness,
         ));
         let loaded = load_source_type_fact_sidecar_with_span_entries(
