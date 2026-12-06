@@ -14,7 +14,8 @@ The crate is intentionally narrow:
 - execute the Rust JSON-RPC type-fact provider sequence over a transport;
 - reduce tsgo literal and union type responses into CME-compatible type facts;
 - keep the LSP request path policy explicit;
-- provide a phase-3 boundary gate before the VS Code client becomes thin.
+- expose the `SourceTypeFactOracleV0` trait boundary implemented by both the
+  external `tsgo`/`tsc` transport and the in-process `omena-tsrs-inproc` oracle.
 
 It does not run the full LSP server by itself. `omena-lsp-server` consumes this
-boundary as the source-provider migration target.
+boundary for source-side type-fact resolution.

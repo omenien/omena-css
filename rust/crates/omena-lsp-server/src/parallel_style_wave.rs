@@ -335,7 +335,7 @@ fn resolved_parallel_style_wave_targets_with_host(
                 // fingerprint + ONE content-hash pass over the corpus,
                 // shared by every target's load and store (stage 1 paid an
                 // O(corpus) serialize+hash per target here).
-                wave_cache_plan = crate::disk_cache::disk_diagnostics_cache_wave_plan_v1(
+                wave_cache_plan = crate::disk_cache::disk_diagnostics_cache_wave_plan_with_view_v1(
                     &crate::disk_cache::DiskDiagnosticsCacheEnvironmentComponentsV1 {
                         style_sources: surface.style_sources.as_slice(),
                         source_documents: surface.source_documents.as_slice(),
@@ -345,6 +345,7 @@ fn resolved_parallel_style_wave_targets_with_host(
                         severity: configured_severity,
                         deep_analysis,
                     },
+                    Some(state),
                 );
             }
             Some(shared) if **shared == surface => {}

@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static CANONICALIZE_PATH_CACHE_VERSION: AtomicU64 = AtomicU64::new(0);
@@ -72,16 +72,8 @@ pub(crate) fn file_uri_identity_canonicalize_syscall_count_for_test() -> usize {
 }
 
 pub(crate) fn path_to_file_uri(path: &Path) -> String {
-    let path = normalize_path(path.to_path_buf());
-    let lossy = path.to_string_lossy();
-    let raw = strip_windows_verbatim_prefix(lossy.as_ref());
-    let slash_path = normalize_windows_drive_slash_path(raw.as_ref());
-    let encoded = percent_encode_uri_path(slash_path.as_str());
-    if is_windows_drive_path(slash_path.as_str()) {
-        format!("file:///{encoded}")
-    } else {
-        format!("file://{encoded}")
-    }
+    let normalized = normalize_path(path.to_path_buf());
+    omena_query::file_uri::path_to_file_uri_from_normalized_path(normalized.as_path())
 }
 
 pub(crate) fn canonical_file_uri(uri: &str) -> Option<String> {
@@ -159,54 +151,13 @@ fn canonicalize_path_for_identity(path: &Path) -> std::io::Result<PathBuf> {
     CANONICALIZE_SYSCALL_COUNT.with(|count| count.set(count.get().saturating_add(1)));
     fs::canonicalize(path).map(|canonical| {
         let lossy = canonical.to_string_lossy();
-        let stripped = strip_windows_verbatim_prefix(lossy.as_ref());
+        let stripped = omena_query::file_uri::strip_windows_verbatim_prefix(lossy.as_ref());
         PathBuf::from(stripped.into_owned())
     })
 }
 
-fn strip_windows_verbatim_prefix(path: &str) -> std::borrow::Cow<'_, str> {
-    if let Some(unc_rest) = path.strip_prefix(r"\\?\UNC\") {
-        std::borrow::Cow::Owned(format!(r"\\{unc_rest}"))
-    } else if let Some(rest) = path.strip_prefix(r"\\?\") {
-        std::borrow::Cow::Borrowed(rest)
-    } else {
-        std::borrow::Cow::Borrowed(path)
-    }
-}
-
-fn is_windows_drive_path(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
-}
-
-fn normalize_windows_drive_slash_path(path: &str) -> String {
-    let replaced = path.replace('\\', "/");
-    if is_windows_drive_path(replaced.as_str()) {
-        let mut chars = replaced.chars();
-        if let Some(drive) = chars.next() {
-            let mut normalized = String::with_capacity(replaced.len());
-            normalized.push(drive.to_ascii_uppercase());
-            normalized.push_str(chars.as_str());
-            return normalized;
-        }
-    }
-    replaced
-}
-
 fn normalize_path_lexical(path: PathBuf) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            Component::Normal(_) | Component::RootDir | Component::Prefix(_) => {
-                normalized.push(component.as_os_str());
-            }
-        }
-    }
-    normalized
+    omena_query::file_uri::normalize_path_lexical(path)
 }
 
 pub(crate) fn workspace_folder_compatible(
@@ -241,75 +192,12 @@ pub(crate) fn file_uri_equivalent(left: &str, right: &str) -> bool {
     }
 }
 
-fn percent_encode_uri_path(path: &str) -> String {
-    let mut encoded = String::with_capacity(path.len());
-    for byte in path.as_bytes() {
-        match *byte {
-            b'A'..=b'Z'
-            | b'a'..=b'z'
-            | b'0'..=b'9'
-            | b'-'
-            | b'.'
-            | b'_'
-            | b'~'
-            | b'/'
-            | b'@'
-            | b':'
-            | b'!'
-            | b'$'
-            | b'&'
-            | b'\''
-            | b'*'
-            | b'+'
-            | b','
-            | b';'
-            | b'=' => encoded.push(*byte as char),
-            _ => encoded.push_str(format!("%{byte:02X}").as_str()),
-        }
-    }
-    encoded
-}
-
 pub(crate) fn is_style_document_uri(uri: &str) -> bool {
     StyleLanguage::from_module_path(uri).is_some()
 }
 
 pub(crate) fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
-    let raw_path = uri.strip_prefix("file://")?;
-    let decoded = percent_decode_uri_path(raw_path)?;
-    if let Some(rest) = decoded.strip_prefix('/')
-        && is_windows_drive_path(rest)
-    {
-        return Some(PathBuf::from(normalize_windows_drive_slash_path(rest)));
-    }
-    Some(PathBuf::from(decoded))
-}
-
-fn percent_decode_uri_path(raw_path: &str) -> Option<String> {
-    let bytes = raw_path.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0usize;
-    while index < bytes.len() {
-        if bytes[index] == b'%' {
-            let high = bytes.get(index + 1).and_then(|byte| hex_value(*byte))?;
-            let low = bytes.get(index + 2).and_then(|byte| hex_value(*byte))?;
-            decoded.push((high << 4) | low);
-            index += 3;
-        } else {
-            decoded.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8(decoded).ok()
-}
-
-fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
+    omena_query::file_uri::file_uri_to_path(uri)
 }
 
 pub(crate) fn location_sort_key(location: &Value) -> (String, u64, u64) {
@@ -382,7 +270,7 @@ pub(crate) fn file_label_from_uri(uri: &str) -> String {
         .unwrap_or(uri);
     // Decode AFTER splitting so an encoded %2F cannot change segment boundaries;
     // fall back to the raw label on invalid percent sequences (rfcs#122).
-    percent_decode_uri_path(label).unwrap_or_else(|| label.to_string())
+    omena_query::file_uri::percent_decode_uri_path(label).unwrap_or_else(|| label.to_string())
 }
 
 pub(crate) fn document_uri_from_params(params: Option<&Value>) -> String {

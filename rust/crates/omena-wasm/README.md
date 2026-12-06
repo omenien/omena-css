@@ -1,6 +1,6 @@
 # omena-wasm
 
-Start with the public [SDK workflow guide](../../../docs/sdk.md); this file
+Start with the public [SDK workflow guide](https://omena.dev/sdk); this file
 documents browser-specific calls below that shared contract.
 
 `omena-wasm` exposes the first browser-side binding for the Omena CSS

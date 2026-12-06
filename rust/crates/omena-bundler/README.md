@@ -16,7 +16,7 @@ suffix and the surface may change while real adopters exercise the package.
 
 ```toml
 [dependencies]
-omena-bundler = "0.2.1"
+omena-bundler = "0.5.0"
 ```
 
 ## Use the V0 planning surface
@@ -85,6 +85,7 @@ still 0.x and its surface may change.
    automatic shared-chunk detection landed as the dependency-derived planner plus
    the split-manifest + origin-chain gate surfaces (the `[Q6]` lane). New chunk
    kinds are represented in the manifest schema, not silently mis-bucketed.
-7. **Q7 — Vite-plugin depth: DECIDED.** Thin adapter by design (no HMR /
-   virtual-module machinery in the plugin); revisit only with a driving user
-   request.
+7. **Q7 — Vite-plugin depth: SUPERSEDED-BY-IMPLEMENTATION.** Originally kept
+   minimal; `@omena/vite-plugin` now integrates with `@omena/css-build-adapter`
+   for BLAKE3 snapshot caching and HMR export-delta updates while keeping
+   semantic analysis inside the Rust engine.

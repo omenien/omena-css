@@ -54,6 +54,7 @@ pub(crate) fn did_open_text_document(state: &mut LspShellState, params: Option<&
     if is_style_document_uri(uri) {
         #[cfg(feature = "salsa-style-diagnostics")]
         state.mark_style_workspace_snapshot_changed();
+        crate::document_refresh::admit_direct_style_module_imports_from_disk(state, uri);
         let started = std::time::Instant::now();
         refresh_style_external_inputs_for_document_event(state, uri, None);
         let external_ms = started.elapsed().as_millis();

@@ -42,6 +42,7 @@ pub use omena_cascade::{
 };
 #[allow(unused_imports)]
 pub(crate) use omena_query_core::{GuardedTokenLanguageV0, GuardedTokenMapV0};
+pub use omena_resolver::file_uri;
 
 mod build_snapshot;
 pub use build_snapshot::{
@@ -722,8 +723,8 @@ pub use style::{
     OmenaQueryCssModulesInterfaceBundleV0, OmenaQueryCssModulesInterfaceSummaryViewV0,
     OmenaQueryDynamicClassnameMTierInputV0, OmenaQueryExternalModuleModeV0,
     OmenaQueryModuleInterfaceChangeProjectionV0, OmenaQueryStyleCascadeNarrowingSubstrateV0,
-    OmenaQueryTargetConsumerBuildInputsV0, OmenaWorkspaceMonikerInput,
-    attach_omena_query_consumer_build_bundle_summary,
+    OmenaQueryStyleDiagnosticsRequestV0, OmenaQueryTargetConsumerBuildInputsV0,
+    OmenaWorkspaceMonikerInput, attach_omena_query_consumer_build_bundle_summary,
     attach_omena_query_consumer_build_source_map_v3_with_sources,
     attach_omena_query_consumer_build_source_map_v3_with_sources_and_resolution_inputs,
     collect_omena_query_style_cascade_narrowing_substrate_with_external_sifs,
@@ -797,7 +798,7 @@ pub use style::{
     summarize_omena_query_style_completion_candidate_documentation,
     summarize_omena_query_style_completion_candidate_documentation_for_workspace_file_with_substrate,
     summarize_omena_query_style_completion_for_workspace_file_with_substrate,
-    summarize_omena_query_style_diagnostics_for_file,
+    summarize_omena_query_style_diagnostics, summarize_omena_query_style_diagnostics_for_file,
     summarize_omena_query_style_diagnostics_for_file_with_deep_analysis,
     summarize_omena_query_style_diagnostics_for_file_with_local_composes_and_deep_analysis,
     summarize_omena_query_style_diagnostics_for_workspace_file,

@@ -40,6 +40,23 @@ pub(crate) fn source_selector_candidates_from_index(
     candidates
 }
 
+pub(crate) fn build_source_syntax_index_from_imports(
+    document: &LspTextDocumentState,
+    imports: &SourceImportIndex,
+) -> SourceSyntaxIndexWithTypeFactAttempts {
+    if is_style_document_uri(document.uri.as_str()) {
+        return SourceSyntaxIndexWithTypeFactAttempts::default();
+    }
+
+    summarize_omena_query_source_syntax_index_for_source_language_with_type_fact_attempts(
+        document.uri.as_str(),
+        document.text.as_str(),
+        Some(document.language_id.as_str()),
+        imports.style_import_resolutions.clone(),
+    )
+}
+
+#[allow(dead_code)]
 pub(crate) fn build_source_syntax_index_with_type_fact_attempts(
     document: &LspTextDocumentState,
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
@@ -49,12 +66,7 @@ pub(crate) fn build_source_syntax_index_with_type_fact_attempts(
     }
 
     let imports = collect_source_imports(document, resolution_inputs);
-    summarize_omena_query_source_syntax_index_for_source_language_with_type_fact_attempts(
-        document.uri.as_str(),
-        document.text.as_str(),
-        Some(document.language_id.as_str()),
-        imports.style_import_resolutions,
-    )
+    build_source_syntax_index_from_imports(document, &imports)
 }
 
 pub(crate) fn collect_source_imports(

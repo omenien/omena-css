@@ -42,6 +42,14 @@ const SEALED_MODULE_ID_CRATES: &[&str] = &[
 
 const SEALED_PRECISION_HOST_CRATES: &[&str] = &["omena-cli", "omena-lsp-server"];
 
+const FORBIDDEN_DUPLICATE_FILE_URI_FNS: &[&str] = &[
+    "percent_decode_uri_path",
+    "percent_encode_uri_path",
+    "strip_windows_verbatim_prefix",
+    "normalize_windows_drive_letter",
+    "normalize_windows_drive_slash_path",
+];
+
 const SEALED_WRITE_FREE_CLI_FILES: &[&str] = &[
     "rust/crates/omena-cli/src/publication_scope.rs",
     "rust/crates/omena-cli/src/bundle.rs",
@@ -228,6 +236,25 @@ impl<'ast> Visit<'ast> for FileAuthorityVisitor<'_> {
         if let Item::Use(item_use) = item {
             let Self { aliases, .. } = self;
             collect_use_aliases(&item_use.tree, "", aliases);
+        }
+        if let Item::Fn(item_fn) = item {
+            let fn_name = item_fn.sig.ident.to_string();
+            if self.file_label != "rust/crates/omena-resolver/src/file_uri.rs"
+                && FORBIDDEN_DUPLICATE_FILE_URI_FNS.contains(&fn_name.as_str())
+            {
+                let Self {
+                    file_label,
+                    violations,
+                    ..
+                } = self;
+                violations.push(AuthorityViolationV0 {
+                    rule: "file-uri.single-authority",
+                    file: (*file_label).to_string(),
+                    detail: format!(
+                        "duplicate file URI helper `{fn_name}` outside omena_resolver::file_uri"
+                    ),
+                });
+            }
         }
         visit::visit_item(self, item);
     }
@@ -528,6 +555,25 @@ pub fn fabricate() -> Precision {
         let violations = audit_rust_source("synthetic_host.rs", src, false, false, true)?;
         assert_eq!(violations.len(), 1);
         assert_eq!(violations[0].rule, "g154.host-fabricated-exact-precision");
+        Ok(())
+    }
+
+    #[test]
+    fn catches_duplicate_file_uri_helper_outside_resolver() -> Result<(), String> {
+        let src = r#"
+fn percent_decode_uri_path(raw: &str) -> Option<String> {
+    Some(raw.to_string())
+}
+"#;
+        let violations = audit_rust_source(
+            "rust/crates/omena-query/src/fake.rs",
+            src,
+            false,
+            false,
+            false,
+        )?;
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].rule, "file-uri.single-authority");
         Ok(())
     }
 

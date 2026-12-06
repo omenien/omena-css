@@ -1,7 +1,6 @@
 use crate::{
     LspQueryReadView, LspStyleDocumentSummary, LspStyleHoverCandidate, LspTextDocumentState,
-    build_source_syntax_index_with_type_fact_attempts, collect_source_imports,
-    collect_style_hover_candidates,
+    collect_source_imports, collect_style_hover_candidates,
     protocol::{
         byte_offset_for_parser_position_with_line_index, file_uri_to_path, is_style_document_uri,
         parser_range_for_byte_span_with_line_index,
@@ -178,6 +177,16 @@ pub(crate) fn refresh_document_reusable_indexes(
                 .map(|(_, candidates)| candidates)
                 .unwrap_or_default()
         };
+        document.has_unresolved_style_import = false;
+        document.source_module_specifiers.clear();
+        document.source_module_specifier_index_complete = true;
+        document.source_selector_candidates.clear();
+        document.source_syntax_index = Default::default();
+        document.source_type_fact_lexical_attempts.clear();
+        document.source_type_fact_tier_attempts.clear();
+        document.source_type_fact_selector_references.clear();
+        document.source_type_fact_retired_prefix_references.clear();
+        return;
     } else if let Some((summary, candidates)) = collect_vue_embedded_module_style_indexes(document)
     {
         document.style_summary = Some(summary);
@@ -186,14 +195,16 @@ pub(crate) fn refresh_document_reusable_indexes(
         document.style_summary = None;
         document.style_candidates = Vec::new();
     }
-    let source_index_build =
-        build_source_syntax_index_with_type_fact_attempts(document, resolution_inputs);
+    let source_imports = collect_source_imports(document, resolution_inputs);
+    let source_index_build = crate::source_syntax_index::build_source_syntax_index_from_imports(
+        document,
+        &source_imports,
+    );
     let mut source_syntax_index = source_index_build.source_syntax_index;
-    if !is_style_document_uri(document.uri.as_str())
-        && let Some(workspace_root) = document
-            .workspace_folder_uri
-            .as_deref()
-            .and_then(file_uri_to_path)
+    if let Some(workspace_root) = document
+        .workspace_folder_uri
+        .as_deref()
+        .and_then(file_uri_to_path)
     {
         let utility_intelligence =
             load_omena_query_workspace_utility_class_intelligence(workspace_root.as_path(), None);
@@ -203,25 +214,19 @@ pub(crate) fn refresh_document_reusable_indexes(
             &utility_intelligence,
         );
     }
-    let source_imports = collect_source_imports(document, resolution_inputs);
     document.has_unresolved_style_import = source_imports.has_unresolved_style_import;
-    if is_style_document_uri(document.uri.as_str()) {
-        document.source_module_specifiers.clear();
-        document.source_module_specifier_index_complete = true;
-    } else {
-        document.source_module_specifiers =
-            summarize_omena_query_source_binding_index_for_source_language(
-                document.uri.as_str(),
-                document.text.as_str(),
-                Some(document.language_id.as_str()),
-                source_imports.style_import_resolutions,
-            )
-            .module_specifiers
-            .into_iter()
-            .map(|fact| fact.specifier)
-            .collect();
-        document.source_module_specifier_index_complete = true;
-    }
+    document.source_module_specifiers =
+        summarize_omena_query_source_binding_index_for_source_language(
+            document.uri.as_str(),
+            document.text.as_str(),
+            Some(document.language_id.as_str()),
+            source_imports.style_import_resolutions,
+        )
+        .module_specifiers
+        .into_iter()
+        .map(|fact| fact.specifier)
+        .collect();
+    document.source_module_specifier_index_complete = true;
     document.source_selector_candidates =
         source_selector_candidates_from_index(document, &source_syntax_index);
     document.source_syntax_index = source_syntax_index;

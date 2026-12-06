@@ -813,7 +813,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/code_actions.rs",
-      "line": 428,
+      "line": 415,
       "function": "selector_inline_declarations",
       "idiom": "strip-prefix",
       "keyword": "composes",
@@ -2143,7 +2143,7 @@
       "evidence": ".all(|removal| removal.symbol_kind == \"keyframes\")"
     }
   ],
-  "siteDigest": "sha256:c3a635cf4e1fe5aa9a17e3ace2da64fc2238955cd892dbc2f28840ceb1ae735d",
+  "siteDigest": "sha256:b9c3c092a61a12d288df02c328538530c5dc85f51ad1f00e4de195b6ea874bc1",
   "helperAuthority": {
     "helper": "css_keyword",
     "functionKeys": [

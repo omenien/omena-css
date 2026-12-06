@@ -2,6 +2,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { execFileSync } = require("node:child_process");
+const {
+  resolveOmenaCliInvocation: resolveSharedOmenaCliInvocation,
+  resolveOmenaNapiBinding: resolveSharedOmenaNapiBinding,
+  unwrapOmenaCliResponse,
+} = require("../../css-build-adapter/runtime-bridge.cjs");
 
 const SOURCE_FILE_PATTERN = /\.[cm]?[jt]sx?$/;
 const STYLE_MODULE_FILE_PATTERN = /\.module\.(css|scss|sass|less)$/;
@@ -174,62 +179,20 @@ function readOmenaCliSourceDiagnostics(filePath, ruleOptions, workspaceStylePath
   return unwrapOmenaCliResponse(JSON.parse(stdout), "omena-cli.source-diagnostics");
 }
 
-function unwrapOmenaCliResponse(value, expectedProduct) {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    value.schemaVersion !== "0" ||
-    value.product !== expectedProduct ||
-    !("payload" in value)
-  ) {
-    throw new Error(`Unexpected omena CLI response envelope for ${expectedProduct}.`);
-  }
-  return value.payload;
-}
-
 function resolveOmenaCliInvocation() {
-  if (process.env.OMENA_CLI_BIN) {
-    return { command: process.env.OMENA_CLI_BIN, args: [] };
-  }
-
-  const manifestPath = path.join(REPO_ROOT, "rust/Cargo.toml");
-  if (fs.existsSync(manifestPath)) {
-    return {
-      command: "cargo",
-      args: ["run", "--manifest-path", manifestPath, "-p", "omena-cli", "--quiet", "--"],
-    };
-  }
-
-  return null;
+  return resolveSharedOmenaCliInvocation({ repoRoot: REPO_ROOT });
 }
 
 function resolveOmenaNapiBinding() {
   if (resolvedNapiBinding !== undefined) return resolvedNapiBinding;
-  if (process.env.OMENA_DISABLE_NAPI_SESSION === "1") {
-    resolvedNapiBinding = null;
-    return null;
-  }
-  const candidates = [
-    process.env.OMENA_NAPI_BINDING,
-    path.join(REPO_ROOT, "rust/crates/omena-napi/pkg"),
-    "@omena/napi",
-  ].filter(Boolean);
-  for (const candidate of candidates) {
-    try {
-      const binding = require(candidate);
-      if (
-        typeof binding.CachedWorkspace === "function" &&
-        typeof binding.workspaceSessionCacheReportJson === "function"
-      ) {
-        resolvedNapiBinding = binding;
-        return binding;
-      }
-    } catch {
-      // Native residency is optional; the direct CLI path remains authoritative.
-    }
-  }
-  resolvedNapiBinding = null;
-  return null;
+  resolvedNapiBinding = resolveSharedOmenaNapiBinding({
+    repoRoot: REPO_ROOT,
+    respectCliBinEnv: false,
+    predicate: (binding) =>
+      typeof binding.CachedWorkspace === "function" &&
+      typeof binding.workspaceSessionCacheReportJson === "function",
+  });
+  return resolvedNapiBinding;
 }
 
 function resolveWorkspaceStyleModulePaths(workspaceRoot) {

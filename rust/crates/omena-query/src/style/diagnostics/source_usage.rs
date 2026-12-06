@@ -1,7 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsString;
-use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use omena_syntax::ident::ClassNameV0;
 
@@ -662,86 +660,15 @@ fn source_usage_style_identity(path_or_uri: &str) -> String {
 }
 
 fn source_usage_file_uri_path(uri: &str) -> Option<String> {
-    let path = uri
-        .strip_prefix("file://localhost")
-        .or_else(|| uri.strip_prefix("file://"))?;
-    let decoded = source_usage_percent_decode_uri_path(path)?;
-    if let Some(rest) = decoded.strip_prefix('/') {
-        let bytes = rest.as_bytes();
-        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-            return Some(rest.to_string());
-        }
-    }
-    Some(decoded)
-}
-
-fn source_usage_percent_decode_uri_path(raw_path: &str) -> Option<String> {
-    let bytes = raw_path.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0usize;
-    while index < bytes.len() {
-        if bytes[index] == b'%' {
-            let high = bytes
-                .get(index + 1)
-                .and_then(|byte| source_usage_hex_value(*byte))?;
-            let low = bytes
-                .get(index + 2)
-                .and_then(|byte| source_usage_hex_value(*byte))?;
-            decoded.push((high << 4) | low);
-            index += 3;
-        } else {
-            decoded.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8(decoded).ok()
-}
-
-fn source_usage_hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
+    omena_resolver::file_uri::file_uri_to_path(uri).map(|path| path.to_string_lossy().into_owned())
 }
 
 fn source_usage_canonicalize_existing_path_or_parent(path: &Path) -> Option<PathBuf> {
-    if let Ok(canonical) = fs::canonicalize(path) {
-        return Some(canonical);
-    }
-
-    let mut current = path.to_path_buf();
-    let mut suffix = Vec::<OsString>::new();
-    while let Some(parent) = current.parent() {
-        if let Some(file_name) = current.file_name() {
-            suffix.push(file_name.to_os_string());
-        }
-        if let Ok(mut canonical_parent) = fs::canonicalize(parent) {
-            for segment in suffix.iter().rev() {
-                canonical_parent.push(segment);
-            }
-            return Some(canonical_parent);
-        }
-        current = parent.to_path_buf();
-    }
-    None
+    omena_resolver::file_uri::canonicalize_existing_path_or_parent(path)
 }
 
 fn source_usage_normalize_path(path: PathBuf) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            Component::Normal(_) | Component::RootDir | Component::Prefix(_) => {
-                normalized.push(component.as_os_str());
-            }
-        }
-    }
-    normalized
+    omena_resolver::file_uri::normalize_path_lexical(path)
 }
 
 fn record_omena_query_used_source_selector(

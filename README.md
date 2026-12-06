@@ -86,11 +86,15 @@ into one binding. Hand-writing an emitted token into markup, tests, or CSS is un
 
 ## Runtime Shape
 
-The packaged VS Code extension starts the Rust `omena-lsp-server`; the extension
-host handles process supervision, UI, configuration, and file events. NAPI,
-WASM, CLI, and LSP expose the same snapshot-bound query and typed-outcome
-contracts. TypeScript adapters and shadow checks protect compatibility without
-becoming a second CSS semantic authority.
+The packaged VS Code extension runs the single-binary Rust LSP server
+(`omena-lsp-inproc`, staged as `dist/bin/<platform>-<arch>/omena-lsp-server`)
+with `tsrs` TypeScript 7.1 type facts compiled in-process over the shared
+7-thread `omena-lsp-server` runtime. Standalone editor clients (Zed, Neovim)
+can install the crates.io `omena-lsp-server` binary directly. The extension host
+handles process supervision, UI, configuration, and file events. NAPI, WASM,
+CLI, and LSP expose the same snapshot-bound query and typed-outcome contracts;
+TypeScript adapters protect compatibility without becoming a second CSS semantic
+authority.
 
 The architecture, product-path matrix, generated IDL, and public reference
 surfaces are checked in CI. Unknown, unresolved, and unsupported cases remain

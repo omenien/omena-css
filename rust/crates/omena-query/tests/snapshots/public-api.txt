@@ -320,6 +320,7 @@ pub fn omena_query::summarize_omena_query_style_completion_at_position(&str, &st
 pub fn omena_query::summarize_omena_query_style_completion_candidate_documentation(&str, &str, &str, omena_parser::spans::ParserPositionV0) -> core::option::Option<alloc::string::String>
 pub fn omena_query::summarize_omena_query_style_completion_candidate_documentation_for_workspace_file_with_substrate(&str, &[omena_query::OmenaQueryStyleSourceInputV0], &omena_query::OmenaQueryStyleCascadeNarrowingSubstrateV0, &str, &str, omena_parser::spans::ParserPositionV0) -> core::option::Option<alloc::string::String>
 pub fn omena_query::summarize_omena_query_style_completion_for_workspace_file_with_substrate(&str, &[omena_query::OmenaQueryStyleSourceInputV0], &[omena_query::OmenaQueryStylePackageManifestV0], &[omena_query::OmenaQueryExternalSifInputV0], &omena_query::OmenaQueryStyleResolutionInputsV0, &omena_query::OmenaQueryStyleCascadeNarrowingSubstrateV0, omena_parser::spans::ParserPositionV0) -> omena_query::OmenaQueryCompletionAtPositionV0
+pub fn omena_query::summarize_omena_query_style_diagnostics(&omena_query::OmenaQueryStyleDiagnosticsRequestV0<'_>) -> core::option::Option<omena_query::OmenaQueryStyleDiagnosticsForFileV0>
 pub fn omena_query::summarize_omena_query_style_diagnostics_for_file(&str, &str, &[omena_query::OmenaQueryStyleHoverCandidateV0]) -> omena_query::OmenaQueryStyleDiagnosticsForFileV0
 pub fn omena_query::summarize_omena_query_style_diagnostics_for_file_with_deep_analysis(&str, &str, &[omena_query::OmenaQueryStyleHoverCandidateV0], bool) -> omena_query::OmenaQueryStyleDiagnosticsForFileV0
 pub fn omena_query::summarize_omena_query_style_diagnostics_for_file_with_local_composes_and_deep_analysis(&str, &str, &[omena_query::OmenaQueryStyleHoverCandidateV0], bool) -> omena_query::OmenaQueryStyleDiagnosticsForFileV0
@@ -921,6 +922,16 @@ pub omena_query::OmenaQueryStyleDiagnosticsForFileV0::product: &'static str
 pub omena_query::OmenaQueryStyleDiagnosticsForFileV0::ready_surfaces: alloc::vec::Vec<&'static str>
 pub omena_query::OmenaQueryStyleDiagnosticsForFileV0::schema_version: &'static str
 pub omena_query::OmenaQueryStyleDiagnosticsForFileV0::suppression_summary: core::option::Option<omena_query::types::OmenaQueryDiagnosticSuppressionSummaryV0>
+pub omena_query::OmenaQueryStyleDiagnosticsRequestV0::classname_transform: core::option::Option<&'a str>
+pub omena_query::OmenaQueryStyleDiagnosticsRequestV0::external_mode: omena_query::OmenaQueryExternalModuleModeV0
+pub omena_query::OmenaQueryStyleDiagnosticsRequestV0::external_sifs: &'a [omena_query::OmenaQueryExternalSifInputV0]
+pub omena_query::OmenaQueryStyleDiagnosticsRequestV0::package_manifests: &'a [omena_query::OmenaQueryStylePackageManifestV0]
+pub omena_query::OmenaQueryStyleDiagnosticsRequestV0::resolution_inputs: &'a omena_query::OmenaQueryStyleResolutionInputsV0
+pub omena_query::OmenaQueryStyleDiagnosticsRequestV0::source_corpus_complete: bool
+pub omena_query::OmenaQueryStyleDiagnosticsRequestV0::source_documents: &'a [omena_query::OmenaQuerySourceDocumentInputV0]
+pub omena_query::OmenaQueryStyleDiagnosticsRequestV0::style_sources: &'a [omena_query::OmenaQueryStyleSourceInputV0]
+pub omena_query::OmenaQueryStyleDiagnosticsRequestV0::suppression_mode: omena_query::OmenaQueryDiagnosticSuppressionModeV0
+pub omena_query::OmenaQueryStyleDiagnosticsRequestV0::target_style_path: &'a str
 pub omena_query::OmenaQueryStyleHoverCandidateV0::kind: &'static str
 pub omena_query::OmenaQueryStyleHoverCandidateV0::name: omena_syntax::ident::AuthoredPropertyTextV0
 pub omena_query::OmenaQueryStyleHoverCandidateV0::namespace: core::option::Option<alloc::string::String>
@@ -1290,6 +1301,7 @@ pub struct omena_query::OmenaQueryStyleCascadeNarrowingSubstrateV0
 pub struct omena_query::OmenaQueryStyleContextIndexV0
 pub struct omena_query::OmenaQueryStyleDiagnosticV0
 pub struct omena_query::OmenaQueryStyleDiagnosticsForFileV0
+pub struct omena_query::OmenaQueryStyleDiagnosticsRequestV0<'a>
 pub struct omena_query::OmenaQueryStyleHoverCandidateV0
 pub struct omena_query::OmenaQueryStyleHoverCandidatesV0
 pub struct omena_query::OmenaQueryStyleHoverRenderPartsV0
@@ -1567,6 +1579,7 @@ pub use omena_query::default_omena_query_transform_print_options
 pub use omena_query::derive_cascade_restriction_maps_v0
 pub use omena_query::diagnostics_read_set_for_target_v0
 pub use omena_query::execute_built_in_omena_query_plugin
+pub use omena_query::file_uri
 pub use omena_query::generate_omena_bridge_sif_for_resolved_style_path
 pub use omena_query::generate_omena_bridge_sif_for_resolved_style_path_with_cache_context
 pub use omena_query::generate_omena_bridge_sif_for_resolved_style_path_with_cache_context_and_storage

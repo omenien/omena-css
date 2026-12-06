@@ -19,7 +19,7 @@ Owned surfaces:
 
 - `packages/css-build-adapter/bundler-host-contract.generated.d.ts`
 - Rust input structs projected in `rust/crates/omena-engine-input-producers`
-- Rust output DTOs consumed by `rust/crates/engine-shadow-runner`
+- Rust output DTOs consumed by `rust/crates/omena-query` and `rust/crates/omena-lsp-server`
 - Rust parse-tree, property-metadata, NAPI boundary, external corpus envelope, and SDK workflow DTOs
 
 Not owned by the IDL:
@@ -68,7 +68,7 @@ Enforced output invariants:
 - `QueryResultV2` is a tagged union on `kind` with variants:
   `expression-semantics`, `source-expression-resolution`, and `selector-usage`.
 - `rewritePlans` stays a required array on the wire.
-- Rust shadow-runner and query/code-action query JSON DTOs alias the generated Rust
+- Rust query, LSP, and code-action query JSON DTOs alias the generated Rust
   output module rather than maintaining ad-hoc local wire definitions.
 
 ## Codegen Requirements

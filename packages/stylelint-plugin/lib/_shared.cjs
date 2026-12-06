@@ -1,6 +1,11 @@
 const path = require("node:path");
 const fs = require("node:fs");
 const { execFileSync } = require("node:child_process");
+const {
+  resolveOmenaCliInvocation: resolveSharedOmenaCliInvocation,
+  resolveOmenaNapiBinding: resolveSharedOmenaNapiBinding,
+  unwrapOmenaCliResponse,
+} = require("../../css-build-adapter/runtime-bridge.cjs");
 
 const STYLE_MODULE_FILE_PATTERN = /\.module\.(css|scss|less)$/;
 const REPO_ROOT = path.resolve(__dirname, "../../../");
@@ -179,28 +184,11 @@ function readOmenaNapiStyleDiagnostics(
 
 function resolveOmenaNapiBinding() {
   if (resolvedNapiBinding !== undefined) return resolvedNapiBinding;
-  if (process.env.OMENA_DISABLE_NAPI_SESSION === "1" || process.env.OMENA_CLI_BIN) {
-    resolvedNapiBinding = null;
-    return null;
-  }
-  const candidates = [
-    process.env.OMENA_NAPI_BINDING,
-    path.join(REPO_ROOT, "rust/crates/omena-napi/pkg"),
-    "@omena/napi",
-  ].filter(Boolean);
-  for (const candidate of candidates) {
-    try {
-      const binding = require(candidate);
-      if (typeof binding.readWorkspaceStyleDiagnosticsJson === "function") {
-        resolvedNapiBinding = binding;
-        return binding;
-      }
-    } catch {
-      // Native addon is optional; CLI remains the fallback path.
-    }
-  }
-  resolvedNapiBinding = null;
-  return null;
+  resolvedNapiBinding = resolveSharedOmenaNapiBinding({
+    repoRoot: REPO_ROOT,
+    predicate: (binding) => typeof binding.readWorkspaceStyleDiagnosticsJson === "function",
+  });
+  return resolvedNapiBinding;
 }
 
 function readOmenaCliStyleDiagnostics(
@@ -234,33 +222,8 @@ function readOmenaCliStyleDiagnostics(
   return unwrapOmenaCliResponse(JSON.parse(stdout), "omena-cli.style-diagnostics");
 }
 
-function unwrapOmenaCliResponse(value, expectedProduct) {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    value.schemaVersion !== "0" ||
-    value.product !== expectedProduct ||
-    !("payload" in value)
-  ) {
-    throw new Error(`Unexpected omena CLI response envelope for ${expectedProduct}.`);
-  }
-  return value.payload;
-}
-
 function resolveOmenaCliInvocation() {
-  if (process.env.OMENA_CLI_BIN) {
-    return { command: process.env.OMENA_CLI_BIN, args: [] };
-  }
-
-  const manifestPath = path.join(REPO_ROOT, "rust/Cargo.toml");
-  if (fs.existsSync(manifestPath)) {
-    return {
-      command: "cargo",
-      args: ["run", "--manifest-path", manifestPath, "-p", "omena-cli", "--quiet", "--"],
-    };
-  }
-
-  return null;
+  return resolveSharedOmenaCliInvocation({ repoRoot: REPO_ROOT });
 }
 
 function resolveWorkspaceStyleModulePaths(workspaceRoot, targetFilePath) {

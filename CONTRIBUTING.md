@@ -2,7 +2,11 @@
 
 ## Prerequisites
 
-- Rust `1.94` (workspace MSRV, edition 2024 — pinned in `rust/Cargo.toml`).
+- Rust `1.94` MSRV for the main publish workspace (`rust/Cargo.toml`, edition
+  2024; dev/CI toolchain pinned to `1.96.0` in `rust-toolchain.toml`).
+- Rust `1.100.0` for the companion `rust/inproc-host/` workspace (pinned in
+  `rust/inproc-host/rust-toolchain.toml`), required by `pnpm build` when
+  building `omena-lsp-inproc` with in-process `tsrs`.
 - Node `>=26` with pnpm `10` (pinned via `packageManager` in `package.json`);
   run `pnpm install` once at the repo root.
 - Checks run through the `pnpm omena-check` orchestrator: every gate has a

@@ -572,29 +572,74 @@ export function createInProcessServer(options: InProcessServerOptions = {}): Lsp
         .catch(() => {});
     },
     async waitForDiagnostics(uri, timeoutMs = 5000) {
-      const queue = pendingDiagnostics.get(uri);
-      if (queue && queue.length > 0) {
-        return [...queue.shift()!.diagnostics];
-      }
-      return new Promise<Diagnostic[]>((resolve, reject) => {
-        const list = diagnosticsWaiters.get(uri) ?? [];
-        const timer = setTimeout(() => {
-          const filtered = list.filter((w) => w.resolve !== resolve);
-          diagnosticsWaiters.set(uri, filtered);
-          reject(new Error(`waitForDiagnostics(${uri}) timed out after ${timeoutMs}ms`));
-        }, timeoutMs);
-        list.push({
-          resolve: (d) => {
-            clearTimeout(timer);
-            resolve(d);
-          },
-          reject: (e) => {
-            clearTimeout(timer);
-            reject(e);
-          },
+      const hasOptimizingTier = (diagnostics: Diagnostic[]): boolean =>
+        diagnostics.some(
+          (diagnostic) =>
+            typeof diagnostic.data === "object" &&
+            diagnostic.data !== null &&
+            (diagnostic.data as { pipelineTier?: unknown }).pipelineTier === "optimizing",
+        );
+
+      const takeNextPublish = (waitMs: number): Promise<Diagnostic[]> => {
+        const queue = pendingDiagnostics.get(uri);
+        if (queue && queue.length > 0) {
+          return Promise.resolve([...queue.shift()!.diagnostics]);
+        }
+        return new Promise<Diagnostic[]>((resolve, reject) => {
+          const list = diagnosticsWaiters.get(uri) ?? [];
+          let waiter!: { resolve: (d: Diagnostic[]) => void; reject: (e: unknown) => void };
+          const timer = setTimeout(() => {
+            const current = diagnosticsWaiters.get(uri) ?? [];
+            diagnosticsWaiters.set(
+              uri,
+              current.filter((w) => w !== waiter),
+            );
+            reject(new Error(`waitForDiagnostics(${uri}) timed out after ${waitMs}ms`));
+          }, waitMs);
+          waiter = {
+            resolve: (d) => {
+              clearTimeout(timer);
+              resolve(d);
+            },
+            reject: (e) => {
+              clearTimeout(timer);
+              reject(e);
+            },
+          };
+          list.push(waiter);
+          diagnosticsWaiters.set(uri, list);
         });
-        diagnosticsWaiters.set(uri, list);
-      });
+      };
+
+      const deadline = Date.now() + timeoutMs;
+      let latest = await takeNextPublish(timeoutMs);
+      // Drain any already-buffered follow-ups for this URI first.
+      const queued = pendingDiagnostics.get(uri);
+      while (queued && queued.length > 0) {
+        latest = [...queued.shift()!.diagnostics];
+      }
+
+      // The unified 7-thread runtime publishes a fast baseline tier first,
+      // followed by the deferred optimizing tier (~200ms) and optional
+      // Tide/external-SIF/peer republishes. Wait until no newer publish arrives
+      // within a brief quiet window so tests observe the settled diagnostic state.
+      const settleWindowMs = 450;
+      while (true) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+          return latest;
+        }
+        const waitSlice = Math.min(hasOptimizingTier(latest) ? 450 : settleWindowMs, remaining);
+        try {
+          latest = await takeNextPublish(waitSlice);
+          const extra = pendingDiagnostics.get(uri);
+          while (extra && extra.length > 0) {
+            latest = [...extra.shift()!.diagnostics];
+          }
+        } catch {
+          return latest;
+        }
+      }
     },
     async shutdown() {
       await client.sendRequest(ShutdownRequest.type, undefined);

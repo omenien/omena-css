@@ -2,6 +2,11 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
+const {
+  resolveOmenaCliInvocation: resolveSharedOmenaCliInvocation,
+  resolveOmenaNapiBinding: resolveSharedOmenaNapiBinding,
+  unwrapOmenaCliResponse,
+} = require("../css-build-adapter/runtime-bridge.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const SOURCE_FILE_PATTERN = /\.[cm]?[jt]sx?$/;
@@ -196,28 +201,11 @@ function readOmenaSourceDiagnostics(filePath, sourceText, workspaceRoot, options
 
 function resolveOmenaNapiBinding() {
   if (resolvedNapiBinding !== undefined) return resolvedNapiBinding;
-  if (process.env.OMENA_DISABLE_NAPI_SESSION === "1" || process.env.OMENA_CLI_BIN) {
-    resolvedNapiBinding = null;
-    return null;
-  }
-  const candidates = [
-    process.env.OMENA_NAPI_BINDING,
-    path.join(REPO_ROOT, "rust/crates/omena-napi/pkg"),
-    "@omena/napi",
-  ].filter(Boolean);
-  for (const candidate of candidates) {
-    try {
-      const binding = require(candidate);
-      if (typeof binding.CachedWorkspace === "function") {
-        resolvedNapiBinding = binding;
-        return binding;
-      }
-    } catch {
-      // Native addon is optional; CLI remains the fallback path.
-    }
-  }
-  resolvedNapiBinding = null;
-  return null;
+  resolvedNapiBinding = resolveSharedOmenaNapiBinding({
+    repoRoot: REPO_ROOT,
+    predicate: (binding) => typeof binding.CachedWorkspace === "function",
+  });
+  return resolvedNapiBinding;
 }
 
 function readWorkspaceStyleSnapshot(paths) {
@@ -248,34 +236,16 @@ function resolveConfigContentDigest(workspaceRoot) {
   return digest.digest("hex");
 }
 
-function unwrapOmenaCliResponse(value, expectedProduct) {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    value.schemaVersion !== "0" ||
-    value.product !== expectedProduct ||
-    !("payload" in value)
-  ) {
-    throw new Error(`Unexpected omena CLI response envelope for ${expectedProduct}.`);
-  }
-  return value.payload;
-}
-
 function resolveOmenaCliInvocation(options) {
-  if (options.omenaBin) {
-    return { command: options.omenaBin, args: [] };
+  const invocation = resolveSharedOmenaCliInvocation({
+    repoRoot: REPO_ROOT,
+    omenaBin: options.omenaBin,
+    cargoManifestPath: options.cargoManifestPath,
+  });
+  if (!invocation) {
+    throw new Error("Unable to find omena CLI. Set omenaBin, OMENA_CLI_BIN, or cargoManifestPath.");
   }
-  if (process.env.OMENA_CLI_BIN) {
-    return { command: process.env.OMENA_CLI_BIN, args: [] };
-  }
-  const manifestPath = options.cargoManifestPath ?? path.join(REPO_ROOT, "rust/Cargo.toml");
-  if (fs.existsSync(manifestPath)) {
-    return {
-      command: "cargo",
-      args: ["run", "--manifest-path", manifestPath, "-p", "omena-cli", "--quiet", "--"],
-    };
-  }
-  throw new Error("Unable to find omena CLI. Set omenaBin, OMENA_CLI_BIN, or cargoManifestPath.");
+  return invocation;
 }
 
 function resolveWorkspaceRoot(filePath, configuredRoot) {

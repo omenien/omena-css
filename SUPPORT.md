@@ -1,6 +1,6 @@
 # Support
 
-Start with the [documentation](https://omenien.github.io/omena-css/) and
+Start with the [documentation](https://omena.dev/) and
 [troubleshooting guide](docs/troubleshooting.md).
 
 Use a GitHub issue for:

@@ -1165,15 +1165,22 @@ fn style_disk_import_closure_reaches(
                 text
             }
         };
-        let Some(sources) = summarize_omena_query_sass_module_sources(uri.as_str(), text.as_str())
-        else {
+        let mut specifiers = Vec::new();
+        if let Some(sources) =
+            summarize_omena_query_sass_module_sources(uri.as_str(), text.as_str())
+        {
+            specifiers.extend(sources.module_use_edges.into_iter().map(|edge| edge.source));
+            specifiers.extend(sources.module_forward_sources);
+        }
+        let dialect = crate::query_style_dialect_for_uri(uri.as_str());
+        let facts =
+            omena_query::summarize_omena_query_omena_parser_style_facts(text.as_str(), dialect);
+        specifiers.extend(facts.css_module_composes_import_sources);
+        specifiers.extend(facts.css_module_value_import_sources);
+        specifiers.extend(facts.icss_import_sources);
+        if specifiers.is_empty() {
             continue;
-        };
-        let specifiers = sources
-            .module_use_edges
-            .iter()
-            .map(|edge| edge.source.clone())
-            .chain(sources.module_forward_sources.iter().cloned());
+        }
         for specifier in specifiers {
             let Some(resolved) = resolve_omena_query_style_uri_for_specifier_with_resolution_inputs(
                 uri.as_str(),

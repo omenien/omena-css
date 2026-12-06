@@ -252,10 +252,9 @@ pub(crate) fn prepare_deferred_style_diagnostics_for_uri(
 
 #[cfg(feature = "salsa-style-diagnostics")]
 pub(crate) fn owned_style_diagnostics_render_inputs_for_uri(
-    snapshot: &LspQuerySnapshotV0,
+    state: &dyn LspQueryReadView,
     document_uri: &str,
 ) -> Option<LspOwnedStyleDiagnosticsRenderInputsV0> {
-    let state = &snapshot.state;
     let document = state.document(document_uri)?;
     let (_, candidates) = style_hover_candidates_for_document(document)?;
     let query_candidates = candidates

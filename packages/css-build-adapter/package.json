@@ -8,7 +8,8 @@
     ".": {
       "types": "./index.d.ts",
       "default": "./index.cjs"
-    }
+    },
+    "./runtime-bridge": "./runtime-bridge.cjs"
   },
   "dependencies": {
     "source-map-js": "^1.3.0"

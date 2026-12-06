@@ -95,19 +95,5 @@ pub(super) fn static_string(expression: &Expression<'_>) -> Option<String> {
 }
 
 fn normalize_path_lexical(path: PathBuf) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                normalized.pop();
-            }
-            std::path::Component::Normal(_)
-            | std::path::Component::RootDir
-            | std::path::Component::Prefix(_) => {
-                normalized.push(component.as_os_str());
-            }
-        }
-    }
-    normalized
+    omena_resolver::file_uri::normalize_path_lexical(path)
 }

@@ -214,8 +214,16 @@ pub(crate) struct DiskDiagnosticsCacheWavePlanV0 {
     content_hash_by_path: std::sync::Arc<std::collections::BTreeMap<String, String>>,
 }
 
+#[cfg(test)]
 pub(crate) fn disk_diagnostics_cache_wave_plan_v1(
     components: &DiskDiagnosticsCacheEnvironmentComponentsV1<'_>,
+) -> Option<DiskDiagnosticsCacheWavePlanV0> {
+    disk_diagnostics_cache_wave_plan_with_view_v1(components, None)
+}
+
+pub(crate) fn disk_diagnostics_cache_wave_plan_with_view_v1(
+    components: &DiskDiagnosticsCacheEnvironmentComponentsV1<'_>,
+    state: Option<&dyn LspQueryReadView>,
 ) -> Option<DiskDiagnosticsCacheWavePlanV0> {
     let mut style_paths = components
         .style_sources
@@ -229,18 +237,34 @@ pub(crate) fn disk_diagnostics_cache_wave_plan_v1(
         .map(|document| document.source_path.as_str())
         .collect::<Vec<_>>();
     source_paths.sort_unstable();
+    let mut precomputed_hashes: Vec<(&str, &str)> = Vec::new();
+    if let Some(view) = state {
+        let documents = view.query_documents();
+        precomputed_hashes.reserve(documents.len());
+        for doc in documents.values() {
+            if !doc.text_hash.is_empty() {
+                precomputed_hashes.push((doc.uri.as_str(), doc.text_hash.as_str()));
+            }
+        }
+        precomputed_hashes.sort_unstable_by_key(|(uri, _)| *uri);
+    }
+    let resolve_hash = |path: &str, bytes: &[u8]| -> String {
+        match precomputed_hashes.binary_search_by_key(&path, |(uri, _)| *uri) {
+            Ok(index) => precomputed_hashes[index].1.to_string(),
+            Err(_) => disk_diagnostics_content_hash(bytes),
+        }
+    };
     let mut content_hash_by_path = std::collections::BTreeMap::new();
     for source in components.style_sources {
-        content_hash_by_path.insert(
-            source.style_path.clone(),
-            disk_diagnostics_content_hash(source.style_source.as_bytes()),
-        );
+        let hash = resolve_hash(source.style_path.as_str(), source.style_source.as_bytes());
+        content_hash_by_path.insert(source.style_path.clone(), hash);
     }
     for document in components.source_documents {
-        content_hash_by_path.insert(
-            document.source_path.clone(),
-            disk_diagnostics_content_hash(document.source_source.as_bytes()),
+        let hash = resolve_hash(
+            document.source_path.as_str(),
+            document.source_source.as_bytes(),
         );
+        content_hash_by_path.insert(document.source_path.clone(), hash);
     }
     // Two classes of resolution facts are DERIVED from corpus members whose
     // content hashes are already manifest rows — a strictly stronger guard —
@@ -367,7 +391,7 @@ pub(crate) fn disk_diagnostics_cache_slot_for_serial_resolve(
     target_style_path: &str,
     components: &DiskDiagnosticsCacheEnvironmentComponentsV1<'_>,
 ) -> Option<DiskDiagnosticsCacheSlotV0> {
-    let plan = disk_diagnostics_cache_wave_plan_v1(components)?;
+    let plan = disk_diagnostics_cache_wave_plan_with_view_v1(components, Some(state))?;
     disk_diagnostics_cache_slot_for_resolve(state, workspace_folder_uri, target_style_path, &plan)
 }
 

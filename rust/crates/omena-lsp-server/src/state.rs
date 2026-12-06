@@ -779,7 +779,7 @@ pub trait LspQueryReadView {
     fn query_tide_ledger(&self) -> &crate::tide::TideEpochLedgerV0;
 
     #[doc(hidden)]
-    fn query_workspace_index_incomplete(&self) -> bool {
+    fn query_source_type_fact_workspace_index_incomplete(&self) -> bool {
         false
     }
 
@@ -852,21 +852,9 @@ pub trait LspQueryReadView {
     }
 }
 
-type LspCustomTypeFactOracleFn = Box<
-    dyn FnMut(
-            u64,
-            &[omena_tsgo_client::TypeFactDocumentOverlayV0],
-            &omena_tsgo_client::TsgoTypeFactRequestV0,
-            &omena_tsgo_client::TsgoSpanTypeFactRequestV0,
-        ) -> Result<
-            omena_tsgo_client::TsgoTypeFactCollectionResultV0,
-            omena_tsgo_client::TsgoJsonRpcProviderErrorV0,
-        > + Send,
->;
-
 #[derive(Debug, Clone)]
 pub(crate) struct LspCustomTypeFactOracleHandle {
-    callback: Arc<Mutex<Box<dyn std::any::Any + Send>>>,
+    oracle: Arc<Mutex<dyn omena_tsgo_client::SourceTypeFactOracleV0>>,
 }
 
 impl LspCustomTypeFactOracleHandle {
@@ -880,22 +868,19 @@ impl LspCustomTypeFactOracleHandle {
         omena_tsgo_client::TsgoTypeFactCollectionResultV0,
         omena_tsgo_client::TsgoJsonRpcProviderErrorV0,
     > {
-        let Self { callback } = self;
-        let mut guard = callback.lock().map_err(|_| {
+        let mut guard = self.oracle.lock().map_err(|_| {
             omena_tsgo_client::TsgoJsonRpcProviderErrorV0::Io(
                 omena_tsgo_client::TsgoJsonRpcIoErrorV0::Io(std::io::Error::other(
-                    "custom type-fact oracle handle lock poisoned",
+                    "custom type-fact oracle lock poisoned",
                 )),
             )
         })?;
-        let Some(func) = guard.downcast_mut::<LspCustomTypeFactOracleFn>() else {
-            return Err(omena_tsgo_client::TsgoJsonRpcProviderErrorV0::Io(
-                omena_tsgo_client::TsgoJsonRpcIoErrorV0::Io(std::io::Error::other(
-                    "custom type-fact oracle handle type mismatch",
-                )),
-            ));
-        };
-        func(snapshot_id, overlays, request, span_request)
+        guard.sync_overlay_documents(snapshot_id, overlays);
+        guard.collect_type_facts_batch(
+            request,
+            span_request,
+            &omena_tsgo_client::TsgoNeverCancelledTokenV0,
+        )
     }
 }
 
@@ -1043,26 +1028,7 @@ impl LspShellState {
         oracle: Arc<Mutex<dyn omena_tsgo_client::SourceTypeFactOracleV0>>,
     ) {
         self.invalidate_sdk_snapshots_before_owner_mutation();
-        let boxed_fn: LspCustomTypeFactOracleFn =
-            Box::new(move |snapshot_id, overlays, request, span_request| {
-                let mut guard = oracle.lock().map_err(|_| {
-                    omena_tsgo_client::TsgoJsonRpcProviderErrorV0::Io(
-                        omena_tsgo_client::TsgoJsonRpcIoErrorV0::Io(std::io::Error::other(
-                            "custom type-fact oracle lock poisoned",
-                        )),
-                    )
-                })?;
-                guard.sync_overlay_documents(snapshot_id, overlays);
-                guard.collect_type_facts_batch(
-                    request,
-                    span_request,
-                    &omena_tsgo_client::TsgoNeverCancelledTokenV0,
-                )
-            });
-        let handle = LspCustomTypeFactOracleHandle {
-            callback: Arc::new(Mutex::new(Box::new(boxed_fn))),
-        };
-        self.custom_type_fact_oracle = Some(handle);
+        self.custom_type_fact_oracle = Some(LspCustomTypeFactOracleHandle { oracle });
     }
 
     pub fn clear_custom_type_fact_oracle(&mut self) {
@@ -1402,6 +1368,8 @@ impl LspShellState {
                 workspace_occurrence_index_memo: Arc::clone(&self.workspace_occurrence_index_memo),
                 #[cfg(feature = "parallel-style-diagnostics")]
                 resolver_identity_index_memo: Arc::clone(&self.resolver_identity_index_memo),
+                source_type_fact_workspace_index_incomplete: self
+                    .source_type_fact_workspace_index_incomplete,
                 ..LspShellState::default()
             },
         }
@@ -1470,7 +1438,7 @@ impl LspQueryReadView for LspShellState {
         &self.resolver_identity_index_memo
     }
 
-    fn query_workspace_index_incomplete(&self) -> bool {
+    fn query_source_type_fact_workspace_index_incomplete(&self) -> bool {
         self.source_type_fact_workspace_index_incomplete
     }
 }
@@ -1555,7 +1523,7 @@ impl LspQueryReadView for LspQuerySnapshotV0 {
         &self.state.resolver_identity_index_memo
     }
 
-    fn query_workspace_index_incomplete(&self) -> bool {
+    fn query_source_type_fact_workspace_index_incomplete(&self) -> bool {
         self.state.source_type_fact_workspace_index_incomplete
     }
 }

@@ -392,6 +392,65 @@ pub fn summarize_omena_query_style_diagnostics_for_workspace_file_with_external_
     )
 }
 
+/// Typed request envelope for workspace style diagnostics, replacing
+/// combinatorial `*_with_*_and_*` parameter lists with one extensible input.
+#[derive(Debug, Clone, Copy)]
+pub struct OmenaQueryStyleDiagnosticsRequestV0<'a> {
+    pub target_style_path: &'a str,
+    pub style_sources: &'a [OmenaQueryStyleSourceInputV0],
+    pub source_documents: &'a [OmenaQuerySourceDocumentInputV0],
+    pub package_manifests: &'a [OmenaQueryStylePackageManifestV0],
+    pub classname_transform: Option<&'a str>,
+    pub external_mode: OmenaQueryExternalModuleModeV0,
+    pub external_sifs: &'a [OmenaQueryExternalSifInputV0],
+    pub resolution_inputs: &'a OmenaQueryStyleResolutionInputsV0,
+    pub suppression_mode: OmenaQueryDiagnosticSuppressionModeV0,
+    pub source_corpus_complete: bool,
+}
+
+/// Canonical typed entrypoint for workspace-file style diagnostics.
+pub fn summarize_omena_query_style_diagnostics(
+    request: &OmenaQueryStyleDiagnosticsRequestV0<'_>,
+) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
+    // Build one target-independent substrate, then run per-target diagnostics
+    // over it. The memoized path reuses the same workspace-keyed substrate
+    // contract, while direct callers preserve identical construction.
+    let substrate = collect_omena_query_workspace_diagnostics_substrate(
+        request.style_sources,
+        request.package_manifests,
+        request.external_sifs,
+        request.resolution_inputs.bundler_path_mappings.as_slice(),
+        request.resolution_inputs.tsconfig_path_mappings.as_slice(),
+    );
+    let available_style_paths = request
+        .style_sources
+        .iter()
+        .map(|source| source.style_path.as_str())
+        .collect::<BTreeSet<_>>();
+    let resolver_identity_index = build_omena_resolver_style_module_confirmation_identity_index(
+        &available_style_paths,
+        request
+            .resolution_inputs
+            .disk_style_path_identities
+            .as_slice(),
+    );
+    summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared(
+        request.target_style_path,
+        request.style_sources,
+        request.source_documents,
+        request.package_manifests,
+        request.classname_transform,
+        request.external_mode,
+        request.external_sifs,
+        request.resolution_inputs,
+        request.suppression_mode,
+        &substrate,
+        Some(&resolver_identity_index),
+        request.source_corpus_complete,
+        None::<&substrate::OmenaQueryWorkspaceSharedPassProductsV0>,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_complete_source_corpus(
     target_style_path: &str,
@@ -403,7 +462,7 @@ pub fn summarize_omena_query_style_diagnostics_for_workspace_file_with_external_
     external_sifs: &[OmenaQueryExternalSifInputV0],
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
 ) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
-    summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_and_source_corpus_completeness(
+    summarize_omena_query_style_diagnostics(&OmenaQueryStyleDiagnosticsRequestV0 {
         target_style_path,
         style_sources,
         source_documents,
@@ -412,9 +471,9 @@ pub fn summarize_omena_query_style_diagnostics_for_workspace_file_with_external_
         external_mode,
         external_sifs,
         resolution_inputs,
-        OmenaQueryDiagnosticSuppressionModeV0::Apply,
-        true,
-    )
+        suppression_mode: OmenaQueryDiagnosticSuppressionModeV0::Apply,
+        source_corpus_complete: true,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -429,7 +488,7 @@ pub fn summarize_omena_query_style_diagnostics_for_workspace_file_with_external_
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     suppression_mode: OmenaQueryDiagnosticSuppressionModeV0,
 ) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
-    summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_and_source_corpus_completeness(
+    summarize_omena_query_style_diagnostics(&OmenaQueryStyleDiagnosticsRequestV0 {
         target_style_path,
         style_sources,
         source_documents,
@@ -439,56 +498,8 @@ pub fn summarize_omena_query_style_diagnostics_for_workspace_file_with_external_
         external_sifs,
         resolution_inputs,
         suppression_mode,
-        false,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_and_source_corpus_completeness(
-    target_style_path: &str,
-    style_sources: &[OmenaQueryStyleSourceInputV0],
-    source_documents: &[OmenaQuerySourceDocumentInputV0],
-    package_manifests: &[OmenaQueryStylePackageManifestV0],
-    classname_transform: Option<&str>,
-    external_mode: OmenaQueryExternalModuleModeV0,
-    external_sifs: &[OmenaQueryExternalSifInputV0],
-    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
-    suppression_mode: OmenaQueryDiagnosticSuppressionModeV0,
-    source_corpus_complete: bool,
-) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
-    // Build one target-independent substrate, then run per-target diagnostics
-    // over it. The memoized path reuses the same workspace-keyed substrate
-    // contract, while direct callers preserve identical construction.
-    let substrate = collect_omena_query_workspace_diagnostics_substrate(
-        style_sources,
-        package_manifests,
-        external_sifs,
-        resolution_inputs.bundler_path_mappings.as_slice(),
-        resolution_inputs.tsconfig_path_mappings.as_slice(),
-    );
-    let available_style_paths = style_sources
-        .iter()
-        .map(|source| source.style_path.as_str())
-        .collect::<BTreeSet<_>>();
-    let resolver_identity_index = build_omena_resolver_style_module_confirmation_identity_index(
-        &available_style_paths,
-        resolution_inputs.disk_style_path_identities.as_slice(),
-    );
-    summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared(
-        target_style_path,
-        style_sources,
-        source_documents,
-        package_manifests,
-        classname_transform,
-        external_mode,
-        external_sifs,
-        resolution_inputs,
-        suppression_mode,
-        &substrate,
-        Some(&resolver_identity_index),
-        source_corpus_complete,
-        None::<&substrate::OmenaQueryWorkspaceSharedPassProductsV0>,
-    )
+        source_corpus_complete: false,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

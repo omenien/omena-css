@@ -10,7 +10,7 @@
     "rust/crates/omena-cli/src/lib.rs",
     "rust/crates/omena-cli/src/output.rs",
     "rust/crates/omena-cli/src/sdk.rs",
-    "rust/crates/omena-lsp-server/src/bin/omena-lsp-server.rs",
+    "rust/crates/omena-lsp-server/src/stdio_runtime/tests.rs",
     "rust/crates/omena-lsp-server/src/boundary.rs",
     "rust/crates/omena-lsp-server/src/sdk_workflow.rs"
   ],
@@ -733,8 +733,8 @@
       "method": "write",
       "emitter": "io-error",
       "ordinal": 1,
-      "sourcePath": "rust/crates/omena-lsp-server/src/bin/omena-lsp-server.rs",
-      "line": 1175,
+      "sourcePath": "rust/crates/omena-lsp-server/src/stdio_runtime/tests.rs",
+      "line": 167,
       "source": ".map_err(|_| io::Error::other(\"shared writer poisoned\"))?",
       "errorClass": "internal"
     },

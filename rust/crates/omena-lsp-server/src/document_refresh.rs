@@ -323,6 +323,40 @@ pub(crate) fn admit_foreign_style_dependencies_for_indexed_style_documents(
     let _ = admit_foreign_style_dependencies_for_style_uris(state, style_uris);
 }
 
+pub(crate) fn admit_direct_style_module_imports_from_disk(state: &mut LspShellState, uri: &str) {
+    let target_uris = state
+        .document(uri)
+        .map(|document| {
+            let dialect = crate::query_style_dialect_for_uri(document.uri.as_str());
+            let facts = omena_query::summarize_omena_query_omena_parser_style_facts(
+                document.text.as_str(),
+                dialect,
+            );
+            let mut uris = Vec::new();
+            for source in facts
+                .css_module_composes_import_sources
+                .iter()
+                .chain(facts.css_module_value_import_sources.iter())
+                .chain(facts.icss_import_sources.iter())
+            {
+                if let Some(resolved) =
+                    resolve_lsp_style_uri_for_specifier(state, document, source.as_str())
+                {
+                    uris.push(resolved);
+                }
+            }
+            uris.sort();
+            uris.dedup();
+            uris
+        })
+        .unwrap_or_default();
+    for target_uri in target_uris {
+        if !state.contains_document_uri(target_uri.as_str()) {
+            ensure_style_document_loaded_from_disk(state, target_uri.as_str());
+        }
+    }
+}
+
 pub(crate) fn admit_foreign_style_dependencies_for_style_uri(state: &mut LspShellState, uri: &str) {
     let _ = admit_foreign_style_dependencies_for_style_uris(state, vec![uri.to_string()]);
 }

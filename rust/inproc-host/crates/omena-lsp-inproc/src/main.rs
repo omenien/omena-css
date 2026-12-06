@@ -5,16 +5,11 @@
 
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
-    sync::{Arc, Mutex, mpsc},
-    thread::{self, JoinHandle},
+    path::PathBuf,
+    sync::{Arc, Mutex},
 };
 
-use omena_lsp_server::{
-    LspLoopTurnV0, LspQueryDispatchV0, LspShellState, complete_dispatched_query_response,
-    dispatched_query_internal_error_response, dispatched_query_is_heavy,
-    handle_lsp_message_outputs, handle_lsp_message_scheduled_outputs_or_dispatch,
-    resolve_dispatched_query_response,
-};
+use omena_lsp_server::{LspShellState, run_stdio_server_with_state};
 use omena_tsgo_client::{
     SourceTypeFactOracleV0, TsgoNeverCancelledTokenV0, TsgoSpanTypeFactRequestV0,
     TsgoSpanTypeFactTargetV0, TsgoTypeFactRequestV0, TsgoTypeFactTargetV0,
@@ -22,6 +17,7 @@ use omena_tsgo_client::{
 };
 use omena_tsrs_inproc::TsrsInProcessTypeFactOracleV0;
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use serde_json::Value;
 
 pub fn build_inproc_lsp_state() -> LspShellState {
@@ -46,6 +42,7 @@ pub fn build_inproc_lsp_state_for_backend(backend: Option<&str>) -> LspShellStat
     state
 }
 
+#[cfg(test)]
 fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<Value>> {
     let mut content_length: Option<usize> = None;
     let mut line = String::new();
@@ -73,14 +70,6 @@ fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<Value>> {
     let message: Value = serde_json::from_slice(&body)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     Ok(Some(message))
-}
-
-fn write_lsp_frame<W: Write>(writer: &mut W, payload: &Value) -> io::Result<()> {
-    let body = serde_json::to_vec(payload)
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
-    write!(writer, "Content-Length: {}\r\n\r\n", body.len())?;
-    writer.write_all(&body)?;
-    writer.flush()
 }
 
 #[derive(Debug, Deserialize)]
@@ -173,152 +162,43 @@ fn run_collect_type_facts_cli() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn is_dispatchable_query_request(message: &Value) -> bool {
-    if message.get("id").is_none() {
-        return false;
-    }
-    matches!(
-        message.get("method").and_then(Value::as_str),
-        Some(
-            "textDocument/hover"
-                | "textDocument/definition"
-                | "textDocument/references"
-                | "textDocument/prepareRename"
-                | "textDocument/documentColor"
-                | "textDocument/documentLink"
-                | "workspace/symbol"
-                | "textDocument/codeLens"
-        )
-    )
-}
-
-fn spawn_inproc_query_worker<W: Write + Send + 'static>(
-    writer: Arc<Mutex<W>>,
-    receiver: mpsc::Receiver<Box<LspQueryDispatchV0>>,
-) -> JoinHandle<Result<(), String>> {
-    thread::spawn(move || {
-        while let Ok(dispatch) = receiver.recv() {
-            let computed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                resolve_dispatched_query_response(&dispatch)
-            }))
-            .unwrap_or_else(|_| dispatched_query_internal_error_response(&dispatch));
-            let Some(response) = complete_dispatched_query_response(&dispatch, computed) else {
-                continue;
-            };
-            let mut guard = writer
-                .lock()
-                .map_err(|_| "stdout lock poisoned".to_string())?;
-            write_lsp_frame(&mut *guard, &response).map_err(|err| err.to_string())?;
-        }
-        Ok(())
-    })
-}
-
-/// Non-blocking multi-lane LSP stdio server loop:
-/// - Dedicated stdin reader thread prevents head-of-line blocking behind queries
-/// - Separate interactive and heavy (`codeLens`) worker lanes for read-only queries
-/// - Immediate `$/cancelRequest` and `didChange` ingestion on the main loop
-/// - Single-wave full optimizing diagnostics on document open/edit/watch events
+/// Runs the unified 7-thread `omena-lsp-server` stdio runtime (interactive &
+/// heavy query lanes, background workspace indexing, deferred optimizing
+/// diagnostics, Tide 2-lane republishing, external SIF refresh, output
+/// coalescing, and `omena/status` notifications) with the in-process `tsrs`
+/// type-fact oracle already installed on `state`.
 pub fn run_multilane_inproc_stdio_server<R: BufRead + Send + 'static, W: Write + Send + 'static>(
-    mut reader: R,
+    reader: R,
     writer: W,
-    mut state: LspShellState,
+    state: LspShellState,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let writer = Arc::new(Mutex::new(writer));
-    let (query_sender, query_receiver) = mpsc::sync_channel::<Box<LspQueryDispatchV0>>(256);
-    let (heavy_query_sender, heavy_query_receiver) =
-        mpsc::sync_channel::<Box<LspQueryDispatchV0>>(256);
+    run_stdio_server_with_state(reader, writer, state)
+}
 
-    let (input_sender, input_receiver) = mpsc::channel::<Result<Option<Value>, String>>();
-    let _input_reader = thread::spawn(move || {
-        loop {
-            match read_lsp_frame(&mut reader) {
-                Ok(Some(message)) => {
-                    if input_sender.send(Ok(Some(message))).is_err() {
-                        break;
-                    }
-                }
-                Ok(None) => {
-                    let _ = input_sender.send(Ok(None));
-                    break;
-                }
-                Err(error) => {
-                    let _ = input_sender.send(Err(error.to_string()));
-                    break;
-                }
+fn parse_cache_dir_arg(args: &[String]) -> Option<PathBuf> {
+    let mut index = 1usize;
+    while index < args.len() {
+        if let Some(value) = args[index].strip_prefix("--cache-dir=") {
+            if !value.is_empty() {
+                return Some(PathBuf::from(value));
             }
+        } else if args[index] == "--cache-dir"
+            && let Some(value) = args.get(index + 1)
+        {
+            return Some(PathBuf::from(value));
         }
-    });
-
-    let query_worker = spawn_inproc_query_worker(Arc::clone(&writer), query_receiver);
-    let heavy_query_worker = spawn_inproc_query_worker(Arc::clone(&writer), heavy_query_receiver);
-
-    while let Ok(next_message) = input_receiver.recv() {
-        let message = match next_message {
-            Ok(Some(msg)) => msg,
-            Ok(None) => break,
-            Err(err) => return Err(io::Error::other(err).into()),
-        };
-
-        if is_dispatchable_query_request(&message) {
-            match handle_lsp_message_scheduled_outputs_or_dispatch(&mut state, message) {
-                LspLoopTurnV0::DispatchQuery(dispatch) => {
-                    if dispatched_query_is_heavy(&dispatch) {
-                        heavy_query_sender
-                            .send(dispatch)
-                            .map_err(|_| "heavy query worker exited before shutdown")?;
-                    } else {
-                        query_sender
-                            .send(dispatch)
-                            .map_err(|_| "query worker exited before shutdown")?;
-                    }
-                }
-                LspLoopTurnV0::Outputs(outputs) => {
-                    let mut guard = writer
-                        .lock()
-                        .map_err(|_| io::Error::other("stdout lock poisoned"))?;
-                    for output in outputs {
-                        write_lsp_frame(&mut *guard, &output.value)?;
-                    }
-                }
-                LspLoopTurnV0::OutputsAndDeferredDiagnostics { outputs, .. } => {
-                    let mut guard = writer
-                        .lock()
-                        .map_err(|_| io::Error::other("stdout lock poisoned"))?;
-                    for output in outputs {
-                        write_lsp_frame(&mut *guard, &output.value)?;
-                    }
-                }
-            }
-        } else {
-            let outputs = handle_lsp_message_outputs(&mut state, message);
-            if !outputs.is_empty() {
-                let mut guard = writer
-                    .lock()
-                    .map_err(|_| io::Error::other("stdout lock poisoned"))?;
-                for output in outputs {
-                    write_lsp_frame(&mut *guard, &output)?;
-                }
-            }
-        }
-
-        if state.should_exit {
-            break;
-        }
+        index += 1;
     }
-
-    drop(query_sender);
-    drop(heavy_query_sender);
-    let _ = query_worker.join();
-    let _ = heavy_query_worker.join();
-    Ok(())
+    None
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::args().any(|arg| arg == "--collect-type-facts-json") {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|arg| arg == "--collect-type-facts-json") {
         return run_collect_type_facts_cli();
     }
-    let state = build_inproc_lsp_state();
+    let mut state = build_inproc_lsp_state();
+    state.configure_standalone_cache_storage(parse_cache_dir_arg(&args));
     run_multilane_inproc_stdio_server(BufReader::new(io::stdin()), io::stdout(), state)
 }
 
@@ -326,6 +206,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
+    use omena_lsp_server::handle_lsp_message_outputs;
     use serde_json::json;
 
     fn file_uri(path: &std::path::Path) -> String {

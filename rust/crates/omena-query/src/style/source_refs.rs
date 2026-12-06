@@ -1,5 +1,6 @@
+use omena_resolver::file_uri::percent_decode_uri_path;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Component, PathBuf};
+use std::path::PathBuf;
 
 use omena_syntax::ident::PropertyNameV0;
 
@@ -2131,53 +2132,8 @@ fn file_uri_equivalent(left: &str, right: &str) -> bool {
 }
 
 fn file_uri_to_normalized_path(uri: &str) -> Option<PathBuf> {
-    let raw_path = uri.strip_prefix("file://")?;
-    Some(normalize_path(PathBuf::from(percent_decode_uri_path(
-        raw_path,
-    )?)))
-}
-
-fn percent_decode_uri_path(raw_path: &str) -> Option<String> {
-    let bytes = raw_path.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0usize;
-    while index < bytes.len() {
-        if bytes[index] == b'%' {
-            let high = bytes.get(index + 1).and_then(|byte| hex_value(*byte))?;
-            let low = bytes.get(index + 2).and_then(|byte| hex_value(*byte))?;
-            decoded.push((high << 4) | low);
-            index += 3;
-        } else {
-            decoded.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8(decoded).ok()
-}
-
-fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
-fn normalize_path(path: PathBuf) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            Component::Normal(_) | Component::RootDir | Component::Prefix(_) => {
-                normalized.push(component.as_os_str());
-            }
-        }
-    }
-    normalized
+    omena_resolver::file_uri::file_uri_to_path(uri)
+        .map(omena_resolver::file_uri::normalize_path_lexical)
 }
 
 #[cfg(test)]

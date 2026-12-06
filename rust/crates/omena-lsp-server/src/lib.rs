@@ -48,6 +48,7 @@ mod source_syntax_index;
 mod source_type_fact_cache;
 mod source_type_facts;
 mod state;
+mod stdio_runtime;
 mod style_diagnostics;
 mod style_diagnostics_snapshot;
 mod style_hover_markdown;
@@ -206,14 +207,14 @@ pub(crate) use source_selector_provider::{
     style_selector_definitions_from_open_documents, style_selector_definitions_from_uri,
 };
 pub(crate) use source_syntax_index::{
-    build_source_syntax_index_with_type_fact_attempts, collect_source_imports,
-    source_selector_candidates_from_index,
+    collect_source_imports, source_selector_candidates_from_index,
 };
 #[cfg(test)]
 pub(crate) use source_type_facts::apply_source_type_fact_results_to_document;
 pub(crate) use source_type_facts::refresh_source_type_fact_candidates_for_document;
 pub use state::*;
 use std::{collections::BTreeSet, fs, sync::Arc};
+pub use stdio_runtime::{run_stdio_server_with_cache_dir, run_stdio_server_with_state};
 #[cfg(feature = "salsa-style-diagnostics")]
 pub(crate) use style_diagnostics_snapshot::LspStyleDiagnosticsRenderInputsV0;
 
@@ -1376,15 +1377,26 @@ fn resolve_source_lsp_completion(
     let target_style_uri = inferred_target_style_uri
         .as_deref()
         .map(|uri| external_document_uri_for_query_uri(state, uri));
-    let style_sources = style_sources_from_open_documents(
+    let mut style_sources = style_sources_from_open_documents(
         state,
         document.workspace_folder_uri.as_deref(),
         target_style_uri.as_deref(),
     );
+    if let Some(target_uri) = target_style_uri.as_deref()
+        && !style_sources
+            .iter()
+            .any(|source| file_uri_equivalent(source.style_path.as_str(), target_uri))
+        && let Some(text) = style_text_for_uri(state, target_uri)
+    {
+        style_sources.push(omena_query::OmenaQueryStyleSourceInputV0 {
+            style_path: target_uri.to_string(),
+            style_source: text,
+        });
+    }
     let resolution_inputs =
         resolution_inputs_for_workspace_uri(state, document.workspace_folder_uri.as_deref());
 
-    let definitions = style_selector_definitions_from_open_documents(
+    let mut definitions = style_selector_definitions_from_open_documents(
         state,
         "",
         document.workspace_folder_uri.as_deref(),
@@ -1396,6 +1408,13 @@ fn resolve_source_lsp_completion(
             .is_none_or(|target_uri| file_uri_equivalent(target_uri, uri))
     })
     .collect::<Vec<_>>();
+    if let Some(target_uri) = target_style_uri.as_deref()
+        && !definitions
+            .iter()
+            .any(|(uri, _)| file_uri_equivalent(uri.as_str(), target_uri))
+    {
+        definitions.extend(style_selector_definitions_from_uri(state, target_uri));
+    }
     let candidates = definitions
         .iter()
         .map(|(uri, definition)| {

@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 use omena_parser::{ParsedCssModuleComposesEdgeKind, css_keyword};
@@ -397,26 +397,13 @@ fn push_file_uri_candidate_paths(
 }
 
 fn file_uri_from_path(path: &Path) -> Option<String> {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::RootDir => normalized.push("/"),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            Component::Normal(value) => normalized.push(value),
-            Component::Prefix(_) => return None,
-        }
-    }
-    Some(format!(
-        "file://{}",
-        normalized.to_string_lossy().replace('\\', "/")
-    ))
+    let normalized = omena_resolver::file_uri::normalize_path_lexical(path.to_path_buf());
+    Some(omena_resolver::file_uri::path_to_file_uri_from_normalized_path(normalized.as_path()))
 }
 
 fn normalize_file_uri(uri: &str) -> Option<String> {
-    file_uri_from_path(Path::new(uri.strip_prefix("file://")?))
+    let path = omena_resolver::file_uri::file_uri_to_path(uri)?;
+    file_uri_from_path(path.as_path())
 }
 
 fn selector_inline_declarations(source: &str, selector_name: &str) -> Option<Vec<String>> {

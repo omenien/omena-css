@@ -49,9 +49,11 @@ server and fails fast if no configured or packaged binary can be found.
 Use `omena-lsp-server` to require that path explicitly. The public setting has
 no Node runtime and no automatic semantic fallback.
 
-`omena.typeFactBackend` defaults to `tsgo`; `tsgo-workspace` uses the workspace
-binary. `typescript-current` remains a repository-internal comparison path, not
-an editor setting.
+`omena.typeFactBackend` defaults to `tsrs` (in-process TypeScript 7.1 via
+`omena-tsrs-inproc` compiled into the packaged server binary); `tsgo-workspace`
+and `tsc-workspace` opt into workspace-local external binaries.
+`typescript-current` remains a repository-internal comparison path, not an
+editor setting.
 
 ## Configuration
 

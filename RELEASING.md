@@ -107,8 +107,8 @@ gates, packages the VSIX, and verifies the packaged Rust LSP/type-fact path.
   unchanged unless Rust/npm artifacts are also being released.
 - Run the `Publish Extension` workflow with the exact ref, `channel=stable`,
   `publish_marketplace=true`, and the desired GitHub-release setting.
-- Confirm the merged Linux/macOS/Windows Rust runner, LSP server, and tsgo matrix
-  is inside the staged VSIX before upload.
+- Confirm the merged Linux/macOS/Windows `omena-lsp-inproc` binaries (staged as
+  `dist/bin/<platform>-<arch>/omena-lsp-server` with in-process `tsrs`) are in the VSIX.
 - Confirm Marketplace version `omena.omena-css`, tag `vscode-vX.Y.Z`, VSIX,
   CycloneDX SBOM, and build-provenance attestation all reference the same commit.
 

@@ -55,11 +55,13 @@ Supported options:
 - `pathAlias`
 - `includeMissingModule`
 
-Omena CLI backend:
+Omena runtime backend:
 
-- Source-side rules read diagnostics from `omena source-diagnostics`.
-- In this repository, the plugin can use `cargo run -p omena-cli`.
-- In external projects, set `OMENA_CLI_BIN=/path/to/omena` to a built CLI binary.
+- Source-side rules prefer the in-process `@omena/napi` binding when available,
+  falling back to `omena source-diagnostics` via `omena-cli`.
+- In this repository, the fallback can use `cargo run -p omena-cli`.
+- In external projects without `@omena/napi`, set `OMENA_CLI_BIN=/path/to/omena`
+  to a built CLI binary.
 
 Current limitations:
 

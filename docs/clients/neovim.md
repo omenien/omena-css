@@ -71,8 +71,8 @@ vim.lsp.enable("omena_css")
 
 ## Notes
 
-- Prefer the crates.io-installed `omena-lsp-server` for non-VS Code editors.
-- If you use a repo-local build instead, replace `darwin-arm64` with your packaged `<platform>-<arch>` directory.
+- Prefer the crates.io-installed `omena-lsp-server` for non-VS Code editors (note: in-process `tsrs` type facts are compiled into the VSIX-packaged `omena-lsp-inproc` binary; standalone crates.io installs use workspace `tsgo`/`tsc` when configured).
+- If you use a repo-local build instead, replace `<platform>-<arch>` above with your host platform directory (for example `darwin-arm64` or `linux-x64`).
 - This server complements your main JS/TS language server. Keep `ts_ls`, `vtsls`, or your existing TypeScript server enabled.
 - The Omena CSS Modules server provides:
   - hover

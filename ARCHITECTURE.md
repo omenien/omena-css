@@ -1,6 +1,6 @@
 # Architecture
 
-Last code-level revisit: 2026-07-24.
+Last code-level revisit: 2026-12-07.
 
 omena-css has one architectural problem: CSS-family facts, source-language
 bindings, diagnostics, transforms, and editor features must answer the same
@@ -18,7 +18,7 @@ CSS / SCSS / Sass / Less text
   -> CLI | Rust LSP | NAPI | WASM | build adapters
 
 JS / TS and component source
-  -> Rust source frontend + tsgo type facts
+  -> Rust source frontend + in-process tsrs (omena-tsrs-inproc) or workspace tsgo/tsc type facts
   -> source/style identity and occurrence facts
   -> the same omena-query facade
 ```
@@ -118,13 +118,17 @@ runtime dependency bags and host callbacks stay outside the wire contract.
 
 ## Product Entry Points
 
-### Rust LSP
+### Rust LSP And In-Process Host
 
-`rust/crates/omena-lsp-server/src/message_loop.rs` routes protocol messages while
-`rust/crates/omena-lsp-server/src/state.rs` owns workspace/document state.
-Request adapters consume query summaries; scheduling, cancellation, snapshots,
-and response serialization remain LSP responsibilities. The server must not
-reparse CSS semantics merely because a request arrived through JSON-RPC.
+`rust/crates/omena-lsp-server/src/stdio_runtime/mod.rs` runs the 7-thread stdio
+runtime (interactive/heavy query workers, background indexing, SIF refresh, Tide
+2-lane scheduler in `src/tide/`, deferred diagnostics, and `omena/status`).
+`src/message_loop.rs` routes protocol messages; `src/state.rs` owns workspace
+state. The packaged VS Code binary in `rust/inproc-host/` (Rust `1.100.0` for
+prerelease `tsrs`; crates.io `rust/` targets MSRV `1.94` / CI `1.96.0`) injects
+`TsrsInProcessTypeFactOracleV0` into `omena_lsp_server::run_stdio_server_with_state`.
+Required push checks run in `.github/workflows/ci.yml`; soak/mutation/parity
+lanes run in `.github/workflows/nightly-soak.yml`.
 
 ### Unified CLI
 
@@ -144,8 +148,8 @@ classes must remain semantically aligned.
 
 `client/src/extension.ts` starts and supervises the Rust server, registers VS
 Code UI, and forwards configuration/file events. Generated TypeScript contracts
-and shadow checks protect compatibility; they do not make the Node host a
-fallback semantic engine.
+protect compatibility; they do not make the Node host a fallback semantic
+engine.
 
 ## Dependency Direction
 

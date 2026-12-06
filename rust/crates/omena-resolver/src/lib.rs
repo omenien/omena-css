@@ -12,6 +12,7 @@ use engine_input_producers::{
 use serde::{Deserialize, Serialize};
 
 mod boundary;
+pub mod file_uri;
 mod module_graph;
 mod module_id;
 mod protocol;

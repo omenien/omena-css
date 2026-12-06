@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
 
 pub(crate) fn cli_path_to_file_uri(path: &Path) -> String {
-    format!("file://{}", path.to_string_lossy())
+    omena_query::file_uri::path_to_file_uri_from_normalized_path(path)
 }
 
 pub(crate) fn cli_file_uri_to_path(uri: &str) -> Option<PathBuf> {
-    uri.strip_prefix("file://").map(PathBuf::from)
+    omena_query::file_uri::file_uri_to_path(uri)
 }
 
 pub(crate) fn path_string(path: &Path) -> String {
@@ -15,7 +15,7 @@ pub(crate) fn path_string(path: &Path) -> String {
 pub(crate) fn style_resolution_workspace_uri_for_path(path: &Path) -> Option<String> {
     path.parent()
         .and_then(discover_style_resolution_workspace_root)
-        .map(|workspace_root| format!("file://{}", workspace_root.to_string_lossy()))
+        .map(cli_path_to_file_uri)
 }
 
 pub(crate) fn discover_style_resolution_workspace_root(path: &Path) -> Option<&Path> {

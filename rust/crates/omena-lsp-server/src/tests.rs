@@ -92,6 +92,8 @@ mod style_context;
 mod style_indexing;
 #[path = "tests/svelte_component.rs"]
 mod svelte_component;
+#[path = "tests/tide_bounded_liveness.rs"]
+mod tide_bounded_liveness;
 #[path = "tests/tide_kernel.rs"]
 mod tide_kernel;
 #[cfg(all(

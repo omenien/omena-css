@@ -107,8 +107,24 @@ fn gather_source_diagnostics_render_inputs(
         return None;
     }
 
-    let style_sources =
+    let mut style_sources =
         style_sources_from_open_documents(state, document.workspace_folder_uri.as_deref(), None);
+    for reference in &document.source_syntax_index.selector_references {
+        let Some(target_uri) = reference.target_style_uri.as_deref() else {
+            continue;
+        };
+        if style_sources.iter().any(|source| {
+            crate::protocol::file_uri_equivalent(source.style_path.as_str(), target_uri)
+        }) {
+            continue;
+        }
+        if let Some(text) = crate::style_text_for_uri(state, target_uri) {
+            style_sources.push(omena_query::OmenaQueryStyleSourceInputV0 {
+                style_path: target_uri.to_string(),
+                style_source: text,
+            });
+        }
+    }
     let query_definitions = source_diagnostic_selector_definitions(state, document);
     let source_selector_candidates = document.source_selector_candidates.clone();
     let provider_candidates = resolve_source_provider_candidates(state, document)

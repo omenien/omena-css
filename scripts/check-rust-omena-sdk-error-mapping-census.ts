@@ -108,7 +108,7 @@ const sourceSpecs: readonly SourceSpec[] = [
   },
   {
     surface: "lsp",
-    sourcePath: "rust/crates/omena-lsp-server/src/bin/omena-lsp-server.rs",
+    sourcePath: "rust/crates/omena-lsp-server/src/stdio_runtime/tests.rs",
     emitter: "io-error",
     pattern: /(?:io|std::io)::Error::other/u,
   },

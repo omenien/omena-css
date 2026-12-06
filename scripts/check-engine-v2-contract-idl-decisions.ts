@@ -35,7 +35,7 @@ for (const expected of [
   "EngineOutputV2",
   "QueryResultV2",
   "code-action query JSON",
-  "Rust shadow-runner",
+  "Rust query, LSP, and code-action",
 ]) {
   assertIncludes(decisionDocPath, decisionDoc, expected);
 }

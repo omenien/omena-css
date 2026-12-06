@@ -85,8 +85,8 @@ Example:
 
 ## Notes
 
-- Prefer the crates.io-installed `omena-lsp-server` for non-VS Code editors.
-- If you use a repo-local build instead, replace `darwin-arm64` with your packaged `<platform>-<arch>` directory.
+- Prefer the crates.io-installed `omena-lsp-server` for non-VS Code editors (note: in-process `tsrs` type facts are compiled into the VSIX-packaged `omena-lsp-inproc` binary; standalone crates.io installs use workspace `tsgo`/`tsc` when configured).
+- If you use a repo-local build instead, replace `<platform>-<arch>` above with your host platform directory (for example `darwin-arm64` or `linux-x64`).
 - This server is intended to run beside Zed's default TS/JS server, not replace it.
 - Start with `TypeScript`, `TSX`, and `SCSS` if you want the smallest config surface.
 - The repo-local smoke command for this transport is:
