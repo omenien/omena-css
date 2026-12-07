@@ -1552,7 +1552,9 @@ pub fn workspace_status_snapshot(state: &LspShellState) -> (usize, usize, bool, 
     (
         state.workspace_index_pending_file_count,
         state.document_count(),
-        diagnostics_follow_up::workspace_republish_frontier_passed(state),
+        diagnostics_follow_up::workspace_republish_frontier_passed(state)
+            && !state.tide_republish_lane.has_demand()
+            && !state.tide_republish_lane.in_flight(),
         state.resolution.external_sifs.len(),
     )
 }

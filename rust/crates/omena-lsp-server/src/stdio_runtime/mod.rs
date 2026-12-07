@@ -377,7 +377,17 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
         // (indexing progress, settle, external-token count) — change-driven,
         // never tick-driven, and never before the initialize handshake (the
         // LSP forbids server traffic ahead of the initialize response).
-        let workspace_status = crate::workspace_status_snapshot(&state);
+        let (pending_files, indexed_documents, frontier_settled, external_sifs) =
+            crate::workspace_status_snapshot(&state);
+        #[cfg(feature = "parallel-style-diagnostics")]
+        let tide_republish_busy = tide_republish_in_flight > 0 || tide_republish_apply.is_some();
+        #[cfg(not(feature = "parallel-style-diagnostics"))]
+        let tide_republish_busy = false;
+        let settled = frontier_settled
+            && workspace_index_in_flight == 0
+            && external_sif_refresh_in_flight == 0
+            && !tide_republish_busy;
+        let workspace_status = (pending_files, indexed_documents, settled, external_sifs);
         if initialize_seen && last_workspace_status != Some(workspace_status) {
             last_workspace_status = Some(workspace_status);
             let mut writer_guard = writer

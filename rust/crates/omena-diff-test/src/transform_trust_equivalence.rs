@@ -1,7 +1,7 @@
 use std::error::Error;
 
 use omena_benchmarks::{bundler_productization_corpus, style_corpus};
-use omena_transform_cst::all_transform_pass_kinds;
+use omena_transform_cst::{TransformPassKind, all_transform_pass_kinds};
 use omena_transform_passes::{
     TransformExecutionContextV0, execute_transform_passes_on_source_with_dialect_and_context,
     execute_transform_passes_on_source_with_dialect_and_context_without_semantic_trust_for_measurement,
@@ -29,7 +29,12 @@ fn remove_semantic_trust_fields(value: &mut Value) {
 #[test]
 fn semantic_trust_recording_does_not_change_transform_corpus_behavior() -> Result<(), Box<dyn Error>>
 {
-    let requested = all_transform_pass_kinds();
+    // `color-mix-lowering` and `color-function-lowering` are an unordered
+    // conflict pair in the pass scheduler; keep the equivalence corpus conflict-free.
+    let requested = all_transform_pass_kinds()
+        .into_iter()
+        .filter(|pass| *pass != TransformPassKind::ColorFunctionLowering)
+        .collect::<Vec<_>>();
     let context = TransformExecutionContextV0::default();
     let samples = style_corpus()
         .into_iter()

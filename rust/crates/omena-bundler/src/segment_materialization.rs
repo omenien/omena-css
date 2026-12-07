@@ -255,10 +255,19 @@ impl LinkedEmissionSegmentPlanV0 {
         //    declaration.
         for i in 0..self.segments.len() {
             let candidate = &self.segments[i];
-            let has_later_other_module = self.segments[(i + 1)..]
-                .iter()
-                .any(|later| later.module_instance != candidate.module_instance);
-            if !has_later_other_module {
+            let has_later_imported_descendant = self.segments[(i + 1)..].iter().any(|later| {
+                let Some(later_occ) = later.occurrence.as_ref() else {
+                    return false;
+                };
+                if later.module_instance == candidate.module_instance {
+                    return false;
+                }
+                match candidate.occurrence.as_ref() {
+                    None => true,
+                    Some(cand_occ) => later_occ.importer() != cand_occ.importer(),
+                }
+            });
+            if !has_later_imported_descendant {
                 continue;
             }
             let prelude = self

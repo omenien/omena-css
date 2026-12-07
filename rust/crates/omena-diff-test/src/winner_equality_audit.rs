@@ -1,5 +1,5 @@
 use omena_benchmarks::{bundler_productization_corpus, style_corpus};
-use omena_transform_cst::all_transform_pass_kinds;
+use omena_transform_cst::{TransformPassKind, all_transform_pass_kinds};
 use omena_transform_passes::{
     TransformCascadeEnvironmentV0, TransformExecutionContextV0,
     TransformWinnerEqualityObligationV0, TransformWinnerEqualityObservationV0,
@@ -53,7 +53,12 @@ pub fn summarize_transform_winner_equality_audit_v0() -> TransformWinnerEquality
         .into_iter()
         .chain(bundler_productization_corpus())
         .collect::<Vec<_>>();
-    let requested = all_transform_pass_kinds();
+    // `color-mix-lowering` and `color-function-lowering` are an unordered
+    // conflict pair in the pass scheduler; keep the corpus audit conflict-free.
+    let requested = all_transform_pass_kinds()
+        .into_iter()
+        .filter(|pass| *pass != TransformPassKind::ColorFunctionLowering)
+        .collect::<Vec<_>>();
     let context = TransformExecutionContextV0 {
         cascade_environment: Some(TransformCascadeEnvironmentV0::default()),
         ..TransformExecutionContextV0::default()

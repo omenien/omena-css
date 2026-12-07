@@ -1918,7 +1918,7 @@
       "crate": "omena-bundler",
       "typeName": "ActiveModuleStack",
       "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
-      "line": 453
+      "line": 462
     },
     {
       "crate": "omena-bundler",
@@ -2194,7 +2194,7 @@
       "crate": "omena-bundler",
       "typeName": "ModuleCstSegmentSafety",
       "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
-      "line": 901
+      "line": 910
     },
     {
       "crate": "omena-bundler",
@@ -2218,13 +2218,13 @@
       "crate": "omena-bundler",
       "typeName": "SegmentEmissionAccumulator",
       "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
-      "line": 384
+      "line": 393
     },
     {
       "crate": "omena-bundler",
       "typeName": "SegmentPreludeClassV0",
       "sourcePath": "rust/crates/omena-bundler/src/segment_materialization.rs",
-      "line": 779
+      "line": 788
     },
     {
       "crate": "omena-bundler",

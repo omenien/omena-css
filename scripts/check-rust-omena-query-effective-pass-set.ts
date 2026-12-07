@@ -64,6 +64,7 @@ function assertExecutionUsesEffectivePasses(summary: ConsumerBuildSummaryV0): vo
 
 const excludedDefaultPasses = new Set([
   "native-css-static-eval",
+  "color-function-lowering",
   "layer-flatten",
   "tree-shake-class",
   "tree-shake-keyframes",
