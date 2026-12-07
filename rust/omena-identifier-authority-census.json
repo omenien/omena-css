@@ -14312,7 +14312,7 @@
         },
         {
           "path": "rust/crates/omena-lsp-server/src/stdio_runtime/mod.rs",
-          "line": 913,
+          "line": 923,
           "function": "write_lsp_response",
           "escapeId": "serde-json-to-vec",
           "evidence": "let body = serde_json::to_vec(response)?;",
@@ -16956,7 +16956,7 @@
           "reachingIdentitySinks": []
         }
       ],
-      "escapeSiteDigest": "sha256:9c5d23e288a091c48a905d924fd2b2aed9792fd53aa78c7cae3b56351e5ab849",
+      "escapeSiteDigest": "sha256:9cebc98fa2bd9f3afda0db4e933acc02ae19a2d628fc4ebd93a110b127f1ef71",
       "identityFlowCount": 17,
       "identityFlows": [
         {
