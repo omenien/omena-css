@@ -39,8 +39,8 @@ toml.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 sha2 = { workspace = true, optional = true }
-sigstore-verify = { version = "0.11.0", default-features = false, optional = true }
+sigstore-verify = { version = "0.18.0", default-features = false, optional = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 sha2.workspace = true
-sigstore-verify = { version = "0.11.0", default-features = false }
+sigstore-verify = { version = "0.18.0", default-features = false }
