@@ -523,7 +523,7 @@
     "oxlint": "1.96.0",
     "parse5": "8.1.1",
     "postcss": "^8.5.34",
-    "postcss-less": "6.0.0",
+    "postcss-less": "8.1.0",
     "postcss-safe-parser": "7.1.0",
     "postcss-scss": "^4.0.9",
     "rolldown": "1.4.0",
