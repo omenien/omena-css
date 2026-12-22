@@ -1,5 +1,5 @@
 name: Setup pnpm
-description: Node, corepack, pnpm cache, and optional install. Requires prior checkout.
+description: Node, pinned pnpm, pnpm cache, and optional install. Requires prior checkout.
 inputs:
   install:
     description: Run pnpm install.
@@ -8,11 +8,29 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: .nvmrc
     - shell: bash
-      run: corepack enable && corepack prepare pnpm@10.30.3 --activate
+      run: |
+        set -euo pipefail
+        manager="$(node -p 'require("./package.json").packageManager')"
+        [[ "$manager" =~ ^pnpm@[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        temp="$RUNNER_TEMP"
+        if [[ "$RUNNER_OS" == "Windows" ]]; then
+          temp="$(cygpath -u "$temp")"
+        fi
+        prefix="$(mktemp -d "$temp/omena-pnpm.XXXXXX")"
+        npm install --global --prefix "$prefix" --no-audit --no-fund --ignore-scripts "$manager"
+        bin="$prefix/bin"
+        if [[ "$RUNNER_OS" == "Windows" ]]; then
+          bin="$prefix"
+          cygpath -w "$bin" >> "$GITHUB_PATH"
+        else
+          echo "$bin" >> "$GITHUB_PATH"
+        fi
+        export PATH="$bin:$PATH"
+        test "$(pnpm --version)" = "${manager#pnpm@}"
     - id: pnpm-store
       shell: bash
       run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"

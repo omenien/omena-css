@@ -62,47 +62,46 @@ resolver = "2"
 version = "0.5.0"
 edition = "2024"
 license = "MIT"
-# MSRV (supported floor): the tree compiles on stable 1.94.x (raised from 1.93 by
-# the oxc 0.134 bump, which requires rustc 1.94). rust-toolchain.toml (repo root +
-# rust/) pins 1.96.0 as the dev/CI toolchain (>= MSRV, normal). Members inherit via
-# rust-version.workspace = true.
-rust-version = "1.94"
+# The OXC family requires Rust 1.98. Keep the public crates independent of
+# the in-process TypeScript host, which requires 1.100. Development and CI
+# use the same patch release for both workspaces.
+rust-version = "1.98"
 # Model A direct-publish: members are publishable by default; the non-published
 # set (3 [I] crates + the npm-only omena-napi) overrides with explicit publish =
 # false. Enforced by check:rust-publish-flags (publish=false IFF [I] or napi).
 publish = true
 
 [workspace.dependencies]
-ascent = { version = "0.8.0", default-features = false }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = { version = "1.0", features = ["preserve_order"] }
+ascent = { version = "0.8.1", default-features = false }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 serde_yaml_ng = "0.10.0"
 serde_ignored = "0.1.14"
-toml = "1.1.2"
-globset = "0.4.18"
-salsa = { version = "0.28.0", default-features = false, features = ["macros", "inventory"] }
+toml = "1.2.3"
+globset = "0.4.22"
+salsa = { version = "0.29.0", default-features = false, features = ["macros", "inventory"] }
 # RFC 0009 Pillar F (rfcs#68): bounded parallel diagnostics waves in
 # omena-lsp-server ONLY (already resolved in Cargo.lock transitively via
 # criterion). Never enable salsa's own rayon feature, and never let rayon
 # reach wasm/napi-consumed crates.
-rayon = "1.12"
-clap = { version = "4.6.1", features = ["derive"] }
+rayon = "1.12.0"
+clap = { version = "4.6.10", features = ["derive"] }
 criterion = "0.8.2"
-cstree = "0.14.0"
-browserslist = { package = "oxc-browserslist", version = "5.0.1" }
+cstree = "0.15.0"
+browserslist = { package = "oxc-browserslist", version = "5.0.2" }
 egg = "0.11.0"
-iai-callgrind = "0.16.1"
-napi = { version = "3.9.2", features = ["serde-json"] }
-napi-derive = "3.5.6"
-rustc-hash = "2.1.2"
-smol_str = "0.3.6"
+iai-callgrind = "0.16.2"
+napi = { version = "3.17.0", features = ["serde-json"] }
+napi-derive = "3.8.0"
+smol_str = "0.3.7"
 serde-wasm-bindgen = "0.6.5"
-wasm-bindgen = "0.2.125"
-blake3 = "1.8.5"
+wasm-bindgen = "0.2.130"
+blake3 = "1.8.9"
 base64 = "0.23.1"
-proptest = "1.11.0"
-sha2 = "0.11.0"
-lightningcss = { version = "1.0.0-alpha.71", default-features = false }
+proptest = "1.12.0"
+sha2 = "0.11.3"
+sigstore-verify = { version = "0.18.0", default-features = false, features = ["aws-lc-rs"] }
+lightningcss = { version = "1.0.0-alpha.72", default-features = false }
 
 [profile.dev]
 debug = "line-tables-only"

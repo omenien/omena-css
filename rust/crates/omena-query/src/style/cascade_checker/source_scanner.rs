@@ -299,13 +299,8 @@ pub(super) fn find_query_top_level_byte(
         // statement delimiter (RFC-0007 B1). Inside parens (`url(http://…)`) the
         // `//` is part of a value, so it is left intact.
         if paren_depth == 0 && source[index..end].starts_with("//") {
-            match source[index..end].find('\n') {
-                Some(newline_offset) => {
-                    index += newline_offset + 1;
-                    continue;
-                }
-                None => return None,
-            }
+            index += source[index..end].find('\n')? + 1;
+            continue;
         }
         // Match the requested delimiter exactly as before (paren-unaware) so the
         // existing statement-boundary behavior is unchanged; `paren_depth` is
@@ -383,13 +378,8 @@ fn matching_query_delimiter_end(
         // buried in a comment does not close the block prematurely. Restricted to
         // brace matching, and only outside value parentheses.
         if track_line_comments && inner_paren_depth == 0 && source[index..end].starts_with("//") {
-            match source[index..end].find('\n') {
-                Some(newline_offset) => {
-                    index += newline_offset + 1;
-                    continue;
-                }
-                None => return None,
-            }
+            index += source[index..end].find('\n')? + 1;
+            continue;
         }
         if track_line_comments {
             match ch {

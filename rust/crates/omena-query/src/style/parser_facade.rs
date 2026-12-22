@@ -43,24 +43,42 @@ pub fn summarize_omena_query_sass_module_source_edges(
         .collect()
 }
 
+pub(super) type StyleAndValues = (
+    ParsedStyleFacts,
+    BTreeMap<String, String>,
+    Vec<(String, String)>,
+);
+
 pub(super) fn collect_omena_query_style_facts_with_icss_values_raw(
+    style_path: &str,
     style_source: &str,
     dialect: OmenaParserStyleDialect,
-) -> (ParsedStyleFacts, BTreeMap<String, String>) {
+) -> StyleAndValues {
     let parsed = parse(style_source, dialect);
-    collect_omena_query_style_facts_with_icss_values_from_parse(style_source, &parsed)
+    collect_omena_query_style_facts_with_icss_values_from_parse(style_path, style_source, &parsed)
 }
 
 pub(super) fn collect_omena_query_style_facts_with_icss_values_from_parse(
+    style_path: &str,
     style_source: &str,
     parsed: &ParseResult,
-) -> (ParsedStyleFacts, BTreeMap<String, String>) {
+) -> StyleAndValues {
     #[cfg(test)]
     style_facts_collect_probe::record();
     let values = collect_icss_export_values_from_cst(style_source, parsed)
         .into_iter()
         .collect();
-    (facts_from_cst(style_source, parsed), values)
+    let facts = if super::transform::style_path_is_css_module_path(style_path) {
+        omena_parser::css_module_facts_from_cst(style_source, parsed)
+    } else {
+        facts_from_cst(style_source, parsed)
+    };
+    let literals = if facts.css_module_value_count == 0 {
+        Vec::new()
+    } else {
+        omena_parser::collect_css_module_value_literals_from_cst(style_source, parsed)
+    };
+    (facts, values, literals)
 }
 
 pub(super) fn parse_omena_query_omena_parser_style_source(
@@ -83,19 +101,24 @@ pub fn summarize_omena_query_style_document(
 ) -> Option<OmenaQueryStyleDocumentSummaryV0> {
     let dialect = omena_parser_dialect_for_style_path(style_path);
     let facts = collect_omena_query_omena_parser_style_facts_raw(style_source, dialect);
+    Some(document_summary(&facts))
+}
+
+pub(super) fn document_summary(facts: &ParsedStyleFacts) -> OmenaQueryStyleDocumentSummaryV0 {
+    let dialect = facts.dialect;
     let mut selector_names = Vec::new();
     let mut custom_property_decl_names = Vec::new();
     let mut custom_property_ref_names = Vec::new();
     let mut sass_module_use_sources = BTreeSet::new();
     let mut sass_module_forward_sources = BTreeSet::new();
 
-    for selector in facts.selectors {
+    for selector in &facts.selectors {
         if selector.kind == ParsedSelectorFactKind::Class {
-            selector_names.push(selector.name);
+            selector_names.push(selector.name.clone());
         }
     }
 
-    for variable in facts.variables {
+    for variable in &facts.variables {
         match variable.kind {
             ParsedVariableFactKind::CustomPropertyDeclaration => {
                 if let Some(name) = variable.name.as_custom_property() {
@@ -111,21 +134,21 @@ pub fn summarize_omena_query_style_document(
         }
     }
 
-    for edge in facts.sass_module_edges {
+    for edge in &facts.sass_module_edges {
         match edge.kind {
             ParsedSassModuleEdgeFactKind::Use => {
-                sass_module_use_sources.insert(edge.source);
+                sass_module_use_sources.insert(edge.source.clone());
             }
             ParsedSassModuleEdgeFactKind::Forward => {
-                sass_module_forward_sources.insert(edge.source);
+                sass_module_forward_sources.insert(edge.source.clone());
             }
             ParsedSassModuleEdgeFactKind::Import => {
-                sass_module_use_sources.insert(edge.source);
+                sass_module_use_sources.insert(edge.source.clone());
             }
         }
     }
 
-    Some(OmenaQueryStyleDocumentSummaryV0 {
+    OmenaQueryStyleDocumentSummaryV0 {
         schema_version: "0",
         product: "omena-query.style-document-summary",
         language: omena_parser_style_dialect_label(dialect),
@@ -135,7 +158,7 @@ pub fn summarize_omena_query_style_document(
         sass_module_use_sources: sass_module_use_sources.into_iter().collect(),
         sass_module_forward_sources: sass_module_forward_sources.into_iter().collect(),
         diagnostic_count: facts.error_count,
-    })
+    }
 }
 
 pub fn summarize_omena_query_omena_parser_style_facts(
@@ -587,7 +610,7 @@ pub(crate) mod style_facts_collect_probe {
         COLLECT_CALLS.with(Cell::get)
     }
 
-    pub(super) fn record() {
+    pub(in crate::style) fn record() {
         COLLECT_CALLS.with(|calls| calls.set(calls.get() + 1));
     }
 }

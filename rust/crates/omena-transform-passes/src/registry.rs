@@ -311,8 +311,9 @@ pub(crate) fn inline_css_imports_in_ir(
     ir: &mut TransformIrV0,
     dialect: StyleDialect,
     inlines: &[TransformImportInlineV0],
+    linked: bool,
 ) -> Result<usize, TransformIrSourceReplacementErrorV0> {
-    inline_css_imports_with_ir_transaction_on_ir(ir, dialect, inlines)
+    inline_css_imports_with_ir_transaction_on_ir(ir, dialect, inlines, linked)
 }
 
 /// Applies import inlining before static Sass/Less module evaluation.
@@ -444,8 +445,9 @@ pub(crate) fn rewrite_css_module_class_names_in_ir(
     ir: &mut TransformIrV0,
     dialect: StyleDialect,
     rewrites: &[TransformClassNameRewriteV0],
+    emit_module_css: bool,
 ) -> Result<usize, TransformIrSourceReplacementErrorV0> {
-    rewrite_css_module_class_names_with_ir_transaction_on_ir(ir, dialect, rewrites)
+    rewrite_css_module_class_names_with_ir_transaction_on_ir(ir, dialect, rewrites, emit_module_css)
 }
 
 pub(crate) fn substitute_static_css_custom_properties(

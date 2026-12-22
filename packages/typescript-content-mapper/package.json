@@ -1,0 +1,44 @@
+{
+  "name": "@omena/typescript-content-mapper",
+  "version": "0.0.0",
+  "private": true,
+  "main": "./index.cjs",
+  "types": "./index.d.ts",
+  "typescript": {
+    "contentMapper": {
+      "extensions": [
+        ".module.css"
+      ],
+      "compilerOptions": [],
+      "dynamicConfig": false,
+      "exec": [
+        "node",
+        "index.cjs"
+      ]
+    }
+  },
+  "dependencies": {
+    "@omena/css-build-adapter": "workspace:*",
+    "vscode-jsonrpc": "^10.0.2"
+  },
+  "peerDependencies": {
+    "typescript": ">=7.1.0 <8"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.cjs"
+    },
+    "./package.json": "./package.json",
+    "./index.cjs": "./index.cjs",
+    "./host-css": {
+      "types": "./host-css.d.ts"
+    },
+    "./host-text": {
+      "types": "./host-text.d.ts"
+    },
+    "./host-bytes": {
+      "types": "./host-bytes.d.ts"
+    }
+  }
+}

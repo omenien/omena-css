@@ -603,7 +603,7 @@ fn revision_exhausted() -> OmenaError {
 /// No claimed source index or unresolved-import bit is deserialized or trusted.
 /// Owners retain the returned documents and reuse their facts for later queries.
 pub fn reconstruct_omena_workspace_snapshot_sources_v0(
-    workspace_root: &str,
+    _workspace_root: &str,
     sources: &[crate::OmenaWorkspaceSnapshotSourceV0],
     styles: &[OmenaQueryStyleSourceInputV0],
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
@@ -611,6 +611,10 @@ pub fn reconstruct_omena_workspace_snapshot_sources_v0(
 ) -> Result<Vec<OmenaQuerySourceDocumentInputV0>, OmenaError> {
     let mut paths = std::collections::BTreeSet::new();
     let mut documents = Vec::with_capacity(sources.len());
+    let view = crate::SourceStyleViewV0::frozen(
+        styles.iter().map(|s| s.style_path.as_str()),
+        &resolution_inputs.disk_style_path_identities,
+    );
     for source in sources {
         if !paths.insert(source.source_path.as_str()) {
             return Err(snapshot_error(
@@ -618,35 +622,14 @@ pub fn reconstruct_omena_workspace_snapshot_sources_v0(
                 "workspace.duplicate-source-path",
             ));
         }
-        let imports = crate::summarize_omena_query_source_import_declarations_for_source_language(
+        let (analysis, unresolved) = crate::analyze_source_in_view(
             &source.source_path,
             &source.source_source,
             Some(&source.language_id),
+            resolution_inputs,
+            &view,
         );
-        let mut resolutions = Vec::new();
-        let mut unresolved = false;
-        for import in imports.imports {
-            if crate::StyleLanguage::from_module_path(&import.specifier).is_none() {
-                continue;
-            }
-            match crate::resolve_omena_query_style_uri_for_specifier_with_resolution_inputs(
-                &source.source_path,
-                Some(workspace_root),
-                &import.specifier,
-                resolution_inputs,
-            ) {
-                Some(uri) => resolutions.push(import.style_resolution(&uri)),
-                None => unresolved = true,
-            }
-        }
-        resolutions.sort();
-        resolutions.dedup();
-        let build = crate::summarize_omena_query_source_syntax_index_for_source_language_with_type_fact_attempts(
-            &source.source_path,
-            &source.source_source,
-            Some(&source.language_id),
-            resolutions,
-        );
+        let build = analysis.syntax;
         let mut index = build.source_syntax_index;
         crate::append_omena_query_utility_class_intelligence(
             &mut index,

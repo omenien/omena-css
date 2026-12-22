@@ -241,7 +241,7 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
             workspace_source_paths.push(entry_path.clone());
         }
     }
-    let mut context = read_context_json(context_json.as_deref())?;
+    let mut context = read_context_json(context_json.as_deref())?.without_usage_authority();
     let bundle_base_context = context.clone();
     if tree_shake {
         append_tree_shake_build_passes(&mut pass_ids);
@@ -258,7 +258,7 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
         let module_reachability = derive_omena_query_module_reachability_from_engine_input(
             &engine_input,
             &style_path,
-            closed_style_world || tree_shake,
+            closed_style_world && context.closed_style_world != Some(false),
         );
         context = merge_cli_transform_context(context, module_reachability.context());
         Some(module_reachability)
@@ -419,10 +419,11 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
         if let Some(artifact) = bundle_artifact.as_ref() {
             summary.bundle = Some(artifact.bundle.clone());
             summary.bundle_emission_path = Some(artifact.emission_path);
-            if artifact.emission_path == OmenaQueryBundleEmissionPathV0::LinkedOrder {
-                summary.semantic_removal_count = artifact.execution.semantic_removals.len();
-                summary.execution = artifact.execution.clone();
-            }
+            // Both emission modes already produced an engine-checked
+            // artifact. A standalone entry summary has no right to replay a
+            // module-attributed transform or replace those published bytes.
+            summary.semantic_removal_count = artifact.execution.semantic_removals.len();
+            summary.execution = artifact.execution.clone();
             push_ready_surface(&mut summary.ready_surfaces, "bundleAssetUrlResolution");
             if artifact.bundle.code_splitting_required {
                 push_ready_surface(&mut summary.ready_surfaces, "bundleCodeSplitPlan");

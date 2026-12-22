@@ -42,5 +42,8 @@ coverage/
 npm-debug.log*
 pnpm-debug.log*
 
+# Local planning notes and archived checkouts
+.personal_docs/
+
 # Local secrets
 .env

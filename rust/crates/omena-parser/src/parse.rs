@@ -358,6 +358,55 @@ pub fn hir_id_for_syntax_node(node: &SyntaxNode<SyntaxKind>) -> HirId {
     }
 }
 
+/// An immutable stylesheet input. The byte buffer, dialect, syntax tree
+/// and positions cannot be replaced separately. Views share the original CST
+/// even when consumers request them at different times.
+#[derive(Debug)]
+pub struct ParsedStyleDocumentV0 {
+    text: String,
+    dialect: StyleDialect,
+    parse: OnceLock<ParseResult>,
+    facts: OnceLock<(ParsedStyleFacts, Vec<crate::CssClassSiteV0>)>,
+    module: bool,
+}
+
+impl ParsedStyleDocumentV0 {
+    pub fn new(text: impl Into<String>, dialect: StyleDialect) -> Self {
+        Self {
+            text: text.into(),
+            dialect,
+            parse: OnceLock::new(),
+            facts: OnceLock::new(),
+            module: false,
+        }
+    }
+    pub fn for_css_module(text: impl Into<String>, dialect: StyleDialect) -> Self {
+        Self {
+            module: true,
+            ..Self::new(text, dialect)
+        }
+    }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+    pub fn dialect(&self) -> StyleDialect {
+        self.dialect
+    }
+    pub fn parsed(&self) -> &ParseResult {
+        self.parse.get_or_init(|| parse(&self.text, self.dialect))
+    }
+    fn document_facts(&self) -> &(ParsedStyleFacts, Vec<crate::CssClassSiteV0>) {
+        self.facts
+            .get_or_init(|| crate::facts::document_facts(&self.text, self.parsed(), self.module))
+    }
+    pub fn facts(&self) -> &ParsedStyleFacts {
+        &self.document_facts().0
+    }
+    pub fn class_sites(&self) -> &[crate::CssClassSiteV0] {
+        &self.document_facts().1
+    }
+}
+
 pub fn parse(text: &str, dialect: StyleDialect) -> ParseResult {
     parse_entry_point(text, dialect, ParseEntryPoint::Stylesheet)
 }
@@ -2857,6 +2906,17 @@ impl<'text> Parser<'text> {
     }
 
     fn parse_function_call(&mut self, recovery: &[SyntaxKind]) {
+        // The enclosing value list stops at its own comma or closing
+        // parenthesis. Inside a function these tokens belong to this call.
+        // Apply the same boundaries to lookahead, validation and parsing.
+        let mut argument_recovery = Vec::with_capacity(recovery.len() + 1);
+        argument_recovery.extend(
+            recovery
+                .iter()
+                .copied()
+                .filter(|kind| !matches!(kind, SyntaxKind::Comma | SyntaxKind::RightParen)),
+        );
+        let recovery = argument_recovery.as_slice();
         let function_name = self.current_text().map(str::to_owned);
         let function_range = self.current_range();
         let argument_count = self.current_function_top_level_argument_count_before(recovery);
@@ -2887,7 +2947,7 @@ impl<'text> Parser<'text> {
         if self.current_kind() == Some(SyntaxKind::LeftParen) {
             self.token_current();
             self.builder.start_node(arguments_kind);
-            let mut argument_recovery = function_argument_recovery(recovery);
+            argument_recovery.push(SyntaxKind::RightParen);
             if function_name
                 .as_deref()
                 .is_some_and(|name| matches_ignore_ascii_case(name, &["if"]))

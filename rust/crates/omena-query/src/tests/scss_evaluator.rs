@@ -19,13 +19,13 @@ use omena_scss_eval::STABLE_NODE_KEY_TYPE_LABEL_V0;
 fn exposes_scss_control_flow_through_engine_input_boundary() -> Result<(), String> {
     let source = "$brand: red;\n@mixin tone($enabled) { @if $enabled { color: $brand; } @else { color: blue; } }\n.button { @include tone(true); }\n";
     let input = EngineInputV2 {
-        version: "scss-control-flow-engine-input-v0".to_string(),
+        workspace: None, version: "scss-control-flow-engine-input-v0".to_string(),
         sources: Vec::new(),
         styles: vec![StyleAnalysisInputV2 {
             file_path: "/tmp/Button.module.scss".to_string(),
             source: Some(source.to_string()),
             document: StyleDocumentV2 {
-                selectors: Vec::new(),
+                file_path:None, selectors: Vec::new(),
             },
         }],
         type_facts: Vec::new(),
@@ -90,13 +90,13 @@ fn exposes_less_lif_exports_through_engine_input_boundary() -> Result<(), String
 .button(@gap: 1rem, @rest...) when (@gap > 0) { color: @brand; }
 "#;
     let input = EngineInputV2 {
-        version: "static-lif-engine-input-v0".to_string(),
+        workspace: None, version: "static-lif-engine-input-v0".to_string(),
         sources: Vec::new(),
         styles: vec![StyleAnalysisInputV2 {
             file_path: "/tmp/Button.module.less".to_string(),
             source: Some(source.to_string()),
             document: StyleDocumentV2 {
-                selectors: Vec::new(),
+                file_path:None, selectors: Vec::new(),
             },
         }],
         type_facts: Vec::new(),
@@ -121,13 +121,13 @@ fn exposes_less_lif_exports_through_engine_input_boundary() -> Result<(), String
 fn exposes_static_stylesheet_evaluator_through_engine_input_boundary() -> Result<(), String> {
     let source = "@brand: red;\n.button { color: @brand; }\n";
     let input = EngineInputV2 {
-        version: "static-stylesheet-evaluator-engine-input-v0".to_string(),
+        workspace: None, version: "static-stylesheet-evaluator-engine-input-v0".to_string(),
         sources: Vec::new(),
         styles: vec![StyleAnalysisInputV2 {
             file_path: "/tmp/Button.module.less".to_string(),
             source: Some(source.to_string()),
             document: StyleDocumentV2 {
-                selectors: Vec::new(),
+                file_path:None, selectors: Vec::new(),
             },
         }],
         type_facts: Vec::new(),
@@ -5709,13 +5709,13 @@ fn exposes_native_css_function_body_call_preservation_through_query_boundary() {
 fn exposes_native_css_evaluator_surfaces_through_engine_input_boundary() -> Result<(), String> {
     let source = ".card { display: if(supports(display: grid): grid; else: block); }";
     let input = EngineInputV2 {
-        version: "native-css-evaluator-engine-input-v0".to_string(),
+        workspace: None, version: "native-css-evaluator-engine-input-v0".to_string(),
         sources: Vec::new(),
         styles: vec![StyleAnalysisInputV2 {
             file_path: "/tmp/Card.module.css".to_string(),
             source: Some(source.to_string()),
             document: StyleDocumentV2 {
-                selectors: Vec::new(),
+                file_path:None, selectors: Vec::new(),
             },
         }],
         type_facts: Vec::new(),

@@ -4,13 +4,12 @@ use omena_query::invalidate_omena_resolver_style_identity_cache;
 use omena_syntax::OmenaLineIndexV0;
 
 use crate::{
-    LspShellState, LspTextDocumentState, LspWatchedFileChangeState,
-    StyleExternalDependencySnapshot, admit_foreign_style_dependencies_for_style_uri,
+    LspShellState, LspWatchedFileChangeState, StyleExternalDependencySnapshot,
+    admit_foreign_style_dependencies_for_style_uri,
     byte_offset_for_parser_position_with_line_index, index_workspace_style_files,
     insert_workspace_folder, invalidate_file_uri_identity_cache, is_resolution_config_document_uri,
-    is_style_document_uri, lsp_range_from_value, lsp_text_document_state,
-    refresh_document_reusable_indexes, refresh_external_sifs_for_state,
-    refresh_source_indexes_for_resolution_config_change,
+    is_style_document_uri, lsp_range_from_value, refresh_document_reusable_indexes,
+    refresh_external_sifs_for_state, refresh_source_indexes_for_resolution_config_change,
     refresh_source_indexes_for_style_document_change,
     refresh_source_type_fact_candidates_for_document,
     refresh_style_external_inputs_after_document_removal,
@@ -34,7 +33,7 @@ pub(crate) fn did_open_text_document(state: &mut LspShellState, params: Option<&
         resolution_inputs_for_workspace_uri(state, workspace_folder_uri.as_deref());
     state.insert_document(
         uri,
-        lsp_text_document_state(
+        crate::document_state::document_in_view(
             uri.to_string(),
             workspace_folder_uri,
             document
@@ -49,6 +48,7 @@ pub(crate) fn did_open_text_document(state: &mut LspShellState, params: Option<&
                 .unwrap_or_default()
                 .to_string(),
             &resolution_inputs,
+            &crate::document_state::open_style_view(state),
         ),
     );
     if is_style_document_uri(uri) {
@@ -70,6 +70,7 @@ pub(crate) fn did_open_text_document(state: &mut LspShellState, params: Option<&
         state.bump_source_type_fact_oracle_generation();
         let started = std::time::Instant::now();
         refresh_source_type_fact_candidates_for_document(state, uri);
+        crate::source_type_facts::refresh_type_readers(state, uri, &Default::default());
         crate::loop_trace!(
             "did-open source uri={} type_fact_ms={}",
             uri,
@@ -85,6 +86,20 @@ pub(crate) fn did_change_text_document(state: &mut LspShellState, params: Option
     let Some(uri) = text_document.get("uri").and_then(Value::as_str) else {
         return;
     };
+    let version = text_document.get("version").and_then(Value::as_i64);
+    let Some(changes) = params
+        .and_then(|value| value.get("contentChanges"))
+        .and_then(Value::as_array)
+    else {
+        return;
+    };
+    if changes.is_empty()
+        || state
+            .document(uri)
+            .is_none_or(|doc| version.is_some_and(|v| v <= doc.version))
+    {
+        return;
+    }
     let resolution_inputs = state
         .document(uri)
         .map(|document| {
@@ -96,75 +111,73 @@ pub(crate) fn did_change_text_document(state: &mut LspShellState, params: Option
     } else {
         StyleExternalDependencySnapshot::default()
     };
+    let view = crate::document_state::open_style_view(state);
     let Some(existing) = state.document_mut(uri) else {
         return;
     };
 
-    if let Some(version) = text_document.get("version").and_then(Value::as_i64) {
+    // Each range is relative to the preceding edit. Publish the text
+    // and its version together, or keep both at the last valid revision.
+    if let [change] = changes.as_slice() {
+        if !apply_text_document_content_change(&mut existing.text, change) {
+            return;
+        }
+    } else {
+        let mut next = existing.text.clone();
+        if !changes
+            .iter()
+            .all(|change| apply_text_document_content_change(&mut next, change))
+        {
+            return;
+        }
+        existing.text = next;
+    }
+    if let Some(version) = version {
         existing.version = version;
     }
-    let Some(changes) = params
-        .and_then(|value| value.get("contentChanges"))
-        .and_then(Value::as_array)
-    else {
-        return;
-    };
-
-    let mut text_changed = false;
-    for change in changes {
-        if apply_text_document_content_change(existing, change) {
-            text_changed = true;
-        }
-    }
-    if text_changed {
-        refresh_document_reusable_indexes(existing, &resolution_inputs);
-    }
-    if text_changed {
-        if is_style_document_uri(uri) {
-            #[cfg(feature = "salsa-style-diagnostics")]
-            state.mark_style_workspace_snapshot_changed();
-            refresh_style_external_inputs_for_document_event(
-                state,
-                uri,
-                Some(previous_external_inputs),
-            );
-            refresh_source_indexes_for_style_document_change(state, uri);
-        } else {
-            state.bump_source_type_fact_oracle_generation();
-            refresh_source_type_fact_candidates_for_document(state, uri);
-        }
+    refresh_document_reusable_indexes(existing, &resolution_inputs, &view);
+    if is_style_document_uri(uri) {
+        #[cfg(feature = "salsa-style-diagnostics")]
+        state.mark_style_workspace_snapshot_changed();
+        refresh_style_external_inputs_for_document_event(
+            state,
+            uri,
+            Some(previous_external_inputs),
+        );
+        refresh_source_indexes_for_style_document_change(state, uri);
+    } else {
+        state.bump_source_type_fact_oracle_generation();
+        refresh_source_type_fact_candidates_for_document(state, uri);
+        crate::source_type_facts::refresh_type_readers(state, uri, &Default::default());
     }
 }
 
-fn apply_text_document_content_change(document: &mut LspTextDocumentState, change: &Value) -> bool {
+fn apply_text_document_content_change(text: &mut String, change: &Value) -> bool {
     let Some(next_text) = change.get("text").and_then(Value::as_str) else {
         return false;
     };
-    let Some(range) = change.get("range").and_then(lsp_range_from_value) else {
-        document.text = next_text.to_string();
+    let Some(range) = change.get("range").filter(|v| !v.is_null()) else {
+        *text = next_text.to_string();
         return true;
     };
-    let line_index = OmenaLineIndexV0::new(document.text.as_str());
-    let Some(start_offset) = byte_offset_for_parser_position_with_line_index(
-        document.text.as_str(),
-        &line_index,
-        range.start,
-    ) else {
+    let Some(range) = lsp_range_from_value(range) else {
         return false;
     };
-    let Some(end_offset) = byte_offset_for_parser_position_with_line_index(
-        document.text.as_str(),
-        &line_index,
-        range.end,
-    ) else {
+    let line_index = OmenaLineIndexV0::new(text.as_str());
+    let Some(start_offset) =
+        byte_offset_for_parser_position_with_line_index(text.as_str(), &line_index, range.start)
+    else {
+        return false;
+    };
+    let Some(end_offset) =
+        byte_offset_for_parser_position_with_line_index(text.as_str(), &line_index, range.end)
+    else {
         return false;
     };
     if start_offset > end_offset {
         return false;
     }
-    document
-        .text
-        .replace_range(start_offset..end_offset, next_text);
+    text.replace_range(start_offset..end_offset, next_text);
     true
 }
 
@@ -203,6 +216,7 @@ pub(crate) fn did_close_text_document(state: &mut LspShellState, params: Option<
         refresh_source_indexes_for_style_document_change(state, uri);
     } else {
         state.bump_source_type_fact_oracle_generation();
+        crate::source_type_facts::refresh_type_readers(state, uri, &Default::default());
     }
 }
 
@@ -219,6 +233,12 @@ pub(crate) fn did_change_workspace_folders(
     {
         for folder in removed {
             if let Some(uri) = folder.get("uri").and_then(Value::as_str) {
+                if let (Some(oracle), Some(path)) = (
+                    &state.custom_type_fact_oracle,
+                    crate::protocol::file_uri_to_path(uri),
+                ) {
+                    oracle.release_workspace(&path.to_string_lossy());
+                }
                 state.workspace_runtime_registry.remove(uri);
                 removed_workspace_uris.push(uri.to_string());
             }
@@ -353,6 +373,7 @@ fn apply_watched_file_change_to_index(
         refresh_open_dynamic_source_type_facts_for_watched_source(state, uri);
         return false;
     }
+    crate::workspace_resolution::update_watched_style_identity(state, uri, change_type == 3);
     if state.has_open_document_uri(uri) {
         return false;
     }
@@ -367,6 +388,11 @@ fn apply_watched_file_change_to_index(
         refresh_source_indexes_for_style_document_change(state, uri);
         return true;
     }
+    // An external type reader may observe an unindexed or newly created file.
+    if state.custom_type_fact_oracle.is_some() {
+        state.bump_source_type_fact_oracle_generation();
+        crate::source_type_facts::refresh_type_readers(state, uri, &Default::default());
+    }
     false
 }
 
@@ -374,6 +400,10 @@ fn refresh_open_dynamic_source_type_facts_for_watched_source(
     state: &mut LspShellState,
     changed_uri: &str,
 ) {
+    if state.custom_type_fact_oracle.is_some() {
+        crate::source_type_facts::refresh_type_readers(state, changed_uri, &Default::default());
+        return;
+    }
     let workspace_folder_uri = resolve_workspace_folder_uri(state, changed_uri);
     let open_dynamic_source_uris = state
         .documents

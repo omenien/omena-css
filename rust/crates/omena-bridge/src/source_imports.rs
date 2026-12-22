@@ -1,7 +1,13 @@
+mod requests;
 use omena_parser::ParserByteSpanV0;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{ImportDeclaration, ImportDeclarationSpecifier, ImportOrExportKind, Statement};
+use oxc_ast_visit::Visit;
 use oxc_parser::{Parser, ParserReturn};
+pub use requests::{
+    SourceModuleBindingV0, SourceModuleRequestFormV0, SourceModuleRequestKindV0,
+    SourceModuleRequestV0, SourceModuleRequestsV0,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::source_language::{
@@ -17,7 +23,7 @@ pub struct SourceImportDeclarationSummaryV0 {
     pub imports: Vec<SourceImportDeclarationV0>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceImportDeclarationV0 {
     pub binding: String,
@@ -60,46 +66,105 @@ pub fn summarize_omena_bridge_source_import_declarations_for_source_language(
     source: &str,
     source_language: Option<&str>,
 ) -> SourceImportDeclarationSummaryV0 {
+    collect_requests(source_path, source, source_language, false).imports
+}
+
+pub fn summarize_omena_bridge_source_module_requests(
+    source_path: &str,
+    source: &str,
+    source_language: Option<&str>,
+) -> SourceModuleRequestsV0 {
+    collect_requests(source_path, source, source_language, true)
+}
+
+fn collect_requests(
+    source_path: &str,
+    source: &str,
+    source_language: Option<&str>,
+    observe_occurrences: bool,
+) -> SourceModuleRequestsV0 {
     let projected_source = project_source_for_language(source_path, source, source_language);
-    let source_type = source_type_for_language(source_path, source_language);
+    with_source_program(
+        &projected_source,
+        source_type_for_language(source_path, source_language),
+        |program, end, complete| {
+            requests_from_program(source, program, end, complete, observe_occurrences)
+        },
+    )
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static PARSE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The arena is deliberately confined to the callback. Resolution and all
+/// requested projections see the same program and the same recovery boundary.
+pub(crate) fn with_source_program<T>(
+    source: &str,
+    source_type: oxc_span::SourceType,
+    project: impl FnOnce(Option<&oxc_ast::ast::Program<'_>>, usize, bool) -> T,
+) -> T {
+    #[cfg(test)]
+    PARSE_COUNT.with(|n| n.set(n.get() + 1));
     let allocator = Allocator::default();
     let ParserReturn {
         program,
-        panicked,
+        fatal_error,
         diagnostics,
         ..
-    } = Parser::new(&allocator, projected_source.as_ref(), source_type).parse();
+    } = Parser::new(&allocator, source, source_type).parse();
+    if !fatal_error {
+        return project(Some(&program), source.len(), diagnostics.is_empty());
+    }
+    let offsets = diagnostics
+        .iter()
+        .flat_map(|d| d.labels.as_slice())
+        .map(|l| l.offset() as usize)
+        .collect::<Vec<_>>();
+    if let Some(recovered) = recover_panicked_editor_source(source, source_type, &offsets) {
+        let allocator = Allocator::default();
+        let parsed = Parser::new(&allocator, recovered.source.as_str(), source_type).parse();
+        if !parsed.fatal_error {
+            return project(Some(&parsed.program), recovered.trusted_byte_end, false);
+        }
+    }
+    project(None, 0, false)
+}
 
-    let mut imports = Vec::new();
-    if !panicked {
-        push_import_declarations_from_program(source, &program.body, source.len(), &mut imports);
-    } else if let Some(recovered) = recover_panicked_editor_source(
-        projected_source.as_ref(),
-        source_type,
-        diagnostics
-            .iter()
-            .flat_map(|diagnostic| diagnostic.labels.as_slice())
-            .map(|label| label.offset() as usize)
-            .collect::<Vec<_>>()
-            .as_slice(),
-    ) {
-        let recovered_allocator = Allocator::default();
-        let recovered_parse =
-            Parser::new(&recovered_allocator, recovered.source.as_str(), source_type).parse();
-        push_import_declarations_from_program(
-            source,
-            &recovered_parse.program.body,
-            recovered.trusted_byte_end,
-            &mut imports,
-        );
+pub(crate) fn requests_from_program(
+    source: &str,
+    program: Option<&oxc_ast::ast::Program<'_>>,
+    trusted_end: usize,
+    complete: bool,
+    observe_occurrences: bool,
+) -> SourceModuleRequestsV0 {
+    let mut imports = vec![];
+    let mut occurrences = vec![];
+    if let Some(program) = program {
+        if observe_occurrences {
+            let mut collector = requests::Collector {
+                source,
+                trusted_end,
+                statement_depth: 0,
+                imports: &mut imports,
+                occurrences: &mut occurrences,
+            };
+            collector.visit_statements(&program.body);
+        } else {
+            push_import_declarations_from_program(source, &program.body, trusted_end, &mut imports);
+        }
     }
     canonicalize_import_declarations(&mut imports);
-
-    SourceImportDeclarationSummaryV0 {
-        schema_version: "0",
-        product: "omena-bridge.source-import-declarations",
-        import_count: imports.len(),
-        imports,
+    SourceModuleRequestsV0 {
+        complete,
+        occurrences,
+        imports: SourceImportDeclarationSummaryV0 {
+            schema_version: "0",
+            product: "omena-bridge.source-import-declarations",
+            import_count: imports.len(),
+            imports,
+        },
     }
 }
 
@@ -118,25 +183,14 @@ fn push_import_declarations_from_program(
     }
 }
 
-fn push_import_declarations_from_ast(
-    source: &str,
-    import: &ImportDeclaration<'_>,
-    imports: &mut Vec<SourceImportDeclarationV0>,
-) {
-    if import.import_kind != ImportOrExportKind::Value {
-        return;
-    }
-    let Some(specifiers) = import.specifiers.as_ref() else {
-        return;
-    };
-    let specifier = import.source.value.as_str();
-    let literal_start = import.source.span.start as usize;
-    let literal_end = import.source.span.end as usize;
-    let specifier_byte_span = source
+fn specifier_span(source: &str, span: oxc_span::Span) -> ParserByteSpanV0 {
+    let literal_start = span.start as usize;
+    let literal_end = span.end as usize;
+    source
         .get(literal_start..literal_end)
         .filter(|literal| {
             literal.len() >= 2
-                && matches!(literal.as_bytes().first(), Some(b'\'' | b'"'))
+                && matches!(literal.as_bytes().first(), Some(b'\'' | b'"' | b'\x60'))
                 && literal.as_bytes().first() == literal.as_bytes().last()
         })
         .map_or(
@@ -148,7 +202,29 @@ fn push_import_declarations_from_ast(
                 start: literal_start + 1,
                 end: literal_end - 1,
             },
-        );
+        )
+}
+
+fn push_import_declarations_from_ast(
+    source: &str,
+    import: &ImportDeclaration<'_>,
+    imports: &mut Vec<SourceImportDeclarationV0>,
+) {
+    if import.import_kind != ImportOrExportKind::Value {
+        return;
+    }
+    let Some(specifiers) = import.specifiers.as_ref() else {
+        return;
+    };
+    // Rust paths cannot represent a JS lone surrogate. A diagnostic spelling
+    // would alias a different, valid module specifier.
+    let Some(specifier) = import.source.value.as_str() else {
+        return;
+    };
+    if !requests::allows_object_binding(import, specifier) {
+        return;
+    }
+    let specifier_byte_span = specifier_span(source, import.source.span);
 
     for specifier_item in specifiers {
         match specifier_item {
@@ -219,6 +295,28 @@ fn canonicalize_import_declarations(imports: &mut Vec<SourceImportDeclarationV0>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oxc_lone_surrogate_does_not_alias_a_backslash_in_an_import() {
+        let input = r#"
+import invalid from "./\ud800.module.css";
+import literal from "./\\ud800.module.css";
+import emoji from "./\ud83c\udf4e.module.css";
+"#;
+        let summary = summarize_omena_bridge_source_import_declarations(input);
+        let bindings = summary
+            .imports
+            .iter()
+            .map(|d| (d.binding.as_str(), d.specifier.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            bindings,
+            [
+                ("emoji", "./🍎.module.css"),
+                ("literal", r"./\ud800.module.css")
+            ]
+        );
+    }
 
     #[test]
     fn extracts_default_and_namespace_imports_from_oxc_ast() {
@@ -321,7 +419,7 @@ import second from "./Second.module.scss";
             source_type_for_language("Component.tsx", None),
         )
         .parse();
-        assert!(!parsed.panicked);
+        assert!(!parsed.fatal_error);
         let first_end = match parsed.program.body.first() {
             Some(Statement::ImportDeclaration(import)) => import.span.end as usize,
             _ => return Err("fixture must start with an import declaration".to_string()),

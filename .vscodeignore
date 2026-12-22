@@ -9,7 +9,7 @@
 **/*.d.ts.map
 tsconfig*.json
 rolldown.config.ts
-vitest.config.ts
+vitest.config.mts
 .oxlintrc.json
 .oxfmtrc.json
 .nvmrc

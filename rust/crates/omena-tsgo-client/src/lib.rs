@@ -15,8 +15,10 @@ pub const TSGO_TYPE_FLAGS_UNION: u64 = 134_217_728;
 pub const TSGO_TYPE_FLAGS_ANY: u64 = 1;
 pub const TSGO_TYPE_FLAGS_UNDEFINED: u64 = 4;
 pub const TSGO_TYPE_FLAGS_NULL: u64 = 8;
-pub const TSGO_TYPE_FLAGS_NULLISH: u64 =
-    TSGO_TYPE_FLAGS_ANY | TSGO_TYPE_FLAGS_UNDEFINED | TSGO_TYPE_FLAGS_NULL;
+pub const TSGO_TYPE_FLAGS_STRING_LITERAL: u64 = 1_024;
+pub const TSGO_TYPE_FLAGS_NUMBER_LITERAL: u64 = 2_048;
+pub const TSGO_TYPE_FLAGS_ENUM_LITERAL: u64 = 32_768;
+pub const TSGO_TYPE_FLAGS_NULLISH: u64 = TSGO_TYPE_FLAGS_UNDEFINED | TSGO_TYPE_FLAGS_NULL;
 pub const TSGO_EXACT_DOMAIN_MEMBER_LIMIT_V0: usize = 256;
 pub const TSGO_SPAN_TYPE_FACT_REASON_EXACT_FINITE_DOMAIN_V0: &str = "exactFiniteDomain";
 pub const TSGO_SPAN_TYPE_FACT_REASON_PROJECT_MISS_V0: &str = "projectMiss";
@@ -469,6 +471,15 @@ pub trait SourceTypeFactOracleV0: Send + fmt::Debug {
 
     fn engine_fingerprint(&self) -> &str;
 
+    /// Did this project's type facts possibly depend on this input? A false
+    /// result requires an observed, complete read set for the project.
+    fn may_have_read(&self, _workspace_root: &str, _config_path: &str, _path: &str) -> bool {
+        true
+    }
+
+    /// Drop project-local resources without discarding shared editor inputs.
+    fn release_workspace(&mut self, _workspace_root: &str) {}
+
     fn sync_overlay_documents(
         &mut self,
         _snapshot_id: u64,
@@ -641,20 +652,23 @@ pub fn reduce_tsgo_type_response(
         .get("flags")
         .and_then(serde_json::Value::as_u64)
         .unwrap_or_default();
-    if flags & TSGO_TYPE_FLAGS_UNION == 0 {
+    if flags & !TSGO_TYPE_FLAGS_ENUM_LITERAL != TSGO_TYPE_FLAGS_UNION
+        || union_members.len() > TSGO_EXACT_DOMAIN_MEMBER_LIMIT_V0
+    {
         return unresolvable_tsgo_type();
     }
 
+    // The V0 position protocol has no partial result. A proper subset of a
+    // union would turn unknown uses into false evidence of absence.
     let mut values = Vec::new();
     for member in union_members {
-        if is_pure_nullish_tsgo_type_response(member) {
+        if is_exact_domain_nullish_tsgo_type_response(member) {
             continue;
         }
-        let resolved_member = reduce_tsgo_type_response(member, &[]);
-        if resolved_member.kind != "union" || resolved_member.values.len() != 1 {
-            continue;
-        }
-        values.extend(resolved_member.values);
+        let Some(value) = literal_type_response_value(member) else {
+            return unresolvable_tsgo_type();
+        };
+        values.push(value);
     }
 
     if values.is_empty() {
@@ -1355,14 +1369,6 @@ where
         request: &TsgoTypeFactRequestV0,
         span_request: &TsgoSpanTypeFactRequestV0,
     ) -> Result<TsgoTypeFactCollectionResultV0, TsgoJsonRpcProviderErrorV0> {
-        if request.workspace_root != span_request.workspace_root
-            || request.config_path != span_request.config_path
-        {
-            return Err(TsgoJsonRpcProviderErrorV0::RpcError {
-                method: "typeFactBatchContext".to_string(),
-                message: "position and span requests must share a workspace and config".to_string(),
-            });
-        }
         let retry_policy = TsgoProviderRetryPolicyV0::default();
         let max_attempts = retry_policy.max_batch_attempts.max(1);
         let mut attempt = 1;
@@ -1486,6 +1492,14 @@ where
         span_request: &TsgoSpanTypeFactRequestV0,
         cancellation: &dyn TsgoCancellationTokenV0,
     ) -> Result<TsgoTypeFactCollectionResultV0, TsgoJsonRpcProviderErrorV0> {
+        if request.workspace_root != span_request.workspace_root
+            || request.config_path != span_request.config_path
+        {
+            return Err(TsgoJsonRpcProviderErrorV0::RpcError {
+                method: "typeFactBatchContext".to_string(),
+                message: "position and span requests must share a workspace and config".to_string(),
+            });
+        }
         ensure_tsgo_request_not_cancelled(cancellation, "beforeBatch")?;
         let initialize_request = self.rpc_client.initialize()?;
         self.send_result(request.workspace_root.as_str(), &initialize_request)?;
@@ -1701,7 +1715,7 @@ where
             .get("flags")
             .and_then(serde_json::Value::as_u64)
             .unwrap_or_default();
-        if flags & TSGO_TYPE_FLAGS_UNION == 0 {
+        if flags & !TSGO_TYPE_FLAGS_ENUM_LITERAL != TSGO_TYPE_FLAGS_UNION {
             return Ok(refused_span_type_fact(
                 target,
                 TSGO_SPAN_TYPE_FACT_REASON_NON_EXACT_DOMAIN_V0,
@@ -1777,16 +1791,14 @@ where
         project: &serde_json::Value,
         type_response: &serde_json::Value,
     ) -> Result<TsgoResolvedTypeV0, TsgoJsonRpcProviderErrorV0> {
-        if let Some(value) = literal_type_response_value(type_response) {
-            return Ok(union_tsgo_type([value]));
-        }
-
-        let flags = type_response
+        if type_response
             .get("flags")
             .and_then(serde_json::Value::as_u64)
-            .unwrap_or_default();
-        if flags & TSGO_TYPE_FLAGS_UNION == 0 {
-            return Ok(unresolvable_tsgo_type());
+            .unwrap_or_default()
+            & !TSGO_TYPE_FLAGS_ENUM_LITERAL
+            != TSGO_TYPE_FLAGS_UNION
+        {
+            return Ok(reduce_tsgo_type_response(type_response, &[]));
         }
 
         let Some(type_id) = type_response
@@ -1803,23 +1815,7 @@ where
             return Ok(unresolvable_tsgo_type());
         };
 
-        let mut values = Vec::new();
-        for member in members {
-            if is_pure_nullish_tsgo_type_response(member) {
-                continue;
-            }
-            let resolved = self.resolve_type_response(workspace_root, snapshot, project, member)?;
-            if resolved.kind != "union" || resolved.values.len() != 1 {
-                continue;
-            }
-            values.extend(resolved.values);
-        }
-
-        if values.is_empty() {
-            Ok(unresolvable_tsgo_type())
-        } else {
-            Ok(union_tsgo_type(values))
-        }
+        Ok(reduce_tsgo_type_response(type_response, members))
     }
 
     fn release_snapshot(
@@ -1879,31 +1875,34 @@ fn find_header_end(buffer: &[u8]) -> Option<usize> {
     buffer.windows(4).position(|window| window == b"\r\n\r\n")
 }
 
+fn has_literal_kind(response: &serde_json::Value, kind: u64) -> bool {
+    // Legacy literal-only input is supported. When flags are provided they
+    // disambiguate actual strings from bigint wire values serialized as text.
+    response.get("flags").is_none_or(|v| {
+        v.as_u64()
+            .is_some_and(|flags| flags & !TSGO_TYPE_FLAGS_ENUM_LITERAL == kind)
+    })
+}
+
 fn literal_type_response_value(type_response: &serde_json::Value) -> Option<String> {
-    let value = type_response.get("value")?;
-    if let Some(value) = value.as_str() {
-        return Some(value.to_string());
+    if let Some(value) = string_literal_type_response_value(type_response) {
+        return Some(value);
     }
-    if let Some(value) = value.as_i64() {
-        return Some(value.to_string());
+    if !has_literal_kind(type_response, TSGO_TYPE_FLAGS_NUMBER_LITERAL) {
+        return None;
     }
-    if let Some(value) = value.as_u64() {
-        return Some(value.to_string());
+    let n = type_response.get("value")?.as_f64()?;
+    if n.fract() != 0.0 || n.abs() > 9_007_199_254_740_991.0 {
+        return None;
     }
-    if let Some(value) = value.as_f64()
-        && value.is_finite()
-        && value.fract() == 0.0
-    {
-        return Some(format!("{value:.0}"));
-    }
-    None
+    Some((n as i64).to_string())
 }
 
 fn string_literal_type_response_value(type_response: &serde_json::Value) -> Option<String> {
-    type_response
-        .get("value")
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_string)
+    if !has_literal_kind(type_response, TSGO_TYPE_FLAGS_STRING_LITERAL) {
+        return None;
+    }
+    type_response.get("value")?.as_str().map(str::to_string)
 }
 
 fn resolved_span_type_fact(
@@ -2150,21 +2149,15 @@ fn read_i32_le(bytes: &[u8], offset: usize) -> Option<i32> {
     ))
 }
 
-fn is_pure_nullish_tsgo_type_response(type_response: &serde_json::Value) -> bool {
-    let flags = type_response
-        .get("flags")
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or_default();
-    flags != 0 && flags & TSGO_TYPE_FLAGS_NULLISH != 0 && flags & !TSGO_TYPE_FLAGS_NULLISH == 0
-}
-
 fn is_exact_domain_nullish_tsgo_type_response(type_response: &serde_json::Value) -> bool {
-    let flags = type_response
-        .get("flags")
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or_default();
-    let nullish = TSGO_TYPE_FLAGS_UNDEFINED | TSGO_TYPE_FLAGS_NULL;
-    flags != 0 && flags & nullish != 0 && flags & !nullish == 0
+    matches!(
+        type_response
+            .get("flags")
+            .and_then(serde_json::Value::as_u64),
+        Some(TSGO_TYPE_FLAGS_UNDEFINED | TSGO_TYPE_FLAGS_NULL)
+    ) && type_response
+        .get("value")
+        .is_none_or(serde_json::Value::is_null)
 }
 
 fn content_length_from_header(header: &str) -> Result<usize, TsgoJsonRpcFrameErrorV0> {
@@ -2669,19 +2662,26 @@ mod tests {
     }
 
     #[test]
-    fn skips_nullish_and_non_literal_union_members_when_literals_remain() {
-        let resolved = reduce_tsgo_type_response(
-            &json!({ "id": "type-1", "flags": TSGO_TYPE_FLAGS_UNION }),
-            &[
-                json!({ "id": "undefined", "flags": TSGO_TYPE_FLAGS_UNDEFINED }),
-                json!({ "id": "non-literal" }),
-                json!({ "value": 10 }),
-                json!({ "value": 12 }),
-            ],
-        );
-
-        assert_eq!(resolved.kind, "union");
-        assert_eq!(resolved.values, vec!["10", "12"]);
+    fn rejects_partial_literals_and_invalid_wire_kinds() {
+        for member in [
+            json!({ "id": "non-literal" }),
+            json!({ "flags": TSGO_TYPE_FLAGS_ANY }),
+            json!({ "flags": TSGO_TYPE_FLAGS_ANY, "value": "spurious" }),
+            json!({ "flags": 4096, "value": "123" }),
+            json!({ "flags": TSGO_TYPE_FLAGS_UNION, "id": "recursive" }),
+            json!({ "value": 9_007_199_254_740_993_u64 }),
+        ] {
+            let resolved = reduce_tsgo_type_response(
+                &json!({ "flags": TSGO_TYPE_FLAGS_UNION }),
+                &[
+                    json!({ "flags": TSGO_TYPE_FLAGS_UNDEFINED }),
+                    member,
+                    json!({ "value": 10 }),
+                ],
+            );
+            assert_eq!(resolved.kind, "unresolvable");
+            assert!(resolved.values.is_empty());
+        }
     }
 
     #[test]
@@ -3426,7 +3426,7 @@ mod tests {
                     "getTypeAtPosition" => json!({
                         "jsonrpc": "2.0",
                         "id": request.id,
-                        "result": {"flags": 128, "value": "primary"}
+                        "result": {"flags": super::TSGO_TYPE_FLAGS_STRING_LITERAL, "value": "primary"}
                     }),
                     "release" => json!({"jsonrpc": "2.0", "id": request.id, "result": {}}),
                     other => {

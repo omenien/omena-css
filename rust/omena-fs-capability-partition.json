@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0",
   "product": "rust.fs-capability-partition",
-  "rustcRelease": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "rustcRelease": "rustc 1.100.1 (20ddd0171 2026-11-25)",
   "notBanned": [
     {
       "path": "std::fs::DirBuilder",
@@ -453,14 +453,6 @@
     },
     {
       "path": "std::os::cygwin::fs::MetadataExt::st_uid",
-      "reason": "observation"
-    },
-    {
-      "path": "std::os::darwin::fs::FileTimesExt",
-      "reason": "observation"
-    },
-    {
-      "path": "std::os::darwin::fs::FileTimesExt::set_created",
       "reason": "observation"
     },
     {
@@ -2216,26 +2208,6 @@
       "reason": "observation"
     },
     {
-      "path": "std::os::windows::fs::FileTimesExt",
-      "reason": "observation"
-    },
-    {
-      "path": "std::os::windows::fs::FileTimesExt::set_created",
-      "reason": "observation"
-    },
-    {
-      "path": "std::os::windows::fs::FileTypeExt",
-      "reason": "observation"
-    },
-    {
-      "path": "std::os::windows::fs::FileTypeExt::is_symlink_dir",
-      "reason": "observation"
-    },
-    {
-      "path": "std::os::windows::fs::FileTypeExt::is_symlink_file",
-      "reason": "observation"
-    },
-    {
       "path": "std::os::windows::fs::MetadataExt",
       "reason": "observation"
     },
@@ -2286,15 +2258,22 @@
   ],
   "excludedUnstable": [
     "std::fs::Dir",
+    "std::fs::Dir::create_dir",
+    "std::fs::Dir::metadata",
     "std::fs::Dir::open",
+    "std::fs::Dir::open_dir",
+    "std::fs::Dir::open_dir_with",
     "std::fs::Dir::open_file",
+    "std::fs::Dir::open_file_with",
+    "std::fs::Dir::open_for_traversal",
+    "std::fs::Dir::open_with",
+    "std::fs::Dir::remove_dir",
+    "std::fs::Dir::remove_file",
+    "std::fs::Dir::rename",
+    "std::fs::Dir::try_clone",
     "std::fs::File::create_buffered",
     "std::fs::File::open_buffered",
     "std::fs::set_permissions_nofollow",
-    "std::fs::set_times",
-    "std::fs::set_times_nofollow",
-    "std::os::unix::fs::DirEntryExt2",
-    "std::os::unix::fs::DirEntryExt2::file_name_ref",
     "std::os::unix::fs::FileExt::read_buf_at",
     "std::os::unix::fs::FileExt::read_buf_exact_at",
     "std::os::unix::fs::FileExt::read_vectored_at",
@@ -2332,13 +2311,12 @@
     "std::os::wasi::fs::symlink",
     "std::os::wasi::fs::symlink_path",
     "std::os::windows::fs::FileExt::seek_read_buf",
+    "std::os::windows::fs::FileExt::seek_read_exact",
+    "std::os::windows::fs::FileExt::seek_write_all",
     "std::os::windows::fs::MetadataExt::change_time",
     "std::os::windows::fs::MetadataExt::file_index",
     "std::os::windows::fs::MetadataExt::number_of_links",
     "std::os::windows::fs::MetadataExt::volume_serial_number",
-    "std::os::windows::fs::OpenOptionsExt2",
-    "std::os::windows::fs::OpenOptionsExt2::freeze_last_access_time",
-    "std::os::windows::fs::OpenOptionsExt2::freeze_last_write_time",
     "std::os::windows::fs::junction_point"
   ]
 }

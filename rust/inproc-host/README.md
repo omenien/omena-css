@@ -1,6 +1,6 @@
 # `rust/inproc-host` — In-Process `tsrs` Distribution Host Workspace
 
-Isolated Cargo workspace (`publish = false`, Rust `1.100.0`) that links `oxc-project/tsrs` (`tsrs_api` + `tsrs_vfs` with bundled TypeScript 7.1 `lib.*.d.ts`) directly into Omena's first-party binaries without affecting `rust/Cargo.toml`'s `crates.io` publish train (`MSRV 1.94`, `publish = true`).
+Isolated Cargo workspace (`publish = false`, Rust `1.100.1`) that links `oxc-project/tsrs` (`tsrs_api` + `tsrs_vfs` with bundled TypeScript 7.1 `lib.*.d.ts`) directly into Omena's first-party binaries without affecting `rust/Cargo.toml`'s `crates.io` publish train (`MSRV 1.98`, `publish = true`).
 
 ## Crates
 
@@ -11,8 +11,8 @@ Isolated Cargo workspace (`publish = false`, Rust `1.100.0`) that links `oxc-pro
 ## Build, Test & Parity
 
 ```bash
-cargo +1.100.0 test --manifest-path rust/inproc-host/Cargo.toml
-cargo +1.100.0 build --release --manifest-path rust/inproc-host/Cargo.toml -p omena-lsp-inproc
+cargo +1.100.1 test --manifest-path rust/inproc-host/Cargo.toml
+cargo +1.100.1 build --release --manifest-path rust/inproc-host/Cargo.toml -p omena-lsp-inproc
 node --import tsx ./scripts/verify-tsrs-inproc-parity.ts
 OMENA_LSP_SERVER_SOURCE=rust/inproc-host/target/release/omena-lsp-inproc node ./scripts/prepare-omena-lsp-server.mjs
 ```

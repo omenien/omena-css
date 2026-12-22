@@ -6270,7 +6270,7 @@ ParsedStyleFacts {
     icss_export_edges: [],
     at_rule_count: 0,
     at_rules: [],
-    error_count: 3,
+    error_count: 0,
 }
 case dialect=Scss sourceFingerprint=d9c700bce8f036fe
 ParsedStyleFacts {

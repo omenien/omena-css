@@ -56,10 +56,13 @@ pub use source_evidence::{
     ValueDomainExplanationEvidenceV0, summarize_omena_bridge_source_input_evidence,
 };
 pub use source_imports::{
-    SourceImportDeclarationSummaryV0, SourceImportDeclarationV0, SourceStyleImportResolutionV0,
+    SourceImportDeclarationSummaryV0, SourceImportDeclarationV0, SourceModuleBindingV0,
+    SourceModuleRequestFormV0, SourceModuleRequestKindV0, SourceModuleRequestV0,
+    SourceModuleRequestsV0, SourceStyleImportResolutionV0,
     summarize_omena_bridge_source_import_declarations,
     summarize_omena_bridge_source_import_declarations_for_path,
     summarize_omena_bridge_source_import_declarations_for_source_language,
+    summarize_omena_bridge_source_module_requests,
 };
 pub use source_language::{
     SourceLanguageParserBoundarySummaryV0, SourceLanguageParserDescriptorV0,
@@ -73,18 +76,21 @@ pub use source_syntax::{
     SourceClassValuePatternMatcherV0, SourceClassValuePatternV0, SourceClassValueUniverseAxisV0,
     SourceClassValueUniverseEntryV0, SourceClassValueUnresolvedV0,
     SourceClassnamesBindUtilityBindingFactV0, SourceDeclaresStyleImportFactV0,
-    SourceDeclaresUtilityBindingFactV0, SourceDomainClassReferenceFactV0, SourceElementFactV0,
-    SourceElementIdentityFactV0, SourceElementParentFactV0, SourceExpressionTargetsModuleFactV0,
-    SourceGuardedClassTokenFactV0, SourceImportedStyleBindingV0,
-    SourceInlineStyleDeclarationFactV0, SourceModuleSpecifierFactV0, SourceScopeContainsDeclFactV0,
-    SourceScopeParentFactV0, SourceSelectorReferenceFactV0, SourceSelectorReferenceMatchKindV0,
-    SourceSelectorReferenceSurfaceV0, SourceStyleAccessUsesStyleImportFactV0,
-    SourceStyleImportResolvesModuleFactV0, SourceStylePropertyAccessFactV0,
-    SourceSymbolRefUsesDeclFactV0, SourceSyntaxIndexV0, SourceSyntaxIndexWithTypeFactAttemptsV0,
-    SourceTypeFactExpressionShapeV0, SourceTypeFactLexicalAttemptV0,
-    SourceTypeFactLexicalDispositionV0, SourceTypeFactProviderUnavailableFactV0,
-    SourceTypeFactTargetSkippedFactV0, SourceTypeFactTargetV0, SourceUtilityUsesStyleImportFactV0,
-    canonicalize_source_selector_references, collect_omena_bridge_vue_style_module_bindings,
+    SourceDeclaresUtilityBindingFactV0, SourceDocumentAnalysisV0, SourceDomainClassReferenceFactV0,
+    SourceElementFactV0, SourceElementIdentityFactV0, SourceElementParentFactV0,
+    SourceExpressionTargetsModuleFactV0, SourceGuardedClassTokenFactV0,
+    SourceImportedStyleBindingV0, SourceInlineStyleDeclarationFactV0, SourceModuleAccessV0, SourceKeySyntaxV0,
+    SourceModuleNamespaceV0, SourceModuleSpecifierFactV0, SourceReadSetV0,
+    SourceScopeContainsDeclFactV0, SourceScopeParentFactV0, SourceSelectorReferenceFactV0,
+    SourceSelectorReferenceMatchKindV0, SourceSelectorReferenceSurfaceV0,
+    SourceStyleAccessUsesStyleImportFactV0, SourceStyleImportResolvesModuleFactV0,
+    SourceStylePropertyAccessFactV0, SourceSymbolRefUsesDeclFactV0, SourceSyntaxIndexV0,
+    SourceSyntaxIndexWithTypeFactAttemptsV0, SourceTypeFactExpressionShapeV0,
+    SourceTypeFactLexicalAttemptV0, SourceTypeFactLexicalDispositionV0,
+    SourceTypeFactProviderUnavailableFactV0, SourceTypeFactTargetSkippedFactV0,
+    SourceTypeFactTargetV0, SourceUtilityUsesStyleImportFactV0,
+    analyze_omena_bridge_source_with_resolver, canonicalize_source_selector_references,
+    collect_omena_bridge_vue_style_module_bindings, observe_isolated_module_reads,
     summarize_omena_bridge_source_binding_index,
     summarize_omena_bridge_source_binding_index_for_source_language,
     summarize_omena_bridge_source_syntax_index,
@@ -104,16 +110,17 @@ pub use style_resolution::{
     OmenaBridgeExternalSifCacheContextV0, OmenaBridgeExternalSifShardRefusalV1,
     OmenaBridgeExternalSifStorageV0, OmenaBridgeExternalSifTrustSourceV1,
     OmenaBridgeExternalSifWithTrustV1, OmenaBridgeStyleResolutionInputsV0,
-    OmenaBridgeStyleResolutionSummaryV0, generate_omena_bridge_lif_exports_for_resolved_style_path,
+    OmenaBridgeStyleResolutionSummaryV0, SourceStyleResolutionV0,
+    generate_omena_bridge_lif_exports_for_resolved_style_path,
     generate_omena_bridge_sif_for_resolved_style_path,
     generate_omena_bridge_sif_for_resolved_style_path_with_cache_context,
     generate_omena_bridge_sif_for_resolved_style_path_with_cache_context_and_storage,
     generate_omena_bridge_sif_for_resolved_style_path_with_cache_context_storage_and_trust,
     generate_omena_bridge_sif_for_resolved_style_path_with_canonical_url_cache_context_storage_and_trust,
-    load_omena_bridge_workspace_style_resolution_inputs,
-    resolve_omena_bridge_style_uri_for_specifier,
+    load_omena_bridge_workspace_style_resolution_inputs, observe_source_style_resolution,
+    observe_style_in_view, resolve_omena_bridge_style_uri_for_specifier,
     resolve_omena_bridge_style_uri_for_specifier_with_package_manifests,
-    resolve_omena_bridge_style_uri_for_specifier_with_resolution_inputs,
+    resolve_omena_bridge_style_uri_for_specifier_with_resolution_inputs, style_disk_identity,
     summarize_omena_bridge_style_resolution_boundary,
 };
 pub use utility_intelligence::{
@@ -1056,10 +1063,10 @@ const lazy = import("./ignored.module.scss");
 
     fn sample_engine_input() -> EngineInputV2 {
         EngineInputV2 {
-            version: "2".to_string(),
+            workspace: None, version: "2".to_string(),
             sources: vec![SourceAnalysisInputV2 {
-                document: SourceDocumentV2 {
-                    class_expressions: vec![ClassExpressionInputV2 {
+                file_path: "/tmp/Component.tsx".to_string(), document: SourceDocumentV2 {
+                    file_path:None,style_imports:None, class_expressions: vec![ClassExpressionInputV2 {
                         id: "expr-literal".to_string(),
                         kind: "literal".to_string(),
                         scss_module_path: "/tmp/Component.module.scss".to_string(),
@@ -1074,7 +1081,7 @@ const lazy = import("./ignored.module.scss");
                 file_path: "/tmp/Component.module.scss".to_string(),
                 source: None,
                 document: StyleDocumentV2 {
-                    selectors: vec![StyleSelectorV2 {
+                    file_path:None, selectors: vec![StyleSelectorV2 {
                         name: "button".to_string(),
                         view_kind: "canonical".to_string(),
                         canonical_name: Some("button".to_string()),

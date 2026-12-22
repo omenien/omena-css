@@ -525,7 +525,7 @@ mod cache_limit_tests {
             .insert(workspace_uri.clone(), workspace_uri.clone());
         let freshness = SourceTypeFactSidecarFreshnessV0 {
             environment_fingerprint: "environment:span-fixture".to_string(),
-            tsgo_binary_fingerprint: "inproc:tsrs-7.1.0-rc.1".to_string(),
+            tsgo_binary_fingerprint: "inproc:tsrs-7.1.0".to_string(),
             collection_provenance: json!({"fixture": "span"}),
         };
         let document_uri = path_to_file_uri(root.join("src/App.tsx").as_path());

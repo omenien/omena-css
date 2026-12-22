@@ -135,6 +135,23 @@ describe("product-test CI structure (registry-anchored classguard, g131-S0)", ()
     expect(unenforced(withExtra([`        run: ${CG}`]))).toBe(true);
   });
 
+  it.each([
+    ["key: rust-api-tools-", "must cache its versioned Rust API tools"],
+    ["tool: cargo-public-api@", "must install the Rust API tool versions used locally"],
+  ])("rejects version drift in %s", (prefix, message) => {
+    const jobs = realJobs().map((job) =>
+      job.name === "rust-product-test-contracts"
+        ? {
+            ...job,
+            block: job.block.map((line) =>
+              line.trim().startsWith(prefix) ? line.replace(/\d+\.\d+\.\d+$/u, "0.0.0") : line,
+            ),
+          }
+        : job,
+    );
+    expect(findProductTestCiStructureErrors(jobs, EXPECTED).join(";")).toContain(message);
+  });
+
   it("CONTENT RED-PROOF: dropping a matrix leg or the pinned installer still REDs after the migration", () => {
     const noLeg = realJobs().map((job) =>
       job.name === "rust-product-test-crates"

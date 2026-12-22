@@ -14,7 +14,7 @@ pub(crate) struct ReactiveGraphIdV0(u64);
 
 impl ReactiveGraphIdV0 {
     fn fresh() -> Self {
-        let id = match NEXT_REACTIVE_GRAPH_ID_V0.fetch_update(
+        let id = match NEXT_REACTIVE_GRAPH_ID_V0.try_update(
             Ordering::Relaxed,
             Ordering::Relaxed,
             |next| next.checked_add(1),

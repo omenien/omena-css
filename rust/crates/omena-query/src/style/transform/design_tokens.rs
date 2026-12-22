@@ -7,20 +7,32 @@ pub(super) fn derive_design_token_routes_for_transform_context(
     entry: &OmenaQueryStyleFactEntry,
     entries: &[OmenaQueryStyleFactEntry],
     resolution_context: TransformResolutionContext<'_>,
+    declarations: &std::cell::OnceCell<Vec<DesignTokenWorkspaceDeclarationFactV0>>,
+    documents: &BTreeMap<&str, &omena_parser::ParsedStyleDocumentV0>,
 ) -> Vec<TransformDesignTokenRouteV0> {
-    let workspace_declarations = entries
-        .iter()
-        .flat_map(|entry| {
-            collect_omena_bridge_design_token_workspace_declarations_from_source(
-                entry.style_path.as_str(),
-                entry.style_source.as_str(),
-            )
-        })
-        .collect::<Vec<_>>();
+    let (local_decl_keys, local_refs) = local_custom_property_index_names(entry);
+    if local_refs.keys().all(|key| local_decl_keys.contains(key)) {
+        return Vec::new();
+    }
+    let workspace_declarations = declarations.get_or_init(|| {
+        entries
+            .iter()
+            .filter(|entry| !entry.facts.custom_property_decl_names.is_empty())
+            .flat_map(|entry| {
+                if let Some(doc)=documents.get(entry.style_path.as_str()){
+                    return omena_semantic::collect_design_token_workspace_declarations_from_document(&entry.style_path,doc);
+                }
+                collect_omena_bridge_design_token_workspace_declarations_from_source(
+                    &entry.style_path,
+                    &entry.style_source,
+                )
+            })
+            .collect()
+    });
     let reachable_declarations = filter_import_reachable_design_token_workspace_declarations(
         entry.style_path.as_str(),
         entries,
-        &workspace_declarations,
+        workspace_declarations,
         resolution_context.package_manifests,
         OmenaQueryStylePathResolutionInputsV0 {
             bundler_path_mappings: resolution_context.bundler_path_mappings,
@@ -29,7 +41,6 @@ pub(super) fn derive_design_token_routes_for_transform_context(
         },
         resolution_context.resolver_identity_index,
     );
-    let (local_decl_keys, local_refs) = local_custom_property_index_names(entry);
 
     let mut routes = Vec::new();
     let mut routed = BTreeSet::new();

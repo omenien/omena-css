@@ -58,7 +58,7 @@
       ]
     },
     {
-      "sourceName": "browser-specs",
+      "sourceName": "web-specs",
       "usage": "spec-status-join-source",
       "entryIds": [
         "css-color/properties/color",

@@ -37,7 +37,7 @@ const binaryPath = process.env.OMENA_LSP_INPROC_PATH
 
 if (!existsSync(binaryPath)) {
   throw new Error(
-    `Missing ${binaryPath}; build with: cargo +1.100.0 build --release --manifest-path rust/inproc-host/Cargo.toml -p omena-lsp-inproc`,
+    `Missing ${binaryPath}; build with: cargo +1.100.1 build --release --manifest-path rust/inproc-host/Cargo.toml -p omena-lsp-inproc`,
   );
 }
 

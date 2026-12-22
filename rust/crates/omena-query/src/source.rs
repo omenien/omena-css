@@ -49,6 +49,110 @@ pub fn summarize_omena_query_source_import_declarations_for_source_language(
     )
 }
 
+/// The LSP and a receiver rebuilding a transferred snapshot use the same
+/// binding policy. A recovered prefix can serve reads but cannot establish a
+/// complete dependency set.
+pub fn analyze_omena_query_source_document(
+    source_path: &str,
+    source: &str,
+    language: Option<&str>,
+    _root: Option<&str>,
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+) -> (OmenaQuerySourceDocumentAnalysisV0, bool) {
+    analyze_source_in_view(
+        source_path,
+        source,
+        language,
+        resolution_inputs,
+        &Default::default(),
+    )
+}
+
+pub use omena_resolver::SourceStyleViewV0;
+
+pub fn analyze_source_in_view(
+    source_path: &str,
+    source: &str,
+    language: Option<&str>,
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    view: &SourceStyleViewV0,
+) -> (OmenaQuerySourceDocumentAnalysisV0, bool) {
+    let mut unresolved = false;
+    let mut resources = BTreeMap::new();
+    let mut analysis =
+        analyze_omena_query_source_with_resolver(source_path, source, language, |requests| {
+            let inputs = std::cell::OnceCell::new();
+            for specifier in requests
+                .occurrences
+                .iter()
+                .filter(|r| !r.type_only)
+                .filter_map(|r| r.resource())
+                .filter(|s| source_specifier_is_style_module(s))
+            {
+                resources.entry(specifier.to_owned()).or_insert_with(|| {
+                    omena_bridge::observe_style_in_view(
+                        source_path,
+                        specifier,
+                        inputs.get_or_init(|| bridge_route_inputs(resolution_inputs)),
+                        view,
+                    )
+                });
+            }
+            requests
+                .style_imports()
+                .filter(|r| source_specifier_is_style_module(&r.specifier))
+                .filter_map(|import| {
+                    let uri = resources
+                        .get(&import.specifier)
+                        .and_then(|r| r.target.as_deref());
+                    unresolved |= uri.is_none();
+                    uri.map(|uri| import.style_resolution(uri))
+                })
+                .collect()
+        });
+    analysis.syntax.source_syntax_index.module_reads =
+        Some(std::sync::Arc::new(crate::OmenaQuerySourceReadSetV0 {
+            source_path: source_path.to_owned(),
+            text_digest: omena_sif::compute_omena_sif_leaf_hash_v1(source.as_bytes())
+                .as_str()
+                .to_owned(),
+            specifiers: analysis.module_specifiers.clone(),
+            complete: analysis.requests.complete,
+            occurrences: analysis.requests.occurrences.clone(),
+            resources,
+        }));
+    (analysis, unresolved)
+}
+
+/// A source shard may outlive both a missing file and its resolver winner.
+/// Recheck the ordered choices before lending its symbol targets to a reader.
+pub fn source_reads_are_current(
+    reads: &crate::OmenaQuerySourceReadSetV0,
+    inputs: &OmenaQueryStyleResolutionInputsV0,
+    view: &SourceStyleViewV0,
+) -> bool {
+    let specifiers = reads
+        .occurrences
+        .iter()
+        .filter(|r| !r.type_only)
+        .filter_map(|r| r.resource())
+        .filter(|s| source_specifier_is_style_module(s))
+        .collect::<BTreeSet<_>>();
+    if !specifiers
+        .into_iter()
+        .eq(reads.resources.keys().map(String::as_str))
+    {
+        return false;
+    }
+    if reads.resources.is_empty() {
+        return true;
+    }
+    let bridge = bridge_route_inputs(inputs);
+    reads.resources.iter().all(|(specifier, prior)| {
+        omena_bridge::observe_style_in_view(&reads.source_path, specifier, &bridge, view) == *prior
+    })
+}
+
 pub fn resolve_omena_query_style_uri_for_specifier(
     base_document_uri: &str,
     workspace_folder_uri: Option<&str>,
@@ -88,7 +192,28 @@ pub fn resolve_omena_query_style_uri_for_specifier_with_resolution_inputs(
     specifier: &str,
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
 ) -> Option<String> {
-    let bridge_inputs = omena_bridge::OmenaBridgeStyleResolutionInputsV0 {
+    let bridge_inputs = bridge_resolution_inputs(resolution_inputs);
+    omena_bridge::resolve_omena_bridge_style_uri_for_specifier_with_resolution_inputs(
+        base_document_uri,
+        workspace_folder_uri,
+        specifier,
+        &bridge_inputs,
+    )
+}
+
+fn bridge_resolution_inputs(
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+) -> omena_bridge::OmenaBridgeStyleResolutionInputsV0 {
+    omena_bridge::OmenaBridgeStyleResolutionInputsV0 {
+        disk_style_path_identities: resolution_inputs.disk_style_path_identities.clone(),
+        ..bridge_route_inputs(resolution_inputs)
+    }
+}
+
+fn bridge_route_inputs(
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+) -> omena_bridge::OmenaBridgeStyleResolutionInputsV0 {
+    omena_bridge::OmenaBridgeStyleResolutionInputsV0 {
         package_manifests: resolution_inputs
             .package_manifests
             .iter()
@@ -99,14 +224,8 @@ pub fn resolve_omena_query_style_uri_for_specifier_with_resolution_inputs(
             .collect(),
         tsconfig_path_mappings: resolution_inputs.tsconfig_path_mappings.clone(),
         bundler_path_mappings: resolution_inputs.bundler_path_mappings.clone(),
-        disk_style_path_identities: resolution_inputs.disk_style_path_identities.clone(),
-    };
-    omena_bridge::resolve_omena_bridge_style_uri_for_specifier_with_resolution_inputs(
-        base_document_uri,
-        workspace_folder_uri,
-        specifier,
-        &bridge_inputs,
-    )
+        disk_style_path_identities: Vec::new(),
+    }
 }
 
 pub fn load_omena_query_workspace_style_resolution_inputs(
@@ -280,7 +399,7 @@ fn resolve_omena_query_bridge_external_sifs_for_style_sources_with_optional_cach
     );
     for source in style_sources {
         for (specifier, resolved_url) in
-            bridge_external_sif_seeds_for_style_source(source, resolution_inputs)
+            bridge_external_sif_seeds_for_style_source(source, &mut state)
         {
             state.enqueue_alias(
                 specifier.clone(),
@@ -402,6 +521,7 @@ struct BridgeExternalSifResolutionState<'a> {
     emitted_keys: BTreeSet<String>,
     generated_by_resolved_url: BTreeMap<(String, Option<String>), BridgeReusableSif>,
     bridge_urls: BTreeSet<String>,
+    routes: std::cell::OnceCell<omena_bridge::OmenaBridgeStyleResolutionInputsV0>,
     external_sifs: Vec<OmenaQueryExternalSifInputV0>,
     trust_records: BTreeMap<String, OmenaQueryExternalSifTrustV1>,
     worklist: VecDeque<(Option<String>, String, omena_sif::OmenaSifV1)>,
@@ -434,6 +554,7 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
                 })
                 .collect(),
             bridge_urls: BTreeSet::new(),
+            routes: Default::default(),
             external_sifs: Vec::new(),
             trust_records: BTreeMap::new(),
             worklist: VecDeque::new(),
@@ -497,21 +618,8 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
                 if !bridge_external_sif_specifier_is_readable(specifier) {
                     continue;
                 }
-                let child_url = if specifier.starts_with("file://") {
-                    specifier.clone()
-                } else {
-                    let Some(child_url) =
-                        resolve_omena_query_style_uri_for_specifier_with_resolution_inputs(
-                            &backing_url,
-                            None,
-                            specifier,
-                            self.resolution_inputs,
-                        )
-                        .filter(|uri| uri.starts_with("file://"))
-                    else {
-                        continue;
-                    };
-                    child_url
+                let Some(child_url) = self.observe_url(&backing_url, specifier) else {
+                    continue;
                 };
                 let alias_key = if specifier.starts_with('.') || specifier.starts_with("file://") {
                     child_url.clone()
@@ -525,6 +633,26 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
                 );
             }
         }
+    }
+
+    /// Both a direct import and a forwarded SIF can change when an
+    /// earlier candidate appears. Attempted paths only drive invalidation.
+    /// They cannot admit a SIF, alias, trust record or diagnostic.
+    fn observe_url(&mut self, base: &str, specifier: &str) -> Option<String> {
+        if specifier.starts_with("file://") {
+            return Some(specifier.to_owned());
+        }
+        let inputs = self
+            .routes
+            .get_or_init(|| bridge_route_inputs(self.resolution_inputs));
+        let observed = omena_bridge::observe_style_in_view(
+            base,
+            specifier,
+            inputs,
+            &SourceStyleViewV0::default(),
+        );
+        self.bridge_urls.extend(observed.candidates);
+        observed.target.filter(|uri| uri.starts_with("file://"))
     }
 
     fn record_target(
@@ -657,7 +785,7 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
 
 fn bridge_external_sif_seeds_for_style_source(
     source: &OmenaQueryStyleSourceInputV0,
-    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    state: &mut BridgeExternalSifResolutionState<'_>,
 ) -> Vec<(String, String)> {
     let Some(module_sources) =
         summarize_omena_query_sass_module_sources(&source.style_path, &source.style_source)
@@ -679,21 +807,10 @@ fn bridge_external_sif_seeds_for_style_source(
             if !bridge_external_sif_specifier_is_readable(specifier) {
                 return None;
             }
-            let resolved_url = if specifier.starts_with("file://") {
-                // File URLs are admitted by the existing bridge's URI decoder
-                // and path normalization, not the specifier-routing candidate API.
-                specifier.to_string()
-            } else {
-                resolve_omena_query_style_uri_for_specifier_with_resolution_inputs(
-                    base_uri.as_str(),
-                    None,
-                    specifier,
-                    resolution_inputs,
-                )?
-            };
-            resolved_url
-                .starts_with("file://")
-                .then(|| (specifier.to_string(), resolved_url))
+            Some((
+                specifier.to_owned(),
+                state.observe_url(&base_uri, specifier)?,
+            ))
         })
         .collect()
 }
@@ -1299,7 +1416,7 @@ fn class_boundary_effect_label(effect: ClassBoundaryEffectV0) -> String {
     .to_string()
 }
 
-fn source_specifier_is_style_module(specifier: &str) -> bool {
+pub(crate) fn source_specifier_is_style_module(specifier: &str) -> bool {
     [".css", ".scss", ".sass", ".less"]
         .iter()
         .any(|extension| specifier.ends_with(extension))

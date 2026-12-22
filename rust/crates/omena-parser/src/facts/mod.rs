@@ -223,6 +223,7 @@ pub use css_modules::{
     ParsedCssModuleComposesEdgeFact, ParsedCssModuleComposesEdgeKind, ParsedCssModuleComposesFact,
     ParsedCssModuleComposesFactKind, ParsedCssModuleValueDefinitionEdgeFact,
     ParsedCssModuleValueFact, ParsedCssModuleValueFactKind, ParsedCssModuleValueImportEdgeFact,
+    collect_css_module_value_literals_from_cst,
 };
 pub(crate) use css_modules::{
     collect_css_module_composes_edge_facts_from_sink, collect_css_module_composes_facts_from_sink,
@@ -256,7 +257,10 @@ pub(crate) use sass::{
     collect_sass_module_edge_facts_from_sink, collect_sass_placeholder_definition_facts_from_sink,
     collect_sass_symbol_facts_from_sink,
 };
-pub use selectors::{ParsedSelectorFact, ParsedSelectorFactKind};
+pub use selectors::{
+    CssClassSiteV0, CssModuleSelectorSiteV0, CssSelectorBranchV0, ParsedSelectorFact,
+    ParsedSelectorFactKind, css_module_selector_sites, css_selector_branches, css_module_composition_owners, css_module_scope_header,
+};
 pub(crate) use selectors::{
     SelectorBranch, collect_class_selector_names_from_header, collect_selector_facts_from_sink,
     css_module_block_scope_marker_in_header, css_module_header_is_global_only,
@@ -447,7 +451,7 @@ pub fn collect_style_fact_collection_from_parsed(
 ) -> ParsedStyleFactCollectionV0 {
     let sink = StyleFactSink::from_cst(text, parsed);
     ParsedStyleFactCollectionV0 {
-        facts: facts_from_sink(&sink),
+        facts: facts_from_sink(&sink, false, None),
         emission_selectors: collect_emission_selector_facts_from_sink(&sink),
     }
 }
@@ -464,11 +468,35 @@ fn parse_style_fact_source(text: &str, extension: &impl DialectExtension) -> Par
 
 pub fn facts_from_cst(text: &str, parsed: &ParseResult) -> ParsedStyleFacts {
     let sink = StyleFactSink::from_cst(text, parsed);
-    facts_from_sink(&sink)
+    facts_from_sink(&sink, false, None)
 }
 
-fn facts_from_sink(sink: &StyleFactSink<'_>) -> ParsedStyleFacts {
-    let selectors = collect_selector_facts_from_sink(sink);
+/// CSS Modules bind local class references inside selector functions too.
+/// Keep this projection separate from ordinary selector definitions.
+pub fn css_module_facts_from_cst(text: &str, parsed: &ParseResult) -> ParsedStyleFacts {
+    facts_from_sink(&StyleFactSink::from_cst(text, parsed), true, None)
+}
+
+pub(crate) fn document_facts(
+    text: &str,
+    parsed: &ParseResult,
+    module: bool,
+) -> (ParsedStyleFacts, Vec<CssClassSiteV0>) {
+    let mut sites = Vec::new();
+    let facts = facts_from_sink(
+        &StyleFactSink::from_cst(text, parsed),
+        module,
+        Some(&mut sites),
+    );
+    (facts, sites)
+}
+
+fn facts_from_sink(
+    sink: &StyleFactSink<'_>,
+    module: bool,
+    sites: Option<&mut Vec<CssClassSiteV0>>,
+) -> ParsedStyleFacts {
+    let selectors = collect_selector_facts_from_sink(sink, module, sites);
     let variables = collect_variable_facts_from_sink(sink);
     let sass_symbols = collect_sass_symbol_facts_from_sink(sink);
     let sass_includes = collect_sass_include_facts_from_sink(sink);
@@ -721,7 +749,26 @@ $brand: red !default;
             "emission-selectors handler produced no rows"
         );
 
-        let bytes = format!("{collection:#?}");
+        // The old transport flattened global(shell) into the external edge.
+        // Assert the refined distinction, then compare every legacy byte.
+        let mut legacy = collection.clone();
+        assert_eq!(legacy.facts.css_module_composes_edge_count, 2);
+        let edges = &mut legacy.facts.css_module_composes_edges;
+        let global = edges.remove(1);
+        assert_eq!(global.kind, ParsedCssModuleComposesEdgeKind::Global);
+        assert_eq!(global.owner_selector_names, edges[0].owner_selector_names);
+        assert_eq!(global.target_names, ["shell"]);
+        assert!(global.import_source.is_none());
+        assert_eq!(
+            &FULL_FACT_IDENTITY_FIXTURE
+                [usize::from(global.range.start())..usize::from(global.range.end())],
+            "global(shell)"
+        );
+        assert_eq!(edges[0].kind, ParsedCssModuleComposesEdgeKind::External);
+        assert_eq!(edges[0].target_names, ["base"]);
+        edges[0].target_names.extend(global.target_names);
+        legacy.facts.css_module_composes_edge_count = edges.len();
+        let bytes = format!("{legacy:#?}");
         let fingerprint = bytes.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
         });

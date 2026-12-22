@@ -59,7 +59,7 @@ pub use design_tokens::{
     DesignTokenExternalDeclarationCandidateScopeV0, DesignTokenRankedReferenceV0,
     DesignTokenResolutionSignalV0, DesignTokenSemanticCapabilitiesV0, DesignTokenSemanticSummaryV0,
     DesignTokenWorkspaceDeclarationFactV0, collect_design_token_workspace_declarations,
-    summarize_design_token_semantics,
+    collect_design_token_workspace_declarations_from_document, summarize_design_token_semantics,
     summarize_design_token_semantics_with_scoped_workspace_declarations,
     summarize_design_token_semantics_with_workspace_declarations,
 };

@@ -94,7 +94,7 @@ interface ReachabilityBitsetDecisionArtifactV0 {
   readonly omenaGitSha: string;
   readonly machine: BenchmarkMachineSnapshotV0;
   readonly toolchain: BenchmarkToolchainSnapshotV0 & {
-    readonly iaiCallgrindVersion: "0.16.1";
+    readonly iaiCallgrindVersion: "0.16.2";
     readonly valgrindVersion: string | null;
   };
   readonly corpus: {
@@ -134,7 +134,7 @@ interface InstructionCountAdvisoryArtifactV0 {
   readonly prBlockingReady: false;
   readonly valgrindAvailable: boolean;
   readonly valgrindVersion: string | null;
-  readonly iaiCallgrindVersion: "0.16.1";
+  readonly iaiCallgrindVersion: "0.16.2";
   readonly artifactPolicy: string;
   readonly disclosurePolicy: string;
   readonly feasibilityConclusion: string;
@@ -254,7 +254,7 @@ const artifact: InstructionCountAdvisoryArtifactV0 = {
   prBlockingReady: false,
   valgrindAvailable,
   valgrindVersion: valgrindAvailable ? valgrind.stdout.trim() : null,
-  iaiCallgrindVersion: "0.16.1",
+  iaiCallgrindVersion: "0.16.2",
   artifactPolicy:
     "scheduled/manual artifact only; missing artifact is a workflow failure; PR blocking is deferred until valgrind compatibility and cost are proven",
   disclosurePolicy: "green means recorded, correct, and reproducible; it does not mean fastest",
@@ -274,7 +274,7 @@ const reachabilityArtifact: ReachabilityBitsetDecisionArtifactV0 = {
     cargoLockSha256: sha256(readFileSync("rust/Cargo.lock", "utf8")),
     nodeVersion: process.version,
     lightningcssVersion: readPackageVersion("lightningcss"),
-    iaiCallgrindVersion: "0.16.1",
+    iaiCallgrindVersion: "0.16.2",
     valgrindVersion: valgrindAvailable ? valgrind.stdout.trim() : null,
   },
   corpus: {
@@ -309,7 +309,7 @@ assert.equal(artifact.schemaVersion, "0");
 assert.equal(artifact.product, "omena-benchmarks.instruction-count-advisory");
 assert.equal(artifact.gateMode, "advisory");
 assert.equal(artifact.prBlockingReady, false);
-assert.equal(toolchainChannel, "1.96.0", "artifact gate must follow the pinned repo toolchain");
+assert.equal(toolchainChannel, "1.100.1", "artifact gate must follow the pinned repo toolchain");
 assert.ok(artifact.omenaGitSha.length >= 7, "artifact must record the git sha");
 assert.ok(artifact.toolchain.rustcVersion.length > 0, "artifact must record rustc");
 assert.ok(artifact.toolchain.cargoLockSha256.length > 0, "artifact must hash Cargo.lock");
@@ -379,7 +379,7 @@ function runCommand(command: readonly string[]) {
 
 function ensureIaiCallgrindRunner() {
   if (runCommand(["iai-callgrind-runner", "--version"]).exitCode === 0) return;
-  const command = ["cargo", "install", "iai-callgrind-runner", "--version", "0.16.1", "--locked"];
+  const command = ["cargo", "install", "iai-callgrind-runner", "--version", "0.16.2", "--locked"];
   let lastInstall: ReturnType<typeof runCommand> | null = null;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     lastInstall = runCommand(command);

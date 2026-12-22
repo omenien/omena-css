@@ -3212,10 +3212,10 @@ fn theory_observation_harness_exposes_cme_coupling_gaps() -> Result<(), String> 
 
 fn sample_engine_input() -> EngineInputV2 {
     EngineInputV2 {
-        version: "2".to_string(),
+        workspace: None, version: "2".to_string(),
         sources: vec![SourceAnalysisInputV2 {
-            document: SourceDocumentV2 {
-                class_expressions: vec![
+            file_path: "/tmp/Component.tsx".to_string(), document: SourceDocumentV2 {
+                file_path:None,style_imports:None, class_expressions: vec![
                     ClassExpressionInputV2 {
                         id: "expr-literal".to_string(),
                         kind: "literal".to_string(),
@@ -3241,7 +3241,7 @@ fn sample_engine_input() -> EngineInputV2 {
             file_path: "/tmp/Component.module.scss".to_string(),
             source: None,
             document: StyleDocumentV2 {
-                selectors: vec![
+                file_path:None, selectors: vec![
                     StyleSelectorV2 {
                         name: "button".to_string(),
                         view_kind: "canonical".to_string(),
@@ -3306,7 +3306,7 @@ fn sample_engine_input() -> EngineInputV2 {
 
 fn empty_engine_input() -> EngineInputV2 {
     EngineInputV2 {
-        version: "2".to_string(),
+        workspace: None, version: "2".to_string(),
         sources: Vec::new(),
         styles: Vec::new(),
         type_facts: Vec::new(),

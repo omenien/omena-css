@@ -44,9 +44,9 @@ use crate::{
             collect_tree_shake_css_keyframe_removals_from_ir, keyframe_name_is_reachable,
         },
         nesting::expand_nested_selector,
-        reachability::class_name_is_reachable,
+        reachability::{SelectorListClassTreeShakePlan, selector_list_class_tree_shake_plan},
     },
-    helpers::selectors::selector_branch_owner_class_names,
+    helpers::selectors::split_css_selector_list,
 };
 
 impl TransformSemanticPreservationTelemetryV0 {
@@ -617,6 +617,27 @@ pub(crate) fn compare_semantic_observation_for_pass_with_scopes<'a>(
     input_scope: SemanticObservationScopeV0<'a>,
     output_scope: SemanticObservationScopeV0<'a>,
 ) -> TransformSemanticPreservationDecisionV0 {
+    // Pruning may remove proven-dead branches only. A later occurrence
+    // of the same key can mask a lost declaration in last-winner maps.
+    // Compare ordered, live declarations before that reduction. Other
+    // passes (including rule merging) retain their own equivalence checks.
+    if pass_id == TransformPassKind::TreeShakeClass.id() {
+        let input = semantic_declaration_candidates(input_ir, input_scope);
+        let output = semantic_declaration_candidates(output_ir, output_scope);
+        let mismatch_count = input.len().abs_diff(output.len())
+            + input
+                .iter()
+                .zip(&output)
+                .filter(|(before, after)| before.key != after.key || before.value != after.value)
+                .count();
+        return TransformSemanticPreservationDecisionV0 {
+            pass_id,
+            preserved: mismatch_count == 0,
+            input_entry_count: input.len(),
+            output_entry_count: output.len(),
+            mismatch_count,
+        };
+    }
     let input = semantic_observation(input_ir, input_scope);
     let output = semantic_observation(output_ir, output_scope);
     let mismatch_count = semantic_observation_mismatch_count(&input, &output);
@@ -1541,23 +1562,22 @@ fn observation_selector_keys(
         Some(reachable_class_names) => selector_keys
             .into_iter()
             .filter(|selector_key| {
-                selector_is_reachable_in_closed_class_scope(selector_key, reachable_class_names)
+                // Some(&[]) is an explicitly empty module. None is unknown.
+                !matches!(
+                    selector_list_class_tree_shake_plan(
+                        selector_key,
+                        reachable_class_names,
+                        scope.dialect
+                    ),
+                    Some(SelectorListClassTreeShakePlan {
+                        reachable_selector: None,
+                        ..
+                    })
+                )
             })
             .collect(),
         None => selector_keys,
     }
-}
-
-fn selector_is_reachable_in_closed_class_scope(
-    selector_key: &str,
-    reachable_class_names: &[String],
-) -> bool {
-    let Some(owner_class_names) = selector_branch_owner_class_names(selector_key) else {
-        return true;
-    };
-    owner_class_names
-        .iter()
-        .any(|owner| class_name_is_reachable(owner, reachable_class_names))
 }
 
 fn source_range_is_ignored(
@@ -1789,7 +1809,8 @@ fn nest_at_rule_selector_from_prelude(prelude: &str) -> Option<&str> {
 }
 
 fn selector_keys_from_selector_text(selector: &str) -> Vec<String> {
-    split_selector_list(selector)
+    split_css_selector_list(selector)
+        .unwrap_or_else(|| vec![selector.to_string()])
         .into_iter()
         .map(|selector| normalize_selector_key(selector.as_str()))
         .filter(|selector| !selector.is_empty())
@@ -2139,48 +2160,6 @@ fn normalize_declaration_value(value: &str) -> String {
 
 fn normalize_space(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn split_selector_list(selector: &str) -> Vec<String> {
-    let mut parts = Vec::new();
-    let mut start = 0usize;
-    let mut quote = None;
-    let mut escaped = false;
-    let mut paren_depth = 0usize;
-    let mut bracket_depth = 0usize;
-
-    for (index, byte) in selector.bytes().enumerate() {
-        if let Some(quote_byte) = quote {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == quote_byte {
-                quote = None;
-            }
-            continue;
-        }
-
-        match byte {
-            b'\'' | b'"' => quote = Some(byte),
-            b'(' => paren_depth = paren_depth.saturating_add(1),
-            b')' => paren_depth = paren_depth.saturating_sub(1),
-            b'[' => bracket_depth = bracket_depth.saturating_add(1),
-            b']' => bracket_depth = bracket_depth.saturating_sub(1),
-            b',' if paren_depth == 0 && bracket_depth == 0 => {
-                if let Some(part) = selector.get(start..index) {
-                    parts.push(part.trim().to_string());
-                }
-                start = index.saturating_add(1);
-            }
-            _ => {}
-        }
-    }
-
-    if let Some(part) = selector.get(start..) {
-        parts.push(part.trim().to_string());
-    }
-    parts
 }
 
 fn split_declaration_list(body: &str) -> Vec<String> {
@@ -2759,6 +2738,28 @@ mod tests {
 
         assert!(!decision.preserved);
         assert_eq!(decision.mismatch_count, 1);
+    }
+
+    #[test]
+    fn pruning_cannot_lose_a_shadowed_or_duplicate_live_occurrence() {
+        let names = vec![String::from("used")];
+        let output = lower_transform_ir_from_source(".used{color:red}", StyleDialect::Css, "test");
+        for css in [
+            ".used{color:blue}.used{color:red}",
+            ".used{color:red}.used{color:red}",
+            ":global .theme :local .used{color:blue}.used{color:red}",
+            "div/* .fake */.used{color:blue}.used{color:red}",
+            "@layer x{.used{color:red}}.used{color:red}",
+        ] {
+            let input = lower_transform_ir_from_source(css, StyleDialect::Css, "test");
+            let result = compare_semantic_observation_for_pass_with_scope(
+                "tree-shake-class",
+                &input,
+                &output,
+                SemanticObservationScopeV0::for_reachable_class_names(&names),
+            );
+            assert!(!result.preserved, "{css}");
+        }
     }
 
     #[test]

@@ -262,7 +262,7 @@ function rustStringSlice(values: readonly string[]): string {
 
 interface EngineDocumentSchema {
   readonly $ref?: string;
-  readonly type?: string;
+  readonly type?: string | readonly string[];
   readonly properties?: Readonly<Record<string, EngineDocumentSchema>>;
   readonly required?: readonly string[];
   readonly items?: EngineDocumentSchema;
@@ -294,9 +294,16 @@ function renderRustEngineDocumentInputs(): string {
       read(name);
       return `${name}Json`;
     }
-    if (schema.anyOf) {
-      const nonNull = schema.anyOf.filter((entry) => entry.type !== "null");
-      assert.equal(schema.anyOf.length, 2, "only explicit nullable document unions are supported");
+    // TypeSpec 1.19 emits compact JSON Schema type arrays for primitive
+    // unions. Keep the same required-nullable contract for either spelling.
+    const arms =
+      schema.anyOf ??
+      (Array.isArray(schema.type)
+        ? schema.type.map((type: string) => ({ ...schema, type }))
+        : undefined);
+    if (arms) {
+      const nonNull = arms.filter((entry) => entry.type !== "null");
+      assert.equal(arms.length, 2, "only explicit nullable document unions are supported");
       assert.equal(nonNull.length, 1, "document unions must have exactly one null arm");
       return `Option<${rustType(nonNull[0])}>`;
     }
@@ -1316,6 +1323,9 @@ fn parse_boundary_json<T: serde::de::DeserializeOwned>(
 #[napi(object)]
 #[serde(default, rename_all = "camelCase")]
 pub struct EngineNapiTransformExecutionContextV0Json {
+    #[napi(js_name = "closedStyleWorld")]
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub closed_style_world: Option<bool>,
     #[napi(js_name = "dropDarkModeMediaQueries")]
     pub drop_dark_mode_media_queries: Option<bool>,
     #[napi(js_name = "supportsTargetCapability")]
@@ -1336,6 +1346,15 @@ pub struct EngineNapiTransformExecutionContextV0Json {
     pub less_module_evaluation: Option<serde_json::Value>,
     #[napi(js_name = "importInlines")]
     pub import_inlines: Option<Vec<serde_json::Value>>,
+    #[napi(js_name = "bundleWorkspaceRoot")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_workspace_root: Option<String>,
+    #[napi(js_name = "emitModuleCss")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emit_module_css: Option<bool>,
+    #[napi(js_name = "preprocessedCssPaths")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preprocessed_css_paths: Option<Vec<String>>,
     #[napi(js_name = "classNameRewrites")]
     pub class_name_rewrites: Option<Vec<serde_json::Value>>,
     #[napi(js_name = "cssModuleComposesResolutions")]
@@ -1583,6 +1602,39 @@ pub struct OmenaSdkSnapshotResponseV0 {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct OmenaSdkModuleUsageDecisionV0 {
+    pub reason: String,
+    pub source_count: u64,
+    pub retained_classes: Vec<String>,
+    pub removed_classes: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub binding: Option<crate::OmenaWorkspaceSnapshotBindingV0>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmenaSdkModuleBuildResultV0 {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage: Option<OmenaSdkModuleUsageDecisionV0>,
+    pub module_interface: OmenaBundlerHostResolveModuleResponseV0,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OmenaSdkModuleBuildInputV0 {
+    pub usage_binding: Option<crate::OmenaWorkspaceSnapshotBindingV0>,
+    pub legacy_emission: Option<bool>,
+    pub linked: bool,
+    pub pass_ids: Vec<String>,
+    pub context: Option<crate::OmenaQueryTransformExecutionContextV0>,
+    pub target_query: Option<String>,
+    pub target_options: Option<crate::OmenaQueryTargetTransformOptionsV0>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OmenaSdkQueryRequestV0 {
     pub snapshot_id: crate::OmenaWorkspaceSnapshotIdV0,
     pub query_kind: String,
@@ -1797,6 +1849,46 @@ pub struct OmenaWorkspaceSessionResponseV0 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OmenaBundlerHostSourceRequestInputV0 {
+    pub source_path: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OmenaBundlerHostResourceKindV0 {
+    Stylesheet,
+    Text,
+    Bytes,
+    UnsupportedPhase,
+    UnknownAttributes,
+    UnknownQualifier,
+    DynamicOptions,
+    NonLiteral,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OmenaBundlerHostSourceOccurrenceV0 {
+    pub kind: OmenaBundlerHostResourceKindV0,
+    pub specifier: String,
+    pub dynamic: bool,
+    pub start_byte: u64,
+    pub end_byte: u64,
+    pub source_end_byte: u64,
+    pub attributes_end_byte: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OmenaBundlerHostSourceRequestsV0 {
+    pub protocol_version: String,
+    pub complete: bool,
+    pub occurrences: Vec<OmenaBundlerHostSourceOccurrenceV0>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OmenaBundlerHostCapabilitiesV0 {
     pub protocol_version: String,
@@ -1805,7 +1897,29 @@ pub struct OmenaBundlerHostCapabilitiesV0 {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum OmenaBundlerHostViewV0 {
+    Plan,
+    Declaration,
+    Runtime,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OmenaBundlerHostResolveModuleRequestV0 {
+    pub snapshot_id: crate::OmenaWorkspaceSnapshotIdV0,
+    pub workspace_root: String,
+    pub style_path: String,
+    pub style_sources: Vec<crate::OmenaQueryStyleSourceInputV0>,
+    pub package_manifests: Vec<crate::OmenaQueryStylePackageManifestV0>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmenaBundlerHostProjectModuleRequestV0 {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<OmenaBundlerHostViewV0>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preprocessed_css_paths: Option<Vec<String>>,
     pub snapshot_id: crate::OmenaWorkspaceSnapshotIdV0,
     pub workspace_root: String,
     pub style_path: String,
@@ -1855,13 +1969,124 @@ pub struct OmenaBundlerHostDiagnosticV0 {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct OmenaBundlerHostBindingV0 {
+    pub name: String,
+    pub canonical_name: String,
+    pub kind: OmenaBundlerHostExportKindV0,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub named_export: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub named_rejection: Option<String>,
+    pub origins: Vec<OmenaBundlerHostDiagnosticSourceAnchorV0>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmenaBundlerHostDeclarationSpanV0 {
+    pub binding_index: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<OmenaBundlerHostDiagnosticSourceAnchorV0>,
+    pub start_byte: u64,
+    pub end_byte: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmenaBundlerHostClassTokenV0 {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub global: Option<bool>,
+    pub module_id: String,
+    pub class_name: String,
+    pub token: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmenaBundlerHostClassEmissionV0 {
+    pub exported_name: String,
+    pub local: OmenaBundlerHostClassTokenV0,
+    pub composed: Vec<OmenaBundlerHostClassTokenV0>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmenaBundlerHostModuleProjectionV0 {
+    pub view: OmenaBundlerHostViewV0,
+    pub bindings: Vec<OmenaBundlerHostBindingV0>,
+    pub declaration_spans: Vec<OmenaBundlerHostDeclarationSpanV0>,
+    pub emissions: Vec<OmenaBundlerHostClassEmissionV0>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OmenaBundlerHostDependencyV0 {
+    pub kind: String,
+    pub specifier: String,
+    pub ordinal: u64,
+    pub start_byte: u64,
+    pub end_byte: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OmenaBundlerHostDecisionV0 {
+    pub importer: String,
+    pub request: OmenaBundlerHostDependencyV0,
+    pub target: String,
+    pub phase: String,
+    pub target_stage: String,
+    pub watch_paths: Vec<String>,
+    pub missing_candidates: Vec<String>,
+    pub complete_reads: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OmenaBundlerHostModuleInputsV0 {
+    pub style_path: String,
+    pub style_sources: Vec<crate::OmenaQueryStyleSourceInputV0>,
+    pub package_manifests: Vec<crate::OmenaQueryStylePackageManifestV0>,
+    pub preprocessed_css_paths: Vec<String>,
+    pub environment: String,
+    pub conditions: Vec<String>,
+    pub decisions: Vec<OmenaBundlerHostDecisionV0>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OmenaBundlerHostPlanRequestV0 {
+    pub style_path: String,
+    pub style_source: String,
+    pub preprocessed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmenaBundlerHostInputPlanV0 {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requests: Option<Vec<OmenaBundlerHostDependencyV0>>,
+    pub dialect: String,
+    pub planned_pass_ids: Vec<String>,
+    pub composition_imports: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value_imports: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stylesheet_imports: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OmenaBundlerHostResolveModuleResponseV0 {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_plan: Option<OmenaBundlerHostInputPlanV0>,
     pub snapshot_id: crate::OmenaWorkspaceSnapshotIdV0,
     pub protocol_version: String,
     pub module_id: String,
     pub class_exports: BTreeMap<String, String>,
     pub value_exports: BTreeMap<String, String>,
     pub named_exports: Vec<OmenaBundlerHostNamedExportV0>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub module_projection: Option<OmenaBundlerHostModuleProjectionV0>,
     pub typescript_declaration: String,
     pub composes_edges: Vec<OmenaBundlerHostComposesEdgeV0>,
     pub diagnostics: Vec<OmenaBundlerHostDiagnosticV0>,

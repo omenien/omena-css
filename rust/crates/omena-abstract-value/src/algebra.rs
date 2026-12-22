@@ -364,7 +364,6 @@ fn constrained_value_is_subset(left: &AbstractClassValueV0, right: &AbstractClas
         (
             AbstractClassValueV0::PrefixSuffix {
                 prefix: left_prefix,
-                suffix: _,
                 ..
             },
             AbstractClassValueV0::Prefix {

@@ -10,13 +10,13 @@
   },
   "pins": {
     "wptExtraction": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b",
-    "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+    "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
   },
   "inputFingerprints": {
     "wptTuplesSha256": "3c64a3897827f40e42a20628578305470a2c91748c9ec557a9a6774c8a37ade9",
     "wptCoverageSha256": "cb5736d7da8014cfbe06f2985b5be96351db7b6f98459eea498f1859ac6d6ce6",
     "expectationReviewSha256": "f6f72e3759f548dd6a4bd76341d2a407f352027dddd3e6a54b1ffc9b67ccb71d",
-    "coverageGapSha256": "0ea7bac002f23410bad0d782720a31f2f3811d3f8f215e733f864a1dbf38c43d"
+    "coverageGapSha256": "54f7e0aa8a8cff2ce09a2ee6381545d3f907030e26004d81d56020ad546cb1df"
   },
   "wpt": {
     "evaluatedCaseCount": 1359,
@@ -140,7 +140,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 10,
         "omenaConformantCaseCount": 3,
@@ -157,7 +157,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 11,
         "omenaConformantCaseCount": 3,
@@ -174,7 +174,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 32,
         "omenaConformantCaseCount": 0,
@@ -191,7 +191,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 629,
         "omenaConformantCaseCount": 106,
@@ -208,7 +208,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 5,
         "omenaConformantCaseCount": 0,
@@ -225,7 +225,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 28,
         "omenaConformantCaseCount": 22,
@@ -242,7 +242,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 19,
         "omenaConformantCaseCount": 9,
@@ -259,7 +259,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 21,
         "omenaConformantCaseCount": 2,
@@ -276,7 +276,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 302,
         "omenaConformantCaseCount": 129,
@@ -293,7 +293,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 28,
         "omenaConformantCaseCount": 0,
@@ -310,7 +310,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 8,
         "omenaConformantCaseCount": 3,
@@ -327,7 +327,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 60,
         "omenaConformantCaseCount": 39,
@@ -344,7 +344,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 60,
         "omenaConformantCaseCount": 51,
@@ -361,7 +361,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 28,
         "omenaConformantCaseCount": 11,
@@ -378,7 +378,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 24,
         "omenaConformantCaseCount": 8,
@@ -395,7 +395,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 61,
         "omenaConformantCaseCount": 12,
@@ -412,7 +412,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 7,
         "omenaConformantCaseCount": 0,
@@ -429,7 +429,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 3,
         "omenaConformantCaseCount": 0,
@@ -448,7 +448,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 24,
         "omenaConformantCaseCount": 12,
@@ -465,7 +465,7 @@
               "sourcePin": "web-platform-tests/wpt@27d2ee72d025342dd435074bc5f9b454d9d7191b"
             }
           ],
-          "webref": "@webref/css@8.8.2#1238af429911df327cb8f94937d6b34bf0a5c604"
+          "webref": "@webref/css@8.8.4#568745fe46521404b371b69c4849141ed5baf648"
         },
         "evaluatedCaseCount": 3,
         "omenaConformantCaseCount": 3,
@@ -477,16 +477,16 @@
     "unlinkedModules": []
   },
   "capabilityLedger": {
-    "rowCount": 1763,
+    "rowCount": 1770,
     "categoryCounts": {
-      "atrules": 56,
-      "functions": 172,
+      "atrules": 55,
+      "functions": 174,
       "properties": 842,
       "selectors": 162,
-      "types": 531
+      "types": 537
     },
     "tierCounts": {
-      "T0": 1271,
+      "T0": 1272,
       "T1": 1,
       "T2": 3,
       "T3": 0,
@@ -494,14 +494,14 @@
     },
     "categoryTierCounts": {
       "atrules": {
-        "T0": 47,
+        "T0": 46,
         "T1": 0,
         "T2": 0,
         "T3": 0,
         "T4": 0
       },
       "functions": {
-        "T0": 172,
+        "T0": 174,
         "T1": 0,
         "T2": 0,
         "T3": 0,
@@ -529,12 +529,12 @@
         "T4": 0
       }
     },
-    "unassignedCount": 488,
+    "unassignedCount": 494,
     "namedReasonCounts": {
-      "engine-recognition-not-observed": 267,
+      "engine-recognition-not-observed": 269,
       "engine-typed-parsing-not-observed": 950,
-      "upstream-syntax-absent": 111,
-      "forward-specification": 435
+      "upstream-syntax-absent": 109,
+      "forward-specification": 442
     },
     "capabilityTiers": ["T0", "T1", "T2", "T3", "T4"],
     "namedReasons": [

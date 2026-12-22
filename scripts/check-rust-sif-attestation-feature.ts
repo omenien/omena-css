@@ -63,9 +63,11 @@ assert.match(
   "the bridge feature must own both host-only cryptographic dependencies",
 );
 assert.match(bridgeManifest, /^sha2 = \{ workspace = true, optional = true \}$/m);
+assert.match(bridgeManifest, /^sigstore-verify = \{ workspace = true, optional = true \}$/m);
+assert.match(cliManifest, /^sigstore-verify\.workspace = true$/m);
 assert.match(
-  bridgeManifest,
-  /^sigstore-verify = \{ version = "0\.11\.0", default-features = false, optional = true \}$/m,
+  readFileSync(path.join(repoRoot, "rust/Cargo.toml"), "utf8"),
+  /^sigstore-verify = \{ version = "0\.18\.0", default-features = false, features = \["aws-lc-rs"\] \}$/m,
 );
 assert.match(
   queryManifest,

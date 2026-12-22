@@ -77,8 +77,9 @@ const injectMergedDefaultExport = process.argv.includes("--inject-merged-default
 const fixtures = (JSON.parse(fs.readFileSync(fixturePath, "utf8")) as readonly ParityCase[]).map(
   applyFixtureFault,
 );
-const cliPath = path.join(rustRoot, "target/debug/omena");
-const boundaryRunnerPath = path.join(rustRoot, "target/debug/omena-query-harness");
+const buildRoot = process.env.CARGO_TARGET_DIR ?? path.join(rustRoot, "target");
+const cliPath = path.join(buildRoot, "debug/omena");
+const boundaryRunnerPath = path.join(buildRoot, "debug/omena-query-harness");
 
 main().catch((error: unknown) => {
   console.error(error);
@@ -252,7 +253,19 @@ async function verifyDevRuntime(
   assert.ok(runtimeId, `Vite dev runtime did not claim ${fixture.id}`);
   const loaded = await plugin.load.call({}, runtimeId);
   assert.ok(loaded && typeof loaded !== "string", `Vite dev runtime did not render ${fixture.id}`);
-  let runtimeCode = loaded.code;
+  // The Vite browser gate executes the CSS side effect. Here verify its
+  // producer and bytes before evaluating the JS namespace in Node.
+  const [sideEffect, ...bindings] = loaded.code.split("\n");
+  const assetSpecifier = /^import "(virtual:omena-css\/asset\/[a-f0-9]{64})";$/u.exec(
+    sideEffect!,
+  )?.[1];
+  assert.ok(assetSpecifier, `missing CSS asset for ${fixture.id}`);
+  const asset: unknown = await plugin.resolveId(assetSpecifier, runtimeId);
+  assert.ok(asset && typeof asset === "object" && "id" in asset && typeof asset.id === "string");
+  const stylesheet = await plugin.load.call({}, asset.id);
+  assert.ok(stylesheet && typeof stylesheet !== "string");
+  assert.equal(stylesheet.code, fixture.emittedCss);
+  let runtimeCode = bindings.join("\n");
   if (injectValueBindingClassFamily && fixture.id === "css-value-only") {
     const mutated = runtimeCode.replaceAll(" = valueExports[", " = classExports[");
     assert.notEqual(mutated, runtimeCode, "value-family mutation must alter a live binding");

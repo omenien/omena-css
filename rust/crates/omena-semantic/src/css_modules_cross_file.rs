@@ -280,6 +280,9 @@ pub fn summarize_css_modules_cross_file_resolution(
             collect_import_reachable_style_path_metadata(style_path, style_import_edges);
 
         for edge in &entry.css_module_composes_edges {
+            if edge.kind == "global" {
+                continue;
+            }
             let Some(source) = edge.import_source.as_deref() else {
                 continue;
             };

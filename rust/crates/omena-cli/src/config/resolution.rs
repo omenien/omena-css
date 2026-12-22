@@ -583,15 +583,11 @@ fn append_not_yet_consumed_reports(
     config: &OmenaConfig,
     reports: &mut Vec<OmenaConfigReport>,
 ) {
-    for section in ["modules"] {
-        if value.get(section).is_some() {
-            reports.push(OmenaConfigReport::not_yet_consumed(
-                section,
-                format!(
-                    "the `{section}` section is typed and retained but its product semantics are not wired yet"
-                ),
-            ));
-        }
+    if value.get("modules").is_some() {
+        reports.push(OmenaConfigReport::not_yet_consumed(
+            "modules",
+            "the `modules` section is typed and retained but its product semantics are not wired yet",
+        ));
     }
     if config.sass.sif.is_some() {
         reports.push(OmenaConfigReport::not_yet_consumed(

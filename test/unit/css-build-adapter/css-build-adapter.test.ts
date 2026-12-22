@@ -1,3 +1,4 @@
+import type { composeOmenaSourceMaps } from "../../../packages/css-build-adapter";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -29,6 +30,7 @@ type BuildSource = {
 };
 
 type AdapterExports = {
+  readonly composeOmenaSourceMaps: typeof composeOmenaSourceMaps;
   readonly MINIFY_PASS_IDS: readonly string[];
   readonly createOmenaBuildState: (options?: Record<string, unknown>) => OmenaBuildState;
   readonly resolveEffectiveOptions: (
@@ -51,6 +53,7 @@ type AdapterExports = {
     readonly map: unknown;
     readonly classExports?: Readonly<Record<string, string>>;
     readonly valueExports?: Readonly<Record<string, string>>;
+    readonly runtimeNamedExports?: readonly unknown[];
     readonly namedExports?: readonly {
       readonly exportedName: string;
       readonly kind: "class" | "value";
@@ -67,6 +70,7 @@ type AdapterExports = {
 
 const require = createRequire(import.meta.url);
 const {
+  composeOmenaSourceMaps: join,
   MINIFY_PASS_IDS,
   createOmenaBuildState,
   rebuildAndCache,
@@ -172,6 +176,50 @@ afterEach(() => {
 });
 
 describe("@omena/css-build-adapter", () => {
+  it("joins each input only once and does not translate a stale or split UTF-16 position", () => {
+    const a = path.resolve("card.module.scss");
+    const b = path.resolve("icons.module.scss");
+    const plain = (name: string, code: string, mappings: string) => ({
+      version: 3 as const,
+      sources: [name],
+      sourcesContent: [code],
+      mappings,
+      names: [],
+    });
+    const A = { id: a, code: "compiled card", map: plain(b, "🍎icon", "AAAE") };
+    const B = { id: b, code: "compiled icon", map: plain(a, "card", "AAAA") };
+    const out = {
+      version: 3 as const,
+      sources: [a, b],
+      sourcesContent: [A.code, B.code],
+      mappings: "AAAA;ACAA",
+      names: [],
+    };
+    // a -> original b must survive a second stage which also generated b.
+    expect(join(out, [A, B])).toMatchObject({
+      sources: [b, a],
+      sourcesContent: ["🍎icon", "card"],
+      x_omenaComposedSegments: 2,
+    });
+    expect(join(out, [B, A])).toEqual(join(out, [A, B]));
+    expect(join(out, [{ ...A, code: "other revision" }, B])).toBeNull();
+    expect(join(out, [A, A])).toBeNull();
+    expect(join(out, [{ ...A, map: plain(b, "🍎icon", "AAAC") }, B])).toMatchObject({
+      sources: [a],
+      sourcesContent: ["card"],
+      x_omenaUnmappedSegments: 1,
+      x_omenaComposedSegments: 1,
+    });
+    expect(join(out, [{ ...A, map: plain(b, "🍎icon", ";AAAA") }, B])).toMatchObject({
+      sources: [a],
+      x_omenaComposedSegments: 1,
+      x_omenaUnmappedSegments: 1,
+    });
+    expect(join(out, [A, { ...B, map: plain(b, "different origin", "AAAA") }])).toBeNull();
+    expect(join(plain(b, B.code, "AAAA"), [A])).toBeNull();
+    expect(join(plain(a, A.code, "AAAA"), [{ ...A, map: plain(b, "🍎icon", "!") }])).toBeNull();
+  });
+
   it("keeps one digest-gated adapter cache identity", () => {
     const adapterSource = fs.readFileSync(
       path.join(process.cwd(), "packages/css-build-adapter/index.cjs"),
@@ -436,7 +484,32 @@ describe("@omena/css-build-adapter", () => {
     expect(state.cacheMetrics).toMatchObject({ hits: 0, misses: 3, bypasses: 0, builds: 3 });
   });
 
-  it("builds CSS bytes with the selected module-interface token", async () => {
+  it("refuses to guess a local token from a joined legacy value, even with an override", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "omena-joined-class-"));
+    tempRoots.push(root);
+    const engine = {
+      ...bundlerHostMock({ button: "base local" }),
+      summarizeTransformBundleFromSourceJson: () => JSON.stringify({ plannedPassIds: [] }),
+      buildStyleSourcesWithContextJson: () => {
+        throw new Error("must not run");
+      },
+    };
+    for (const context of [
+      undefined,
+      { classNameRewrites: [{ originalName: "button", rewrittenName: "custom" }] },
+    ]) {
+      await expect(
+        rebuildAndCache(
+          path.join(root, "Button.module.css"),
+          ".button{}",
+          { cwd: root, configFile: false, engine, context },
+          createOmenaBuildState({ cwd: root }),
+        ),
+      ).rejects.toThrow("structured module projection");
+    }
+  });
+
+  it("preserves a V0 projection and refuses an override it cannot verify", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "omena-build-adapter-interface-token-"));
     tempRoots.push(root);
     const stylePath = path.join(root, "Button.module.css");
@@ -444,6 +517,54 @@ describe("@omena/css-build-adapter", () => {
     const observedContexts: unknown[] = [];
     const engine = {
       ...bundlerHostMock({ button: "_Ab1cdE_button _Zy9xW8_base" }),
+      bundlerHostCapabilitiesJson: () =>
+        JSON.stringify({
+          protocolVersion: "0",
+          capabilities: [
+            "semanticClassExports",
+            "typedExportNamespaces",
+            "namedExports",
+            "composesEdges",
+            "moduleProjection",
+            "emitModuleCss",
+          ],
+        }),
+      resolveCssModuleForBundlerHostJson: (requestJson: string) => {
+        const base = JSON.parse(
+          bundlerHostMock({
+            button: "_Ab1cdE_button _Zy9xW8_base",
+          }).resolveCssModuleForBundlerHostJson(requestJson),
+        );
+        return JSON.stringify({
+          ...base,
+          moduleProjection: {
+            view: "runtime",
+            bindings: [
+              {
+                name: "button",
+                canonicalName: "button",
+                kind: "class",
+                namedExport: "button",
+                origins: [],
+              },
+            ],
+            declarationSpans: [],
+            emissions: [
+              {
+                exportedName: "button",
+                local: { moduleId: stylePath, className: "button", token: "_Ab1cdE_button" },
+                composed: [
+                  {
+                    moduleId: path.join(root, "Base.module.css"),
+                    className: "base",
+                    token: "_Zy9xW8_base",
+                  },
+                ],
+              },
+            ],
+          },
+        });
+      },
       summarizeTransformBundleFromSourceJson: () => JSON.stringify({ plannedPassIds: [] }),
       buildStyleSourcesWithContextJson: (
         _targetPath: string,
@@ -478,13 +599,23 @@ describe("@omena/css-build-adapter", () => {
         },
         createOmenaBuildState({ cwd: root }),
       ),
+    ).rejects.toThrow("paired module build");
+    expect(observedContexts).toEqual([]);
+    await expect(
+      rebuildAndCache(
+        stylePath,
+        source,
+        { cwd: root, configFile: false, engine },
+        createOmenaBuildState({ cwd: root }),
+      ),
     ).resolves.toMatchObject({
-      code: "._Cd2efG_button{color:red}",
-      classExports: { button: "_Cd2efG_button _Zy9xW8_base" },
+      code: "._Ab1cdE_button{color:red}",
+      classExports: { button: "_Ab1cdE_button _Zy9xW8_base" },
     });
     expect(observedContexts).toEqual([
       {
-        classNameRewrites: [{ originalName: "button", rewrittenName: "_Cd2efG_button" }],
+        emitModuleCss: true,
+        classNameRewrites: [{ originalName: "button", rewrittenName: "_Ab1cdE_button" }],
       },
     ]);
   });
@@ -518,6 +649,7 @@ describe("@omena/css-build-adapter", () => {
 
     expect(output.classExports).toEqual({ button: "_Ab1cdE_button" });
     expect(output.valueExports).toEqual({ button: "#0af" });
+    expect(output.runtimeNamedExports).toEqual([]);
     expect(output.namedExports).toEqual([
       { exportedName: "button", kind: "class", value: "_Ab1cdE_button" },
       { exportedName: "button", kind: "value", value: "#0af" },

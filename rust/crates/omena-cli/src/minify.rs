@@ -105,7 +105,7 @@ pub(crate) fn minify_source(
         .iter()
         .map(|pass_id| (*pass_id).to_string())
         .collect::<Vec<_>>();
-    let context = read_context_json(context_json.as_deref())?;
+    let context = read_context_json(context_json.as_deref())?.without_usage_authority();
     let target_query = target_query.as_deref().or(configured_target_query);
     let admission_requirements = OmenaQueryBuildAdmissionRequirementsV0::strict();
     let closed_world_outcome = (profile == MinifyProfile::ClosedWorld).then(|| {

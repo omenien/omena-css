@@ -1724,3 +1724,191 @@ fn bound_sdk_contextual_relative_import_topology_schedules_admission() -> TestRe
     assert_eq!(state.document(&uri).ok_or("editor retained")?.text, next);
     Ok(())
 }
+
+#[test]
+fn source_bindings_follow_preferred_overlay_its_close_and_disk_replacement() -> TestResult {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("omena-ordered-read-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root)?;
+    let root = fs::canonicalize(root)?;
+    let workspace = path_to_file_uri(&root);
+    let source = path_to_file_uri(&root.join("App.ts"));
+    let partial = path_to_file_uri(&root.join("_button.module.scss"));
+    let file = root.join("button.module.scss");
+    let preferred = path_to_file_uri(&file);
+    fs::write(root.join("_button.module.scss"), ".partial{color:red}")?;
+    let mut state = LspShellState::default();
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":workspace,"name":"app"}]}}),
+    );
+    let open = |state: &mut LspShellState, uri: &str, language: &str, text: &str| {
+        handle_lsp_message(
+            state,
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":language,"text":text,"version":1}}}),
+        );
+    };
+    let check = |state: &mut LspShellState, target: &str| -> TestResult {
+        let doc = state.document(&source).ok_or("missing App.ts")?;
+        let reads = doc
+            .source_syntax_index
+            .module_reads
+            .as_ref()
+            .ok_or("missing module reads")?;
+        assert_eq!(
+            reads.resources["./button.module.scss"].target.as_deref(),
+            Some(target)
+        );
+        assert_eq!(
+            doc.source_syntax_index.module_accesses[0].target_style_uri,
+            target
+        );
+        let snapshot = export_bound_snapshot(state, &workspace)?;
+        let replica = omena_query::OmenaSdkWorkspaceV0::open_imported_snapshot(
+            omena_query::OmenaSdkSnapshotRequestV0 {
+                workspace_root: workspace.clone(),
+            },
+            serde_json::from_value(snapshot["response"]["styleSources"].clone())?,
+            serde_json::from_value(snapshot["response"]["snapshotInputs"].clone())?,
+            exported_binding(&snapshot)?,
+            &omena_query::load_omena_query_workspace_utility_class_intelligence(&root, None),
+        )?;
+        let reports = replica.execute_snapshot_source_diagnostics(
+            omena_query::OmenaSdkSourceDiagnosticsRequestV0 {
+                snapshot_id: replica.snapshot_id(),
+                source_path: source.clone(),
+            },
+        )?;
+        assert_eq!(
+            reports.diagnostics.is_empty(),
+            target == preferred,
+            "{:?}",
+            reports.diagnostics
+        );
+        Ok(())
+    };
+    open(&mut state, &partial, "scss", ".partial{color:red}");
+    open(
+        &mut state,
+        &source,
+        "typescript",
+        "import * as m from './button.module.scss'; m.classExports.primary;",
+    );
+    check(&mut state, &partial)?;
+    open(&mut state, &preferred, "scss", ".primary{color:blue}");
+    assert!(!file.exists());
+    check(&mut state, &preferred)?;
+    let prior = state
+        .document(&source)
+        .ok_or("source")?
+        .source_syntax_index
+        .module_reads
+        .clone()
+        .ok_or("reads")?;
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":preferred,"version":2},"contentChanges":[{"text":".primary{color:pink}"}]}}),
+    );
+    let source_doc = state.document(&source).ok_or("source")?;
+    assert!(
+        source_doc
+            .source_syntax_index
+            .module_reads
+            .as_ref()
+            .is_some_and(|now| std::sync::Arc::ptr_eq(&prior, now))
+    );
+    check(&mut state, &preferred)?;
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":preferred}}}),
+    );
+    check(&mut state, &partial)?;
+    let event = |state: &mut LspShellState, kind: u32| {
+        handle_lsp_message(
+            state,
+            json!({"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":preferred,"type":kind}]}}),
+        );
+    };
+    fs::write(&file, ".primary{color:green}")?;
+    event(&mut state, 1);
+    check(&mut state, &preferred)?;
+    // A retained disk inventory also knows the former winner. A later
+    // deletion must retire it before a snapshot receiver resolves again.
+    crate::refresh_workspace_resolution_inputs(&mut state);
+    check(&mut state, &preferred)?;
+    fs::remove_file(&file)?;
+    event(&mut state, 3);
+    check(&mut state, &partial)?;
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn snapshot_carries_only_the_foreign_editor_module_actually_read() -> TestResult {
+    let a = "file:///app-a";
+    let b = "file:///app-b";
+    let source = "file:///app-a/main.js";
+    let shared = "file:///app-b/shared.module.css";
+    let other = "file:///app-b/private.module.css";
+    let mut state = LspShellState::default();
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":a,"name":"a"},{"uri":b,"name":"b"}]}}),
+    );
+    let open = |state: &mut LspShellState, uri: &str, language: &str, text: &str| {
+        handle_lsp_message(
+            state,
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":language,"text":text,"version":1}}}),
+        );
+    };
+    open(&mut state, other, "css", ".notExposed{}");
+    open(
+        &mut state,
+        source,
+        "javascript",
+        "import {primary} from '../app-b/shared.module.css'; console.log(primary);",
+    );
+    open(&mut state, shared, "css", ".primary{color:blue}");
+    let export = export_bound_snapshot(&mut state, a)?;
+    let styles: Vec<omena_query::OmenaQueryStyleSourceInputV0> =
+        serde_json::from_value(export["response"]["styleSources"].clone())?;
+    assert_eq!(
+        styles
+            .iter()
+            .map(|s| s.style_path.as_str())
+            .collect::<Vec<_>>(),
+        [shared]
+    );
+    let replica = omena_query::OmenaSdkWorkspaceV0::open_imported_snapshot(
+        omena_query::OmenaSdkSnapshotRequestV0 {
+            workspace_root: a.into(),
+        },
+        styles,
+        serde_json::from_value(export["response"]["snapshotInputs"].clone())?,
+        exported_binding(&export)?,
+        &Default::default(),
+    )?;
+    let report = replica.execute_snapshot_source_diagnostics(
+        omena_query::OmenaSdkSourceDiagnosticsRequestV0 {
+            snapshot_id: replica.snapshot_id(),
+            source_path: source.into(),
+        },
+    )?;
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":shared}}}),
+    );
+    let after = export_bound_snapshot(&mut state, a)?;
+    assert_eq!(after["response"]["styleSources"], json!([]));
+    assert_ne!(export["snapshotBinding"], after["snapshotBinding"]);
+    let diagnostics = crate::resolve_source_diagnostics_for_uri(&state, source);
+    assert!(
+        diagnostics
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|item| item["code"] == "missing-module")),
+        "{diagnostics}"
+    );
+    Ok(())
+}

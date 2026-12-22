@@ -551,6 +551,53 @@ pub struct ParsedImportOccurrenceFactV0 {
     pub is_top_level: bool,
 }
 
+fn import_is_top_level(sink: &StyleFactSink<'_>, node: &StyleFactNodeEvent) -> bool {
+    // The CSS parser may wrap directives in AtRule nodes. A nested
+    // import has an additional block or style-rule ancestor.
+    node.is_top_level
+        || sink.dialect() == StyleDialect::Css
+            && sink.ancestors_inclusive(node).iter().skip(1).all(|n| {
+                matches!(
+                    n.kind,
+                    SyntaxKind::Root | SyntaxKind::Stylesheet | SyntaxKind::AtRule
+                )
+            })
+}
+
+/// CSS has one URL per rule. Strings in supports conditions and commas
+/// inside the media query list are never additional stylesheet requests.
+/// Quoted url() is tokenized as a function, unquoted url() as one Url.
+fn css_import_request(
+    tokens: &[Token<'_>],
+    start: usize,
+    end: usize,
+) -> Option<(usize, usize, String)> {
+    let first = next_non_trivia_token_index_until(tokens, start, end)?;
+    let token = tokens[first];
+    match token.kind {
+        SyntaxKind::String => Some((first, first + 1, css_module_value_source_name(token))),
+        SyntaxKind::Url => {
+            let (_, raw) = token.text.split_once('(')?;
+            Some((first, first + 1, raw.strip_suffix(')')?.trim().to_string()))
+        }
+        _ if token.text.eq_ignore_ascii_case("url") => {
+            let open = first + 1;
+            if open >= end || tokens[open].kind != SyntaxKind::LeftParen {
+                return None;
+            }
+            let arg = next_non_trivia_token_index_until(tokens, open + 1, end)?;
+            let close = next_non_trivia_token_index_until(tokens, arg + 1, end)?;
+            if tokens[arg].kind != SyntaxKind::String
+                || tokens[close].kind != SyntaxKind::RightParen
+            {
+                return None;
+            }
+            Some((arg, close + 1, css_module_value_source_name(tokens[arg])))
+        }
+        _ => None,
+    }
+}
+
 pub fn collect_import_occurrence_facts_from_cst(
     text: &str,
     parsed: &ParseResult,
@@ -612,6 +659,34 @@ pub fn collect_import_occurrence_facts_from_cst(
                     });
                 }
                 ParsedSassModuleEdgeFactKind::Import => {
+                    if dialect == StyleDialect::Css {
+                        if let Some((source_index, after, source)) =
+                            css_import_request(tokens, start, end)
+                        {
+                            let token = tokens[source_index];
+                            let context = parse_import_occurrence_context_tokens(
+                                tokens,
+                                after,
+                                end,
+                                Vec::new(),
+                            );
+                            let occurrence = crate::closed_world::ImportOccurrenceIdV0::new(
+                                importer.clone(),
+                                u32::from(token.range.start()),
+                                u32::from(token.range.end()),
+                                ordinal,
+                                classify_import_occurrence_dialect(dialect, &context),
+                                context,
+                            );
+                            ordinal = ordinal.saturating_add(1);
+                            facts.push(ParsedImportOccurrenceFactV0 {
+                                source,
+                                occurrence,
+                                is_top_level: import_is_top_level(&sink, node),
+                            });
+                        }
+                        continue;
+                    }
                     let mut less_options = Vec::new();
                     let mut cursor = start;
                     if dialect == crate::StyleDialect::Less
@@ -810,11 +885,12 @@ fn parse_import_occurrence_context_tokens(
             index = after;
             continue;
         }
-        if !media_tokens.is_empty() {
-            media_tokens.push(' ');
+        // The remainder is a media query list. Rejoining tokens with
+        // spaces corrupts dimensions, functions and range operators.
+        for item in &tokens[index..end] {
+            media_tokens.push_str(item.text);
         }
-        media_tokens.push_str(token.text);
-        index += 1;
+        break;
     }
     let media = {
         let trimmed = media_tokens.trim();
@@ -888,8 +964,9 @@ pub(crate) fn collect_sass_module_edge_facts_from_sink(
         )
     }) {
         collect_sass_module_edge_facts_from_rule_tokens(
+            sink.dialect(),
             sink.node_tokens(node),
-            node.is_top_level,
+            import_is_top_level(sink, node),
             &mut edges,
             &mut seen,
         );
@@ -898,6 +975,7 @@ pub(crate) fn collect_sass_module_edge_facts_from_sink(
 }
 
 fn collect_sass_module_edge_facts_from_rule_tokens(
+    dialect: StyleDialect,
     tokens: &[Token<'_>],
     is_top_level: bool,
     edges: &mut Vec<ParsedSassModuleEdgeFact>,
@@ -913,7 +991,30 @@ fn collect_sass_module_edge_facts_from_rule_tokens(
         let start = skip_trivia_tokens(tokens, index + 1, tokens.len());
         let end = css_module_value_statement_end(tokens, start);
         if kind == ParsedSassModuleEdgeFactKind::Import {
-            collect_sass_import_module_edges(tokens, start, end, is_top_level, edges, seen);
+            if dialect == StyleDialect::Css {
+                if let Some((index, after, source)) = css_import_request(tokens, start, end) {
+                    push_sass_module_edge_fact(
+                        edges,
+                        seen,
+                        ParsedSassModuleEdgeFact {
+                            kind,
+                            source,
+                            namespace_kind: None,
+                            namespace: None,
+                            forward_prefix: None,
+                            visibility_filter_kind: None,
+                            visibility_filter_names: Vec::new(),
+                            visibility_filter_export_names: Vec::new(),
+                            media_qualified: next_non_trivia_token_index_until(tokens, after, end)
+                                .is_some(),
+                            range: tokens[index].range,
+                            is_top_level,
+                        },
+                    );
+                }
+            } else {
+                collect_sass_import_module_edges(tokens, start, end, is_top_level, edges, seen);
+            }
             continue;
         }
         let Some(source_index) = next_non_trivia_token_index_until(tokens, start, end) else {

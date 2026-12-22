@@ -68,7 +68,7 @@ interface Z5PerfGateToolchainSnapshotV0 {
   readonly cargoLockSha256: string;
   readonly nodeVersion: string;
   readonly lightningcssVersion: string;
-  readonly iaiCallgrindVersion: "0.16.1";
+  readonly iaiCallgrindVersion: "0.16.2";
   readonly valgrindVersion: string;
 }
 
@@ -421,7 +421,7 @@ function writeBaseline() {
       cargoLockSha256: sha256(readFileSync("rust/Cargo.lock", "utf8")),
       nodeVersion: process.version,
       lightningcssVersion: readPackageVersion("lightningcss"),
-      iaiCallgrindVersion: "0.16.1",
+      iaiCallgrindVersion: "0.16.2",
       valgrindVersion: valgrind.stdout.trim(),
     },
     runner: {
@@ -735,7 +735,7 @@ function validateBaseline(baseline: Z5PerfGateBaselineV0) {
 
 function ensureIaiCallgrindRunner() {
   if (runCommand(["iai-callgrind-runner", "--version"]).exitCode === 0) return;
-  const command = ["cargo", "install", "iai-callgrind-runner", "--version", "0.16.1", "--locked"];
+  const command = ["cargo", "install", "iai-callgrind-runner", "--version", "0.16.2", "--locked"];
   let lastInstall: ReturnType<typeof runCommand> | null = null;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     lastInstall = runCommand(command);

@@ -2278,7 +2278,7 @@ fn build_tree_shake_mode_rejects_target_query() -> Result<(), String> {
 }
 
 #[test]
-fn build_tree_shake_mode_removes_unreachable_css_module_selectors() -> Result<(), String> {
+fn build_tree_shake_mode_preserves_css_with_only_a_caller_name_list() -> Result<(), String> {
     let source_path = temp_path("tree-shake-input.module.css");
     let output_path = temp_path("tree-shake-output.module.css");
     let context_path = temp_path("tree-shake-context.json");
@@ -2326,7 +2326,7 @@ fn build_tree_shake_mode_removes_unreachable_css_module_selectors() -> Result<()
     let output = fs::read_to_string(&output_path)
         .map_err(|error| format!("build output should be written: {error}"))?;
     assert!(output.contains(".used"));
-    assert!(!output.contains(".dead"));
+    assert!(output.contains(".dead"));
 
     cleanup(&source_path);
     cleanup(&output_path);

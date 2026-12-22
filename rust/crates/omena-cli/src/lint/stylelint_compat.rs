@@ -126,7 +126,7 @@ pub(crate) fn validate_stylelint_compatibility_census() -> Result<usize, String>
     if census.schema_version != "0"
         || census.product != "omena-cli.stylelint-compat-census"
         || census.plugin_package != "@omena/stylelint-plugin"
-        || census.plugin_peer_range != "^17.0.0"
+        || census.plugin_peer_range != "^17.0.0 || ^18.0.0"
     {
         return Err("Stylelint compatibility census metadata is invalid".to_string());
     }

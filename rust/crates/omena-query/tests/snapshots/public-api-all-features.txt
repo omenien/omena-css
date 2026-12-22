@@ -68,6 +68,7 @@ pub const omena_query::OMENA_QUERY_MULTISCALE_COMPLEXITY_HEURISTIC_COMPATIBILITY
 pub const omena_query::OMENA_QUERY_MULTISCALE_COMPLEXITY_HEURISTIC_COMPATIBILITY_PROVENANCE_V0: [&str; 2]
 pub const omena_query::OMENA_WORKSPACE_SESSION_PROTOCOL_VERSION_V0: &str
 pub enum omena_query::OmenaBundlerHostExportKindV0
+pub enum omena_query::OmenaBundlerHostViewV0
 pub enum omena_query::OmenaErrorClassV0
 pub enum omena_query::OmenaErrorRecoverabilityV0
 pub enum omena_query::OmenaErrorSeverityV0
@@ -260,6 +261,7 @@ pub fn omena_query::omena_workspace_session_failure_v0(impl core::convert::Into<
 pub fn omena_query::omena_workspace_session_success_v0(impl core::convert::Into<alloc::string::String>, omena_incremental::OmenaWorkspaceSnapshotIdV0, serde_json::value::Value) -> omena_query::OmenaWorkspaceSessionResponseV0
 pub fn omena_query::parse_style_document_typed_v0(&str, omena_syntax::StyleDialect) -> omena_parser::parse_tree_contract_idl_generated::ParseTreeNodeV0
 pub fn omena_query::prepare_committed_workspace_wave_substrate(&omena_query::OmenaQueryStyleMemoDatabaseV0, omena_query::style::salsa_memo::OmenaQueryStyleWorkspaceInputV0, &omena_query::style::salsa_memo::OmenaQueryCommittedStyleSemanticGraphV0, core::option::Option<&omena_resolver::types::OmenaResolverStyleModuleConfirmationIdentityIndexV0>) -> omena_query::style::salsa_memo::OmenaQueryCommittedWaveSubstrateV0
+pub fn omena_query::project_omena_bundler_host_module_v0(omena_query::OmenaBundlerHostProjectModuleRequestV0) -> omena_query::sdk_workflow_contract_idl_generated::OmenaBundlerHostResolveModuleResponseV0
 pub fn omena_query::read_committed_style_semantic_graph_compute_count_for_test() -> u64
 pub fn omena_query::read_css_modules_cross_file_resolution_compute_count_for_test() -> u64
 pub fn omena_query::read_css_modules_import_edge_resolution_probe_for_test() -> alloc::collections::btree::set::BTreeSet<alloc::string::String>
@@ -485,11 +487,21 @@ pub omena_query::OmenaBundlerHostExportKindV0::Value
 pub omena_query::OmenaBundlerHostNamedExportV0::exported_name: alloc::string::String
 pub omena_query::OmenaBundlerHostNamedExportV0::kind: omena_query::OmenaBundlerHostExportKindV0
 pub omena_query::OmenaBundlerHostNamedExportV0::value: alloc::string::String
+pub omena_query::OmenaBundlerHostProjectModuleRequestV0::package_manifests: alloc::vec::Vec<omena_query::OmenaQueryStylePackageManifestV0>
+pub omena_query::OmenaBundlerHostProjectModuleRequestV0::preprocessed_css_paths: core::option::Option<alloc::vec::Vec<alloc::string::String>>
+pub omena_query::OmenaBundlerHostProjectModuleRequestV0::snapshot_id: omena_incremental::OmenaWorkspaceSnapshotIdV0
+pub omena_query::OmenaBundlerHostProjectModuleRequestV0::style_path: alloc::string::String
+pub omena_query::OmenaBundlerHostProjectModuleRequestV0::style_sources: alloc::vec::Vec<omena_query::OmenaQueryStyleSourceInputV0>
+pub omena_query::OmenaBundlerHostProjectModuleRequestV0::view: core::option::Option<omena_query::OmenaBundlerHostViewV0>
+pub omena_query::OmenaBundlerHostProjectModuleRequestV0::workspace_root: alloc::string::String
 pub omena_query::OmenaBundlerHostResolveModuleRequestV0::package_manifests: alloc::vec::Vec<omena_query::OmenaQueryStylePackageManifestV0>
 pub omena_query::OmenaBundlerHostResolveModuleRequestV0::snapshot_id: omena_incremental::OmenaWorkspaceSnapshotIdV0
 pub omena_query::OmenaBundlerHostResolveModuleRequestV0::style_path: alloc::string::String
 pub omena_query::OmenaBundlerHostResolveModuleRequestV0::style_sources: alloc::vec::Vec<omena_query::OmenaQueryStyleSourceInputV0>
 pub omena_query::OmenaBundlerHostResolveModuleRequestV0::workspace_root: alloc::string::String
+pub omena_query::OmenaBundlerHostViewV0::Declaration
+pub omena_query::OmenaBundlerHostViewV0::Plan
+pub omena_query::OmenaBundlerHostViewV0::Runtime
 pub omena_query::OmenaCliResponseEnvelopeV0::config_content_digest: core::option::Option<alloc::string::String>
 pub omena_query::OmenaCliResponseEnvelopeV0::payload: serde_json::value::Value
 pub omena_query::OmenaCliResponseEnvelopeV0::product: alloc::string::String
@@ -1392,6 +1404,7 @@ pub struct omena_query::AnalyzedGraphV0
 pub struct omena_query::CanonicalFormV0
 pub struct omena_query::OmenaBundlerHostDiagnosticSourceAnchorV0
 pub struct omena_query::OmenaBundlerHostNamedExportV0
+pub struct omena_query::OmenaBundlerHostProjectModuleRequestV0
 pub struct omena_query::OmenaBundlerHostResolveModuleRequestV0
 pub struct omena_query::OmenaCliResponseEnvelopeV0
 pub struct omena_query::OmenaErrorContextV0

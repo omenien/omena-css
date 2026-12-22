@@ -19,6 +19,37 @@ pub(crate) fn lsp_text_document_state(
     text: String,
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
 ) -> LspTextDocumentState {
+    document_in_view(
+        uri,
+        workspace_folder_uri,
+        language_id,
+        version,
+        text,
+        resolution_inputs,
+        &Default::default(),
+    )
+}
+
+pub(crate) fn open_style_view(state: &crate::LspShellState) -> omena_query::SourceStyleViewV0 {
+    omena_query::SourceStyleViewV0::live(
+        state
+            .open_document_uris
+            .iter()
+            .filter_map(|id| state.document_for_file_id(*id))
+            .filter(|doc| crate::protocol::is_style_document_uri(&doc.uri))
+            .map(|doc| doc.uri.as_str()),
+    )
+}
+
+pub(crate) fn document_in_view(
+    uri: String,
+    workspace_folder_uri: Option<String>,
+    language_id: String,
+    version: i64,
+    text: String,
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    view: &omena_query::SourceStyleViewV0,
+) -> LspTextDocumentState {
     let origin = lsp_document_origin_for_uri(uri.as_str());
     let mut document = LspTextDocumentState {
         uri,
@@ -33,8 +64,7 @@ pub(crate) fn lsp_text_document_state(
         optimizing_tier_feedback: None,
         style_candidates: Vec::new(),
         source_syntax_index: SourceSyntaxIndex::default(),
-        source_module_specifiers: Vec::new(),
-        source_module_specifier_index_complete: false,
+        type_fact_project: None,
         source_type_fact_lexical_attempts: Vec::new(),
         source_type_fact_tier_attempts: Vec::new(),
         has_unresolved_style_import: false,
@@ -42,7 +72,7 @@ pub(crate) fn lsp_text_document_state(
         source_type_fact_selector_references: Vec::new(),
         source_type_fact_retired_prefix_references: Vec::new(),
     };
-    refresh_document_reusable_indexes(&mut document, resolution_inputs);
+    refresh_document_reusable_indexes(&mut document, resolution_inputs, view);
     document
 }
 
@@ -71,8 +101,7 @@ pub(crate) fn lsp_text_document_state_with_source_syntax_index(
         optimizing_tier_feedback: None,
         style_candidates: Vec::new(),
         source_syntax_index: SourceSyntaxIndex::default(),
-        source_module_specifiers: Vec::new(),
-        source_module_specifier_index_complete: false,
+        type_fact_project: None,
         source_type_fact_lexical_attempts,
         source_type_fact_tier_attempts: Vec::new(),
         has_unresolved_style_import,

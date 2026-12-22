@@ -8,6 +8,8 @@ disallowed-methods = [
   { path = "std::fs::remove_file", reason = "Filesystem capability acquisition is owner-counted." },
   { path = "std::fs::rename", reason = "Filesystem capability acquisition is owner-counted." },
   { path = "std::fs::set_permissions", reason = "Filesystem capability acquisition is owner-counted." },
+  { path = "std::fs::set_times", reason = "Filesystem capability acquisition is owner-counted." },
+  { path = "std::fs::set_times_nofollow", reason = "Filesystem capability acquisition is owner-counted." },
   { path = "std::fs::soft_link", reason = "Filesystem capability acquisition is owner-counted." },
   { path = "std::fs::write", reason = "Filesystem capability acquisition is owner-counted." },
   { path = "std::fs::DirBuilder::create", reason = "Filesystem capability acquisition is owner-counted." },

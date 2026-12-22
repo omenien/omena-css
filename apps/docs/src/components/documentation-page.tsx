@@ -1,6 +1,5 @@
 import { notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
-import browserCollections from "collections/browser";
 import { useFumadocsLoader } from "fumadocs-core/source/client";
 import { staticFunctionMiddleware } from "@tanstack/start-static-server-functions";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
@@ -12,11 +11,11 @@ import {
   EditOnGitHub,
   useDocsPage,
 } from "fumadocs-ui/layouts/docs/page";
-import { Suspense, type ComponentProps } from "react";
+import { Suspense, use, type ComponentProps } from "react";
 import { createDocumentationLink, getMDXComponents } from "@/components/mdx";
 import { baseOptions } from "@/lib/layout";
 import { site } from "@/lib/site";
-import { source } from "@/lib/source";
+import { docsClient, source } from "@/lib/source";
 
 export interface DocumentationPageData {
   path: string;
@@ -24,6 +23,9 @@ export interface DocumentationPageData {
   title: string;
   description: string | undefined;
   canonicalUrl: string;
+  full: boolean;
+  status: (typeof source.$inferPage)["data"]["status"];
+  sourceOfTruth: (typeof source.$inferPage)["data"]["sourceOfTruth"];
 }
 
 export function createDocumentationHead(data: DocumentationPageData | undefined) {
@@ -92,61 +94,71 @@ export const loadDocumentationPage = createServerFn({
       title: page.data.title,
       description: page.data.description,
       canonicalUrl: documentationCanonicalUrl(page.path),
+      full: page.data.full ?? false,
+      status: page.data.status,
+      sourceOfTruth: page.data.sourceOfTruth,
     };
   });
 
 export async function preloadDocumentationPage(data: DocumentationPageData) {
-  await clientLoader.preload(data.path);
+  const page = docsClient.getPage(data.path);
+  if (!page) throw notFound();
+  await page.preload();
   return data;
 }
 
-const clientLoader = browserCollections.docs.createClientLoader({
-  component({ toc, frontmatter, default: MDX }, { path }: { path: string }) {
-    const sourceDescription =
-      frontmatter.sourceOfTruth === "generated"
-        ? "Generated from product code."
-        : frontmatter.sourceOfTruth === "hybrid"
-          ? "Authored guidance with generated contracts."
-          : undefined;
+function DocumentationContent({ data }: { data: DocumentationPageData }) {
+  const { path } = data;
+  const page = docsClient.getPage(path);
+  if (!page) throw notFound();
+  const { toc } = use(page.load());
+  const MDX = page.body;
+  const sourceDescription =
+    data.sourceOfTruth === "generated"
+      ? "Generated from product code."
+      : data.sourceOfTruth === "hybrid"
+        ? "Authored guidance with generated contracts."
+        : undefined;
 
-    return (
-      <DocsPage
-        toc={toc.filter((item) => item.depth > 1)}
-        full={frontmatter.full}
-        slots={{ container: DocumentationMain }}
-      >
-        {frontmatter.status !== "stable" ? (
-          <p className="mb-2 border-s-2 border-fd-warning ps-3 text-sm text-fd-muted-foreground">
-            This page documents{" "}
-            {frontmatter.status === "experimental" ? "an experimental" : `a ${frontmatter.status}`}{" "}
-            surface. Its contract may still change.
-          </p>
+  return (
+    <DocsPage
+      toc={toc.filter((item) => item.depth > 1)}
+      full={data.full}
+      slots={{ container: DocumentationMain }}
+    >
+      {data.status !== "stable" ? (
+        <p className="mb-2 border-s-2 border-fd-warning ps-3 text-sm text-fd-muted-foreground">
+          This page documents{" "}
+          {data.status === "experimental" ? "an experimental" : `a ${data.status}`} surface. Its
+          contract may still change.
+        </p>
+      ) : null}
+      <DocsTitle>{data.title}</DocsTitle>
+      <DocsDescription>{data.description}</DocsDescription>
+      <div className="mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-fd-border pb-6">
+        <EditOnGitHub
+          href={`${site.repository}/edit/master/docs/${path}`}
+          aria-label={`Edit ${data.title} on GitHub`}
+        />
+        {sourceDescription ? (
+          <span className="text-xs text-fd-muted-foreground">{sourceDescription}</span>
         ) : null}
-        <DocsTitle>{frontmatter.title}</DocsTitle>
-        <DocsDescription>{frontmatter.description}</DocsDescription>
-        <div className="mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-fd-border pb-6">
-          <EditOnGitHub
-            href={`${site.repository}/edit/master/docs/${path}`}
-            aria-label={`Edit ${frontmatter.title} on GitHub`}
-          />
-          {sourceDescription ? (
-            <span className="text-xs text-fd-muted-foreground">{sourceDescription}</span>
-          ) : null}
-        </div>
-        <DocsBody>
-          <MDX components={getMDXComponents({ a: createDocumentationLink(path) })} />
-        </DocsBody>
-      </DocsPage>
-    );
-  },
-});
+      </div>
+      <DocsBody>
+        <MDX components={getMDXComponents({ a: createDocumentationLink(path) })} />
+      </DocsBody>
+    </DocsPage>
+  );
+}
 
 export function DocumentationPage({ data }: { data: DocumentationPageData }) {
-  const { pageTree, path } = useFumadocsLoader(data);
+  const { pageTree } = useFumadocsLoader(data);
 
   return (
     <DocsLayout {...baseOptions()} tree={pageTree}>
-      <Suspense>{clientLoader.useContent(path, { path })}</Suspense>
+      <Suspense>
+        <DocumentationContent data={data} />
+      </Suspense>
     </DocsLayout>
   );
 }

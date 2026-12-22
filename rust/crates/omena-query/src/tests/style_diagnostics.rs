@@ -4319,6 +4319,8 @@ fn style_diagnostics_unused_selector_consumes_precomputed_source_syntax_index()
         source_source: source.to_string(),
         source_syntax_index: Some(OmenaQuerySourceSyntaxIndexV0 {
             schema_version: "0",
+            module_accesses: Vec::new(),
+            module_reads: None,
             product: "omena-bridge.source-syntax-index",
             imported_style_bindings: vec![OmenaQuerySourceImportedStyleBindingV0 {
                 binding: "styles".to_string(),
@@ -4383,6 +4385,8 @@ fn style_diagnostics_unused_selector_falls_back_when_source_syntax_index_is_empt
             .to_string(),
         source_syntax_index: Some(OmenaQuerySourceSyntaxIndexV0 {
             schema_version: "0",
+            module_accesses: Vec::new(),
+            module_reads: None,
             product: "omena-bridge.source-syntax-index",
             imported_style_bindings: Vec::new(),
             class_string_literals: Vec::new(),
@@ -4438,6 +4442,8 @@ fn style_diagnostics_unused_selector_consumes_precomputed_style_property_accesse
         source_source: source.to_string(),
         source_syntax_index: Some(OmenaQuerySourceSyntaxIndexV0 {
             schema_version: "0",
+            module_accesses: Vec::new(),
+            module_reads: None,
             product: "omena-bridge.source-syntax-index",
             imported_style_bindings: vec![OmenaQuerySourceImportedStyleBindingV0 {
                 binding: "styles".to_string(),
@@ -4507,6 +4513,8 @@ fn style_diagnostics_unused_selector_consumes_provider_fixture_property_accesses
         source_source: source.to_string(),
         source_syntax_index: Some(OmenaQuerySourceSyntaxIndexV0 {
             schema_version: "0",
+            module_accesses: Vec::new(),
+            module_reads: None,
             product: "omena-bridge.source-syntax-index",
             imported_style_bindings: vec![OmenaQuerySourceImportedStyleBindingV0 {
                 binding: "styles".to_string(),

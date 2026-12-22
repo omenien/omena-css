@@ -72,16 +72,26 @@ pub(crate) fn resolve_static_css_modules_values_with_lexer(
     let definitions = collect_static_local_css_modules_value_definitions(tokens);
     let unique_definitions_by_name =
         unique_static_css_modules_value_definitions_by_name(&definitions);
+    // When a module snapshot supplied a binding, consume it directly. It
+    // may reference imported values which the local-only evaluator cannot
+    // observe. A partial context must never erase unresolved definitions.
+    let supplied = resolutions
+        .iter()
+        .map(|r| (r.local_name.as_str(), r.resolved_value.as_str()))
+        .collect::<BTreeMap<_, _>>();
     let resolved_definitions = unique_definitions_by_name
-        .keys()
-        .filter_map(|name| {
-            let definition = unique_definitions_by_name.get(name)?;
-            let resolved_value = resolve_static_css_modules_value_definition(
-                name,
-                dialect,
-                &unique_definitions_by_name,
-                &mut Vec::new(),
-            )?;
+        .iter()
+        .filter_map(|(name, definition)| {
+            let resolved_value = if let Some(value) = supplied.get(name.as_str()) {
+                (*value).to_owned()
+            } else {
+                resolve_static_css_modules_value_definition(
+                    name,
+                    dialect,
+                    &unique_definitions_by_name,
+                    &mut Vec::new(),
+                )?
+            };
             Some((*definition, resolved_value))
         })
         .collect::<Vec<_>>();
@@ -427,8 +437,12 @@ fn substitute_resolved_css_modules_value_references(
     let tokens = lexed.tokens();
     let mut replacements = Vec::new();
 
-    for token in tokens {
-        if token.kind != SyntaxKind::Ident {
+    for (i, token) in tokens.iter().enumerate() {
+        if token.kind != SyntaxKind::Ident
+            || tokens
+                .get(i + 1)
+                .is_some_and(|next| next.kind == SyntaxKind::LeftParen)
+        {
             continue;
         }
         let Some(resolved) = resolved_definitions_by_name.get(&token.text) else {

@@ -1,4 +1,8 @@
-use super::{OmenaQueryCssModulesCrossFileResolutionV0, OmenaQueryModuleInterfaceProjectionV0};
+use super::OmenaQueryStyleFactEntry;
+use crate::sdk_workflow_contract_idl_generated::{
+    OmenaBundlerHostBindingV0 as Binding, OmenaBundlerHostDeclarationSpanV0 as DeclarationSpan,
+    OmenaBundlerHostDiagnosticSourceAnchorV0 as Origin, OmenaBundlerHostExportKindV0 as Kind,
+};
 use crate::{
     OmenaCrossFileSummaryViewReportV0, OmenaQueryCssModulesExportUsageReportV0,
     OmenaQueryModuleIdV0,
@@ -8,8 +12,6 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type EmittedClassNameIndexV0 = BTreeMap<(String, String), String>;
-pub(super) type ExportSourceSpanIndexV0 =
-    BTreeMap<String, BTreeMap<String, Vec<OmenaQueryCssModuleExportSourceSpanV0>>>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +36,9 @@ pub struct OmenaQueryCssModuleInterfaceV0 {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OmenaQueryCssModuleClassReferenceV0 {
+    /// An unscoped token is still attributed to its declaring module.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub global: Option<bool>,
     pub module_id: OmenaQueryModuleIdV0,
     pub name: String,
 }
@@ -80,26 +85,258 @@ pub struct OmenaQueryCssModulesInterfaceSummaryViewV0 {
     pub interface_summary_ready: bool,
 }
 
-pub(super) fn summarize_css_modules_interface_bundle_from_projections(
-    projections: &[OmenaQueryModuleInterfaceProjectionV0],
-    resolution: &OmenaQueryCssModulesCrossFileResolutionV0,
-    icss_export_values_by_path: &BTreeMap<String, BTreeMap<String, String>>,
-    class_export_source_spans_by_path: &ExportSourceSpanIndexV0,
-    icss_export_source_spans_by_path: &ExportSourceSpanIndexV0,
-    emitted_class_names: &EmittedClassNameIndexV0,
-) -> OmenaQueryCssModulesInterfaceBundleV0 {
-    let mut projections = projections.iter().collect::<Vec<_>>();
-    projections.sort_by(|left, right| left.style_path.cmp(&right.style_path));
+type ClassRef = OmenaQueryCssModuleClassReferenceV0;
+type ClassKey = (OmenaQueryModuleIdV0, CanonicalClassKeyV0);
 
+/// Resolve direct dependencies in the current project once per specifier.
+/// The ordered traversal supplies the composition closure for requested
+/// exports only. Import occurrences remain the emission owner's responsibility.
+#[derive(Default)]
+pub(super) struct CompositionOrder {
+    uncertain_paths:BTreeSet<String>,
+    selected:BTreeMap<(String,String),Option<String>>,
+    targets: BTreeMap<ClassKey, Vec<ClassRef>>,
+    failures: BTreeMap<OmenaQueryModuleIdV0, String>,
+}
+
+/// Edges must account for every original occurrence, including repeated
+/// declarations with the same target. The parser keeps unresolved syntax
+/// even when it cannot attach an edge to a local binding.
+pub(super) fn composition_occurrences_bound(facts:&omena_parser::ParsedStyleFacts)->bool {
+    use omena_parser::ParsedCssModuleComposesFactKind as Kind;
+    if facts.css_module_composes.is_empty(){return true}
+    let mut coverage=BTreeMap::<_,Vec<_>>::new();
+    for edge in &facts.css_module_composes_edges {
+        if edge.owner_selector_names.is_empty(){return false}
+        for name in &edge.target_names {
+            coverage.entry((Kind::Target,name.as_str())).or_default().push((edge.range.start(),edge.range.end()))
+        }
+        if let Some(source)=&edge.import_source {
+            coverage.entry((Kind::ImportSource,source.as_str())).or_default().push((edge.range.start(),edge.range.end()))
+        }
+    }
+    // Mixed global() and local lists can have nested ranges.
+    for ranges in coverage.values_mut(){
+        ranges.sort_unstable();
+        let mut furthest=Default::default();
+        for (_,end) in ranges {
+            furthest=std::cmp::max(furthest,*end);
+            *end=furthest;
+        }
+    }
+    facts.css_module_composes.iter().all(|fact| {
+        coverage.get(&(fact.kind,fact.name.as_str())).is_some_and(|ranges|{
+            let end=ranges.partition_point(|r|r.0<=fact.range.start());
+            end>0 && ranges[end-1].1>=fact.range.end()
+        })
+    })
+}
+
+impl CompositionOrder {
+    pub(super) fn new(
+        projections: &[&OmenaQueryStyleFactEntry],
+        resolve: impl Fn(&str, &str) -> Option<String>,
+    ) -> Self {
+        let mut graph = Self::default();
+        let module_id = |path: &str| {
+            OmenaQueryModuleIdV0::try_new(
+                omena_resolver::canonicalize_module_id_v0(path).canonical_id(),
+            )
+        };
+        let mut resolutions = BTreeMap::new();
+        let mut declared = BTreeMap::new();
+        for p in projections {
+            let Ok(module) = module_id(&p.style_path) else {graph.uncertain_paths.insert(p.style_path.clone());continue};
+            for name in &p.facts.class_selector_names {
+                declared
+                    .entry((module.clone(), super::canonical_class_key(name)))
+                    .or_insert_with(BTreeSet::new)
+                    .insert(name.as_str());
+            }
+        }
+        for p in projections {
+            let Ok(module) = module_id(&p.style_path) else {continue};
+            if !p.compositions_complete {
+                graph.failures.insert(module.clone(),format!("Unbound composition in {}",p.style_path));
+                for source in &p.facts.css_module_composes_import_sources {
+                    if let Some(path)=resolutions.entry((p.style_path.as_str(),source.as_str())).or_insert_with(||resolve(&p.style_path,source)){
+                        graph.uncertain_paths.insert(path.clone());
+                    }
+                }
+            }
+            for edge in &p.facts.css_module_composes_edges {
+                if edge.owner_selector_names.is_empty()
+                    || edge.target_names.is_empty()
+                    || edge.owner_selector_names.iter().any(|owner| {
+                        !declared.contains_key(&(module.clone(), super::canonical_class_key(owner)))
+                    })
+                {
+                    graph.failures.insert(
+                        module.clone(),
+                        format!("Missing composition binding in {}", p.style_path),
+                    );
+                    continue;
+                }
+                let global = edge.kind == "global";
+                let target = if edge.kind == "external" {
+                    let source = edge.import_source.as_deref().unwrap_or_default();
+                    let Some(target) = resolutions
+                        .entry((p.style_path.as_str(), source))
+                        .or_insert_with(|| resolve(&p.style_path, source))
+                        .as_deref()
+                    else {
+                        graph.failures.insert(
+                            module.clone(),
+                            format!("{} cannot resolve composed module {source:?}", p.style_path),
+                        );
+                        continue;
+                    };
+                    let Ok(id)=module_id(target) else {graph.failures.insert(module.clone(),format!("Invalid composition target in {}",p.style_path));continue};
+                    id
+                } else {
+                    module.clone()
+                };
+                for name in &edge.target_names {
+                    let key = super::canonical_class_key(name);
+                    let spelling = if global {
+                        name.as_str()
+                    } else if let Some(names) = declared.get(&(target.clone(), key)) {
+                        if names.contains(name.as_str()) {
+                            name.as_str()
+                        } else if names.len() == 1 {
+                            names.first().copied().unwrap_or_default()
+                        } else {
+                            graph.failures.insert(
+                                module.clone(),
+                                format!("Ambiguous composed class {name:?} in {}", target.as_str()),
+                            );
+                            continue;
+                        }
+                    } else {
+                        graph.failures.insert(
+                            module.clone(),
+                            format!("Missing composed class {name:?} in {}", target.as_str()),
+                        );
+                        continue;
+                    };
+                    for owner in &edge.owner_selector_names {
+                        graph
+                            .targets
+                            .entry((module.clone(), super::canonical_class_key(owner)))
+                            .or_default()
+                            .push(ClassRef {
+                                module_id: target.clone(),
+                                name: spelling.to_string(),
+                                global: global.then_some(true),
+                            });
+                    }
+                }
+            }
+        }
+        graph.selected=resolutions.into_iter().map(|((from,spec),path)|((from.to_owned(),spec.to_owned()),path.map(|p|crate::types::normalize_omena_query_style_path(&p)))).collect();
+        graph
+    }
+
+    /// Forget occurrence order only after module resolution and target
+    /// spelling selection. Diagnostics and pruning must follow the exact
+    /// edges that produce the runtime token sequence.
+    pub(super) fn into_usage(self) -> super::CompositionUsage {
+        use super::CssModulesComposesNode as Node;
+        let mut usage = super::CompositionUsage{incomplete:self.uncertain_paths,selected:self.selected,..Default::default()};
+        usage
+            .incomplete
+            .extend(self.failures.into_keys().map(|m| m.as_str().to_owned()));
+        for ((module, name), targets) in self.targets {
+            let owner = Node::new(module.as_str(), name.as_str());
+            for target in targets {
+                if target.global == Some(true) {
+                    continue;
+                }
+                usage
+                    .edges
+                    .entry(owner.clone())
+                    .or_default()
+                    .insert(Node::new(target.module_id.as_str(), target.name));
+            }
+        }
+        usage
+    }
+
+    fn expand(&self, owner: ClassRef) -> (Vec<ClassRef>, Option<String>) {
+        // Explicit enter/leave frames bound stack usage on long chains. An
+        // already-completed diamond is not a back edge on the active path.
+        enum Step<'a> {
+            Enter(&'a ClassRef),
+            Leave(ClassKey),
+        }
+        let mut pending = vec![Step::Enter(&owner)];
+        let mut active = BTreeSet::new();
+        let mut complete = BTreeSet::new();
+        let mut globals = BTreeSet::new();
+        let mut refs = Vec::new();
+        let mut failure = None;
+        while let Some(step) = pending.pop() {
+            let current = match step {
+                Step::Enter(current) => current,
+                Step::Leave(key) => {
+                    active.remove(&key);
+                    complete.insert(key);
+                    continue;
+                }
+            };
+            let key = canonical_class_reference_key(current);
+            if current.global == Some(true) {
+                if globals.insert(key.1) {
+                    refs.push(current.clone());
+                }
+                continue;
+            }
+            if complete.contains(&key) {
+                continue;
+            }
+            if !active.insert(key.clone()) {
+                failure.get_or_insert_with(|| {
+                    format!(
+                        "Composition cycle at {}#{}",
+                        current.module_id.as_str(),
+                        current.name
+                    )
+                });
+                continue;
+            }
+            if let Some(error) = self.failures.get(&current.module_id) {
+                failure.get_or_insert_with(|| error.clone());
+            }
+            refs.push(current.clone());
+            let targets = self.targets.get(&key);
+            pending.push(Step::Leave(key));
+            if let Some(targets) = targets {
+                pending.extend(targets.iter().rev().map(Step::Enter));
+            }
+        }
+        (refs, failure)
+    }
+}
+
+pub(super) fn summarize_css_modules_interface_bundle_from_projections(
+    projections: &[&OmenaQueryStyleFactEntry],
+    resolve: impl Fn(&str, &str) -> Option<String>,
+    emitted_class_names: &EmittedClassNameIndexV0,
+    target: Option<&str>,
+    values: &super::ModuleValues,
+) -> (
+    OmenaQueryCssModulesInterfaceBundleV0,
+    BTreeMap<String, String>,
+) {
+    let order = CompositionOrder::new(projections, resolve);
+    let mut failures = BTreeMap::new();
     let modules = projections
-        .into_iter()
-        .map(|projection| {
+        .iter()
+        .filter(|entry| target.is_none_or(|path| entry.style_path == path))
+        .map(|entry| {
             module_interface_from_projection(
-                projection,
-                resolution,
-                icss_export_values_by_path.get(projection.style_path.as_str()),
-                class_export_source_spans_by_path.get(projection.style_path.as_str()),
-                icss_export_source_spans_by_path.get(projection.style_path.as_str()),
+                entry,
+                Some((&order, &mut failures, values)),
                 emitted_class_names,
             )
         })
@@ -110,85 +347,70 @@ pub(super) fn summarize_css_modules_interface_bundle_from_projections(
         .sum();
     let icss_export_count = modules.iter().map(|module| module.icss_exports.len()).sum();
 
-    OmenaQueryCssModulesInterfaceBundleV0 {
-        schema_version: "0",
-        product: "omena-query.css-modules-interface-bundle",
-        module_count: modules.len(),
-        class_export_count,
-        icss_export_count,
-        modules,
-    }
+    (
+        OmenaQueryCssModulesInterfaceBundleV0 {
+            schema_version: "0",
+            product: "omena-query.css-modules-interface-bundle",
+            module_count: modules.len(),
+            class_export_count,
+            icss_export_count,
+            modules,
+        },
+        failures,
+    )
 }
 
-fn module_interface_from_projection(
-    projection: &OmenaQueryModuleInterfaceProjectionV0,
-    resolution: &OmenaQueryCssModulesCrossFileResolutionV0,
-    icss_export_values: Option<&BTreeMap<String, String>>,
-    class_export_source_spans: Option<
-        &BTreeMap<String, Vec<OmenaQueryCssModuleExportSourceSpanV0>>,
-    >,
-    icss_export_source_spans: Option<&BTreeMap<String, Vec<OmenaQueryCssModuleExportSourceSpanV0>>>,
+pub(super) fn module_interface_from_projection(
+    projection: &OmenaQueryStyleFactEntry,
+    mut runtime: Option<(
+        &CompositionOrder,
+        &mut BTreeMap<String, String>,
+        &super::ModuleValues,
+    )>,
     emitted_class_names: &EmittedClassNameIndexV0,
 ) -> OmenaQueryCssModuleInterfaceV0 {
     let canonical_self = omena_resolver::canonicalize_module_id_v0(projection.style_path.as_str());
     let module_id = OmenaQueryModuleIdV0::from_resolved_canonical(canonical_self.canonical_id());
     let class_exports = projection
-        .css_modules_style_facts
+        .facts
         .class_selector_names
         .iter()
         .cloned()
         .collect::<BTreeSet<_>>()
         .into_iter()
         .map(|name| {
-            let owner = OmenaQueryCssModuleClassReferenceV0 {
+            let owner = ClassRef {
                 module_id: module_id.clone(),
                 name: name.clone(),
+                global: None,
             };
-            let owner_key = canonical_class_reference_key(&owner);
-            let mut resolved_classes = BTreeMap::from([(owner_key.clone(), owner)]);
-            for edge in resolution.composes_closure_edges.iter().filter(|edge| {
-                edge.from_style_path == projection.style_path
-                    && ClassNameV0::new(&edge.owner_selector_name).same_as(&ClassNameV0::new(&name))
-            }) {
-                let canonical_target =
-                    omena_resolver::canonicalize_module_id_v0(edge.target_style_path.as_str());
-                let reference = OmenaQueryCssModuleClassReferenceV0 {
-                    module_id: OmenaQueryModuleIdV0::from_resolved_canonical(
-                        canonical_target.canonical_id(),
-                    ),
-                    name: edge.target_selector_name.clone(),
-                };
-                resolved_classes
-                    .entry(canonical_class_reference_key(&reference))
-                    .or_insert(reference);
-            }
-            let mut resolved_classes = resolved_classes.into_values().collect::<Vec<_>>();
-            resolved_classes.sort_by_key(|class| {
-                let key = canonical_class_reference_key(class);
-                (key != owner_key, key)
-            });
+            let resolved_classes = if let Some((order, failures, _)) = runtime.as_mut() {
+                let (classes, failure) = order.expand(owner);
+                if let Some(error) = failure {
+                    failures
+                        .entry(projection.style_path.clone())
+                        .or_insert(error);
+                }
+                classes
+            } else {
+                vec![owner]
+            };
             let emitted_classes = resolved_classes
                 .iter()
                 .filter_map(|class| {
+                    if class.global == Some(true) {
+                        return Some(ClassNameV0::new(&class.name).decoded().to_string());
+                    }
                     emitted_class_names
                         .get(&(class.module_id.as_str().to_string(), class.name.clone()))
-                        .or_else(|| {
-                            emitted_class_names.iter().find_map(
-                                |((module_id, raw_name), emitted_name)| {
-                                    (module_id == class.module_id.as_str()
-                                        && ClassNameV0::new(raw_name)
-                                            .same_as(&ClassNameV0::new(&class.name)))
-                                    .then_some(emitted_name)
-                                },
-                            )
-                        })
                         .cloned()
                 })
                 .collect();
             OmenaQueryCssModuleClassExportV0 {
                 named_export: ecmascript_named_export(&name),
-                source_spans: class_export_source_spans
-                    .and_then(|spans| spans.get(name.as_str()))
+                source_spans: projection
+                    .class_export_source_spans
+                    .get(name.as_str())
                     .cloned()
                     .unwrap_or_default(),
                 name,
@@ -198,21 +420,29 @@ fn module_interface_from_projection(
         })
         .collect::<Vec<_>>();
 
+    // Declarations depend only on keys and origins. Runtime reads come
+    // from the very same table consumed by the transform workspace.
+    let table = runtime
+        .as_ref()
+        .and_then(|(_, _, values)| values.exports.get(&projection.style_path));
     let icss_exports = projection
-        .css_modules_style_facts
+        .facts
         .icss_export_names
         .iter()
-        .filter_map(|export_name| {
-            icss_export_values
-                .and_then(|values| values.get(export_name.as_str()))
-                .map(|value| (export_name.clone(), value.clone()))
+        .chain(projection.facts.css_module_value_definition_names.iter())
+        .map(|name| {
+            let value = table
+                .and_then(|table| table.get(name))
+                .or_else(|| projection.icss_export_values.get(name));
+            (name.clone(), value.cloned().unwrap_or_default())
         })
         .collect::<BTreeMap<_, _>>()
         .into_iter()
         .map(|(name, value)| OmenaQueryCssModuleIcssExportV0 {
             named_export: ecmascript_named_export(&name),
-            source_spans: icss_export_source_spans
-                .and_then(|spans| spans.get(name.as_str()))
+            source_spans: projection
+                .icss_export_source_spans
+                .get(name.as_str())
                 .cloned()
                 .unwrap_or_default(),
             name,
@@ -240,64 +470,152 @@ fn canonical_class_reference_key(
 pub fn render_omena_query_css_module_typescript_declaration(
     module: &OmenaQueryCssModuleInterfaceV0,
 ) -> String {
-    let mut output = String::from(
-        "// Emitted CSS Modules tokens and ICSS values occupy distinct export namespaces.\n\
-         export declare const classExports: {\n",
-    );
-    let class_export_names = module
-        .class_exports
-        .iter()
-        .map(|export| export.name.as_str())
-        .collect::<BTreeSet<_>>();
-    for export_name in class_export_names {
-        let name = serde_json::to_string(export_name).unwrap_or_else(|_| "\"\"".to_string());
-        output.push_str("  readonly ");
-        output.push_str(name.as_str());
-        output.push_str(": string;\n");
-    }
-    output.push_str("};\nexport declare const valueExports: {\n");
-    for export_name in module
-        .icss_exports
-        .iter()
-        .map(|export| export.name.as_str())
-        .collect::<BTreeSet<_>>()
-    {
-        let name = serde_json::to_string(export_name).unwrap_or_else(|_| "\"\"".to_string());
-        output.push_str("  readonly ");
-        output.push_str(name.as_str());
-        output.push_str(": string;\n");
-    }
-    output.push_str("};\ndeclare const styles: typeof classExports;\nexport default styles;\n");
-    let mut named_export_counts = BTreeMap::<&str, usize>::new();
-    for named_export in module
-        .class_exports
-        .iter()
-        .filter_map(|export| export.named_export.as_deref())
-        .chain(
-            module
-                .icss_exports
-                .iter()
-                .filter_map(|export| export.named_export.as_deref()),
-        )
-    {
-        *named_export_counts.entry(named_export).or_default() += 1;
-    }
-    for (named_export, count) in named_export_counts {
-        if count != 1 || matches!(named_export, "classExports" | "valueExports") {
-            continue;
+    module.declaration_view().text
+}
+
+pub(crate) struct DeclarationView {
+    pub(crate) text: String,
+    pub(crate) bindings: Vec<Binding>,
+    pub(crate) spans: Vec<DeclarationSpan>,
+}
+
+impl OmenaQueryCssModuleInterfaceV0 {
+    /// A declaration and the JS binding policy are views of the same public
+    /// surface. Neither consults emitted values, use sites, or transform passes.
+    pub(super) fn public_bindings(&self) -> Vec<Binding> {
+        let mut entries = BTreeMap::new();
+        for export in &self.class_exports {
+            if ClassNameV0::new(&export.name)
+                .decoded()
+                .chars()
+                .any(|c| c.is_ascii_whitespace())
+            {
+                continue;
+            }
+            entries.insert(
+                (Kind::Class, export.name.as_str()),
+                (&export.named_export, &export.source_spans),
+            );
         }
-        output.push_str("export const ");
-        output.push_str(named_export);
-        output.push_str(": string;\n");
+        for export in &self.icss_exports {
+            entries.insert(
+                (Kind::Value, export.name.as_str()),
+                (&export.named_export, &export.source_spans),
+            );
+        }
+        let mut counts = BTreeMap::new();
+        for (_, name) in entries.keys() {
+            *counts
+                .entry(ClassNameV0::new(*name).canonical_key())
+                .or_insert(0usize) += 1;
+        }
+        entries
+            .into_iter()
+            .map(|((kind, name), (candidate, origins))| {
+                let class = ClassNameV0::new(name);
+                let canonical_name = class.decoded().to_string();
+                let rejection = if counts[&class.canonical_key()] != 1 {
+                    Some("ambiguousName")
+                } else if matches!(name, "classExports" | "valueExports") {
+                    Some("namespaceBinding")
+                } else if ECMASCRIPT_RESERVED_WORDS.contains(&name) {
+                    Some("reservedWord")
+                } else if candidate.is_none() {
+                    Some("unsupportedIdentifier")
+                } else {
+                    None
+                };
+                Binding {
+                    kind,
+                    name: name.to_owned(),
+                    canonical_name,
+                    named_export: if rejection.is_some() {
+                        None
+                    } else {
+                        candidate.clone()
+                    },
+                    named_rejection: rejection.map(str::to_owned),
+                    origins: origins
+                        .iter()
+                        .map(|span| Origin {
+                            style_path: self.style_path.clone(),
+                            kind,
+                            start_byte: span.start as u64,
+                            end_byte: span.end as u64,
+                        })
+                        .collect(),
+                }
+            })
+            .collect::<Vec<_>>()
     }
-    output
+
+    pub(crate) fn declaration_view(&self) -> DeclarationView {
+        let bindings = self.public_bindings();
+        let mut text = String::from(
+            "// Emitted CSS Modules tokens and ICSS values occupy distinct export namespaces.\n",
+        );
+        let mut spans = Vec::new();
+        let mut named = BTreeMap::new();
+        for (kind, namespace) in [(Kind::Class, "classExports"), (Kind::Value, "valueExports")] {
+            text.push_str("export declare const ");
+            text.push_str(namespace);
+            text.push_str(": {\n");
+            for (index, binding) in bindings.iter().enumerate().filter(|(_, b)| b.kind == kind) {
+                if let Some(name) = &binding.named_export {
+                    named.insert(name, index);
+                }
+                // A TypeScript definition covers its whole identifier. Use a
+                // bare property for a legal binding so the complete location
+                // maps verbatim. Quotes around non-identifiers are synthetic.
+                text.push_str("  readonly ");
+                let padding = usize::from(binding.named_export.is_none());
+                let start = text.len() + padding;
+                if padding == 0 {
+                    text.push_str(&binding.name);
+                } else {
+                    let quoted =
+                        serde_json::to_string(&binding.name).unwrap_or_else(|_| "\"\"".to_owned());
+                    text.push_str(&quoted);
+                }
+                spans.push(DeclarationSpan {
+                    source: None,
+                    binding_index: index as u64,
+                    start_byte: start as u64,
+                    end_byte: (text.len() - padding) as u64,
+                });
+                text.push_str(": string;\n");
+            }
+            text.push_str("};\n");
+        }
+        text.push_str("export default classExports;\n");
+        for (name, index) in named {
+            text.push_str("export declare const ");
+            let start = text.len();
+            text.push_str(name);
+            spans.push(DeclarationSpan {
+                source: None,
+                binding_index: index as u64,
+                start_byte: start as u64,
+                end_byte: text.len() as u64,
+            });
+            text.push_str(": string;\n");
+        }
+        DeclarationView {
+            text,
+            bindings,
+            spans,
+        }
+    }
 }
 
 fn ecmascript_named_export(name: &str) -> Option<String> {
     let mut chars = name.chars();
     let first = chars.next()?;
-    if !(first == '_' || first == '$' || first.is_ascii_alphabetic())
-        || !chars.all(|ch| ch == '_' || ch == '$' || ch.is_ascii_alphanumeric())
+    if !(first == '_' || first == '$' || unicode_id_start::is_id_start(first))
+        || !chars.all(|ch| {
+            matches!(ch, '$' | '_' | '\u{200C}' | '\u{200D}')
+                || unicode_id_start::is_id_continue(ch)
+        })
         || ECMASCRIPT_RESERVED_WORDS.contains(&name)
     {
         return None;
@@ -306,6 +624,7 @@ fn ecmascript_named_export(name: &str) -> Option<String> {
 }
 
 const ECMASCRIPT_RESERVED_WORDS: &[&str] = &[
+    "arguments",
     "await",
     "break",
     "case",
@@ -319,6 +638,7 @@ const ECMASCRIPT_RESERVED_WORDS: &[&str] = &[
     "do",
     "else",
     "enum",
+    "eval",
     "export",
     "extends",
     "false",
@@ -443,8 +763,8 @@ mod tests {
                 })
         );
         let declaration = render_omena_query_css_module_typescript_declaration(button);
-        assert!(declaration.contains("readonly \"button\": string;"));
-        assert!(declaration.contains("readonly \"tone\": string;"));
+        assert!(declaration.contains("readonly button: string;"));
+        assert!(declaration.contains("readonly tone: string;"));
         Ok(())
     }
 
@@ -516,7 +836,8 @@ mod tests {
         ));
         assert!(first_declaration.contains("export declare const classExports:"));
         assert!(first_declaration.contains("export declare const valueExports:"));
-        assert!(first_declaration.contains("declare const styles: typeof classExports;"));
+        assert!(first_declaration.contains("export default classExports;"));
+        assert!(first_declaration.contains("export declare const alpha: string;"));
         let mut token_changed_module = bundle.modules[1].clone();
         for export in &mut token_changed_module.class_exports {
             export.emitted_classes = vec!["opaque-token-change".to_string()];

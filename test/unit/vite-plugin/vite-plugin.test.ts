@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 import type * as ChildProcess from "node:child_process";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 type ViteTransformResult = null | {
   readonly code: string;
@@ -27,6 +27,7 @@ type BuildSource = {
 };
 
 type OmenaVitePlugin = {
+  readonly closeBundle: () => void;
   readonly configResolved: (config: { readonly root: string; readonly command: string }) => void;
   readonly transform: (
     this: {
@@ -39,6 +40,7 @@ type OmenaVitePlugin = {
   ) => Promise<ViteTransformResult>;
   readonly handleHotUpdate: (ctx: {
     readonly file: string;
+    readonly read?: () => Promise<string>;
     readonly modules: readonly unknown[];
     readonly server?: {
       readonly ws?: { readonly send?: (payload: unknown) => void };
@@ -55,7 +57,11 @@ type OmenaVitePlugin = {
     },
     id: string,
   ) => Promise<string | ViteTransformResult | null>;
-  readonly resolveId: (id: string) => Promise<string | null>;
+  readonly resolveId: (
+    id: string,
+    importer?: string,
+    options?: Record<string, unknown>,
+  ) => Promise<string | null>;
 };
 
 type OmenaPluginExports = {
@@ -163,7 +169,7 @@ async function measureVirtualSourceAdmissionCensus(
     semverIntent: "next-pre-1.0-minor",
     laneScope: {
       build: "resolved Vite pre-transform chain",
-      serveDevRuntime: "disk file",
+      serveDevRuntime: "explicit styleInput provider or source",
     },
     rows,
     totals: {
@@ -563,62 +569,72 @@ afterEach(() => {
 });
 
 describe("@omena/vite-plugin", () => {
-  it("pins the reviewed virtual-source admission census", async () => {
-    const measured = await measureVirtualSourceAdmissionCensus();
-    if (process.env.OMENA_VITE_PRINT_ADMISSION_CENSUS === "1") {
-      process.stdout.write(`OMENA_VITE_ADMISSION_CENSUS=${JSON.stringify(measured, null, 2)}\n`);
-    }
-    expect(readPublishedVirtualSourceAdmissionCensus()).toEqual(measured);
-  });
+  describe("resolved Vite admission", () => {
+    let baseline: Awaited<ReturnType<typeof measureVirtualSourceAdmissionCensus>>;
 
-  it("detects a differently named upstream source rewriter by resolved behavior", async () => {
-    const original = fs.readFileSync(path.join(process.cwd(), "examples/vite.config.ts"), "utf8");
-    const rewriter = [
-      "function alternateSourceRewriter() {",
-      "  return {",
-      '    name: "examples-alternate-source-rewriter",',
-      '    enforce: "pre" as const,',
-      "    transform(code: string, id: string) {",
-      "      if (!/\\.module\\.scss(?:\\?|$)/u.test(id)) return null;",
-      "      return { code: `${code}\\n:root { --alternate-source-rewriter: active; }\\n`, map: null };",
-      "    },",
-      "  };",
-      "}",
-      "",
-    ].join("\n");
-    const mutated = original
-      .replace(
-        "function assertVirtualSourceComposition() {",
-        `${rewriter}function assertVirtualSourceComposition() {`,
-      )
-      .replace("    omenaCss({", "    alternateSourceRewriter(),\n    omenaCss({");
-    expect(mutated).not.toBe(original);
+    // Resolve the real build once. Each mutation still loads its own config and runs the pre-chain.
+    beforeAll(async () => {
+      baseline = await measureVirtualSourceAdmissionCensus();
+    });
 
-    const measured = await measureVirtualSourceAdmissionCensus(writeExamplesConfigVariant(mutated));
+    it("pins the reviewed virtual-source admission census", () => {
+      const measured = baseline;
+      if (process.env.OMENA_VITE_PRINT_ADMISSION_CENSUS === "1") {
+        process.stdout.write(`OMENA_VITE_ADMISSION_CENSUS=${JSON.stringify(measured, null, 2)}\n`);
+      }
+      expect(readPublishedVirtualSourceAdmissionCensus()).toEqual(measured);
+    });
 
-    expect(measured).not.toEqual(readPublishedVirtualSourceAdmissionCensus());
-    expect(
-      measured.rows.some(({ upstreamTransforms }) =>
-        upstreamTransforms.includes("examples-alternate-source-rewriter"),
-      ),
-    ).toBe(true);
-  });
+    it("detects a differently named upstream source rewriter by resolved behavior", async () => {
+      const original = fs.readFileSync(path.join(process.cwd(), "examples/vite.config.ts"), "utf8");
+      const rewriter = [
+        "function alternateSourceRewriter() {",
+        "  return {",
+        '    name: "examples-alternate-source-rewriter",',
+        '    enforce: "pre" as const,',
+        "    transform(code: string, id: string) {",
+        "      if (!/\\.module\\.scss(?:\\?|$)/u.test(id)) return null;",
+        "      return { code: `${code}\\n:root { --alternate-source-rewriter: active; }\\n`, map: null };",
+        "    },",
+        "  };",
+        "}",
+        "",
+      ].join("\n");
+      const mutated = original
+        .replace(
+          "function assertVirtualSourceComposition() {",
+          `${rewriter}function assertVirtualSourceComposition() {`,
+        )
+        .replace("    omenaCss({", "    alternateSourceRewriter(),\n    omenaCss({");
+      expect(mutated).not.toBe(original);
 
-  it("keeps the admission sweep stable across pure config re-indentation", async () => {
-    const original = fs.readFileSync(path.join(process.cwd(), "examples/vite.config.ts"), "utf8");
-    const reindented = original.replace(
-      "    upstreamVirtualSource(),",
-      "          upstreamVirtualSource(),",
-    );
-    expect(reindented).not.toBe(original);
+      const measured = await measureVirtualSourceAdmissionCensus(
+        writeExamplesConfigVariant(mutated),
+      );
 
-    const [baseline, measured] = await Promise.all([
-      measureVirtualSourceAdmissionCensus(),
-      measureVirtualSourceAdmissionCensus(writeExamplesConfigVariant(reindented)),
-    ]);
+      expect(measured).not.toEqual(readPublishedVirtualSourceAdmissionCensus());
+      expect(
+        measured.rows.some(({ upstreamTransforms }) =>
+          upstreamTransforms.includes("examples-alternate-source-rewriter"),
+        ),
+      ).toBe(true);
+    });
 
-    expect(measured).toEqual(baseline);
-    expect(measured).toEqual(readPublishedVirtualSourceAdmissionCensus());
+    it("keeps the admission sweep stable across pure config re-indentation", async () => {
+      const original = fs.readFileSync(path.join(process.cwd(), "examples/vite.config.ts"), "utf8");
+      const reindented = original.replace(
+        "    upstreamVirtualSource(),",
+        "          upstreamVirtualSource(),",
+      );
+      expect(reindented).not.toBe(original);
+
+      const measured = await measureVirtualSourceAdmissionCensus(
+        writeExamplesConfigVariant(reindented),
+      );
+
+      expect(measured).toEqual(baseline);
+      expect(measured).toEqual(readPublishedVirtualSourceAdmissionCensus());
+    });
   });
 
   it("preserves disk-backed output bytes across git pins", async () => {
@@ -1191,7 +1207,7 @@ describe("@omena/vite-plugin", () => {
     expect(build).not.toHaveBeenCalled();
   });
 
-  it("pins build composition and serve dev-runtime disk input as distinct lanes", async () => {
+  it("distinguishes a direct disk load from a transformed input with a map", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "omena-vite-plugin-lane-scope-"));
     tempRoots.push(root);
     const stylePath = path.join(root, "Button.module.css");
@@ -1241,6 +1257,316 @@ describe("@omena/vite-plugin", () => {
     expect(buildResult?.code).toContain("--build-lane-marker");
   });
 
+  it("keeps original positions through a provided input and rejects missing or stale map links", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omena-vite-map-")));
+    tempRoots.push(root);
+    const style = path.join(root, "Button.module.css");
+    const disk = ".used{color:red}\n\n\n\n.used{color:red}";
+    fs.writeFileSync(style, disk);
+    const engine = {
+      ...diskByteProbeEngine(),
+      ...bundlerHostMock({ used: "_used" }),
+      buildStyleSourcesWithContextJson: (_targetPath: string, sources: string) => {
+        const [{ styleSource }] = JSON.parse(sources);
+        return JSON.stringify({
+          execution: { outputCss: styleSource },
+          sourceMapV3: {
+            version: 3,
+            file: style,
+            sources: [style],
+            sourcesContent: [styleSource],
+            names: [],
+            mappings: ";AACA",
+          },
+        });
+      },
+    };
+    let map: SourceMapV3 | undefined = upstreamRewriteMap(style, disk);
+    let code = "/* marker */\n.used{color:red}";
+    const provider = vi.fn(() => ({
+      code,
+      map,
+      dependencies: [],
+    }));
+    const plugin = omenaCss({ cwd: root, engine, styleInput: provider, configFile: false });
+    plugin.configResolved({ root, command: "serve" });
+    const owner = (await plugin.resolveId(style))!;
+    const js = await plugin.load(owner);
+    const { id } = await resolveRenderedAsset(plugin, owner, js);
+    await expect(plugin.load(id)).resolves.toMatchObject({
+      map: { mappings: ";AAAA", sources: [style], sourcesContent: [disk] },
+    });
+    const cssModule = { id };
+    const invalidateModule = vi.fn();
+    const event = {
+      file: style,
+      modules: [],
+      server: {
+        ws: { send: vi.fn() },
+        moduleGraph: {
+          getModuleById: (key: string) => (key === id ? cssModule : undefined),
+          invalidateModule,
+        },
+      },
+    };
+    map = { ...upstreamRewriteMap(style, disk), mappings: ";AAIA" };
+    await expect(plugin.handleHotUpdate(event)).resolves.toEqual([cssModule]);
+    await expect(plugin.load(id)).resolves.toMatchObject({ map: { mappings: ";AAIA" } });
+    await expect(plugin.handleHotUpdate(event)).resolves.toEqual([]);
+    expect(invalidateModule).toHaveBeenCalledExactlyOnceWith(cssModule);
+    map = upstreamRewriteMap(style, "stale");
+    await plugin.load(owner);
+    await expect(plugin.load(id)).resolves.toMatchObject({ map: null });
+    map = undefined;
+    await plugin.load(owner);
+    await expect(plugin.load(id)).resolves.toMatchObject({ map: null });
+    expect(provider).toHaveBeenCalledTimes(5);
+    // A prior source map is itself an input. A zero-byte edit can still
+    // change the only mapping originating in the emitted file.
+    code = disk;
+    map = upstreamRewriteMap(style, disk);
+    await plugin.load(owner);
+    await expect(plugin.load(id)).resolves.toMatchObject({ map: { mappings: ";AAAA" } });
+    map = { ...map, mappings: ";AAIA" };
+    await expect(plugin.handleHotUpdate(event)).resolves.toEqual([cssModule]);
+    await expect(plugin.load(id)).resolves.toMatchObject({ map: { mappings: ";AAIA" } });
+    await expect(plugin.handleHotUpdate(event)).resolves.toEqual([]);
+    map = upstreamRewriteMap(style, "stale");
+    await expect(plugin.handleHotUpdate(event)).resolves.toEqual([cssModule]);
+    await expect(plugin.load(id)).resolves.toMatchObject({ map: null });
+    const { specifier } = renderedParts(js);
+    await expect(plugin.resolveId(specifier, "unrelated")).rejects.toThrow(/unrelated/i);
+    await expect(plugin.resolveId(id, "unrelated")).rejects.toThrow(/unrelated/i);
+    fs.writeFileSync(id, ".collision{}");
+    await expect(plugin.load(id)).rejects.toThrow(/collision/);
+    await expect(plugin.load(owner)).rejects.toThrow(/collision/);
+    plugin.closeBundle();
+    await expect(plugin.load(id)).resolves.toBeNull();
+    await expect(plugin.load(owner)).resolves.toBeNull();
+  });
+
+  it("discards late editor reads, cancels in-flight work on close, and never replaces part of a failed group", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omena-vite-revision-")));
+    tempRoots.push(root);
+    const files = ["a.module.css", "b.module.css"].map((name) => path.join(root, name));
+    const [first, second] = files as [string, string];
+    const dependency = path.join(root, "tokens.json");
+    fs.writeFileSync(dependency, "{}");
+    for (const file of files) fs.writeFileSync(file, ".used{color:red}");
+    const engine = { ...diskByteProbeEngine(), ...bundlerHostMock({ used: "_used" }) };
+    let fail = false;
+    const plugin = omenaCss({
+      cwd: root,
+      engine,
+      configFile: false,
+      styleInput: ({ id, code }: { id: string; code: string }) => {
+        if (fail && id === second) throw new Error("failed second input");
+        return { code, dependencies: [dependency] };
+      },
+    });
+    plugin.configResolved({ root, command: "serve" });
+    const ids: string[] = [];
+    for (const file of files) {
+      const owner = (await plugin.resolveId(file))!;
+      ids.push((await resolveRenderedAsset(plugin, owner, await plugin.load(owner))).id);
+    }
+    const started = Promise.withResolvers<void>();
+    const old = Promise.withResolvers<string>();
+    const late = plugin.handleHotUpdate({
+      file: first,
+      read: () => {
+        started.resolve();
+        return old.promise;
+      },
+      modules: [],
+    });
+    await started.promise;
+    await plugin.handleHotUpdate({
+      file: first,
+      read: async () => ".used{color:blue}",
+      modules: [],
+    });
+    old.resolve(".used{color:orange}");
+    await late;
+    await expect(plugin.load(ids[0]!)).resolves.toMatchObject({
+      code: expect.stringContaining("blue"),
+    });
+    fail = true;
+    for (const file of files) fs.writeFileSync(file, ".used{color:green}");
+    await expect(plugin.handleHotUpdate({ file: dependency, modules: [] })).rejects.toThrow(
+      "failed second input",
+    );
+    const summary = (await plugin.resolveId(VIRTUAL_MODULE_ID))!;
+    expect(await plugin.load(summary)).toContain('"current":false');
+    await expect(plugin.load(ids[0]!)).resolves.toMatchObject({
+      code: expect.stringContaining("blue"),
+    });
+    await expect(plugin.load(ids[1]!)).resolves.toMatchObject({
+      code: expect.stringContaining("red"),
+    });
+    fail = false;
+    // A reload may observe the published pair, never a partial rebuild.
+    await plugin.load((await plugin.resolveId(first))!);
+    await expect(plugin.load(ids[0]!)).resolves.toMatchObject({
+      code: expect.stringContaining("blue"),
+    });
+    await plugin.handleHotUpdate({ file: second, modules: [] });
+    for (const id of ids)
+      await expect(plugin.load(id)).resolves.toMatchObject({
+        code: expect.stringContaining("green"),
+      });
+    expect(await plugin.load(summary)).not.toContain('"current":false');
+    const stop = Promise.withResolvers<string>();
+    const closing = plugin.handleHotUpdate({ file: first, read: () => stop.promise, modules: [] });
+    plugin.closeBundle();
+    stop.resolve(".used{color:orange}");
+    await closing;
+    expect(await plugin.load(summary)).toBe("export default [];\n");
+    await expect(plugin.load(ids[0]!)).resolves.toBeNull();
+  });
+
+  it("watches earlier missing config candidates and restores the original input after removal", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omena-vite-config-")));
+    tempRoots.push(root);
+    const style = path.join(root, "card.module.css");
+    const selected = path.join(root, "omena.config.json");
+    const priority = path.join(root, "omena.toml");
+    fs.writeFileSync(style, ".used{color:red}");
+    fs.writeFileSync(selected, JSON.stringify({ passes: ["comment-strip"] }));
+    const engine = {
+      ...diskByteProbeEngine(),
+      ...bundlerHostMock({ used: "_used" }),
+      buildStyleSourcesWithContextJson(_: string, _sources: string, passes: string[]) {
+        return JSON.stringify({
+          execution: { outputCss: passes.includes("comment-strip") ? "red" : "blue" },
+        });
+      },
+    };
+    const plugin = omenaCss({ cwd: root, engine });
+    plugin.configResolved({ root, command: "serve" });
+    const owner = (await plugin.resolveId(style))!;
+    const addWatchFile = vi.fn();
+    const { id } = await resolveRenderedAsset(
+      plugin,
+      owner,
+      await plugin.load.call({ addWatchFile }, owner),
+    );
+    expect(addWatchFile).toHaveBeenCalledWith(priority);
+    expect(addWatchFile).toHaveBeenCalledWith(selected);
+    expect(addWatchFile).not.toHaveBeenCalledWith(path.join(root, "omena.config.toml"));
+    await expect(plugin.load(id)).resolves.toMatchObject({ code: "red" });
+    fs.writeFileSync(priority, "passes = []");
+    await plugin.handleHotUpdate({ file: priority, modules: [] });
+    await expect(plugin.load(id)).resolves.toMatchObject({ code: "blue" });
+    fs.unlinkSync(priority);
+    await plugin.handleHotUpdate({ file: priority, modules: [] });
+    await expect(plugin.load(id)).resolves.toMatchObject({ code: "red" });
+    plugin.closeBundle();
+  });
+
+  it("carries a shared edit through overlapping updates, with one provider read per input", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omena-vite-readers-")));
+    tempRoots.push(root);
+    const [a, b, dep] = ["a.module.css", "b.module.css", "dep.module.css"].map((name) =>
+      path.join(root, name),
+    ) as [string, string, string];
+    for (const f of [a, b, dep]) fs.writeFileSync(f, ".used{color:red}");
+    const provider = vi.fn(({ code }: { code: string }) => ({ code, dependencies: [] }));
+    let fail = false;
+    const engine = {
+      ...diskByteProbeEngine(),
+      ...bundlerHostMock({ used: "_used" }),
+      buildStyleSourcesWithContextJson(target: string, sources: string) {
+        const [style, shared] = JSON.parse(sources);
+        if (fail && target === a) throw new Error("shared edit failed");
+        return JSON.stringify({
+          execution: { outputCss: style.styleSource + " " + shared.styleSource },
+        });
+      },
+    };
+    const plugin = omenaCss({
+      cwd: root,
+      configFile: false,
+      engine,
+      sources: [dep],
+      styleInput: provider,
+    });
+    plugin.configResolved({ root, command: "serve" });
+    const owners = await Promise.all([a, b].map(async (f) => (await plugin.resolveId(f))!));
+    const ids = await Promise.all(
+      owners.map(
+        async (owner) => (await resolveRenderedAsset(plugin, owner, await plugin.load(owner))).id,
+      ),
+    );
+    provider.mockClear();
+    for (const failure of [true, false]) {
+      fail = failure;
+      const waiting = Promise.withResolvers<void>();
+      const read = Promise.withResolvers<string>();
+      const old = plugin.handleHotUpdate({
+        file: dep,
+        modules: [],
+        read: () => {
+          waiting.resolve();
+          return read.promise;
+        },
+      });
+      await waiting.promise;
+      const next = plugin.handleHotUpdate({
+        file: a,
+        modules: [],
+        read: async () => ".used{color:green}",
+      });
+      read.resolve(".used{color:blue}");
+      const both = Promise.all([old, next]);
+      if (failure) {
+        await expect(both).rejects.toThrow("shared edit failed");
+        for (const id of ids)
+          await expect(plugin.load(id)).resolves.toMatchObject({
+            code: ".used{color:red} .used{color:red}",
+          });
+        fail = false;
+        // Neither A's overlay nor the shared edit was on disk. Repair
+        // only B and recover both pending inputs in the next publication.
+        await plugin.handleHotUpdate({ file: b, modules: [] });
+        await expect(plugin.load(ids[0]!)).resolves.toMatchObject({
+          code: ".used{color:green} .used{color:blue}",
+        });
+        await expect(plugin.load(ids[1]!)).resolves.toMatchObject({
+          code: ".used{color:red} .used{color:blue}",
+        });
+      } else {
+        await both;
+        await expect(plugin.load(ids[0]!)).resolves.toMatchObject({
+          code: ".used{color:green} .used{color:blue}",
+        });
+        await expect(plugin.load(ids[1]!)).resolves.toMatchObject({
+          code: ".used{color:red} .used{color:blue}",
+        });
+        expect(provider).toHaveBeenCalledTimes(3);
+      }
+      provider.mockClear();
+    }
+    // Both providers fail before reaching the edited dependency. Its
+    // unsaved event bytes must survive until the first successful read.
+    for (const overwrite of [false, true]) {
+      provider.mockImplementation(() => {
+        throw new Error("before dependency");
+      });
+      await expect(
+        plugin.handleHotUpdate({ file: dep, modules: [], read: async () => ".used{color:gold}" }),
+      ).rejects.toThrow("before dependency");
+      if (overwrite) fs.writeFileSync(dep, ".used{color:cyan}");
+      provider.mockImplementation(({ code }) => ({ code, dependencies: [] }));
+      await plugin.handleHotUpdate({ file: b, modules: [] });
+      for (const id of ids)
+        await expect(plugin.load(id)).resolves.toMatchObject({
+          code: ".used{color:red} .used{color:" + (overwrite ? "cyan" : "gold") + "}",
+        });
+    }
+    plugin.closeBundle();
+  });
+
   it("pushes value changes and invalidates only the runtime dependency set on shape changes", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "omena-vite-plugin-export-delta-"));
     tempRoots.push(root);
@@ -1248,6 +1574,7 @@ describe("@omena/vite-plugin", () => {
     fs.writeFileSync(stylePath, ".used { color: red; }");
     const runtimeImporter = { id: path.join(root, "App.tsx") };
     const runtimeModule = { id: "runtime", importers: new Set([runtimeImporter]) };
+    const cssModule = { id: "asset" };
     const invalidateModule = vi.fn();
     const send = vi.fn();
     const engine = {
@@ -1271,9 +1598,7 @@ describe("@omena/vite-plugin", () => {
     const runtimeId = await plugin.resolveId(stylePath);
     expect(runtimeId).toBeTruthy();
     const initialModule = await plugin.load(runtimeId!);
-    expect((initialModule as ViteTransformResult)?.code).toContain(
-      'let used = classExports["used"]',
-    );
+    expect((await evaluateRuntime(initialModule)).used).toBe("_used_red");
 
     const ctx = {
       file: stylePath,
@@ -1281,13 +1606,13 @@ describe("@omena/vite-plugin", () => {
       server: {
         ws: { send },
         moduleGraph: {
-          getModuleById: () => runtimeModule,
+          getModuleById: (id) => (id.endsWith(".css") ? cssModule : runtimeModule),
           invalidateModule,
         },
       },
     };
     fs.writeFileSync(stylePath, ".used { color: blue; }");
-    await expect(plugin.handleHotUpdate(ctx)).resolves.toEqual([]);
+    await expect(plugin.handleHotUpdate(ctx)).resolves.toEqual([runtimeModule, cssModule]);
     expect(send).toHaveBeenLastCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -1297,10 +1622,15 @@ describe("@omena/vite-plugin", () => {
         }),
       }),
     );
-    expect(invalidateModule).not.toHaveBeenCalled();
+    expect(invalidateModule).toHaveBeenCalledWith(runtimeModule);
+    expect(invalidateModule).not.toHaveBeenCalledWith(runtimeImporter);
 
     fs.writeFileSync(stylePath, ".used { color: shape; } .icon { display: block; }");
-    await expect(plugin.handleHotUpdate(ctx)).resolves.toEqual([runtimeModule, runtimeImporter]);
+    await expect(plugin.handleHotUpdate(ctx)).resolves.toEqual([
+      runtimeModule,
+      runtimeImporter,
+      cssModule,
+    ]);
     expect(invalidateModule).toHaveBeenCalledWith(runtimeModule);
     expect(invalidateModule).toHaveBeenCalledWith(runtimeImporter);
   });
@@ -1377,13 +1707,11 @@ describe("@omena/vite-plugin", () => {
     const runtimeId = await plugin.resolveId(stylePath);
     expect(runtimeId).toBeTruthy();
     const loaded = await plugin.load.call({ warn }, runtimeId!);
-    const code = (loaded as ViteTransformResult)?.code ?? "";
-
-    expect(code).toContain('const classExports = {"button":"_Ab1cdE_button"}');
-    expect(code).toContain('const valueExports = {"button":"#0af"}');
-    expect(code).not.toContain("let button =");
-    expect(code).toContain("export default classExports");
-    expect(code).toContain("export { classExports, valueExports }");
+    const runtime = await evaluateRuntime(loaded);
+    expect(runtime.default).toBe(runtime.classExports);
+    expect(runtime.classExports).toEqual({ button: "_Ab1cdE_button" });
+    expect(runtime.valueExports).toEqual({ button: "#0af" });
+    expect(Object.hasOwn(runtime, "button")).toBe(false);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("exportNamespaceCollision"));
   });
 
@@ -1405,16 +1733,13 @@ describe("@omena/vite-plugin", () => {
     const runtimeId = await plugin.resolveId(stylePath);
     expect(runtimeId).toBeTruthy();
     const loaded = await plugin.load(runtimeId!);
-    const code = (loaded as ViteTransformResult)?.code ?? "";
-
-    expect(code).toContain('let button = classExports["button"]');
-    expect(code).toContain('let spacing = valueExports["spacing"]');
-    expect(code).toContain('let themeColor = valueExports["themeColor"]');
-    expect(code).toContain('    button = classExports["button"]');
-    expect(code).toContain('    spacing = valueExports["spacing"]');
-    expect(code).toContain('    themeColor = valueExports["themeColor"]');
-    expect(code).toContain("export default classExports;");
-    expect(code).not.toContain("export default { ...classExports, ...valueExports };");
+    const runtime = await evaluateRuntime(loaded);
+    expect(runtime.default).toBe(runtime.classExports);
+    expect(runtime.button).toBe("_Ab1cdE_button");
+    expect(runtime.spacing).toBe("8px");
+    expect(runtime.themeColor).toBe("#0af");
+    expect(runtime.default).toEqual({ button: "_Ab1cdE_button" });
+    expect(runtime.valueExports).toEqual({ spacing: "8px", themeColor: "#0af" });
   });
 
   it("watches additional sources and rebuilds their cached target on dependency edits", async () => {
@@ -1455,7 +1780,8 @@ describe("@omena/vite-plugin", () => {
     });
     plugin.configResolved({ root, command: "serve" });
     const runtimeId = await plugin.resolveId(stylePath);
-    await plugin.load.call({ addWatchFile }, runtimeId!);
+    const loaded = await plugin.load.call({ addWatchFile }, runtimeId!);
+    const asset = await resolveRenderedAsset(plugin, runtimeId!, loaded);
     expect(addWatchFile).toHaveBeenCalledWith(fs.realpathSync.native(dependencyPath));
 
     fs.writeFileSync(dependencyPath, "$brand: blue;");
@@ -1464,9 +1790,9 @@ describe("@omena/vite-plugin", () => {
       plugin.handleHotUpdate({
         file: dependencyPath,
         modules: [],
-        server: { ws: { send }, moduleGraph: { getModuleById: () => ({ id: runtimeId }) } },
+        server: { ws: { send }, moduleGraph: { getModuleById: (id) => ({ id }) } },
       }),
-    ).resolves.toEqual([]);
+    ).resolves.toEqual([{ id: asset.id }]);
 
     expect(buildSources).toHaveLength(2);
     expect(buildSources[1]).toEqual(
@@ -1474,12 +1800,8 @@ describe("@omena/vite-plugin", () => {
         expect.objectContaining({ stylePath: dependencyPath, styleSource: "$brand: blue;" }),
       ]),
     );
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        event: expect.stringContaining("omena-css:update:"),
-        data: expect.objectContaining({ css: ".button{color:blue}" }),
-      }),
-    );
+    expect(send).not.toHaveBeenCalled();
+    await expect(plugin.load(asset.id)).resolves.toMatchObject({ code: ".button{color:blue}" });
   });
 
   it("invalidates changed style modules and keeps the latest rapid-edit result", async () => {
@@ -1536,3 +1858,29 @@ describe("@omena/vite-plugin", () => {
     expect(virtualModule).toContain(stylePath);
   });
 });
+
+// Node exercises the JS namespace here. The Vite browser gate loads the
+// same side-effect import through the actual CSS and asset pipeline.
+function renderedParts(loaded: unknown) {
+  const code = (loaded as ViteTransformResult)?.code;
+  if (!code) throw new Error("Missing CSS Module runtime");
+  const [sideEffect, ...body] = code.split("\n");
+  const match = /^import "(virtual:omena-css\/asset\/[a-f0-9]{64})";$/u.exec(sideEffect!);
+  if (!match) throw new Error("Missing ordinary CSS import");
+  return { specifier: match[1]!, bindings: body.join("\n") };
+}
+
+async function resolveRenderedAsset(plugin: OmenaVitePlugin, owner: string, loaded: unknown) {
+  const { specifier } = renderedParts(loaded);
+  const result: unknown = await plugin.resolveId(specifier, owner);
+  expect(result).toMatchObject({ moduleSideEffects: "no-treeshake" });
+  const asset = result as { id: string };
+  expect(asset.id).toMatch(/\.omena-[a-f0-9]{64}\.css$/u);
+  expect(asset.id).not.toContain(".module.css");
+  return asset;
+}
+
+async function evaluateRuntime(loaded: unknown): Promise<Record<string, unknown>> {
+  const { bindings } = renderedParts(loaded);
+  return import(`data:text/javascript;base64,${Buffer.from(bindings).toString("base64")}`);
+}

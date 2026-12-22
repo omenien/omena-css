@@ -138,6 +138,7 @@ pub use omena_bridge::{
     SourceClassValueUniverseEntryV0 as OmenaQuerySourceClassValueUniverseEntryV0,
     SourceClassValueUnresolvedV0 as OmenaQuerySourceClassValueUnresolvedV0,
     SourceControlFlowGraphCaptureV0 as OmenaQuerySourceControlFlowGraphCaptureV0,
+    SourceDocumentAnalysisV0 as OmenaQuerySourceDocumentAnalysisV0,
     SourceDomainClassReferenceFactV0 as OmenaQuerySourceDomainClassReferenceFactV0,
     SourceElementFactV0 as OmenaQuerySourceElementFactV0,
     SourceElementIdentityFactV0 as OmenaQuerySourceElementIdentityFactV0,
@@ -146,6 +147,13 @@ pub use omena_bridge::{
     SourceImportDeclarationV0 as OmenaQuerySourceImportDeclarationV0,
     SourceImportedStyleBindingV0 as OmenaQuerySourceImportedStyleBindingV0,
     SourceInlineStyleDeclarationFactV0 as OmenaQuerySourceInlineStyleDeclarationFactV0,
+    SourceModuleAccessV0 as OmenaQuerySourceModuleAccessV0,
+    SourceModuleNamespaceV0 as OmenaQuerySourceModuleNamespaceV0,
+    SourceModuleRequestFormV0 as OmenaQuerySourceModuleRequestFormV0,
+    SourceModuleRequestKindV0 as OmenaQuerySourceModuleRequestKindV0,
+    SourceModuleRequestV0 as OmenaQuerySourceModuleRequestV0,
+    SourceModuleRequestsV0 as OmenaQuerySourceModuleRequestsV0,
+    SourceReadSetV0 as OmenaQuerySourceReadSetV0,
     SourceSelectorReferenceFactV0 as OmenaQuerySourceSelectorReferenceFactV0,
     SourceSelectorReferenceMatchKindV0 as OmenaQuerySourceSelectorReferenceMatchKindV0,
     SourceSelectorReferenceSurfaceV0 as OmenaQuerySourceSelectorReferenceSurfaceV0,
@@ -162,10 +170,13 @@ pub use omena_bridge::{
     StyleIntelligenceGraphBindingV0 as OmenaQueryStyleIntelligenceGraphBindingV0,
     StyleIntelligenceHoverV0 as OmenaQueryStyleIntelligenceHoverV0,
     StyleIntelligenceSnapshotV0 as OmenaQueryStyleIntelligenceSnapshotV0,
+    analyze_omena_bridge_source_with_resolver as analyze_omena_query_source_with_resolver,
     append_omena_bridge_utility_class_intelligence as append_omena_query_utility_class_intelligence,
     load_omena_bridge_workspace_utility_class_intelligence as load_omena_query_workspace_utility_class_intelligence,
+    style_disk_identity,
     style_intelligence_completions_at_offset as omena_query_style_intelligence_completions_at_offset,
     style_intelligence_hover_at_offset as omena_query_style_intelligence_hover_at_offset,
+    summarize_omena_bridge_source_module_requests as summarize_omena_query_source_module_requests,
 };
 #[allow(unused_imports)]
 pub(crate) use omena_bridge::{
@@ -463,9 +474,8 @@ use omena_query_transform_runner::{
 use omena_resolver::{
     OmenaResolverBoundaryStateKindV0, OmenaResolverBoundaryStateV0, OmenaResolverBoundaryTopV0,
     OmenaResolverBundlerPathAliasMappingV0, OmenaResolverCanonicalUrlV0,
-    OmenaResolverStyleModuleConfirmationOptionsV0, OmenaResolverStyleModuleResolutionV0,
-    OmenaResolverStylePackageManifestV0, OmenaResolverTsconfigPathMappingV0,
-    omena_resolver_boundary_state_for_unresolved_reference_v0,
+    OmenaResolverStyleModuleConfirmationOptionsV0, OmenaResolverStylePackageManifestV0,
+    OmenaResolverTsconfigPathMappingV0, omena_resolver_boundary_state_for_unresolved_reference_v0,
     summarize_omena_resolver_style_module_resolution_with_confirmation_inputs,
     summarize_omena_resolver_style_module_resolution_with_load_path_roots,
 };
@@ -521,6 +531,7 @@ mod sdk_workspace;
 mod source;
 mod source_provider_snapshot;
 mod style;
+pub use style::project_omena_query_module_references;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -542,7 +553,8 @@ pub use workspace_snapshot::{
 #[allow(unused_imports)]
 pub(crate) use bundler_host::OMENA_BUNDLER_HOST_PROTOCOL_VERSION_V0;
 pub use bundler_host::{
-    current_omena_bundler_host_capabilities_v0, resolve_omena_bundler_host_module_v0,
+    current_omena_bundler_host_capabilities_v0, project_omena_bundler_host_module_v0,
+    project_omena_bundler_host_source_requests_v0, resolve_omena_bundler_host_module_v0,
 };
 pub use sdk_diagnostics::{
     execute_omena_sdk_diagnostics_debug_workflow, execute_omena_sdk_diagnostics_workflow,
@@ -560,15 +572,19 @@ pub(crate) use sdk_workflow_contract_idl_generated::{
     OmenaSdkExplainResponseV0, OmenaSdkQueryResponseV0,
 };
 pub use sdk_workflow_contract_idl_generated::{
+    OmenaBundlerHostDecisionV0, OmenaBundlerHostDependencyV0,
     OmenaBundlerHostDiagnosticSourceAnchorV0, OmenaBundlerHostExportKindV0,
-    OmenaBundlerHostNamedExportV0, OmenaBundlerHostResolveModuleRequestV0,
-    OmenaCliResponseEnvelopeV0, OmenaErrorClassV0, OmenaErrorContextV0, OmenaErrorRecoverabilityV0,
-    OmenaErrorSeverityV0, OmenaSdkBuildRequestV0, OmenaSdkDiagnosticsRequestV0,
-    OmenaSdkErrorEnvelopeV0, OmenaSdkExplainRequestV0, OmenaSdkQueryRequestV0,
-    OmenaSdkSnapshotRequestV0, OmenaSdkSourceDiagnosticsRequestV0,
-    OmenaWorkspaceSessionHandshakeRequestV0, OmenaWorkspaceSessionHandshakeResponseV0,
-    OmenaWorkspaceSessionLimitsV0, OmenaWorkspaceSessionOperationV0,
-    OmenaWorkspaceSessionRequestV0, OmenaWorkspaceSessionResponseV0,
+    OmenaBundlerHostInputPlanV0, OmenaBundlerHostModuleInputsV0, OmenaBundlerHostNamedExportV0,
+    OmenaBundlerHostPlanRequestV0, OmenaBundlerHostProjectModuleRequestV0,
+    OmenaBundlerHostResolveModuleRequestV0, OmenaBundlerHostSourceRequestInputV0,
+    OmenaBundlerHostSourceRequestsV0, OmenaBundlerHostViewV0, OmenaCliResponseEnvelopeV0,
+    OmenaErrorClassV0, OmenaErrorContextV0, OmenaErrorRecoverabilityV0, OmenaErrorSeverityV0,
+    OmenaSdkBuildRequestV0, OmenaSdkDiagnosticsRequestV0, OmenaSdkErrorEnvelopeV0,
+    OmenaSdkExplainRequestV0, OmenaSdkQueryRequestV0, OmenaSdkSnapshotRequestV0,
+    OmenaSdkSourceDiagnosticsRequestV0, OmenaWorkspaceSessionHandshakeRequestV0,
+    OmenaWorkspaceSessionHandshakeResponseV0, OmenaWorkspaceSessionLimitsV0,
+    OmenaWorkspaceSessionOperationV0, OmenaWorkspaceSessionRequestV0,
+    OmenaWorkspaceSessionResponseV0,
 };
 pub use sdk_workflow_contract_idl_generated::{
     OmenaSdkBuildVerificationProfileV0, OmenaSdkBuildVerificationReasonV0,
@@ -637,7 +653,8 @@ pub use source::{
     OmenaQueryBridgeExternalSifTrustedResolutionV1, OmenaQueryExternalSifImportOriginV0,
     OmenaQueryExternalSifResolutionEdgeV0, OmenaQueryExternalSifTrustSourceV1,
     OmenaQueryExternalSifTrustV1, OmenaQueryStyleModuleDiskCandidateIdentityV0,
-    OmenaQueryStyleResolutionInputsV0, OmenaQueryTsconfigPathMappingV0,
+    OmenaQueryStyleResolutionInputsV0, OmenaQueryTsconfigPathMappingV0, SourceStyleViewV0,
+    analyze_omena_query_source_document, analyze_source_in_view,
     canonicalize_omena_query_source_selector_references,
     collect_omena_query_vue_style_module_bindings,
     load_omena_query_workspace_style_resolution_inputs,
@@ -648,7 +665,7 @@ pub use source::{
     resolve_omena_query_bridge_external_sifs_for_style_sources_with_trust,
     resolve_omena_query_class_site_value_for_source,
     resolve_omena_query_source_precision_for_source,
-    resolve_omena_query_style_uri_for_specifier_with_resolution_inputs,
+    resolve_omena_query_style_uri_for_specifier_with_resolution_inputs, source_reads_are_current,
     summarize_omena_query_source_binding_index_for_source_language,
     summarize_omena_query_source_control_flow_graph_for_source_language,
     summarize_omena_query_source_import_declarations_for_source_language,
@@ -819,6 +836,7 @@ pub use style::{
     summarize_omena_query_transform_plan_from_source_with_context,
     summarize_omena_query_transform_plan_from_target_query,
     summarize_omena_query_transform_plan_from_target_query_with_context,
+    summarize_omena_query_unresolved_source_resources,
     summarize_omena_query_workspace_cross_file_summary,
     summarize_omena_query_workspace_cross_file_summary_with_resolution_inputs,
     summarize_omena_query_workspace_occurrence_index_from_occurrences,
@@ -1085,3 +1103,7 @@ pub(crate) use types::{
 #[cfg(test)]
 #[path = "precision_probes.rs"]
 mod precision_probe_tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use style::synthetic_usage_fixture;

@@ -46,10 +46,6 @@ export default defineConfig({
     tsconfigPaths: true,
     alias: {
       tslib: "tslib/tslib.es6.js",
-      "fumadocs-core/server": path.resolve(
-        applicationRoot,
-        "node_modules/fumadocs-core/dist/server.js",
-      ),
     },
   },
 });

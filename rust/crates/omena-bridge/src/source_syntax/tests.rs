@@ -6,7 +6,7 @@ fn style_import_resolutions_for_test(
     source_language: Option<&str>,
     imported_style_bindings: Vec<SourceImportedStyleBindingV0>,
 ) -> Vec<SourceStyleImportResolutionV0> {
-    let declarations = summarize_omena_bridge_source_import_declarations_for_source_language(
+    let declarations = crate::summarize_omena_bridge_source_import_declarations_for_source_language(
         source_path,
         source,
         source_language,
@@ -680,6 +680,31 @@ renamedButton({ intent: "primary" });
 }
 
 #[test]
+fn oxc_visits_computed_method_keys_and_bodies_without_aliasing_invalid_strings() {
+    let source = r#"import styles from "./App.module.scss";
+export const view = {
+  [styles.key]() { return styles.body },
+  get title() { return styles.title },
+  invalid: styles["\ud800"],
+  literal: styles["\\ud800"]
+};"#;
+    let index = summarize_omena_bridge_source_syntax_index(
+        source,
+        vec![SourceImportedStyleBindingV0 {
+            binding: "styles".to_string(),
+            style_uri: "file:///workspace/App.module.scss".to_string(),
+        }],
+        Vec::new(),
+    );
+    let spans = index
+        .style_property_accesses
+        .iter()
+        .map(|a| &source[a.byte_span.start..a.byte_span.end])
+        .collect::<Vec<_>>();
+    assert_eq!(spans, ["key", "body", "title", r"\\ud800"]);
+}
+
+#[test]
 fn collects_style_property_accesses_from_oxc_ast() {
     let source = r#"import styles from "./App.module.scss";
 const text = "styles.fake";
@@ -726,15 +751,17 @@ function render(styles: Record<string, string>) {
 }"#;
     let allocator = Allocator::default();
     let ParserReturn {
-        program, panicked, ..
+        program,
+        fatal_error,
+        ..
     } = Parser::new(
         &allocator,
         source,
         source_type_for_language("source.tsx", None),
     )
     .parse();
-    if panicked {
-        return Err("fixture parse panicked".to_string());
+    if fatal_error {
+        return Err("fixture parse failed".to_string());
     }
     let semantic = SemanticBuilder::new().build(&program).semantic;
     let scoping = semantic.scoping();

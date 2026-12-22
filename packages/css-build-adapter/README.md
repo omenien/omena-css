@@ -43,8 +43,21 @@ console.log(result.map);
 - `include` limits which files should be transformed. The default is
   `.module.css` and `.module.scss`.
 - `passes` provides an explicit pass list.
+- For CSS Modules, `legacyEmission` selects the compatibility report. The
+  same engine selects the tokens and validates the final selectors in both
+  modes. Plain CSS retains the explicit legacy import inliner.
+- Use `runtimeNamedExports` to generate JS bindings. The V0 `namedExports`
+  list preserves family candidates for older consumers, including ambiguities.
+  A class and ICSS value with the same name remain available in their
+  respective namespace objects.
 - `minify`, `treeShake`, and `bundle` enable the built-in production pass
-  presets.
+  presets. Tree shaking is a request. CSS dependency closure, a
+  `closedStyleWorld` flag, and caller-provided reachability lists cannot
+  establish a complete set of JS readers. Unbound builds keep the selectors.
+  For native module builds, `usage` reports the decision and actual removed
+  classes. A current owner-published snapshot with complete, supported named
+  reads can authorize CSS pruning. The public type surface stays independent
+  of those reads. An explicit `false` always vetoes removal.
 - `sources` and `packageManifests` add workspace context for bundle-oriented
   transforms.
 - `configFile` prefers the reproducible `omena.toml` config plane and keeps

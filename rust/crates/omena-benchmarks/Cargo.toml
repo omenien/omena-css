@@ -20,7 +20,6 @@ engine-style-parser = { path = "../engine-style-parser", version = "=0.5.0" }
 omena-abstract-value = { path = "../omena-abstract-value", version = "=0.5.0" }
 omena-cascade = { path = "../omena-cascade", version = "=0.5.0" }
 omena-parser = { path = "../omena-parser", version = "=0.5.0", features = ["test-support"] }
-omena-query = { path = "../omena-query", version = "=0.5.0", features = ["salsa-memo"] }
 omena-semantic = { path = "../omena-semantic", version = "=0.5.0" }
 omena-transform-cst = { path = "../omena-transform-cst", version = "=0.5.0" }
 omena-transform-passes = { path = "../omena-transform-passes", version = "=0.5.0" }
@@ -30,6 +29,7 @@ serde_json.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+omena-query = { path = "../omena-query", version = "=0.5.0", features = ["salsa-memo"] }
 criterion.workspace = true
 iai-callgrind = { workspace = true, features = ["client_requests_defs"] }
 omena-cross-file-summary = { path = "../omena-cross-file-summary" }

@@ -43,14 +43,15 @@ pub use omena_bundler::{
     link_resolved_bundle, materialize_linked_emission_segments_for_bundle_v0,
     materialize_linked_emission_segments_v0, materialize_omena_transform_bundle_linked_stylesheet,
     materialize_omena_transform_bundle_linked_stylesheet_with_emission_items,
-    normalize_omena_transform_bundle_path,
+    normalize_omena_transform_bundle_path, plan_omena_css_input_from_facts,
     project_omena_transform_bundle_linker_and_emission_items,
     project_omena_transform_bundle_linker_and_emission_items_from_parsed_modules,
     project_omena_transform_bundle_linker_and_emission_items_from_parsed_modules_with_instance_reachability,
     project_omena_transform_bundle_linker_inputs,
     project_omena_transform_bundle_linker_inputs_from_parsed_modules,
+    rebase_bundle_asset_urls_to_entry, rewrite_bundle_asset_urls_from_document,
     rewrite_omena_transform_bundle_asset_urls_in_source,
-    summarize_omena_transform_bundle_from_source,
+    summarize_omena_transform_bundle_from_document, summarize_omena_transform_bundle_from_source,
 };
 pub use omena_transform_cst::{
     MinifyPassClassificationV0, MinifyPassProfileClassV0,

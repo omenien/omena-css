@@ -26,7 +26,7 @@
   },
   "overrides": [
     {
-      "files": ["rolldown.config.ts", "vitest.config.ts", "*.config.ts"],
+      "files": ["rolldown.config.ts", "vitest.config.mts", "*.config.ts"],
       "rules": { "import/no-default-export": "off" }
     },
     {

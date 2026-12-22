@@ -497,9 +497,30 @@ pub fn collect_design_token_workspace_declarations(
     style_path: &str,
     parser_facts: &ParserBoundarySyntaxFactsV0,
 ) -> Vec<DesignTokenWorkspaceDeclarationFactV0> {
-    parser_facts
-        .custom_properties
-        .decl_facts
+    workspace_declarations(style_path, &parser_facts.custom_properties.decl_facts)
+}
+
+/// Derive just the declaration projection for an already parsed revision.
+/// The dialect belongs to the supplied text, including preprocessed CSS.
+pub fn collect_design_token_workspace_declarations_from_document(
+    path: &str,
+    document: &omena_parser::ParsedStyleDocumentV0,
+) -> Vec<DesignTokenWorkspaceDeclarationFactV0> {
+    let source = document.text();
+    let facts = crate::summarize_omena_parser_custom_property_facts(
+        source,
+        &crate::OmenaLineIndexV0::new(source),
+        document.facts(),
+        &document.parsed().cst(),
+    );
+    workspace_declarations(path, &facts.decl_facts)
+}
+
+fn workspace_declarations(
+    style_path: &str,
+    declarations: &[ParserIndexCustomPropertyDeclFactV0],
+) -> Vec<DesignTokenWorkspaceDeclarationFactV0> {
+    declarations
         .iter()
         .map(|declaration| DesignTokenWorkspaceDeclarationFactV0 {
             file_path: style_path.to_string(),

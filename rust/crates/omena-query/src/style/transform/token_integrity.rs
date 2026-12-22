@@ -1,7 +1,6 @@
 use super::{LinkedModuleExecutionV0, css_identifier_names_match};
 use crate::style::{
-    OmenaQueryStyleFactEntry, collect_omena_query_style_fact_entry,
-    transform::derive_class_name_rewrites_for_module_instance,
+    OmenaQueryStyleFactEntry, transform::derive_class_name_rewrites_for_module_instance,
 };
 use crate::types::normalize_omena_query_style_path;
 use crate::{OmenaQueryBundleEmissionPathV0, OmenaQueryTransformExecutionContextV0};
@@ -35,7 +34,7 @@ pub(super) fn summarize_css_module_token_ownership(
     linked_module_executions: Option<&[LinkedModuleExecutionV0]>,
     module_identity_root: Option<&str>,
     emission_path: OmenaQueryBundleEmissionPathV0,
-    emitted_css: &str,
+    emitted_names: &BTreeMap<CanonicalClassKeyV0, String>,
 ) -> Result<CssModuleTokenOwnershipCensusV0, String> {
     let preimages = collect_token_preimages(
         target_style_path,
@@ -45,7 +44,6 @@ pub(super) fn summarize_css_module_token_ownership(
         linked_module_executions,
         module_identity_root,
     )?;
-    let emitted_names = emitted_class_names(emitted_css);
     let default_collisions =
         collision_groups(&preimages, |preimage| preimage.default_token.as_str());
     let linked_collisions = collision_groups(&preimages, |preimage| preimage.linked_token.as_str());
@@ -87,7 +85,7 @@ pub(super) fn summarize_css_module_token_ownership(
     }
 
     let interface_mismatches =
-        interface_mismatches_for_emitted_names(&preimages, emission_path, &emitted_names);
+        interface_mismatches_for_emitted_names(&preimages, emission_path, emitted_names);
 
     Ok(CssModuleTokenOwnershipCensusV0::new(
         emission_path.as_wire_label(),
@@ -141,7 +139,7 @@ pub(super) fn unavailable_css_module_token_ownership_census(
 pub(super) fn validate_css_module_token_integrity(
     census: &CssModuleTokenOwnershipCensusV0,
 ) -> Result<(), String> {
-    if !census.complete {
+    if !census.complete && census.module_token_collisions.is_empty() {
         return Err(format!(
             "CSS Modules emitted-token integrity could not attribute every emitted token: unavailable reasons {:?}, unattributed tokens {:?}; build stopped",
             census.unavailable_reasons, census.unattributed_emitted_tokens,
@@ -218,6 +216,9 @@ fn collect_token_preimages(
                 module_path
             ));
         };
+        // Ordinary CSS has global selectors. It contributes collision
+        // witnesses, never evidence for a module-local deletion.
+        if !super::css_modules::style_path_is_css_module_path(&module_path){continue}
         let derived_rewrites =
             derive_class_name_rewrites_for_module_instance(entry, &token_module_instance);
         for raw_name in &entry.facts.class_selector_names {
@@ -290,12 +291,7 @@ fn collision_groups(
     by_token.retain(|_, candidates| {
         candidates
             .iter()
-            .map(|preimage| {
-                (
-                    &preimage.module_instance,
-                    canonical_name(preimage.raw_name.as_str()),
-                )
-            })
+            .map(|preimage| (&preimage.module_instance, preimage.raw_name.as_str()))
             .collect::<BTreeSet<_>>()
             .len()
             > 1
@@ -303,9 +299,7 @@ fn collision_groups(
     by_token
 }
 
-fn collision_signature(
-    collision: &[&CssModuleTokenPreimageV0],
-) -> BTreeSet<(String, CanonicalClassKeyV0)> {
+fn collision_signature(collision: &[&CssModuleTokenPreimageV0]) -> BTreeSet<(String, String)> {
     collision
         .iter()
         .map(|preimage| {
@@ -315,7 +309,7 @@ fn collision_signature(
                     preimage.module_instance.module().as_str(),
                     preimage.module_instance.configuration().as_str()
                 ),
-                canonical_name(preimage.raw_name.as_str()),
+                preimage.raw_name.clone(),
             )
         })
         .collect()
@@ -397,18 +391,274 @@ fn ownership_record(
     )
 }
 
-fn emitted_class_names(css: &str) -> BTreeMap<CanonicalClassKeyV0, String> {
-    collect_omena_query_style_fact_entry("<emitted>.css", css)
-        .facts
-        .class_selector_names
-        .iter()
-        .map(|name| {
+/// Local ownership is by module *instance* and exact public spelling. Lookup
+/// uses the decoded selector the browser matches, including escaped globals.
+/// Repeated occurrences of one owner, or shared global selectors, are legal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Origin<'a> {
+    path: &'a str,
+    instance: Option<&'a omena_parser::ModuleInstanceKeyV0>,
+}
+
+impl<'a> Origin<'a> {
+    pub fn single(path: &'a str) -> Self {
+        Self {
+            path,
+            instance: None,
+        }
+    }
+    pub fn linked(instance: &'a omena_parser::ModuleInstanceKeyV0) -> Self {
+        Self {
+            path: instance.module().as_str(),
+            instance: Some(instance),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Owner<'a> {
+    Local { source: Origin<'a>, raw: &'a str },
+    Global { path: &'a str, offset: usize },
+}
+
+#[derive(Default)]
+pub(super) struct TokenOwners<'a> {
+    by_token: BTreeMap<CanonicalClassKeyV0, Owner<'a>>,
+}
+
+impl<'a> TokenOwners<'a> {
+    fn claim(&mut self, name: &str, claim: Owner<'a>) -> Result<(), String> {
+        use std::collections::btree_map::Entry;
+        let entry = match self.by_token.entry(canonical_name(name)) {
+            Entry::Vacant(v) => {
+                v.insert(claim);
+                return Ok(());
+            }
+            Entry::Occupied(o) => *o.get(),
+        };
+        match (entry, claim) {
+            (Owner::Global { .. }, Owner::Global { .. }) => Ok(()),
             (
-                canonical_name(name),
-                ClassNameV0::new(name).decoded().to_string(),
-            )
-        })
-        .collect()
+                Owner::Local { source, raw },
+                Owner::Local {
+                    source: other,
+                    raw: alias,
+                },
+            ) => {
+                if source == other && raw == alias {
+                    return Ok(());
+                }
+                Err(format!(
+                    "Distinct exports share the same local token {name:?}: {:?} ({raw:?}) and {:?} ({alias:?})",
+                    source.path, other.path
+                ))
+            }
+            (Owner::Local { source, raw }, Owner::Global { path, offset })
+            | (Owner::Global { path, offset }, Owner::Local { source, raw }) => Err(format!(
+                "Local token {name:?} for {raw:?} in {:?} collides with a global class at {path}:{offset}",
+                source.path
+            )),
+        }
+    }
+
+    pub fn record(
+        &mut self,
+        source: Origin<'a>,
+        document: &'a omena_parser::ParsedStyleDocumentV0,
+        rewrites: &'a [TransformClassNameRewriteV0],
+    ) -> Result<(), String> {
+        let mut locals = BTreeSet::new();
+        for rewrite in rewrites {
+            let raw = rewrite.original_name.as_str();
+            locals.insert(raw);
+            self.claim(&rewrite.rewritten_name, Owner::Local { source, raw })?;
+        }
+        for site in document.class_sites() {
+            let start = usize::from(site.range.start());
+            let name = &document.text()[start..usize::from(site.range.end())];
+            // A name referenced only in a prelude has no local binding.
+            // It remains literal unless the rewrite table resolves it.
+            if site.global || (!locals.contains(name) && rewritten_name(rewrites, name).is_none()) {
+                self.claim(
+                    name,
+                    Owner::Global {
+                        path: source.path,
+                        offset: start,
+                    },
+                )?;
+            }
+        }
+        for edge in &document.facts().css_module_composes_edges {
+            if edge.kind == omena_parser::ParsedCssModuleComposesEdgeKind::Global {
+                for name in &edge.target_names {
+                    self.claim(
+                        name,
+                        Owner::Global {
+                            path: source.path,
+                            offset: usize::from(edge.range.start()),
+                        },
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn linked(
+        modules:&'a [LinkedModuleExecutionV0],
+        document:impl Fn(&omena_parser::ModuleInstanceKeyV0)->Option<&'a omena_parser::ParsedStyleDocumentV0>,
+    )->Result<Self,String>{
+        let mut owners=Self::default();
+        for item in modules {
+            let path=item.module_instance.module().as_str();
+            let doc=document(&item.module_instance).ok_or_else(||format!("Unattested module {path}"))?;
+            owners.record(Origin::linked(&item.module_instance),doc,&item.class_name_rewrites)?;
+        }
+        Ok(owners)
+    }
+
+    /// Only classify globals after verifying *all* selector origins. An
+    /// unknown origin or a conflicting claim must not mint deletion authority.
+    pub fn attest_census(
+        result:Result<Self,String>,
+        census:&mut CssModuleTokenOwnershipCensusV0,
+        candidate:&EmittedSelectors,
+        artifact:&super::LinkedEmissionArtifactV0,
+    ){
+        let checked=result.and_then(|owners|{
+            owners.verify_output(candidate,OutputRegions::Linked(artifact))?;
+            Ok(owners)
+        });
+        match checked{
+            Ok(owners)=>{
+                let globals=owners.by_token.iter().filter_map(|(key,owner)|matches!(owner,Owner::Global{..}).then_some(key.as_str())).collect::<BTreeSet<_>>();
+                census.unattributed_emitted_tokens.retain(|token|!globals.contains(token.as_str()));
+                census.emitted_token_count=census.token_ownerships.len()+census.unattributed_emitted_tokens.len();
+                census.complete=census.unavailable_reasons.is_empty() && census.unattributed_emitted_tokens.is_empty();
+            }
+            Err(reason)=>{
+                census.complete=false;
+                census.unavailable_reasons.push(reason)
+            }
+        }
+    }
+
+    pub fn verify_output(
+        &self,
+        candidate: &EmittedSelectors,
+        output: OutputRegions<'_>,
+    ) -> Result<(), String> {
+        // Sites and materialization regions are ordered by generated byte.
+        // The cursor advances once per region even for repeated imports.
+        let mut region = 0;
+        for (key, range) in &candidate.sites {
+            let origin = match output {
+                OutputRegions::Single(path) => Origin::single(path),
+                OutputRegions::Linked(artifact) => {
+                    let regions = &artifact.module_regions;
+                    while regions
+                        .get(region)
+                        .is_some_and(|item| item.generated_end <= range.start)
+                    {
+                        region += 1;
+                    }
+                    let item = regions
+                        .get(region)
+                        .filter(|item| {
+                            item.generated_start <= range.start && range.end <= item.generated_end
+                        })
+                        .ok_or_else(|| {
+                            format!("Selector outside emitted module regions at {range:?}")
+                        })?;
+                    Origin::linked(&item.module_instance)
+                }
+            };
+            match self.by_token.get(key) {
+                Some(Owner::Global { .. }) => (),
+                Some(Owner::Local { source, .. }) if *source == origin => (),
+                Some(Owner::Local { source, .. }) => {
+                    return Err(format!(
+                        "Selector {:?} emitted by {:?} at {range:?} belongs to {:?}",
+                        key.as_str(),
+                        origin.path,
+                        source.path
+                    ));
+                }
+                None => {
+                    return Err(format!(
+                        "Unattributed emitted selector {:?} at {range:?} in {:?}",
+                        key.as_str(),
+                        origin.path
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn verify_reference(
+        &self,
+        name: &str,
+        path: &str,
+        raw: &str,
+        global: bool,
+    ) -> Result<(), String> {
+        // A global runtime token is already decoded, while the spelling
+        // from the composition is still CSS. Decode exactly once.
+        let key=canonical_name(if global {raw} else {name});
+        if global && key.as_str()!=name {return Err(format!("Global composition spelling disagrees with token {name:?}"))}
+        match self.by_token.get(&key) {
+            Some(Owner::Local {
+                source,
+                raw: binding,
+            }) if !global && source.path == path && *binding == raw => Ok(()),
+            Some(Owner::Local { .. }) if global => Err(format!(
+                "Local token {name:?} collides with a global composition in {path}"
+            )),
+            Some(Owner::Global { .. }) if global => Ok(()),
+            _ => Err(format!(
+                "Token {name:?} has no matching owner for {path} ({raw:?})"
+            )),
+        }
+    }
+}
+
+pub(super) enum OutputRegions<'a> {
+    Single(&'a str),
+    Linked(&'a super::LinkedEmissionArtifactV0),
+}
+
+pub(super) struct EmittedSelectors {
+    pub names: BTreeMap<CanonicalClassKeyV0, String>,
+    sites: Vec<(CanonicalClassKeyV0, std::ops::Range<usize>)>,
+    pub syntax_errors: usize,
+    pub has_module_metadata: bool,
+}
+
+pub(super) fn emitted_selectors(css: &str) -> EmittedSelectors {
+    let document =
+        omena_parser::ParsedStyleDocumentV0::for_css_module(css, omena_parser::StyleDialect::Css);
+    let facts = document.facts();
+    let mut names = BTreeMap::new();
+    let mut sites = Vec::with_capacity(document.class_sites().len());
+    for site in document.class_sites() {
+        let range = usize::from(site.range.start())..usize::from(site.range.end());
+        let key = canonical_name(&css[range.clone()]);
+        if site.definition {
+            names
+                .entry(key.clone())
+                .or_insert_with(|| key.as_str().to_owned());
+        }
+        sites.push((key, range));
+    }
+    EmittedSelectors {
+        names,
+        sites,
+        syntax_errors: document.parsed().errors().len(),
+        has_module_metadata: !facts.icss.is_empty()
+            || !facts.css_module_composes.is_empty()
+            || !facts.css_module_values.is_empty(),
+    }
 }
 
 fn canonical_name(name: &str) -> CanonicalClassKeyV0 {
@@ -427,6 +677,7 @@ fn scanner_can_rewrite(raw_name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #![allow(deprecated)]
+    use crate::style::collect_omena_query_style_fact_entry;
 
     use super::*;
 

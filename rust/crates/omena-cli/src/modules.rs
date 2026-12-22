@@ -583,12 +583,12 @@ export const Card = () => <div className={styles.used} />;"#,
         assert!(
             fs::read_to_string(&declaration)
                 .map_err(|error| error.to_string())?
-                .contains("readonly \"used\": string;")
+                .contains("readonly used: string;")
         );
         assert!(
             fs::read_to_string(&declaration)
                 .map_err(|error| error.to_string())?
-                .contains("readonly \"tone\": string;")
+                .contains("readonly tone: string;")
         );
         assert!(
             fs::read_to_string(&interface)

@@ -753,7 +753,7 @@ fn layer_declaration_from_ir(ir: &TransformIrV0, node: &IrNodeV0) -> Option<Laye
 pub(crate) fn collect_layer_inversion_declarations_from_ir(
     ir: &TransformIrV0,
 ) -> Vec<LayerInversionBundleCandidateV0> {
-    let dialect = dialect_from_ir_label(ir.dialect);
+    let dialect = crate::helpers::dialect_from_ir_label(ir.dialect);
     let semantic_layer_blocks =
         dialect.and_then(|dialect| semantic_layer_blocks(ir.source_text(), dialect));
     let mut layer_ranks: Vec<String> = Vec::new();
@@ -850,15 +850,7 @@ fn semantic_layer_blocks(
     )
 }
 
-fn dialect_from_ir_label(label: &str) -> Option<StyleDialect> {
-    match label {
-        "css" => Some(StyleDialect::Css),
-        "scss" => Some(StyleDialect::Scss),
-        "sass" => Some(StyleDialect::Sass),
-        "less" => Some(StyleDialect::Less),
-        _ => None,
-    }
-}
+
 
 /// Resolve `layer_name` to its cascade rank, registering it in appearance order
 /// when first seen. Returns the index in the precedence order (higher wins).

@@ -1930,8 +1930,9 @@ fn run_import_inline_structural(
     }
     let dialect = input.dialect;
     let import_inlines = input.context.import_inlines.clone();
+    let linked = input.module_qualified_symbols.is_some();
     let Ok(mutation_count) =
-        inline_css_imports_in_ir(input.current_ir_mut(), dialect, &import_inlines)
+        inline_css_imports_in_ir(input.current_ir_mut(), dialect, &import_inlines, linked)
     else {
         return input
             .ir_rejected("typed IR transaction rejected the import-inline structural rewrite");
@@ -2010,14 +2011,18 @@ fn run_hash_css_module_class_names_structural(
 ) -> TransformPassDispatchResultV0 {
     let dialect = input.dialect;
     let class_name_rewrites = input.context.class_name_rewrites.clone();
-    let Ok(mutation_count) =
-        rewrite_css_module_class_names_in_ir(input.current_ir_mut(), dialect, &class_name_rewrites)
-    else {
+    let emit_module_css = input.context.emit_module_css == Some(true);
+    let Ok(mutation_count) = rewrite_css_module_class_names_in_ir(
+        input.current_ir_mut(),
+        dialect,
+        &class_name_rewrites,
+        emit_module_css,
+    ) else {
         return input.ir_rejected(
             "typed IR transaction rejected the CSS Modules class hashing structural rewrite",
         );
     };
-    if mutation_count == 0 && class_name_rewrites.is_empty() {
+    if !emit_module_css && mutation_count == 0 && class_name_rewrites.is_empty() {
         return TransformPassDispatchResultV0::blocked(
             input.pass_id,
             input.input_byte_len,

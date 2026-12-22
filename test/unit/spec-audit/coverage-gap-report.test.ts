@@ -82,13 +82,13 @@ describe("coverage gap report", () => {
   });
 
   it("publishes every registry axis and derives value tiers from matcher evidence", () => {
-    expect(report.summary.rowCount).toBe(1763);
+    expect(report.summary.rowCount).toBe(1770);
     expect(report.summary.categoryCounts).toEqual({
-      atrules: 56,
-      functions: 172,
+      atrules: 55,
+      functions: 174,
       properties: 842,
       selectors: 162,
-      types: 531,
+      types: 537,
     });
     expect(report.summary.tierCounts.T2).toBe(3);
     expect(report.summary.tierCounts.T3).toBe(0);
@@ -103,14 +103,14 @@ describe("coverage gap report", () => {
     });
     expect(report.summary.categoryUnassignedCounts.properties).toBe(0);
     expect(report.summary.recognizedCounts).toEqual({
-      atrules: 47,
-      functions: 172,
+      atrules: 46,
+      functions: 174,
       properties: 842,
       selectors: 162,
       types: expect.any(Number),
     });
     expect(report.summary.recognizedCounts.types).toBeGreaterThan(0);
-    expect(report.summary.recognizedCounts.types).toBeLessThan(531);
+    expect(report.summary.recognizedCounts.types).toBeLessThan(537);
     expect(findCoverageGapRows(report, "properties", "color")[0]?.capabilityTier).toBe("T1");
     for (const property of ["border-top", "font-family", "transform"]) {
       const [row] = findCoverageGapRows(report, "properties", property);
@@ -120,7 +120,7 @@ describe("coverage gap report", () => {
     }
     expect(
       Object.values(report.summary.namedReasonCounts).reduce((total, count) => total + count, 0),
-    ).toBe(1763);
+    ).toBe(1770);
     for (const foldedWitness of ["if", "translate", "rgb", "blur", "linear-gradient"]) {
       const rows = findCoverageGapRows(report, "functions", foldedWitness);
       expect(rows.length).toBeGreaterThan(0);

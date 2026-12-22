@@ -63,14 +63,15 @@ fn static_path_segment(config_path: &Path, argument: &Argument<'_>) -> Option<Pa
 
 fn static_string_from_argument(argument: &Argument<'_>) -> Option<String> {
     match argument {
-        Argument::StringLiteral(literal) => Some(literal.value.as_str().to_string()),
+        Argument::StringLiteral(literal) => literal.value.as_str().map(str::to_owned),
         Argument::TemplateLiteral(literal)
             if literal.expressions.is_empty() && literal.quasis.len() == 1 =>
         {
             literal.quasis[0]
                 .value
                 .cooked
-                .map(|value| value.as_str().to_string())
+                .and_then(|value| value.as_str())
+                .map(str::to_owned)
         }
         Argument::ParenthesizedExpression(expression) => static_string(&expression.expression),
         Argument::TSAsExpression(expression) => static_string(&expression.expression),
@@ -81,14 +82,15 @@ fn static_string_from_argument(argument: &Argument<'_>) -> Option<String> {
 
 pub(super) fn static_string(expression: &Expression<'_>) -> Option<String> {
     match skip_parens_and_ts(expression) {
-        Expression::StringLiteral(literal) => Some(literal.value.as_str().to_string()),
+        Expression::StringLiteral(literal) => literal.value.as_str().map(str::to_owned),
         Expression::TemplateLiteral(literal)
             if literal.expressions.is_empty() && literal.quasis.len() == 1 =>
         {
             literal.quasis[0]
                 .value
                 .cooked
-                .map(|value| value.as_str().to_string())
+                .and_then(|value| value.as_str())
+                .map(str::to_owned)
         }
         _ => None,
     }

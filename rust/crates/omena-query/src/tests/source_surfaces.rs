@@ -459,6 +459,8 @@ fn source_diagnostics_consume_precomputed_source_syntax_index() {
             source,
             &OmenaQuerySourceSyntaxIndexV0 {
                 schema_version: "0",
+                module_accesses: Vec::new(),
+                module_reads: None,
                 product: "omena-bridge.source-syntax-index",
                 imported_style_bindings: vec![OmenaQuerySourceImportedStyleBindingV0 {
                     binding: "styles".to_string(),
@@ -568,6 +570,8 @@ fn source_diagnostics_tag_tsgo_unavailable_type_fact_as_unknown_precision()
             source,
             &OmenaQuerySourceSyntaxIndexV0 {
                 schema_version: "0",
+                module_accesses: Vec::new(),
+                module_reads: None,
                 product: "omena-bridge.source-syntax-index",
                 imported_style_bindings: vec![OmenaQuerySourceImportedStyleBindingV0 {
                     binding: "styles".to_string(),
@@ -791,6 +795,7 @@ fn selector_rename_edit_planning_is_query_owned() {
             range: definition_range,
         }],
         &[OmenaQuerySourceSelectorReferenceEditTargetV0 {
+            syntax: Default::default(),
             uri: "file:///workspace/src/App.tsx".to_string(),
             name: "root".to_string(),
             range: source_range,
@@ -832,6 +837,7 @@ fn selector_rename_matches_escaped_identity_across_style_and_tsx() {
             range,
         }],
         &[OmenaQuerySourceSelectorReferenceEditTargetV0 {
+            syntax: Default::default(),
             uri: "file:///workspace/src/App.tsx".to_string(),
             name: "md:flex".to_string(),
             range,
@@ -1206,4 +1212,394 @@ export function App({ active }: { active: boolean }) {
         "the unmatched theme-a arm should produce exactly one dynamic-class diagnostic"
     );
     assert_eq!(unknown_dynamic_classes[0].range.start.line, 4);
+}
+
+#[test]
+fn import_requests_keep_resource_diagnostics_distinct_from_selector_authority() {
+    let source = r#"import map from "./button.module.css";
+import sheet from "./button.module.css" with {type:"css"};
+import raw from "./button.module.css?raw";
+import ghost from "./ghost.module.css" with {type:"css"};
+import {missing} from "./other.module.css";
+const later=import("./also-missing.module.css",{with:{type:"text"}});
+map.actual; map.wrong; sheet.notAClass; raw.notAClass;"#;
+    let styles = [crate::OmenaQueryStyleSourceInputV0 {
+        style_path: "/workspace/button.module.css".into(),
+        style_source: ".actual {}".into(),
+    }];
+    let diagnostics = crate::summarize_omena_query_source_diagnostics_for_workspace_file(
+        "/workspace/main.ts",
+        source,
+        &styles,
+        &[],
+    )
+    .diagnostics;
+    let locations = diagnostics
+        .iter()
+        .map(|d| (d.range.start.line, d.code))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        locations,
+        [
+            (3, "missing-module"),
+            (4, "missing-module"),
+            (5, "missing-module"),
+            (6, "missingStaticClass")
+        ],
+        "{diagnostics:?}"
+    );
+    assert!(diagnostics[0].message.contains("ghost.module.css"));
+    assert!(diagnostics[3].message.contains("wrong"));
+}
+
+#[test]
+fn import_requests_scope_opaque_reads_and_record_original_named_exports() {
+    use crate::OmenaQueryCssModuleExportUsageStatusV0 as Status;
+    let styles = [
+        "button", "other", "literal", "dynamic", "side", "types", "base",
+    ]
+    .map(|id| crate::OmenaQueryStyleSourceInputV0 {
+        style_path: format!("/workspace/{id}.module.css"),
+        style_source: if id == "literal" {
+            ".actual {composes:actual from './base.module.css'} .extra{}".into()
+        } else {
+            ".actual{} .extra{}".into()
+        },
+    });
+    let source = r#"import {actual as alias} from "./button.module.css";
+import other from "./other.module.css";
+import sheet from "./literal.module.css" with {type:"css"};
+import type T from "./types.module.css";
+const dynamic=import("./dynamic.module.css",{with:{...options}});
+import "./side.module.css";
+console.log(other.actual,alias);"#;
+    let mut document = crate::OmenaQuerySourceDocumentInputV0 {
+        source_path: "/workspace/main.ts".into(),
+        source_source: source.into(),
+        source_syntax_index: None,
+        has_unresolved_style_import: false,
+    };
+    for indexed in [false, true] {
+        if indexed {
+            let analysis = crate::analyze_omena_query_source_with_resolver(
+                &document.source_path,
+                source,
+                None,
+                |r| {
+                    r.imports
+                        .imports
+                        .iter()
+                        .map(|i| i.style_resolution("/workspace/other.module.css"))
+                        .collect()
+                },
+            );
+            document.source_syntax_index = Some(analysis.syntax.source_syntax_index);
+        }
+        let report = crate::summarize_omena_query_css_modules_export_usage(
+            &styles,
+            std::slice::from_ref(&document),
+            &[],
+            None,
+        );
+        for (i, style) in styles.iter().enumerate() {
+            let status = |name: &str| {
+                report
+                    .exports
+                    .iter()
+                    .find(|e| e.style_path == style.style_path && e.export_name == name)
+                    .map(|e| e.status)
+            };
+            if i < 2 {
+                assert_eq!(status("actual"), Some(Status::Used), "{indexed} {style:?}");
+                assert_eq!(status("extra"), Some(Status::Unused));
+            } else if i == 5 {
+                assert_eq!(status("actual"), Some(Status::Unused));
+            } else {
+                assert_eq!(
+                    status("extra"),
+                    Some(Status::Skipped),
+                    "{indexed} {style:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn module_public_names_resolve_reads_and_rename_separately_from_lexical_aliases() {
+    use crate::OmenaQueryCssModuleExportUsageStatusV0 as Status;
+    let path = "/workspace/button.module.css";
+    let styles = [crate::OmenaQueryStyleSourceInputV0 {
+        style_path: path.into(),
+        style_source: ".button{color:blue}.other{color:black}.both{}:export{brand:red;both:teal}"
+            .into(),
+    }];
+    for (import, read, used, missing) in [
+        ("* as m", "m.default.button", true, None),
+        ("* as m", "m.classExports.button", true, None),
+        ("* as m", "m['default']?.['button']", true, None),
+        ("* as m", "m.valueExports.brand", false, None),
+        ("* as m", "m.brand", false, None),
+        ("* as m", "m.classExports.both", false, None),
+        ("* as m", "m.valueExports.both", false, None),
+        ("* as m", "m.both", false, Some("missingModuleExport")),
+        (
+            "* as m",
+            "m.valueExports.button",
+            false,
+            Some("missingModuleValue"),
+        ),
+        (
+            "{classExports as s}",
+            "s.ghost",
+            false,
+            Some("missingStaticClass"),
+        ),
+        ("{brand as tone}", "tone", false, None),
+        ("{button as b}", "", false, None),
+        ("{button as b}", "function f(b){return b}", false, None),
+        ("{button as b}", "b", true, None),
+        ("{default as s}", "s.button", true, None),
+        (
+            "* as m",
+            "m.classExports.ghost",
+            false,
+            Some("missingStaticClass"),
+        ),
+        ("{button}", "type T=typeof button", false, None),
+    ] {
+        let source = format!("import {import} from './button.module.css'; {read}");
+        let document = crate::OmenaQuerySourceDocumentInputV0 {
+            source_path: "/workspace/app.ts".into(),
+            source_source: source.clone(),
+            source_syntax_index: None,
+            has_unresolved_style_import: false,
+        };
+        let diagnostics = crate::summarize_omena_query_source_diagnostics_for_workspace_file(
+            &document.source_path,
+            &source,
+            &styles,
+            &[],
+        );
+        assert_eq!(
+            diagnostics
+                .diagnostics
+                .iter()
+                .map(|d| d.code)
+                .collect::<Vec<_>>(),
+            missing.into_iter().collect::<Vec<_>>(),
+            "{source}"
+        );
+        let usage = crate::summarize_omena_query_css_modules_export_usage(
+            &styles,
+            std::slice::from_ref(&document),
+            &[],
+            None,
+        );
+        for export in usage.exports.iter().filter(|e| e.export_name != "both") {
+            assert_eq!(
+                export.status,
+                if used && export.export_name == "button" {
+                    Status::Used
+                } else {
+                    Status::Unused
+                },
+                "{source} {export:?}"
+            );
+        }
+    }
+    let document=crate::OmenaQuerySourceDocumentInputV0{
+        source_path:"/workspace/view.ts".into(),source_source:"import {button as b} from './button.module.css'; import * as m from './button.module.css'; console.log(b, m.default.button, m.classExports.button, m.valueExports.brand);".into(),source_syntax_index:None,has_unresolved_style_import:false};
+    let docs = &[document];
+    let refs = crate::summarize_omena_query_refs_for_workspace_class(
+        "button",
+        Some(path),
+        false,
+        &styles,
+        docs,
+        &[],
+    );
+    assert_eq!(refs.locations.len(), 4, "{refs:?}");
+    let rename = crate::summarize_omena_query_rename_plan_for_workspace_class(
+        "button",
+        "action",
+        Some(path),
+        &styles,
+        docs,
+        &[],
+    );
+    assert_eq!(rename.edits.len(), 4, "{rename:?}");
+    for edit in rename.edits.iter().filter(|edit| edit.uri.ends_with(".ts")) {
+        assert_eq!(
+            docs[0]
+                .source_source
+                .get(edit.range.start.character..edit.range.end.character),
+            Some("button")
+        );
+    }
+}
+
+#[test]
+fn class_table_read_sites_share_one_symbol_projection() {
+    use crate::OmenaQueryCssModuleExportUsageStatusV0 as Status;
+    let path = "/workspace/button.module.css";
+    let styles = [crate::OmenaQueryStyleSourceInputV0 {
+        style_path: path.to_string(),
+        style_source: ".button{color:red}.other{color:blue}".into(),
+    }];
+    for (clause, access) in [
+        ("s", "const {button}=s; element.className=button"),
+        ("{default as s}", "const {button:b}=s; element.className=b"),
+        ("{classExports as s}", "const a=s; const b=a; b.button"),
+        ("* as s", "const alias=s.default; alias.button"),
+        ("* as s", "const {classExports:{button}}=s; button"),
+        ("s", "const key='button' as const; const k=key; s[k]"),
+        (
+            "s",
+            "const alias=s; function f(alias){return alias.other} alias.button",
+        ),
+    ] {
+        let text = format!("import {clause} from './button.module.css'; {access}");
+        let mut doc = crate::OmenaQuerySourceDocumentInputV0 {
+            source_path: "/workspace/view.ts".into(),
+            source_source: text.clone(),
+            source_syntax_index: None,
+            has_unresolved_style_import: false,
+        };
+        for indexed in [false, true] {
+            if indexed {
+                doc.source_syntax_index = Some(
+                    crate::analyze_omena_query_source_with_resolver(
+                        &doc.source_path,
+                        &text,
+                        None,
+                        |r| {
+                            r.style_imports()
+                                .map(|i| i.style_resolution(path))
+                                .collect()
+                        },
+                    )
+                    .syntax
+                    .source_syntax_index,
+                );
+            }
+            let docs = std::slice::from_ref(&doc);
+            let report =
+                crate::summarize_omena_query_css_modules_export_usage(&styles, docs, &[], None);
+            assert_eq!(report.exports.len(), 2);
+            for e in report.exports {
+                assert_eq!(
+                    e.status,
+                    if e.export_name == "button" {
+                        Status::Used
+                    } else {
+                        Status::Unused
+                    },
+                    "{text}"
+                );
+            }
+            let edits = crate::summarize_omena_query_rename_plan_for_workspace_class(
+                "button",
+                "action",
+                Some(path),
+                &styles,
+                docs,
+                &[],
+            )
+            .edits;
+            assert_eq!(edits.len(), 2, "{text} {edits:?}");
+            let edit = edits
+                .iter()
+                .find(|e| e.uri == doc.source_path)
+                .expect("source edit");
+            let span = &text[edit.range.start.character..edit.range.end.character];
+            let (old, new) = if text.contains("s[k]") {
+                ("k", "\"action\"")
+            } else if text.contains("{button}") {
+                ("button", "action: button")
+            } else {
+                ("button", "action")
+            };
+            assert_eq!((span, edit.new_text.as_str()), (old, new), "{text}");
+        }
+    }
+    for body in [
+        "s[k]",
+        "let k='button';s[k]",
+        "send(s)",
+        "const {...rest}=s; send(rest)",
+    ] {
+        let doc = crate::OmenaQuerySourceDocumentInputV0 {
+            source_path: "/workspace/view.ts".into(),
+            source_source: format!("import s from './button.module.css'; {body}"),
+            source_syntax_index: None,
+            has_unresolved_style_import: false,
+        };
+        let report =
+            crate::summarize_omena_query_css_modules_export_usage(&styles, &[doc], &[], None);
+        assert!(
+            report.exports.iter().all(|e| e.status == Status::Skipped),
+            "{body} {report:?}"
+        );
+    }
+    let escaped = [crate::OmenaQueryStyleSourceInputV0 {
+        style_path: path.into(),
+        style_source: r".b\75 tton {color:red}".into(),
+    }];
+    for (key, missing) in [("button", true), (r"b\\75 tton", false)] {
+        let diagnostics = crate::summarize_omena_query_source_diagnostics_for_workspace_file(
+            "/workspace/view.ts",
+            &format!("import s from './button.module.css';s['{key}']"),
+            &escaped,
+            &[],
+        );
+        assert_eq!(
+            diagnostics
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "missingStaticClass"),
+            missing,
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn class_table_escape_through_exported_patterns_is_per_symbol() {
+    use crate::OmenaQueryCssModuleExportUsageStatusV0 as Status;
+    let path = "/workspace/button.module.css";
+    let styles = [crate::OmenaQueryStyleSourceInputV0 {
+        style_path: path.into(),
+        style_source: ".button{color:red}.other{color:blue}:export{brand:red}".into(),
+    }];
+    for (body, unused) in [
+        ("export const {default: styles}=m", 0),
+        ("export const {classExports: styles}=m", 0),
+        ("export const {default: styles}=m; styles.button", 0),
+        ("export const styles=m.default", 0),
+        ("const {default: styles}=m;export {styles}", 0),
+        ("export const {classExports:{button:styles}}=m", 1),
+        ("export const {button:styles}=m", 1),
+        ("export const {valueExports:styles}=m", 2),
+        ("const {classExports:styles}=m;styles.button", 1),
+    ] {
+        let text = format!("import * as m from './button.module.css';{body}");
+        let doc = crate::OmenaQuerySourceDocumentInputV0 {
+            source_path: "/workspace/barrel.ts".into(),
+            source_source: text.clone(),
+            source_syntax_index: None,
+            has_unresolved_style_import: false,
+        };
+        let report =
+            crate::summarize_omena_query_css_modules_export_usage(&styles, &[doc], &[], None);
+        assert_eq!(
+            report
+                .exports
+                .iter()
+                .filter(|e| e.status == Status::Unused)
+                .count(),
+            unused,
+            "{body}"
+        );
+    }
 }

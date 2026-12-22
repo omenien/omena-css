@@ -425,6 +425,7 @@ pub struct LspDeferredDiagnosticsDispatchV0 {
     pub tier_plan: DiagnosticsPipelineTierPlanV0,
     pub diagnostics_publish_registry: DiagnosticsPublishDigestRegistryV0,
     pub(crate) reactive_shadow_flush_id: Option<u64>,
+    pub(crate) source_resource_diagnostics: Vec<omena_query::OmenaQuerySourceDiagnosticV0>,
     pub workspace_snapshot_id: Option<omena_query::OmenaWorkspaceSnapshotIdV0>,
     pub render_inputs: DeferredDiagnosticsRenderInputsV0,
     /// Tide-ledger epoch at dispatch time: the reverse-dependency refresh

@@ -790,15 +790,8 @@ pub(crate) fn scoped_source_republish_uris_for_style_change(
                 state.document(uri.as_str()).is_some_and(|document| {
                     (document.has_unresolved_style_import && !memo_knows_source(uri.as_str()))
                         || document
-                            .source_syntax_index
-                            .imported_style_bindings
-                            .iter()
-                            .any(|binding| {
-                                file_uri_set_contains_equivalent(
-                                    &relevant,
-                                    binding.style_uri.as_str(),
-                                )
-                            })
+                            .source_style_dependencies()
+                            .any(|binding| file_uri_set_contains_equivalent(&relevant, binding))
                 })
             })
             .cloned()
@@ -859,10 +852,8 @@ pub(crate) fn scoped_source_republish_uris_for_style_file_ids(
                     .is_some_and(|document| {
                         (document.has_unresolved_style_import && !memo_knows_source(source_id))
                             || document
-                                .source_syntax_index
-                                .imported_style_bindings
-                                .iter()
-                                .filter_map(|binding| state.document_file_id(&binding.style_uri))
+                                .source_style_dependencies()
+                                .filter_map(|binding| state.document_file_id(binding))
                                 .any(|style_id| relevant.contains(&style_id))
                     })
             })
@@ -878,10 +869,8 @@ pub(crate) fn scoped_source_republish_uris_for_style_file_ids(
             state.document(uri).is_some_and(|document| {
                 document.has_unresolved_style_import
                     || document
-                        .source_syntax_index
-                        .imported_style_bindings
-                        .iter()
-                        .filter_map(|binding| state.document_file_id(&binding.style_uri))
+                        .source_style_dependencies()
+                        .filter_map(|binding| state.document_file_id(binding))
                         .any(|style_id| style_file_ids.contains(&style_id))
             })
         })
@@ -904,12 +893,8 @@ fn filter_source_uris_by_direct_style_dependency(
             state.document(uri.as_str()).is_some_and(|document| {
                 document.has_unresolved_style_import
                     || document
-                        .source_syntax_index
-                        .imported_style_bindings
-                        .iter()
-                        .any(|binding| {
-                            file_uri_set_contains_equivalent(&relevant, binding.style_uri.as_str())
-                        })
+                        .source_style_dependencies()
+                        .any(|binding| file_uri_set_contains_equivalent(&relevant, binding))
             })
         })
         .collect()

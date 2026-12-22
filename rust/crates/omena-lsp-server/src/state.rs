@@ -63,9 +63,7 @@ pub struct LspTextDocumentState {
     #[serde(skip)]
     pub(crate) source_syntax_index: SourceSyntaxIndex,
     #[serde(skip)]
-    pub(crate) source_module_specifiers: Vec<String>,
-    #[serde(skip)]
-    pub(crate) source_module_specifier_index_complete: bool,
+    pub(crate) type_fact_project: Option<crate::source_type_facts::TypeFactProject>,
     #[serde(skip)]
     pub(crate) source_type_fact_lexical_attempts: Vec<SourceTypeFactLexicalAttempt>,
     #[serde(skip)]
@@ -78,6 +76,59 @@ pub struct LspTextDocumentState {
     pub(crate) source_type_fact_selector_references: Vec<SourceSelectorReferenceFact>,
     #[serde(skip)]
     pub(crate) source_type_fact_retired_prefix_references: Vec<SourceSelectorReferenceFact>,
+}
+
+impl LspTextDocumentState {
+    pub(crate) fn source_module_specifier_index_complete(&self) -> bool {
+        self.source_syntax_index
+            .module_reads
+            .as_ref()
+            .is_some_and(|reads| {
+                reads.complete
+                    && reads.occurrences.iter().all(|request| {
+                        request.specifier.is_some()
+                            && request.kind
+                                == omena_query::OmenaQuerySourceModuleRequestKindV0::Ordinary
+                    })
+            })
+    }
+    pub(crate) fn source_resources(
+        &self,
+    ) -> impl Iterator<Item = (&omena_query::OmenaQuerySourceModuleRequestV0, Option<&str>)> {
+        self.source_syntax_index
+            .module_reads
+            .iter()
+            .flat_map(|reads| reads.resources_for_usage())
+    }
+    pub(crate) fn source_style_dependencies(&self) -> impl Iterator<Item = &str> {
+        self.source_syntax_index
+            .imported_style_bindings
+            .iter()
+            .map(|b| b.style_uri.as_str())
+            .chain(
+                self.source_syntax_index
+                    .module_accesses
+                    .iter()
+                    .map(|a| a.target_style_uri.as_str()),
+            )
+            .chain(
+                self.source_syntax_index
+                    .module_reads
+                    .iter()
+                    .flat_map(|reads| reads.resources.values())
+                    .filter_map(|r| r.target.as_deref()),
+            )
+    }
+    pub(crate) fn reads_style_path(&self, uri: &str) -> bool {
+        self.source_style_dependencies()
+            .any(|target| crate::protocol::file_uri_equivalent(target, uri))
+            || self.source_syntax_index.module_reads.iter().any(|reads| {
+                reads
+                    .resources
+                    .values()
+                    .any(|resolution| resolution.candidates.iter().any(|path| path == uri))
+            })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -202,7 +253,7 @@ impl LspStyleHoverCandidate {
     pub(crate) fn identity(&self) -> LspStyleHoverCandidateIdentityRefV0<'_> {
         if matches!(
             self.kind,
-            "selector" | "sourceSelectorReference" | "sourceSelectorPrefixReference"
+            "selector" | "sourceSelectorReference" | "sourceSelectorPrefixReference" | "sourceModuleShorthand" | "sourceModuleComputedKey" | "sourceModuleAliasReference"
         ) {
             LspStyleHoverCandidateIdentityRefV0::Selector(self.selector_key.as_ref())
         } else if matches!(
@@ -858,6 +909,18 @@ pub(crate) struct LspCustomTypeFactOracleHandle {
 }
 
 impl LspCustomTypeFactOracleHandle {
+    pub(crate) fn may_have_read(&self, root: &str, config: &str, path: &str) -> bool {
+        self.oracle
+            .lock()
+            .map_or(true, |oracle| oracle.may_have_read(root, config, path))
+    }
+
+    pub(crate) fn release_workspace(&self, root: &str) {
+        if let Ok(mut oracle) = self.oracle.lock() {
+            oracle.release_workspace(root);
+        }
+    }
+
     pub(crate) fn collect_batch(
         &self,
         snapshot_id: u64,

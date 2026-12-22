@@ -1457,13 +1457,17 @@ fn compressed_hex_color_for_srgb(color: SrgbColor) -> String {
 
 pub(crate) fn can_shorten_hex_pairs(hex: &str) -> bool {
     hex.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .all(|pair| pair[0] == pair[1])
 }
 
 pub(crate) fn shorten_hex_pairs(hex: &str) -> String {
     hex.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| pair[0] as char)
         .collect()
 }

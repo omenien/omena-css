@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 pub(crate) struct LspSourceDiagnosticsRenderInputsV0<'inputs> {
     pub(crate) document_uri: &'inputs str,
     pub(crate) document_text: &'inputs str,
+    pub(crate) source_resource_diagnostics: &'inputs [OmenaQuerySourceDiagnosticV0],
     pub(crate) source_syntax_index: &'inputs SourceSyntaxIndex,
     pub(crate) source_selector_candidates: &'inputs [LspStyleHoverCandidate],
     pub(crate) style_sources: &'inputs [OmenaQueryStyleSourceInputV0],
@@ -38,8 +39,12 @@ pub(crate) struct LspSourceDiagnosticsRenderInputsV0<'inputs> {
 }
 
 impl LspOwnedSourceDiagnosticsRenderInputsV0 {
-    pub(crate) fn borrowed(&self) -> LspSourceDiagnosticsRenderInputsV0<'_> {
+    pub(crate) fn borrowed<'a>(
+        &'a self,
+        resource_diagnostics: &'a [OmenaQuerySourceDiagnosticV0],
+    ) -> LspSourceDiagnosticsRenderInputsV0<'a> {
         LspSourceDiagnosticsRenderInputsV0 {
+            source_resource_diagnostics: resource_diagnostics,
             document_uri: self.document_uri.as_str(),
             document_text: self.document_text.as_str(),
             source_syntax_index: &self.source_syntax_index,
@@ -60,7 +65,11 @@ pub(crate) fn resolve_source_diagnostics_for_uri(
     document_uri: &str,
 ) -> Value {
     gather_source_diagnostics_render_inputs(state, document_uri)
-        .map(|inputs| finish_source_diagnostics_value(&inputs.borrowed()))
+        .map(|inputs| {
+            finish_source_diagnostics_value(
+                &inputs.borrowed(&source_resource_diagnostics(state, document_uri)),
+            )
+        })
         .unwrap_or_else(|| json!([]))
 }
 
@@ -71,9 +80,13 @@ pub(crate) fn prepare_deferred_source_diagnostics_for_uri(
     tier_plan: DiagnosticsPipelineTierPlanV0,
 ) -> Option<(Value, LspDeferredDiagnosticsDispatchV0)> {
     let render_inputs = gather_source_diagnostics_render_inputs(state, document_uri)?;
-    let diagnostics = finish_source_baseline_diagnostics_value(&render_inputs.borrowed());
+    let source_resource_diagnostics = source_resource_diagnostics(state, document_uri);
+    let diagnostics = finish_source_baseline_diagnostics_value(
+        &render_inputs.borrowed(&source_resource_diagnostics),
+    );
     let ledger_epoch = state.tide_ledger.epoch();
     let dispatch = LspDeferredDiagnosticsDispatchV0 {
+        source_resource_diagnostics,
         ledger_epoch,
         uri: document_uri.to_string(),
         coalesce_key: String::new(),
@@ -98,6 +111,39 @@ pub(crate) fn prepare_deferred_source_diagnostics_for_uri(
     None
 }
 
+// The resolver may return an indexable candidate even before the file
+// exists. Check the winning overlay, then the actual local file. Do not
+// claim a disk absence on I/O or permission failure. The deferred worker
+// consumes this same observation and never re-opens a newer file.
+fn source_resource_diagnostics(
+    state: &LspShellState,
+    document_uri: &str,
+) -> Vec<OmenaQuerySourceDiagnosticV0> {
+    let Some(document) = state.document(document_uri) else {
+        return vec![];
+    };
+    let missing = document
+        .source_resources()
+        .filter_map(|(request, target)| {
+            let resource = request.resource()?;
+            if !resource.starts_with("./") && !resource.starts_with("../") {
+                return None;
+            }
+            let uri = target?;
+            if state.document(uri).is_some() {
+                return None;
+            }
+            let path = crate::protocol::file_uri_to_path(uri)?;
+            match std::fs::metadata(&path) {
+                Ok(meta) if !meta.is_file() => Some(request.clone()),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(request.clone()),
+                _ => None,
+            }
+        })
+        .collect::<Vec<_>>();
+    omena_query::summarize_omena_query_unresolved_source_resources(&document.text, &missing)
+}
+
 fn gather_source_diagnostics_render_inputs(
     state: &LspShellState,
     document_uri: &str,
@@ -109,10 +155,19 @@ fn gather_source_diagnostics_render_inputs(
 
     let mut style_sources =
         style_sources_from_open_documents(state, document.workspace_folder_uri.as_deref(), None);
-    for reference in &document.source_syntax_index.selector_references {
-        let Some(target_uri) = reference.target_style_uri.as_deref() else {
-            continue;
-        };
+    for target_uri in document
+        .source_syntax_index
+        .selector_references
+        .iter()
+        .filter_map(|r| r.target_style_uri.as_deref())
+        .chain(
+            document
+                .source_syntax_index
+                .module_accesses
+                .iter()
+                .map(|a| a.target_style_uri.as_str()),
+        )
+    {
         if style_sources.iter().any(|source| {
             crate::protocol::file_uri_equivalent(source.style_path.as_str(), target_uri)
         }) {
@@ -238,6 +293,7 @@ fn finish_source_diagnostics_from_query_diagnostics(
     inputs: &LspSourceDiagnosticsRenderInputsV0<'_>,
     mut query_diagnostics: Vec<OmenaQuerySourceDiagnosticV0>,
 ) -> Value {
+    query_diagnostics.extend_from_slice(inputs.source_resource_diagnostics);
     let _source_selector_candidate_count = inputs.source_selector_candidates.len();
     let fallback_diagnostics = summarize_omena_query_source_diagnostics_for_file(
         inputs.document_uri,
@@ -334,10 +390,19 @@ fn source_diagnostic_selector_definitions(
         "",
         document.workspace_folder_uri.as_deref(),
     );
-    for reference in &document.source_syntax_index.selector_references {
-        let Some(target_uri) = reference.target_style_uri.as_deref() else {
-            continue;
-        };
+    for target_uri in document
+        .source_syntax_index
+        .selector_references
+        .iter()
+        .filter_map(|r| r.target_style_uri.as_deref())
+        .chain(
+            document
+                .source_syntax_index
+                .module_accesses
+                .iter()
+                .map(|a| a.target_style_uri.as_str()),
+        )
+    {
         if definitions
             .iter()
             .any(|(uri, _)| file_uri_equivalent(uri, target_uri))

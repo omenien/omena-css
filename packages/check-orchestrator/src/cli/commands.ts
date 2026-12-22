@@ -1,10 +1,13 @@
-export interface PnpmRunCommand {
+export interface PnpmCliCommand {
   readonly executable: string;
   readonly args: readonly string[];
+}
+
+export interface PnpmRunCommand extends PnpmCliCommand {
   readonly display: readonly string[];
 }
 
-interface PnpmRunCommandOptions {
+interface PnpmCliCommandOptions {
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
   readonly nodeExecutable?: string;
@@ -13,14 +16,19 @@ interface PnpmRunCommandOptions {
 export function pnpmRunCommand(
   scriptName: string,
   extraArgs: readonly string[] = [],
-  options: PnpmRunCommandOptions = {},
+  options: PnpmCliCommandOptions = {},
 ): PnpmRunCommand {
+  const pnpmArgs = ["run", scriptName, ...(extraArgs.length > 0 ? ["--", ...extraArgs] : [])];
+  return { ...pnpmCliCommand(pnpmArgs, options), display: ["pnpm", ...pnpmArgs] };
+}
+
+export function pnpmCliCommand(
+  pnpmArgs: readonly string[],
+  options: PnpmCliCommandOptions = {},
+): PnpmCliCommand {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const nodeExecutable = options.nodeExecutable ?? process.execPath;
-  const pnpmArgs = ["run", scriptName, ...(extraArgs.length > 0 ? ["--", ...extraArgs] : [])];
-  const display = ["pnpm", ...pnpmArgs];
-
   const cliPath = env.npm_execpath;
   const windowsShim = platform === "win32" && /\.(?:cmd|bat)$/iu.test(cliPath ?? "");
   if (cliPath && !windowsShim) {
@@ -29,7 +37,6 @@ export function pnpmRunCommand(
     return {
       executable: nodeScript ? nodeExecutable : cliPath,
       args: nodeScript ? [cliPath, ...pnpmArgs] : pnpmArgs,
-      display,
     };
   }
 
@@ -37,13 +44,11 @@ export function pnpmRunCommand(
     return {
       executable: env.ComSpec ?? "cmd.exe",
       args: ["/d", "/s", "/c", "pnpm", ...pnpmArgs],
-      display,
     };
   }
 
   return {
     executable: "pnpm",
     args: pnpmArgs,
-    display,
   };
 }

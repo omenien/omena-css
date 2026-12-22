@@ -1,10 +1,10 @@
 {
   "schemaVersion": "0",
   "product": "omena-spec-audit.source-pins",
-  "refreshedAt": "2026-12-04",
+  "refreshedAt": "2026-12-21",
   "refreshPolicy": {
     "maxAgeDays": 30,
-    "nextReviewDueAt": "2027-01-03"
+    "nextReviewDueAt": "2027-01-20"
   },
   "generatedDataReviewGate": {
     "humanReviewRequired": true,
@@ -16,44 +16,44 @@
     {
       "name": "webref-css",
       "package": "@webref/css",
-      "version": "8.8.2",
-      "gitHead": "1238af429911df327cb8f94937d6b34bf0a5c604",
-      "tarball": "https://registry.npmjs.org/@webref/css/-/css-8.8.2.tgz",
+      "version": "8.8.4",
+      "gitHead": "568745fe46521404b371b69c4849141ed5baf648",
+      "tarball": "https://registry.npmjs.org/@webref/css/-/css-8.8.4.tgz",
       "declaredVersionSource": "package.json#devDependencies.@webref/css",
       "role": "primary-css-idl-and-dfn-source"
     },
     {
-      "name": "browser-specs",
-      "package": "browser-specs",
-      "version": "5.3.0",
-      "gitHead": "cc45a19a9e7b09f5b9d41b5ba37a1ea4dc61d542",
-      "tarball": "https://registry.npmjs.org/browser-specs/-/browser-specs-5.3.0.tgz",
-      "declaredVersionSource": "package.json#devDependencies.browser-specs",
+      "name": "web-specs",
+      "package": "web-specs",
+      "version": "4.24.1",
+      "gitHead": "09f6681937d2a36a335e4e940cac762a0d25b40c",
+      "tarball": "https://registry.npmjs.org/web-specs/-/web-specs-4.24.1.tgz",
+      "declaredVersionSource": "package.json#devDependencies.web-specs",
       "role": "spec-status-join-source"
     },
     {
       "name": "web-features",
       "package": "web-features",
-      "version": "3.49.0",
-      "gitHead": "275a40bbf312a8b42fe7fb961f826d3adc396736",
-      "tarball": "https://registry.npmjs.org/web-features/-/web-features-3.49.0.tgz",
+      "version": "3.51.0",
+      "gitHead": "975f1b58c18121726925b6fd9a7f8fa8cd0cd1dd",
+      "tarball": "https://registry.npmjs.org/web-features/-/web-features-3.51.0.tgz",
       "declaredVersionSource": "package.json#devDependencies.web-features",
       "role": "baseline-and-feature-group-source"
     },
     {
       "name": "mdn-browser-compat-data",
       "package": "@mdn/browser-compat-data",
-      "version": "8.1.12",
-      "gitHead": "6c4d0bee5347650962d93ca75d6fbdc5b16bab2d",
-      "tarball": "https://registry.npmjs.org/@mdn/browser-compat-data/-/browser-compat-data-8.1.12.tgz",
+      "version": "8.1.14",
+      "gitHead": "ecb673255f3af4a697fbf46eccadaca726e45a87",
+      "tarball": "https://registry.npmjs.org/@mdn/browser-compat-data/-/browser-compat-data-8.1.14.tgz",
       "declaredVersionSource": "package.json#devDependencies.@mdn/browser-compat-data",
       "role": "compat-fallback-source"
     },
     {
       "name": "dart-sass",
       "package": "sass",
-      "version": "1.108.2",
-      "tarball": "https://registry.npmjs.org/sass/-/sass-1.108.2.tgz",
+      "version": "2.2.0",
+      "tarball": "https://registry.npmjs.org/sass/-/sass-2.2.0.tgz",
       "declaredVersionSource": "package.json#devDependencies.sass",
       "role": "external-sass-oracle"
     },

@@ -16,7 +16,7 @@ pub fn summarize_omena_resolver_module_graph_index(
     input: &EngineInputV2,
 ) -> OmenaResolverModuleGraphSummaryV0 {
     let mut modules = BTreeMap::<String, ModuleGraphAccumulator>::new();
-    let mut expression_to_style_path = BTreeMap::<String, String>::new();
+    let expressions = input.expression_index();
     let mut source_expression_edge_count = 0usize;
     let mut type_fact_edge_count = 0usize;
     let mut selector_count = 0usize;
@@ -25,8 +25,6 @@ pub fn summarize_omena_resolver_module_graph_index(
     for source in &input.sources {
         for expression in &source.document.class_expressions {
             source_expression_edge_count += 1;
-            expression_to_style_path
-                .insert(expression.id.clone(), expression.scss_module_path.clone());
             let module = modules
                 .entry(expression.scss_module_path.clone())
                 .or_default();
@@ -53,7 +51,7 @@ pub fn summarize_omena_resolver_module_graph_index(
     }
 
     for type_fact in &input.type_facts {
-        if let Some(style_file_path) = expression_to_style_path.get(&type_fact.expression_id) {
+        if let Some(style_file_path) = expressions.get(&type_fact.file_path,&type_fact.expression_id).map(|expression| &expression.scss_module_path) {
             type_fact_edge_count += 1;
             let module = modules.entry(style_file_path.clone()).or_default();
             module.has_type_fact_input = true;

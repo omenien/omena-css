@@ -1415,9 +1415,51 @@ impl OmenaQueryEngineInputModuleAttributionV0 {
     }
 }
 
+/// A closed expression corpus may only authorize its own style revisions.
+/// Keep the graph's spelling too: the diagnostic resolver must refer to
+/// that exact owner before a projected answer can authorize deletion.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct AdmittedStyleInputs {
+    pub(crate) root: Option<String>,
+    pub(crate) inputs: BTreeMap<String,(String,String)>,
+}
+
+impl AdmittedStyleInputs {
+    pub(crate) fn owner(&self, path: &str) -> Option<String> {
+        if path.is_empty() || path.trim()!=path || path.contains(['?', '#', '\0']) || path.contains("://") ||
+           path.split(['/', '\\']).any(|part|part=="..") || path.starts_with("//") {
+            return None;
+        }
+        let normalized=normalize_omena_query_style_path(path);
+        if normalized.is_empty() {return None}
+        if normalized.starts_with('/') || normalized.as_bytes().get(1..3)==Some(b":/") {
+            return Some(normalized)
+        }
+        if normalized.contains(':') {return None}
+        match &self.root {
+            None => Some(normalized),
+            Some(root) => Some(normalize_omena_query_style_path(&format!("{root}/{normalized}"))),
+        }
+    }
+
+    pub(crate) fn resolve(&self, path:&str, known:&[String]) -> Option<&str> {
+        let (spelling,_) = self.inputs.get(&self.owner(path)?)?;
+        // The fallback resolver is a read-only aid. Its selection must also
+        // agree with the strict, root-qualified key above.
+        (resolve_omena_query_style_path_against_known(path,known)?.as_str()==spelling).then_some(spelling)
+    }
+
+    fn covers(&self, path:&str, text:&str, known:&[String]) -> bool {
+        self.resolve(path, known).is_some() && self.owner(path).and_then(|id|self.inputs.get(&id)).is_some_and(|(_,source)|source==text)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OmenaQueryEngineInputModuleReachabilityV0 {
+    // Never transfer a module attribution to different style bytes. None
+    // denotes unsupported or incomplete expression coverage.
+    admitted_inputs: Option<AdmittedStyleInputs>,
     summary: OmenaQueryTransformContextFromEngineInputSummaryV0,
     known_style_paths: Vec<String>,
     declared_class_names_by_style_path: BTreeMap<String, Vec<String>>,
@@ -1430,7 +1472,19 @@ pub struct OmenaQueryEngineInputModuleReachabilityV0 {
 }
 
 impl OmenaQueryEngineInputModuleReachabilityV0 {
+    pub(crate) fn covers_style(&self, path: &str, text: &str) -> bool {
+        self.admitted_inputs.as_ref().is_some_and(|evidence| evidence.covers(path, text, &self.known_style_paths))
+    }
+    pub(crate) fn covers_bundle(&self, sources: &[crate::OmenaQueryStyleSourceInputV0]) -> bool {
+        let Some(evidence) = &self.admitted_inputs else { return false };
+        let mut seen = BTreeSet::new();
+        sources.iter().all(|source| {
+            evidence.owner(&source.style_path).is_some_and(|key| seen.insert(key))
+                && self.covers_style(&source.style_path, &source.style_source)
+        })
+    }
     pub(crate) fn new(
+        admitted_inputs: Option<AdmittedStyleInputs>,
         summary: OmenaQueryTransformContextFromEngineInputSummaryV0,
         known_style_paths: Vec<String>,
         module_attribution: OmenaQueryEngineInputModuleAttributionV0,
@@ -1444,6 +1498,7 @@ impl OmenaQueryEngineInputModuleReachabilityV0 {
             targeted_projection_count_by_style_path,
         } = module_attribution;
         Self {
+            admitted_inputs,
             summary,
             known_style_paths,
             declared_class_names_by_style_path,
@@ -3032,6 +3087,8 @@ pub struct OmenaQuerySourceProviderCandidateResolutionV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OmenaQuerySourceSelectorReferenceEditTargetV0 {
+    #[serde(skip_serializing_if="omena_bridge::SourceKeySyntaxV0::direct")]
+    pub syntax:omena_bridge::SourceKeySyntaxV0,
     pub uri: String,
     pub name: String,
     pub range: ParserRangeV0,
@@ -3214,6 +3271,7 @@ fn workspace_occurrence_name_cmp(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OmenaWorkspaceOccurrenceKindV0 {
+    SourceModuleShorthand,SourceModuleComputedKey,
     SourceSelectorReference,
     SourceSelectorPrefixReference,
     CustomPropertyDeclaration,
@@ -3231,9 +3289,16 @@ pub enum OmenaWorkspaceOccurrenceKindV0 {
 }
 
 impl OmenaWorkspaceOccurrenceKindV0 {
+    pub(crate) fn key_syntax(self)->omena_bridge::SourceKeySyntaxV0 {
+        match self {
+            Self::SourceModuleShorthand=>omena_bridge::SourceKeySyntaxV0::Shorthand,
+            Self::SourceModuleComputedKey=>omena_bridge::SourceKeySyntaxV0::Computed,
+            _=>omena_bridge::SourceKeySyntaxV0::Direct,
+        }
+    }
     pub fn family(self) -> OmenaWorkspaceOccurrenceFamilyV0 {
         match self {
-            Self::SourceSelectorReference | Self::SourceSelectorPrefixReference => {
+            Self::SourceModuleShorthand | Self::SourceModuleComputedKey |Self::SourceSelectorReference | Self::SourceSelectorPrefixReference => {
                 OmenaWorkspaceOccurrenceFamilyV0::CssModuleSelector
             }
             Self::CustomPropertyDeclaration | Self::CustomPropertyReference => {
@@ -3256,6 +3321,7 @@ impl OmenaWorkspaceOccurrenceKindV0 {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::SourceModuleShorthand=>"sourceModuleShorthand",Self::SourceModuleComputedKey=>"sourceModuleComputedKey",
             Self::SourceSelectorReference => "sourceSelectorReference",
             Self::SourceSelectorPrefixReference => "sourceSelectorPrefixReference",
             Self::CustomPropertyDeclaration => "customPropertyDeclaration",

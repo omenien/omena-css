@@ -1,6 +1,6 @@
 name: Setup Rust (pinned)
 description: >-
-  Install the rust-toolchain.toml-pinned toolchain (channel 1.96.0) and assert
+  Install the rust-toolchain.toml-pinned toolchain (channel 1.100.1) and assert
   the resolved cargo matches the pin, so CI never silently runs an ambient
   toolchain. Optionally adds extra targets/components on top of the pin.
 inputs:
@@ -18,7 +18,7 @@ inputs:
       source of truth is rust/rust-toolchain.toml; this input is the assertion
       value only and MUST track that channel.
     required: false
-    default: "1.96.0"
+    default: "1.100.1"
 outputs:
   rustc-version:
     description: The full `rustc --version` string of the resolved toolchain.
@@ -27,9 +27,9 @@ runs:
   using: composite
   steps:
     # dtolnay/rust-toolchain REQUIRES an explicit toolchain (it does NOT read
-    # rust-toolchain.toml). expected-version defaults to 1.96.0 and MUST track the
+    # rust-toolchain.toml). expected-version defaults to 1.100.1 and MUST track the
     # rust-toolchain.toml channel; the assert below fails loudly if they ever drift.
-    - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # immutable revision; upstream v1 is a moving tag
+    - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # immutable revision; upstream v1 is a moving tag
       with:
         toolchain: ${{ inputs.expected-version }}
         targets: ${{ inputs.targets }}

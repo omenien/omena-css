@@ -422,10 +422,10 @@ fn exposes_stable_query_fragment_and_canonical_producer_wrappers() {
 
 fn sample_input() -> EngineInputV2 {
     EngineInputV2 {
-        version: "2".to_string(),
+        workspace: None, version: "2".to_string(),
         sources: vec![SourceAnalysisInputV2 {
-            document: SourceDocumentV2 {
-                class_expressions: vec![
+            file_path: "/tmp/App.tsx".to_string(), document: SourceDocumentV2 {
+                file_path:None,style_imports:None, class_expressions: vec![
                     ClassExpressionInputV2 {
                         id: "expr-1".to_string(),
                         kind: "symbolRef".to_string(),
@@ -435,7 +435,7 @@ fn sample_input() -> EngineInputV2 {
                         root_binding_decl_id: Some("decl-1".to_string()),
                         access_path: None,
                     },
-                    ClassExpressionInputV2 {
+                    ] } },SourceAnalysisInputV2 {file_path: "/tmp/Card.tsx".to_string(), document: SourceDocumentV2 {file_path:None,style_imports:None, class_expressions: vec![ClassExpressionInputV2 {
                         id: "expr-2".to_string(),
                         kind: "styleAccess".to_string(),
                         scss_module_path: "/tmp/Card.module.scss".to_string(),
@@ -452,7 +452,7 @@ fn sample_input() -> EngineInputV2 {
                 file_path: "/tmp/App.module.scss".to_string(),
                 source: None,
                 document: StyleDocumentV2 {
-                    selectors: vec![StyleSelectorV2 {
+                    file_path:None, selectors: vec![StyleSelectorV2 {
                         name: "btn-active".to_string(),
                         view_kind: "canonical".to_string(),
                         canonical_name: Some("btn-active".to_string()),
@@ -467,7 +467,7 @@ fn sample_input() -> EngineInputV2 {
                 file_path: "/tmp/Card.module.scss".to_string(),
                 source: None,
                 document: StyleDocumentV2 {
-                    selectors: vec![StyleSelectorV2 {
+                    file_path:None, selectors: vec![StyleSelectorV2 {
                         name: "card-header".to_string(),
                         view_kind: "canonical".to_string(),
                         canonical_name: Some("card-header".to_string()),

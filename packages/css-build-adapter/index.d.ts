@@ -1,6 +1,9 @@
 import type {
+  OmenaBundlerHostSourceRequestsV0,
+  OmenaBundlerHostSourceRequestInputV0,
   OmenaBundleEvidenceManifestV0,
   OmenaBundlerHostNamedExportV0,
+  OmenaBundlerHostModuleProjectionV0,
   OmenaBundlerHostResolveModuleResponseV0,
   OmenaClosedWorldDecisionParityV0,
   OmenaClosedWorldOutcomeV0,
@@ -100,6 +103,9 @@ export interface OmenaSourceMapV3V0 {
   readonly sourcesContent?: readonly string[];
   readonly names: readonly string[];
   readonly mappings: string;
+  readonly x_omenaMappedSegments?: number;
+  readonly x_omenaUnmappedSegments?: number;
+  readonly x_omenaComposedSegments?: number;
   readonly x_omenaSchemaVersion?: string;
   readonly x_omenaProduct?: string;
   readonly x_omenaSegmentCount?: number;
@@ -257,12 +263,26 @@ export interface OmenaConsumerBuildSummaryV0 {
 }
 
 export interface OmenaBuildOutput {
+  readonly usage?: {
+    readonly reason: string;
+    readonly sourceCount: number;
+    readonly retainedClasses: readonly string[];
+    readonly removedClasses: readonly string[];
+    readonly binding?: {
+      readonly workspaceRoot: string;
+      readonly snapshotId: import("./bundler-host-contract.generated").OmenaWorkspaceSnapshotIdV0;
+      readonly inputCommitment: string;
+    };
+  };
   readonly code: string;
   readonly map: OmenaSourceMapV3V0 | null;
   readonly summary: OmenaConsumerBuildSummaryV0;
   readonly classExports?: Readonly<Record<string, string>>;
   readonly valueExports?: Readonly<Record<string, string>>;
+  /** @deprecated V0 candidates by family. Use runtimeNamedExports for JS bindings. */
   readonly namedExports?: readonly OmenaBundlerHostNamedExportV0[];
+  /** Named JS exports admitted by the module interface, excluding the namespace objects. */
+  readonly runtimeNamedExports?: readonly OmenaBundlerHostNamedExportV0[];
   readonly typescriptDeclaration?: string;
   readonly moduleInterface?: OmenaBundlerHostResolveModuleResponseV0;
 }
@@ -275,6 +295,14 @@ export interface OmenaBundleBuildOutput extends OmenaBuildOutput {
 export declare const DEFAULT_INCLUDE: RegExp;
 export declare const MINIFY_PASS_IDS: readonly string[];
 export declare const TREE_SHAKE_PASS_IDS: readonly string[];
+export declare function composeOmenaSourceMaps(
+  map: OmenaSourceMapV3V0 | null,
+  inputs: readonly {
+    readonly id: string;
+    readonly code: string;
+    readonly map: OmenaSourceMapV3V0 | string | null;
+  }[],
+): OmenaSourceMapV3V0 | null;
 export declare function createOmenaBuildState(
   options?: OmenaBuildAdapterOptions,
   overrides?: { readonly command?: string },
@@ -327,3 +355,19 @@ export declare function summarizeCache(cache: Map<string, unknown>): readonly {
   readonly sourceMapSources: readonly string[];
   readonly readySurfaces: readonly string[];
 }[];
+
+export declare function resolveOmenaModuleDeclaration(
+  state: OmenaBuildState,
+  input: OmenaStyleSourceInput,
+  options?: Pick<OmenaBuildAdapterOptions, "engine" | "wasmFallback">,
+): Promise<{
+  readonly text: string;
+  readonly bindings: OmenaBundlerHostModuleProjectionV0["bindings"];
+  readonly spans: OmenaBundlerHostModuleProjectionV0["declarationSpans"];
+}>;
+
+export declare function readOmenaSourceRequests(
+  state: OmenaBuildState,
+  input: OmenaBundlerHostSourceRequestInputV0,
+  options?: Pick<OmenaBuildAdapterOptions, "engine" | "wasmFallback">,
+): Promise<OmenaBundlerHostSourceRequestsV0>;

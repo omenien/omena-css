@@ -28,9 +28,10 @@ pub(crate) fn verify_omena_external_sif_keyless_bundle(
         sigstore_verify::trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT,
     )
     .map_err(|error| format!("failed to load Sigstore production trust root: {error}"))?;
-    let policy = sigstore_verify::VerificationPolicy::default()
-        .require_identity(omena_sif::OMENA_SIF_PUBLISHED_ATTESTATION_CERTIFICATE_IDENTITY_V1)
-        .require_issuer(omena_sif::OMENA_SIF_PUBLISHED_ATTESTATION_CERTIFICATE_ISSUER_V1);
+    let policy = sigstore_verify::VerificationPolicy::new(
+        omena_sif::OMENA_SIF_PUBLISHED_ATTESTATION_CERTIFICATE_IDENTITY_V1,
+        omena_sif::OMENA_SIF_PUBLISHED_ATTESTATION_CERTIFICATE_ISSUER_V1,
+    );
     sigstore_verify::verify(artifact_bytes, &bundle, &policy, &trusted_root)
         .map(|_| ())
         .map_err(|error| format!("offline Sigstore verification failed: {error}"))

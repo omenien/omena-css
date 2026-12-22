@@ -2,11 +2,10 @@ use crate::protocol::{
     file_uri_to_path, is_style_document_uri, normalize_path, path_to_file_uri, style_language_label,
 };
 use crate::source_document_cache::{
-    load_source_document_index_sidecar, source_document_text_hash,
-    store_source_document_index_sidecar,
+    load_source_document_index_sidecar, store_source_document_index_sidecar,
 };
 use crate::{
-    LspShellState, LspTextDocumentState, LspWorkspaceFolderState, lsp_text_document_state,
+    LspShellState, LspTextDocumentState, LspWorkspaceFolderState,
     lsp_text_document_state_with_source_syntax_index,
 };
 use omena_query::{OmenaQueryStyleResolutionInputsV0, StyleLanguage};
@@ -312,13 +311,14 @@ fn index_workspace_style_files_from_dir(
             .unwrap_or_default();
         state.insert_document(
             uri.as_str(),
-            lsp_text_document_state(
+            crate::document_state::document_in_view(
                 uri.clone(),
                 Some(workspace_owner_uri),
                 language_id,
                 0,
                 text,
                 &resolution_inputs,
+                &crate::document_state::open_style_view(state),
             ),
         );
         budget.consume_indexed_file();
@@ -413,6 +413,12 @@ fn collect_workspace_index_documents_from_candidates(
     budget: &mut WorkspaceStyleIndexBudget,
     documents: &mut Vec<LspTextDocumentState>,
 ) -> Vec<String> {
+    let view = omena_query::SourceStyleViewV0::live(
+        job.open_document_uris
+            .iter()
+            .filter(|uri| is_style_document_uri(uri))
+            .map(String::as_str),
+    );
     let mut pending_file_uris = Vec::new();
     for uri in candidate_uris {
         if job.open_document_uris.contains(uri.as_str())
@@ -435,7 +441,6 @@ fn collect_workspace_index_documents_from_candidates(
         let Ok(text) = fs::read_to_string(path.as_path()) else {
             continue;
         };
-        let text_hash = source_document_text_hash(text.as_str());
         let workspace_owner_uri = resolve_background_workspace_owner_uri(job, uri.as_str())
             .or_else(|| {
                 job.folders
@@ -457,8 +462,9 @@ fn collect_workspace_index_documents_from_candidates(
                 workspace_owner_uri.as_deref(),
                 uri.as_str(),
                 language_id.as_str(),
-                text_hash.as_str(),
+                text.as_str(),
                 &resolution_inputs,
+                &view,
             ) {
             lsp_text_document_state_with_source_syntax_index(
                 uri,
@@ -471,13 +477,14 @@ fn collect_workspace_index_documents_from_candidates(
                 sidecar.has_unresolved_style_import,
             )
         } else {
-            let document = lsp_text_document_state(
+            let document = crate::document_state::document_in_view(
                 uri,
                 workspace_owner_uri,
                 language_id,
                 0,
                 text,
                 &resolution_inputs,
+                &view,
             );
             if !is_style_document_uri(document.uri.as_str()) {
                 store_source_document_index_sidecar(

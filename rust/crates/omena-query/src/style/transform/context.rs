@@ -1,7 +1,6 @@
 use super::css_modules::{
     derive_class_name_rewrites_for_transform_context,
     derive_css_module_composes_resolutions_for_transform_context,
-    derive_css_module_value_resolutions_for_transform_context,
 };
 use super::design_tokens::derive_design_token_routes_for_transform_context;
 use super::imports::derive_import_inlines_for_transform_context;
@@ -19,6 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy)]
 pub(super) struct TransformResolutionContext<'a> {
+    pub(super) selected: Option<&'a crate::sdk_workspace::ModuleTargets>,
+    pub(super) preprocessed_css_paths: &'a [String],
     pub(super) package_manifests: &'a [OmenaQueryStylePackageManifestV0],
     pub(super) bundler_path_mappings: &'a [OmenaResolverBundlerPathAliasMappingV0],
     pub(super) tsconfig_path_mappings: &'a [OmenaResolverTsconfigPathMappingV0],
@@ -27,11 +28,26 @@ pub(super) struct TransformResolutionContext<'a> {
         Option<&'a OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
 }
 
+pub(super) struct ResolvedStyle {
+    pub(super) resolved_style_path: Option<String>,
+    pub(super) resolution_kind: &'static str,
+    pub(super) candidate_count: usize,
+}
+
 impl<'a> TransformResolutionContext<'a> {
+    pub(super) fn with_selected(
+        mut self,
+        selected: Option<&'a crate::sdk_workspace::ModuleTargets>,
+    ) -> Self {
+        self.selected = selected;
+        self
+    }
     pub(super) fn from_resolution_inputs(
         resolution_inputs: &'a OmenaQueryStyleResolutionInputsV0,
     ) -> Self {
         Self {
+            selected: None,
+            preprocessed_css_paths: &[],
             package_manifests: resolution_inputs.package_manifests.as_slice(),
             bundler_path_mappings: resolution_inputs.bundler_path_mappings.as_slice(),
             tsconfig_path_mappings: resolution_inputs.tsconfig_path_mappings.as_slice(),
@@ -40,19 +56,26 @@ impl<'a> TransformResolutionContext<'a> {
         }
     }
 
+    pub(super) fn with_inputs(mut self, paths: &'a [String]) -> Self {
+        self.preprocessed_css_paths = paths;
+        self
+    }
+
     fn with_resolver_identity_index<'b>(
         self,
-        resolver_identity_index: &'b OmenaResolverStyleModuleConfirmationIdentityIndexV0,
+        resolver_identity_index: Option<&'b OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     ) -> TransformResolutionContext<'b>
     where
         'a: 'b,
     {
         TransformResolutionContext {
+            selected: self.selected,
+            preprocessed_css_paths: self.preprocessed_css_paths,
             package_manifests: self.package_manifests,
             bundler_path_mappings: self.bundler_path_mappings,
             tsconfig_path_mappings: self.tsconfig_path_mappings,
             disk_style_path_identities: self.disk_style_path_identities,
-            resolver_identity_index: Some(resolver_identity_index),
+            resolver_identity_index,
         }
     }
 
@@ -71,7 +94,17 @@ impl<'a> TransformResolutionContext<'a> {
         from_style_path: &str,
         source: &str,
         available_style_paths: &BTreeSet<&str>,
-    ) -> OmenaResolverStyleModuleResolutionV0 {
+    ) -> ResolvedStyle {
+        if let Some(table) = self.selected {
+            let edge = table.get(from_style_path, source);
+            return ResolvedStyle {
+                candidate_count: edge.map_or(0, |e| e.candidate_count),
+                resolved_style_path: edge
+                    .and_then(|e| e.path.clone())
+                    .filter(|path| available_style_paths.contains(path.as_str())),
+                resolution_kind: edge.map_or("unresolved", |e| e.resolution_kind),
+            };
+        }
         let load_path_roots = super::super::collect_load_path_roots(available_style_paths);
         let load_path_root_refs = load_path_roots
             .iter()
@@ -85,7 +118,7 @@ impl<'a> TransformResolutionContext<'a> {
                 package_json_source: manifest.package_json_source.clone(),
             })
             .collect::<Vec<_>>();
-        summarize_omena_resolver_style_module_resolution_with_confirmation_inputs(
+        let result = summarize_omena_resolver_style_module_resolution_with_confirmation_inputs(
             from_style_path,
             source,
             available_style_paths,
@@ -99,7 +132,12 @@ impl<'a> TransformResolutionContext<'a> {
                 identity_index: self.resolver_identity_index,
                 ..OmenaResolverStyleModuleConfirmationOptionsV0::default()
             },
-        )
+        );
+        ResolvedStyle {
+            resolved_style_path: result.resolved_style_path,
+            resolution_kind: result.resolution_kind,
+            candidate_count: result.candidate_count,
+        }
     }
 }
 
@@ -107,6 +145,23 @@ pub(super) fn merge_transform_context(
     mut merged: TransformExecutionContextV0,
     context: &TransformExecutionContextV0,
 ) -> TransformExecutionContextV0 {
+    merged.closed_style_world = match (merged.closed_style_world, context.closed_style_world) {
+        (Some(false), _) | (_, Some(false)) => Some(false),
+        (left, right) => left.or(right),
+    };
+    if context.bundle_workspace_root.is_some() {
+        merged
+            .bundle_workspace_root
+            .clone_from(&context.bundle_workspace_root);
+    }
+    if context.preprocessed_css_paths.is_some() {
+        merged
+            .preprocessed_css_paths
+            .clone_from(&context.preprocessed_css_paths);
+    }
+    if context.emit_module_css.is_some() {
+        merged.emit_module_css = context.emit_module_css;
+    }
     merged.drop_dark_mode_media_queries =
         merged.drop_dark_mode_media_queries || context.drop_dark_mode_media_queries;
     if context.vendor_prefix_policy.is_some() {
@@ -251,141 +306,248 @@ pub(super) fn summarize_omena_query_transform_context_from_sources_with_resoluti
     styles: impl IntoIterator<Item = (&'a str, &'a str)>,
     resolution_context: TransformResolutionContext<'_>,
 ) -> OmenaQueryTransformContextFromSourcesSummaryV0 {
-    derive_omena_query_transform_context_from_sources_with_resolution_context(
-        target_style_path,
-        styles,
-        resolution_context,
-    )
-    .summary
+    let sources = styles.into_iter().collect::<Vec<_>>();
+    let entries =
+        collect_style_facts_for_inputs(&sources, resolution_context.preprocessed_css_paths);
+    TransformWorkspace::new(&entries, resolution_context).derive(target_style_path)
 }
 
-pub(super) struct OmenaQueryTransformContextFromSourcesDerivationV0 {
-    pub(super) summary: OmenaQueryTransformContextFromSourcesSummaryV0,
-    pub(super) style_fact_entries: Vec<OmenaQueryStyleFactEntry>,
+/// One immutable interpretation of the supplied sources for all targets of a
+/// build. The closures are specific to this resolution policy, never global.
+pub(super) struct TransformWorkspace<'a> {
+    pub(super) entries: &'a [OmenaQueryStyleFactEntry],
+    pub(super) documents: BTreeMap<&'a str, &'a omena_parser::ParsedStyleDocumentV0>,
+    pub(super) by_path: BTreeMap<&'a str, &'a OmenaQueryStyleFactEntry>,
+    source_by_path: BTreeMap<String, String>,
+    paths: BTreeSet<&'a str>,
+    identities: Option<OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+    resolution: TransformResolutionContext<'a>,
+    composes: std::cell::OnceCell<CompositionUsage>,
+    values: std::cell::OnceCell<ModuleValues>,
+    pub(super) paired: Option<&'a ModuleValues>,
+    tokens: std::cell::OnceCell<Vec<DesignTokenWorkspaceDeclarationFactV0>>,
 }
 
-pub(super) fn derive_omena_query_transform_context_from_sources_with_resolution_context<'a>(
-    target_style_path: &str,
-    styles: impl IntoIterator<Item = (&'a str, &'a str)>,
-    resolution_context: TransformResolutionContext<'_>,
-) -> OmenaQueryTransformContextFromSourcesDerivationV0 {
-    let style_sources = styles.into_iter().collect::<Vec<_>>();
-    let style_count = style_sources.len();
-    let style_fact_entries = collect_omena_query_style_fact_entries(style_sources.as_slice());
-    let source_by_path = style_sources
-        .iter()
-        .map(|(style_path, style_source)| ((*style_path).to_string(), (*style_source).to_string()))
-        .collect::<BTreeMap<_, _>>();
-    let available_style_paths = style_fact_entries
-        .iter()
-        .map(|entry| entry.style_path.as_str())
-        .collect::<BTreeSet<_>>();
-    let resolver_identity_index = build_omena_resolver_style_module_confirmation_identity_index(
-        &available_style_paths,
-        resolution_context.disk_style_path_identities,
-    );
-    let resolution_context =
-        resolution_context.with_resolver_identity_index(&resolver_identity_index);
-    let known_style_paths = available_style_paths
-        .iter()
-        .map(|path| normalize_omena_query_style_path(path))
-        .collect::<Vec<_>>();
-    let canonical_target_style_path =
-        resolve_omena_query_style_path_against_known(target_style_path, &known_style_paths)
-            .unwrap_or_else(|| normalize_omena_query_style_path(target_style_path));
-    let target_entry = style_fact_entries.iter().find(|entry| {
-        normalize_omena_query_style_path(entry.style_path.as_str()) == canonical_target_style_path
-    });
-
-    let mut context = TransformExecutionContextV0::default();
-
-    if let Some(entry) = target_entry {
-        context.import_inlines = derive_import_inlines_for_transform_context(
-            entry,
-            &style_fact_entries,
-            &available_style_paths,
-            &source_by_path,
-            resolution_context,
-        );
-        let scss_module_uses = derive_static_scss_module_use_evaluations_for_transform_context(
-            entry,
-            &available_style_paths,
-            &source_by_path,
-            resolution_context,
-        );
-        match omena_parser_dialect_for_style_path(entry.style_path.as_str()) {
-            OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass => {
-                let dialect = omena_parser_dialect_for_style_path(entry.style_path.as_str());
-                context.scss_module_evaluation =
-                    derive_static_stylesheet_module_evaluation_for_transform_context(
-                        entry.style_source.as_str(),
-                        dialect,
-                        &context.import_inlines,
-                        &scss_module_uses,
-                    );
-            }
-            OmenaParserStyleDialect::Less => {
-                context.less_module_evaluation =
-                    derive_static_stylesheet_module_evaluation_for_transform_context(
-                        entry.style_source.as_str(),
-                        OmenaParserStyleDialect::Less,
-                        &context.import_inlines,
-                        &[],
-                    );
-            }
-            OmenaParserStyleDialect::Css => {}
+impl<'a> TransformWorkspace<'a> {
+    pub(super) fn new(
+        entries: &'a [OmenaQueryStyleFactEntry],
+        resolution: TransformResolutionContext<'a>,
+    ) -> Self {
+        let paths = entries
+            .iter()
+            .map(|e| e.style_path.as_str())
+            .collect::<BTreeSet<_>>();
+        let identities = resolution.selected.is_none().then(|| {
+            build_omena_resolver_style_module_confirmation_identity_index(
+                &paths,
+                resolution.disk_style_path_identities,
+            )
+        });
+        Self {
+            entries,
+            paths,
+            identities,
+            resolution,
+            documents: BTreeMap::new(),
+            by_path: entries.iter().map(|e| (e.style_path.as_str(), e)).collect(),
+            source_by_path: entries
+                .iter()
+                .map(|e| (e.style_path.clone(), e.style_source.clone()))
+                .collect(),
+            composes: Default::default(),
+            tokens: Default::default(),
+            values: Default::default(),
+            paired: None,
         }
-        context.class_name_rewrites = derive_class_name_rewrites_for_transform_context(entry);
-        context.css_module_composes_resolutions =
-            derive_css_module_composes_resolutions_for_transform_context(
-                entry,
-                &style_fact_entries,
-                &available_style_paths,
-                resolution_context,
-            );
-        context.css_module_value_resolutions =
-            derive_css_module_value_resolutions_for_transform_context(
-                entry,
-                &style_fact_entries,
-                &available_style_paths,
-                &source_by_path,
-                resolution_context,
-            );
-        context.design_token_routes = derive_design_token_routes_for_transform_context(
-            entry,
-            &style_fact_entries,
-            resolution_context,
-        );
     }
 
-    let summary = OmenaQueryTransformContextFromSourcesSummaryV0 {
-        schema_version: "0",
-        product: "omena-query.transform-context",
-        target_style_path: target_style_path.to_string(),
-        style_count,
-        import_inline_count: context.import_inlines.len(),
-        class_name_rewrite_count: context.class_name_rewrites.len(),
-        css_module_composes_resolution_count: context.css_module_composes_resolutions.len(),
-        css_module_value_resolution_count: context.css_module_value_resolutions.len(),
-        design_token_route_count: context.design_token_routes.len(),
-        reachable_class_name_count: context.reachable_class_names.len(),
-        reachable_keyframe_name_count: context.reachable_keyframe_names.len(),
-        reachable_value_name_count: context.reachable_value_names.len(),
-        reachable_custom_property_name_count: context.reachable_custom_property_names.len(),
-        context,
-        ready_surfaces: vec![
-            "transformContextProducer",
-            "stylesheetModuleEvaluationProducer",
-            "cssModuleClassRewriteProducer",
-            "cssModuleComposesResolutionProducer",
-            "cssModuleValueResolutionProducer",
-            "designTokenRouteProducer",
-            "transitiveImportInlineProducer",
-        ],
-    };
-    OmenaQueryTransformContextFromSourcesDerivationV0 {
-        summary,
-        style_fact_entries,
+    pub(super) fn with_documents(
+        mut self,
+        documents: &'a [std::sync::Arc<ResidentStyleV0>],
+    ) -> Self {
+        self.documents = documents
+            .iter()
+            .map(|doc| (doc.entry().style_path.as_str(), &*doc.document))
+            .collect();
+        self
+    }
+
+    pub(super) fn with_module_values(mut self, values: Option<&'a ModuleValues>) -> Self {
+        self.paired = values;
+        self
+    }
+
+    fn composition_graph(&self) -> &CompositionUsage {
+        self.composes.get_or_init(|| {
+            let resolution = self
+                .resolution
+                .with_resolver_identity_index(self.identities.as_ref());
+            crate::style::module_interface::CompositionOrder::new(
+                &self.entries.iter().collect::<Vec<_>>(),
+                |path, source| resolution.resolve_style_module_source(path, source, &self.paths),
+            )
+            .into_usage()
+        })
+    }
+
+    pub(super) fn derive(
+        &self,
+        target_style_path: &str,
+    ) -> OmenaQueryTransformContextFromSourcesSummaryV0 {
+        self.derive_for_emission(target_style_path, false)
+    }
+
+    pub(super) fn derive_for_emission(
+        &self,
+        target_style_path: &str,
+        linked: bool,
+    ) -> OmenaQueryTransformContextFromSourcesSummaryV0 {
+        let style_count = self.entries.len();
+        let resolution_context = self
+            .resolution
+            .with_resolver_identity_index(self.identities.as_ref());
+        let available_style_paths = &self.paths;
+        let source_by_path = &self.source_by_path;
+        let target_entry = self.by_path.get(target_style_path).copied().or_else(|| {
+            let known_style_paths = available_style_paths
+                .iter()
+                .map(|path| normalize_omena_query_style_path(path))
+                .collect::<Vec<_>>();
+            let canonical =
+                resolve_omena_query_style_path_against_known(target_style_path, &known_style_paths)
+                    .unwrap_or_else(|| normalize_omena_query_style_path(target_style_path));
+            self.entries
+                .iter()
+                .find(|entry| normalize_omena_query_style_path(&entry.style_path) == canonical)
+        });
+        let mut context = TransformExecutionContextV0::default();
+
+        if let Some(entry) = target_entry {
+            let dialect =
+                input_dialect(&entry.style_path, resolution_context.preprocessed_css_paths);
+            // A linked module only consumes its own import sites. Building
+            // and then discarding every transitive inlined string here
+            // expanded diamonds before the occurrence plan could run.
+            context.import_inlines = if linked && dialect == OmenaParserStyleDialect::Css {
+                entry
+                    .facts
+                    .sass_module_edges
+                    .iter()
+                    .filter(|edge| edge.kind == "sassImport")
+                    .filter(|edge| {
+                        resolution_context
+                            .resolve_style_module_source(
+                                &entry.style_path,
+                                &edge.source,
+                                available_style_paths,
+                            )
+                            .is_some()
+                    })
+                    .map(
+                        |edge| omena_query_transform_runner::TransformImportInlineV0 {
+                            import_source: edge.source.clone(),
+                            replacement_css: String::new(),
+                        },
+                    )
+                    .collect()
+            } else {
+                derive_import_inlines_for_transform_context(
+                    entry,
+                    &self.by_path,
+                    available_style_paths,
+                    source_by_path,
+                    resolution_context,
+                )
+            };
+            match dialect {
+                OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass => {
+                    let scss_module_uses =
+                        derive_static_scss_module_use_evaluations_for_transform_context(
+                            entry,
+                            available_style_paths,
+                            source_by_path,
+                            resolution_context,
+                        );
+                    context.scss_module_evaluation =
+                        derive_static_stylesheet_module_evaluation_for_transform_context(
+                            entry.style_source.as_str(),
+                            dialect,
+                            &context.import_inlines,
+                            &scss_module_uses,
+                        );
+                }
+                OmenaParserStyleDialect::Less => {
+                    context.less_module_evaluation =
+                        derive_static_stylesheet_module_evaluation_for_transform_context(
+                            entry.style_source.as_str(),
+                            OmenaParserStyleDialect::Less,
+                            &context.import_inlines,
+                            &[],
+                        );
+                }
+                OmenaParserStyleDialect::Css => {}
+            }
+            context.class_name_rewrites = derive_class_name_rewrites_for_transform_context(entry);
+            if !entry.facts.css_module_composes_edges.is_empty() {
+                context.css_module_composes_resolutions =
+                    derive_css_module_composes_resolutions_for_transform_context(
+                        entry,
+                        &self.composition_graph().edges,
+                    );
+            }
+            context.css_module_value_resolutions = if let Some(values) = self.paired {
+                values.replacements(&entry.style_path, true)
+            } else if !entry.facts.css_module_value_import_edges.is_empty()
+                || !entry.facts.icss_import_edges.is_empty()
+            {
+                self.values
+                    .get_or_init(|| {
+                        ModuleValues::resolve(self.entries, |path, source| {
+                            resolution_context.resolve_style_module_source(
+                                path,
+                                source,
+                                available_style_paths,
+                            )
+                        })
+                    })
+                    .replacements(&entry.style_path, false)
+            } else {
+                Vec::new()
+            };
+            context.design_token_routes = derive_design_token_routes_for_transform_context(
+                entry,
+                self.entries,
+                resolution_context,
+                &self.tokens,
+                &self.documents,
+            );
+        }
+
+        OmenaQueryTransformContextFromSourcesSummaryV0 {
+            schema_version: "0",
+            product: "omena-query.transform-context",
+            target_style_path: target_style_path.to_string(),
+            style_count,
+            import_inline_count: context.import_inlines.len(),
+            class_name_rewrite_count: context.class_name_rewrites.len(),
+            css_module_composes_resolution_count: context.css_module_composes_resolutions.len(),
+            css_module_value_resolution_count: context.css_module_value_resolutions.len(),
+            design_token_route_count: context.design_token_routes.len(),
+            reachable_class_name_count: context.reachable_class_names.len(),
+            reachable_keyframe_name_count: context.reachable_keyframe_names.len(),
+            reachable_value_name_count: context.reachable_value_names.len(),
+            reachable_custom_property_name_count: context.reachable_custom_property_names.len(),
+            context,
+            ready_surfaces: vec![
+                "transformContextProducer",
+                "stylesheetModuleEvaluationProducer",
+                "cssModuleClassRewriteProducer",
+                "cssModuleComposesResolutionProducer",
+                "cssModuleValueResolutionProducer",
+                "designTokenRouteProducer",
+                "transitiveImportInlineProducer",
+            ],
+        }
     }
 }
 
@@ -448,11 +610,45 @@ pub(super) fn derive_omena_query_transform_context_from_engine_input(
         .iter()
         .map(|entry| {
             (
-                (entry.graph_id.as_str(), entry.node_id.as_str()),
+                (entry.file_path.as_str(), entry.node_id.as_str()),
                 entry.precision,
             )
         })
         .collect::<BTreeMap<_, _>>();
+    let documents = input
+        .styles
+        .iter()
+        .filter_map(|style| {
+            let path = &style.file_path;
+            Some(std::sync::Arc::new(ResidentStyleV0::new(
+                path,
+                style.source.as_deref()?,
+                input_dialect(path, &[]),
+            )))
+        })
+        .collect::<Vec<_>>();
+    let entries = documents
+        .iter()
+        .map(|document| document.entry().clone())
+        .collect::<Vec<_>>();
+    let sources = entries
+        .iter()
+        .map(|entry| OmenaQueryStyleSourceInputV0 {
+            style_path: entry.style_path.clone(),
+            style_source: entry.style_source.clone(),
+        })
+        .collect::<Vec<_>>();
+    let resolution =
+        resolution_inputs_for_transform_style_sources(target_style_path, &sources, &[]);
+    let workspace = TransformWorkspace::new(
+        &entries,
+        TransformResolutionContext::from_resolution_inputs(&resolution),
+    )
+    .with_documents(&documents);
+    let source_context_summary =
+        (!documents.is_empty()).then(|| workspace.derive(target_style_path));
+    let composition = workspace.composition_graph();
+    let (upstream, complete) = composition.upstream(&canonical_target_style_path);
     let mut reachable_class_names = BTreeSet::new();
     let mut reachability_sources = Vec::new();
     let mut reachability_precisions = Vec::new();
@@ -509,13 +705,25 @@ pub(super) fn derive_omena_query_transform_context_from_engine_input(
                 resolve_omena_query_style_path_against_known(path, known_style_paths.as_slice())
                     .is_none_or(|path| path == canonical_target_style_path)
             });
+        let indirect = !upstream.is_empty()
+            && projection.target_style_paths.iter().any(|path| {
+                resolve_omena_query_style_path_against_known(path, &known_style_paths).is_some_and(
+                    |path| {
+                        projection.selector_names.iter().any(|name| {
+                            upstream.contains(&CssModulesComposesNode::new(&path, name))
+                        })
+                    },
+                )
+            });
         if projection_targets_current_style {
+            reachable_class_names.extend(projection.selector_names.iter().cloned());
+        }
+        if projection_targets_current_style || indirect {
             selected_projection_count += 1;
             closed_set_enumeration_candidate &=
                 matches!(projection.value_kind, "bottom" | "exact" | "finiteSet");
-            reachable_class_names.extend(projection.selector_names.iter().cloned());
             let projection_precision = precision_by_projection
-                .get(&(projection.graph_id.as_str(), projection.node_id.as_str()))
+                .get(&(projection.file_path.as_str(), projection.node_id.as_str()))
                 .copied()
                 .unwrap_or_else(AnalysisPrecisionV1::unknown);
             reachability_precisions.push(projection_precision);
@@ -532,27 +740,14 @@ pub(super) fn derive_omena_query_transform_context_from_engine_input(
         }
     }
 
+    composition.propagate(&mut targeted_class_names_by_style_path);
+    if let Some(used) = targeted_class_names_by_style_path.get(&canonical_target_style_path) {
+        reachable_class_names.extend(used.iter().cloned());
+    }
     let semantic_context = TransformExecutionContextV0 {
         reachable_class_names: reachable_class_names.into_iter().collect(),
         ..TransformExecutionContextV0::default()
     };
-    let style_sources = input
-        .styles
-        .iter()
-        .filter_map(|style| {
-            style
-                .source
-                .as_deref()
-                .map(|source| (style.file_path.as_str(), source))
-        })
-        .collect::<Vec<_>>();
-    let source_context_summary = (!style_sources.is_empty()).then(|| {
-        super::summarize_omena_query_transform_context_from_sources(
-            target_style_path,
-            style_sources,
-            &[],
-        )
-    });
     let context = if let Some(source_context_summary) = &source_context_summary {
         merge_transform_context(source_context_summary.context.clone(), &semantic_context)
     } else {
@@ -621,7 +816,20 @@ pub(super) fn derive_omena_query_transform_context_from_engine_input(
             )
         })
         .collect::<BTreeMap<_, _>>();
+    let admitted_inputs = (closed_world_requested && complete)
+        .then(|| {
+            super::usage_evidence::admit(
+                input,
+                &known_style_paths,
+                &documents,
+                &projection_summary,
+                &precision_by_projection,
+                &composition.selected,
+            )
+        })
+        .flatten();
     let module_reachability = OmenaQueryEngineInputModuleReachabilityV0::new(
+        admitted_inputs,
         summary,
         known_style_paths,
         OmenaQueryEngineInputModuleAttributionV0::new(
@@ -661,6 +869,20 @@ pub(super) fn dedupe_custom_property_names(
             .or_insert(authored);
     }
     by_identity.into_values().collect()
+}
+
+// These are replacement tables. Only their legacy wire view is sorted.
+// Actual import order is owned by the linker's occurrence sequence.
+pub(super) fn normalize_execution_tables(context: &mut TransformExecutionContextV0) {
+    context
+        .import_inlines
+        .sort_by(|a, b| a.import_source.cmp(&b.import_source));
+    context
+        .css_module_value_resolutions
+        .sort_by(|a, b| a.local_name.cmp(&b.local_name));
+    context
+        .design_token_routes
+        .sort_by_key(|route| route.token_name.to_custom_key());
 }
 
 fn merge_context_records_by_key<T, F>(target: &mut Vec<T>, overrides: &[T], key: F)

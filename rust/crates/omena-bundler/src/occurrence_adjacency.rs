@@ -121,7 +121,7 @@ pub(crate) fn build_occurrence_aware_adjacency_from_parsed_v0(
     }
 }
 
-fn resolve_target_instance(
+pub(crate) fn resolve_target_instance(
     importer_path: &str,
     specifier: &str,
     known_by_canonical: &BTreeMap<String, ModuleInstanceKeyV0>,

@@ -2,10 +2,10 @@
   "schemaVersion": "0",
   "product": "omena-scss-eval.static-stylesheet-external-differential-corpus",
   "mode": "externalDifferential",
-  "lastVerified": "2026-08-21",
+  "lastVerified": "2026-12-21",
   "compilers": {
     "dartSassPackage": "sass",
-    "dartSassVersion": "1.108.2",
+    "dartSassVersion": "2.2.0",
     "lesscPackage": "less",
     "lesscVersion": "4.9.1"
   },

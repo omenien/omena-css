@@ -168,10 +168,46 @@ const specSources = readJson<SpecSourcePinsV0>(
 const specManifest = readJson<OmenaSpecManifestV0>(
   "rust/crates/omena-spec-audit/data/omena-spec-manifest.json",
 );
-const sourceNames = new Set(specSources.sources.map((source) => source.name));
+// Only specification sources join the per-entry coverage table. The Rust
+// auditor checks oracle pins and WPT modules against their own inventories.
+const allSources = new Map(specSources.sources.map((source) => [source.name, source]));
+assert.equal(allSources.size, specSources.sources.length, "duplicate source pin");
+const oracleLock = readJson<{
+  npmPackages: Record<string, { version: string }>;
+  sassSpecArchive: { pin: string };
+}>("rust/crates/omena-spec-audit/data/oracle-source-lock.json");
+const oracleRoles = new Map([
+  ["dart-sass", "external-sass-oracle"],
+  ["lightningcss", "external-css-parser-oracle"],
+  ["sass-spec-archive", "external-corpus-archive"],
+]);
+for (const [name, role] of oracleRoles) {
+  const pin = allSources.get(name);
+  assert.ok(pin && pin.role === role, `missing or misclassified oracle: ${name}`);
+  if (name === "sass-spec-archive") {
+    assert.equal(pin.repoPin, oracleLock.sassSpecArchive.pin);
+  } else {
+    const pkg = name === "dart-sass" ? "sass" : "lightningcss";
+    assert.equal(pin.package, pkg);
+    assert.equal(pin.version, oracleLock.npmPackages[pkg]!.version);
+  }
+}
+const wptPins = specSources.sources.filter((s) => s.role === "external-wpt-corpus-module");
+assert.deepEqual(
+  wptPins.map((pin) => pin.modulePath).toSorted(),
+  wptManifest.extraction.moduleCoverage.map((m) => m.wptPath).toSorted(),
+  "WPT source pins must cover the extracted modules",
+);
+for (const pin of wptPins) assert.equal(pin.repoPin, wptManifest.extraction.sourcePin);
+const sourceNames = new Set(
+  specSources.sources
+    .filter((s) => !oracleRoles.has(s.name) && s.role !== "external-wpt-corpus-module")
+    .map((s) => s.name),
+);
+assert.equal(sourceNames.size + oracleRoles.size + wptPins.length, allSources.size);
 for (const sourceName of [
   "webref-css",
-  "browser-specs",
+  "web-specs",
   "web-features",
   "mdn-browser-compat-data",
 ] as const) {
@@ -452,6 +488,11 @@ const specManifestEntryIds = new Set(specManifest.entries.map((entry) => entry.i
 const specSourceCoverageNames = new Set(
   specManifest.sourceCoverage.map((coverage) => coverage.sourceName),
 );
+assert.equal(
+  specSourceCoverageNames.size,
+  specManifest.sourceCoverage.length,
+  "duplicate source coverage",
+);
 for (const sourceName of sourceNames) {
   assert.ok(
     specSourceCoverageNames.has(sourceName),
@@ -681,6 +722,8 @@ process.stdout.write(
       specAudit: {
         stage: specManifest.stage,
         sourceCount: specSources.sources.length,
+        oracleSourceCount: oracleRoles.size,
+        wptSourceCount: wptPins.length,
         p0EntryCount: specManifest.entries.filter((entry) => entry.priority === "P0").length,
         sourceLinkedEntryCount: specSourceLinkedEntries.length,
         sourceCoverageCount: specManifest.sourceCoverage.length,
@@ -731,6 +774,10 @@ process.stdout.write("\n");
 
 interface WptSeedManifestV0 {
   readonly stage: string;
+  readonly extraction: {
+    readonly sourcePin: string;
+    readonly moduleCoverage: readonly { readonly wptPath: string }[];
+  };
   readonly source: {
     readonly sparsePaths: readonly string[];
     readonly helperClasses: readonly string[];
@@ -768,6 +815,11 @@ interface SpecSourcePinsV0 {
   };
   readonly sources: readonly {
     readonly name: string;
+    readonly role: string;
+    readonly package: string;
+    readonly version: string;
+    readonly repoPin?: string;
+    readonly modulePath?: string;
   }[];
 }
 

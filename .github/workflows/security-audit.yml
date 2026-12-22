@@ -75,7 +75,7 @@ jobs:
       # deliberately does NOT gate (deny.toml [advisories] unmaintained = "workspace");
       # it was also redundant + Node20-deprecated. Vulnerabilities are always errors
       # in cargo-deny, so the gating is unchanged.
-      - run: cargo install cargo-deny --locked
+      - run: cargo install cargo-deny --version 0.22.3 --locked
       - run: cargo deny --manifest-path rust/Cargo.toml check advisories bans sources licenses
       - name: Escalate scheduled audit failure
         if: ${{ failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}

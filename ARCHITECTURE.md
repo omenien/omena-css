@@ -124,8 +124,8 @@ runtime dependency bags and host callbacks stay outside the wire contract.
 runtime (interactive/heavy query workers, background indexing, SIF refresh, Tide
 2-lane scheduler in `src/tide/`, deferred diagnostics, and `omena/status`).
 `src/message_loop.rs` routes protocol messages; `src/state.rs` owns workspace
-state. The packaged VS Code binary in `rust/inproc-host/` (Rust `1.100.0` for
-prerelease `tsrs`; crates.io `rust/` targets MSRV `1.94` / CI `1.96.0`) injects
+state. The packaged VS Code binary in `rust/inproc-host/` (Rust `1.100.1` for
+`tsrs` 7.1; crates.io `rust/` targets MSRV `1.98` / CI `1.100.1`) injects
 `TsrsInProcessTypeFactOracleV0` into `omena_lsp_server::run_stdio_server_with_state`.
 Required push checks run in `.github/workflows/ci.yml`; soak/mutation/parity
 lanes run in `.github/workflows/nightly-soak.yml`.

@@ -140,9 +140,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-pnpm
-      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # immutable revision; upstream v1 is a moving tag
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # immutable revision; upstream v1 is a moving tag
         with:
-          toolchain: "1.100.0"
+          toolchain: "1.100.1"
       - uses: ./.github/actions/cache-rust
         with:
           shared-key: cme-inproc-host
@@ -285,12 +285,12 @@ jobs:
           path: |
             ~/.cargo/bin/cargo-public-api
             ~/.cargo/bin/cargo-semver-checks
-          key: rust-api-tools-${{ runner.os }}-${{ runner.arch }}-public-api-0.52.0-semver-checks-0.48.0
+          key: rust-api-tools-${{ runner.os }}-${{ runner.arch }}-public-api-0.53.0-semver-checks-0.52.0
       - name: Install Rust API tools
         if: matrix.contracts-shard == 'public-surface' && steps.rust-api-tools-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/install-rust-api-tools
         with:
-          tool: cargo-public-api@0.52.0,cargo-semver-checks@0.48.0
+          tool: cargo-public-api@0.53.0,cargo-semver-checks@0.52.0
       - run: pnpm omena-check bundle rust/contracts --summary --shard=${{ matrix.contracts-shard }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -363,12 +363,12 @@ jobs:
           path: |
             ~/.cargo/bin/cargo-public-api
             ~/.cargo/bin/cargo-semver-checks
-          key: rust-api-tools-${{ runner.os }}-${{ runner.arch }}-public-api-0.52.0-semver-checks-0.48.0
+          key: rust-api-tools-${{ runner.os }}-${{ runner.arch }}-public-api-0.53.0-semver-checks-0.52.0
       - name: Install Rust API tools
         if: matrix.contract-shard == 'api-surface' && steps.rust-api-tools-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/install-rust-api-tools
         with:
-          tool: cargo-public-api@0.52.0,cargo-semver-checks@0.48.0
+          tool: cargo-public-api@0.53.0,cargo-semver-checks@0.52.0
       - run: pnpm omena-check bundle rust/product-test-contracts --summary --shard=${{ matrix.contract-shard }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -502,12 +502,12 @@ jobs:
           path: |
             ~/.cargo/bin/cargo-public-api
             ~/.cargo/bin/cargo-semver-checks
-          key: rust-api-tools-${{ runner.os }}-${{ runner.arch }}-public-api-0.52.0-semver-checks-0.48.0
+          key: rust-api-tools-${{ runner.os }}-${{ runner.arch }}-public-api-0.53.0-semver-checks-0.52.0
       - name: Install Rust API tools
         if: ${{ matrix.shard == 'query-core' && steps.rust-api-tools-cache.outputs.cache-hit != 'true' }}
         uses: ./.github/actions/install-rust-api-tools
         with:
-          tool: cargo-public-api@0.52.0,cargo-semver-checks@0.48.0
+          tool: cargo-public-api@0.53.0,cargo-semver-checks@0.52.0
       - name: Build semantic analysis native prerequisites
         if: ${{ matrix.shard == 'semantic-analysis' }}
         run: |

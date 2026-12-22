@@ -155,7 +155,7 @@ pub fn resolve_deferred_diagnostics_notification_with_reverse_refresh(
             computed
         }
         DeferredDiagnosticsRenderInputsV0::Source(inputs) => {
-            finish_source_diagnostics_value(&inputs.borrowed())
+            finish_source_diagnostics_value(&inputs.borrowed(&dispatch.source_resource_diagnostics))
         }
     };
     (

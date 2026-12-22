@@ -73,7 +73,33 @@ pub(crate) fn resolve_source_provider_candidates(
     state: &dyn LspQueryReadView,
     document: &LspTextDocumentState,
 ) -> SourceProviderCandidateResolution {
-    let source_candidates = collect_source_class_reference_candidates(document);
+    let mut source_candidates = collect_source_class_reference_candidates(document);
+    let index = &document.source_syntax_index;
+    if !index.module_accesses.is_empty() {
+        let paths = index
+            .module_accesses
+            .iter()
+            .map(|a| &a.target_style_uri)
+            .collect::<BTreeSet<_>>();
+        let styles = paths
+            .into_iter()
+            .filter_map(|uri| {
+                Some(omena_query::OmenaQueryStyleSourceInputV0 {
+                    style_path: uri.clone(),
+                    style_source: crate::style_text_for_uri(state, uri)?,
+                })
+            })
+            .collect::<Vec<_>>();
+        let lines = omena_syntax::OmenaLineIndexV0::new(&document.text);
+        for reference in omena_query::project_omena_query_module_references(index, &styles) {
+            if index.selector_references.contains(&reference){continue}
+            let mut candidate = crate::source_syntax_index::source_reference_candidate(
+                document, &lines, &reference,
+            );
+            candidate.kind=index.module_reference_kind(reference.byte_span,reference.target_style_uri.as_deref());
+            source_candidates.push(candidate);
+        }
+    }
     let mut definitions = style_selector_definitions_from_open_documents(
         state,
         "",

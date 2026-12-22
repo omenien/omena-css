@@ -14,40 +14,22 @@ import {
   type SharedProps,
   useSearch,
 } from "fumadocs-ui/components/dialog/search";
-import { useDocsSearch } from "fumadocs-core/search/client";
-import { oramaStaticClient } from "fumadocs-core/search/client/orama-static";
-import { useEffect, useRef, useState } from "react";
+import { useStaticSearch } from "fumadocs-core/search/client/orama-static";
+import { useEffect, useState } from "react";
 import { withBasePath } from "@/lib/site";
 
 export function OmenaSearchDialog(props: SharedProps) {
-  const returnFocusRef = useRef<HTMLElement | null>(null);
   const [activeDescendant, setActiveDescendant] = useState<string>();
-  const { search, setSearch, query } = useDocsSearch({
-    client: oramaStaticClient({
-      from: withBasePath("/api/search"),
-    }),
-  });
+  const search = useStaticSearch({ from: withBasePath("/api/search") });
 
   useEffect(() => {
     if (!props.open) setActiveDescendant(undefined);
   }, [props.open]);
 
   return (
-    <SearchDialog search={search} onSearchChange={setSearch} isLoading={query.isLoading} {...props}>
+    <SearchDialog {...search} {...props}>
       <SearchDialogOverlay />
-      <SearchDialogContent
-        onOpenAutoFocus={() => {
-          returnFocusRef.current =
-            globalThis.document.activeElement instanceof globalThis.HTMLElement
-              ? globalThis.document.activeElement
-              : null;
-        }}
-        onCloseAutoFocus={(event) => {
-          if (!returnFocusRef.current) return;
-          event.preventDefault();
-          returnFocusRef.current.focus();
-        }}
-      >
+      <SearchDialogContent>
         <SearchDialogHeader>
           <SearchDialogIcon />
           <SearchDialogInput
@@ -64,7 +46,6 @@ export function OmenaSearchDialog(props: SharedProps) {
           id="documentation-search-results"
           aria-label="Documentation search results"
           role="listbox"
-          items={query.data === "empty" ? null : query.data}
           Item={({ item, onClick }) => (
             <DocumentationSearchResult
               item={item}

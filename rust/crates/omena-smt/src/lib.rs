@@ -119,6 +119,23 @@ mod tests {
 
     #[cfg(feature = "smt-z3")]
     #[test]
+    fn z3_rejects_malformed_input_without_checking_an_empty_solver() {
+        let backend = Z3SmtBackendV0::default();
+        let mut input = canonical_smt_input_v0(
+            "box-shorthand-combination",
+            "prove_box_shorthand_combination",
+            vec!["require:supported-shorthand-property=true".to_string()],
+        );
+        for invalid in ["(assert", "(assert true)\0(assert false)"] {
+            input.smtlib2_script = invalid.to_string();
+            let result = backend.check_canonical_input_v0(&input);
+            assert_eq!(result.sat_result, SmtBackendSatResultV0::Unknown);
+            assert!(!result.model_available);
+        }
+    }
+
+    #[cfg(feature = "smt-z3")]
+    #[test]
     fn z3_decides_layer_inversion() {
         let z3 = Z3SmtBackendV0::default();
 

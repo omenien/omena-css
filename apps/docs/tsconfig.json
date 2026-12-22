@@ -1,11 +1,5 @@
 {
-  "include": [
-    "src/**/*.ts",
-    "src/**/*.tsx",
-    "vite.config.ts",
-    "source.config.ts",
-    ".source/**/*.ts"
-  ],
+  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts", "source.config.ts"],
   "compilerOptions": {
     "target": "ES2025",
     "lib": ["DOM", "DOM.Iterable", "ES2025"],
@@ -22,8 +16,7 @@
     "jsx": "react-jsx",
     "types": ["vite/client"],
     "paths": {
-      "@/*": ["./src/*"],
-      "collections/*": ["./.source/*"]
+      "@/*": ["./src/*"]
     }
   }
 }

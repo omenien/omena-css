@@ -16,8 +16,7 @@ use crate::{
     foreign_style_identity::{is_foreign_style_document_uri, node_modules_package_for_path},
     lsp_text_document_state,
     protocol::{
-        file_uri_equivalent, file_uri_to_path, is_style_document_uri, style_language_label,
-        workspace_folder_compatible,
+        file_uri_to_path, is_style_document_uri, style_language_label, workspace_folder_compatible,
     },
     query_reuse::refresh_document_reusable_indexes,
     refresh_external_sifs_for_bridge_source_delta, refresh_external_sifs_for_state,
@@ -43,7 +42,9 @@ pub(crate) fn refresh_source_indexes_for_resolution_config_change(
             })
         })
         .map(|document| document.uri.clone())
-        .collect::<Vec<_>>();
+        .collect::<BTreeSet<_>>();
+    crate::source_type_facts::refresh_type_readers(state, config_uri, &source_uris);
+    let view = crate::document_state::open_style_view(state);
     for source_uri in source_uris {
         let resolution_inputs = state
             .document(source_uri.as_str())
@@ -54,7 +55,7 @@ pub(crate) fn refresh_source_indexes_for_resolution_config_change(
                 resolution_inputs_for_workspace_uri(state, workspace_folder_uri.as_deref())
             });
         if let Some(document) = state.document_mut(source_uri.as_str()) {
-            refresh_document_reusable_indexes(document, &resolution_inputs);
+            refresh_document_reusable_indexes(document, &resolution_inputs, &view);
         }
         refresh_source_type_fact_candidates_for_document(state, source_uri.as_str());
     }
@@ -69,6 +70,7 @@ pub(crate) fn refresh_source_indexes_for_resolution_settings_change(state: &mut 
         .filter(|document| !is_style_document_uri(document.uri.as_str()))
         .map(|document| document.uri.clone())
         .collect::<Vec<_>>();
+    let view = crate::document_state::open_style_view(state);
     for source_uri in source_uris {
         let resolution_inputs = state
             .document(source_uri.as_str())
@@ -77,7 +79,7 @@ pub(crate) fn refresh_source_indexes_for_resolution_settings_change(state: &mut 
             })
             .unwrap_or_else(|| resolution_inputs_for_workspace_uri(state, None));
         if let Some(document) = state.document_mut(source_uri.as_str()) {
-            refresh_document_reusable_indexes(document, &resolution_inputs);
+            refresh_document_reusable_indexes(document, &resolution_inputs, &view);
         }
         refresh_source_type_fact_candidates_for_document(state, source_uri.as_str());
     }
@@ -188,13 +190,14 @@ pub(crate) fn reload_indexed_source_document_from_disk(
         resolution_inputs_for_workspace_uri(state, workspace_folder_uri.as_deref());
     state.insert_document(
         uri,
-        lsp_text_document_state(
+        crate::document_state::document_in_view(
             uri.to_string(),
             workspace_folder_uri,
             language_id,
             0,
             text,
             &resolution_inputs,
+            &crate::document_state::open_style_view(state),
         ),
     );
     true
@@ -434,6 +437,9 @@ pub(crate) fn refresh_source_indexes_for_style_document_change(
     state: &mut LspShellState,
     style_uri: &str,
 ) {
+    if state.custom_type_fact_oracle.is_some() {
+        state.bump_source_type_fact_oracle_generation();
+    }
     let workspace_folder_uri = state
         .document(style_uri)
         .and_then(|document| document.workspace_folder_uri.clone())
@@ -442,28 +448,19 @@ pub(crate) fn refresh_source_indexes_for_style_document_change(
         .documents
         .values()
         .filter(|document| !is_style_document_uri(document.uri.as_str()))
+        // An earlier candidate can replace a valid winner. The changed
+        // path need not be the currently resolved file or share its root.
         .filter(|document| {
-            workspace_folder_uri.as_deref().is_none_or(|workspace_uri| {
-                workspace_folder_compatible(Some(workspace_uri), document)
-            })
-        })
-        // A style document event can only move a source document's reusable
-        // indexes through IMPORT RESOLUTION: an unresolved style import may
-        // resolve now (the file just got admitted), or a binding that
-        // targeted this exact file needs re-deriving (the file just changed
-        // identity or went away). Sources bound to other style files are
-        // untouched — re-deriving every indexed source here ran on the LOOP
-        // and measured 1.2s on a package token-file open.
-        .filter(|document| {
-            document.has_unresolved_style_import
-                || document
-                    .source_syntax_index
-                    .imported_style_bindings
-                    .iter()
-                    .any(|binding| file_uri_equivalent(binding.style_uri.as_str(), style_uri))
+            document.reads_style_path(style_uri)
+                || (document.has_unresolved_style_import
+                    && workspace_folder_uri.as_deref().is_none_or(|workspace_uri| {
+                        workspace_folder_compatible(Some(workspace_uri), document)
+                    }))
         })
         .map(|document| document.uri.clone())
-        .collect::<Vec<_>>();
+        .collect::<BTreeSet<_>>();
+    crate::source_type_facts::refresh_type_readers(state, style_uri, &source_uris);
+    let view = crate::document_state::open_style_view(state);
     for source_uri in source_uris {
         let resolution_inputs = state
             .document(source_uri.as_str())
@@ -473,8 +470,22 @@ pub(crate) fn refresh_source_indexes_for_style_document_change(
             .unwrap_or_else(|| {
                 resolution_inputs_for_workspace_uri(state, workspace_folder_uri.as_deref())
             });
-        if let Some(document) = state.document_mut(source_uri.as_str()) {
-            refresh_document_reusable_indexes(document, &resolution_inputs);
+        // Changing a declaration value or an origin need not reparse any
+        // unchanged JS. External facts are still refreshed at the new revision.
+        let current = state.document(&source_uri).is_some_and(|document| {
+            document
+                .source_syntax_index
+                .module_reads
+                .as_ref()
+                .is_some_and(|reads| {
+                    reads.complete
+                        && reads.source_path == document.uri
+                        && reads.text_digest == document.text_hash
+                        && omena_query::source_reads_are_current(reads, &resolution_inputs, &view)
+                })
+        });
+        if !current && let Some(document) = state.document_mut(&source_uri) {
+            refresh_document_reusable_indexes(document, &resolution_inputs, &view);
         }
         refresh_source_type_fact_candidates_for_document(state, source_uri.as_str());
     }

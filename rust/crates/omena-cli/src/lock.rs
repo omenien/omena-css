@@ -467,11 +467,10 @@ fn lock_verify_attestation(input: LockVerifyAttestationInput) -> Result<(), Stri
     )
     .map_err(|error| format!("failed to load Sigstore production trust root: {error}"))?;
 
-    let mut policy = sigstore_verify::VerificationPolicy::default();
-    if let Some(identity) = identity.as_ref() {
-        policy = policy.require_identity(identity.clone());
-    }
-    policy = policy.require_issuer(issuer.clone());
+    let signer = identity
+        .as_deref()
+        .ok_or("missing required certificate identity")?;
+    let policy = sigstore_verify::VerificationPolicy::new(signer, issuer.as_str());
     let verification_outcome = sigstore_verify::verify(
         artifact_binding.attested_subject_json.as_bytes(),
         &sigstore_bundle,
@@ -487,11 +486,9 @@ fn lock_verify_attestation(input: LockVerifyAttestationInput) -> Result<(), Stri
         )
     })?;
 
-    let (certificate_chain_verified, signed_certificate_timestamp_verified) =
-        match &policy.certificate {
-            sigstore_verify::CertificatePolicy::Skip => (false, false),
-            sigstore_verify::CertificatePolicy::Verify { verify_sct } => (true, *verify_sct),
-        };
+    if !verification_result.identity_policy_checked() {
+        return Err("no verified Sigstore signer identity".to_string());
+    }
     let recorded_bundle_reference = recorded_sigstore_bundle_reference(bundle_source.as_bytes());
     let attestation_statement = extract_verified_attestation_statement(
         &sigstore_bundle,
@@ -521,13 +518,15 @@ fn lock_verify_attestation(input: LockVerifyAttestationInput) -> Result<(), Stri
             reference: reference.clone(),
             verifier: "sigstore-verify".to_string(),
             verified_trust_tier,
-            verified_tlog_integrated_time: verification_result.integrated_time,
+            verified_tlog_integrated_time: verification_result
+                .integrated_time()
+                .map(|time| time.as_second()),
             sigstore_verification_policy: Some(OmenaSifSigstoreVerificationPolicyV1 {
                 trusted_root: "sigstore-production-trusted-root".to_string(),
-                transparency_log: policy.verify_tlog,
-                timestamp: true,
-                certificate_chain: certificate_chain_verified,
-                signed_certificate_timestamp: signed_certificate_timestamp_verified,
+                transparency_log: verification_result.tlog_verified(),
+                timestamp: !verification_result.verified_timestamps().is_empty(),
+                certificate_chain: verification_result.certificate_verified(),
+                signed_certificate_timestamp: verification_result.sct_verified(),
             }),
             certificate_issuer: Some(issuer.clone()),
             certificate_identity: identity.clone(),
@@ -620,8 +619,7 @@ pub(crate) fn extract_verified_attestation_statement(
             envelope.payload_type
         ));
     }
-    let payload = envelope.decode_payload();
-    let statement: serde_json::Value = serde_json::from_slice(&payload)
+    let statement: serde_json::Value = serde_json::from_slice(envelope.payload.as_bytes())
         .map_err(|error| format!("failed to parse verified in-toto statement payload: {error}"))?;
     let statement = summarize_verified_attestation_statement(&statement);
     require_statement_policy_matches(&statement, policy)?;

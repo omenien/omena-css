@@ -135,7 +135,15 @@ assert.ok(staticFunctionCacheFiles.length > 0, "static server function cache is 
 
 const staticFunctionClientAssets = assetFiles.filter((assetPath) => {
   if (!assetPath.endsWith(".js")) return false;
-  return readFileSync(assetPath, "utf8").includes("/__tsr/staticServerFnCache/");
+  const clientSource = readFileSync(assetPath, "utf8");
+  // React's edge build guards the global. A Node-only constructor imported into
+  // a browser chunk instead leaves the static HTML visible but breaks hydration.
+  assert.doesNotMatch(
+    clientSource,
+    /\bnew\s+[\w$]+\.AsyncLocalStorage\b/u,
+    `${path.relative(outputRoot, assetPath)} uses the server async context in a browser chunk`,
+  );
+  return clientSource.includes("/__tsr/staticServerFnCache/");
 });
 assert.ok(
   staticFunctionClientAssets.length > 0,

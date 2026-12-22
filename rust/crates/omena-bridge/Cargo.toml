@@ -27,20 +27,20 @@ omena-resolver = { path = "../omena-resolver", version = "=0.5.0" }
 omena-semantic = { path = "../omena-semantic", version = "=0.5.0" }
 omena-sif = { path = "../omena-sif", version = "=0.5.0" }
 omena-syntax = { path = "../omena-syntax", version = "=0.5.0" }
-oxc_allocator = "0.147.0"
-oxc_ast = "0.147.0"
-oxc_ast_visit = "0.147.0"
-oxc_parser = "0.147.0"
-oxc_semantic = "0.147.0"
-oxc_span = "0.147.0"
+oxc_allocator = "0.163.0"
+oxc_ast = "0.163.0"
+oxc_ast_visit = "0.163.0"
+oxc_parser = "0.163.0"
+oxc_semantic = "0.163.0"
+oxc_span = "0.163.0"
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 sha2 = { workspace = true, optional = true }
-sigstore-verify = { version = "0.11.0", default-features = false, optional = true }
+sigstore-verify = { workspace = true, optional = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 sha2.workspace = true
-sigstore-verify = { version = "0.11.0", default-features = false }
+sigstore-verify.workspace = true

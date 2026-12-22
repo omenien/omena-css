@@ -2,7 +2,7 @@
   "schemaVersion": "0",
   "product": "omena-cli.stylelint-compat-census",
   "pluginPackage": "@omena/stylelint-plugin",
-  "pluginPeerRange": "^17.0.0",
+  "pluginPeerRange": "^17.0.0 || ^18.0.0",
   "mappings": [
     { "stylelintRule": "omena/unused-selector", "omenaRule": "unused-selector" },
     { "stylelintRule": "omena/missing-composed-module", "omenaRule": "missing-composed-module" },

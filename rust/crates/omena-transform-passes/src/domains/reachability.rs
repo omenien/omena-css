@@ -4,8 +4,7 @@ use crate::{
     },
     helpers::{
         collections::push_unique_string, identifiers::css_identifier_names_match,
-        rules::SimpleRuleSlice, selectors::selector_branch_owner_class_names,
-        values::split_top_level_value_arguments,
+        rules::SimpleRuleSlice,
     },
 };
 
@@ -18,26 +17,25 @@ pub(crate) struct SelectorListClassTreeShakePlan {
 pub(crate) fn selector_list_class_tree_shake_plan(
     selector: &str,
     reachable_class_names: &[String],
+    dialect: omena_parser::StyleDialect,
 ) -> Option<SelectorListClassTreeShakePlan> {
-    let branches = split_top_level_value_arguments(selector)?;
-    if branches.is_empty() {
-        return None;
-    }
+    let branches = omena_parser::css_selector_branches(selector, dialect)?;
     let mut owner_class_names = Vec::new();
     let mut reachable_branches = Vec::new();
     for branch in branches {
-        let Some(class_names) = selector_branch_owner_class_names(&branch) else {
-            reachable_branches.push(branch);
-            continue;
-        };
-        if class_names
+        let mut names = branch
+            .owners
             .iter()
-            .any(|class_name| class_name_is_reachable(class_name, reachable_class_names))
+            .map(|site| &selector[usize::from(site.range.start())..usize::from(site.range.end())]);
+        if branch.owners.is_empty()
+            || names
+                .clone()
+                .any(|name| class_name_is_reachable(name, reachable_class_names))
         {
-            reachable_branches.push(branch);
+            reachable_branches.push(selector[branch.range].trim());
         } else {
-            for class_name in class_names {
-                push_unique_string(&mut owner_class_names, class_name);
+            for name in &mut names {
+                push_unique_string(&mut owner_class_names, name.to_owned());
             }
         }
     }
@@ -60,7 +58,11 @@ pub(crate) fn rule_matches_reachable_class_context(
     }
 
     !matches!(
-        selector_list_class_tree_shake_plan(selector, reachable_class_names),
+        selector_list_class_tree_shake_plan(
+            selector,
+            reachable_class_names,
+            omena_parser::StyleDialect::Css
+        ),
         Some(SelectorListClassTreeShakePlan {
             reachable_selector: None,
             ..

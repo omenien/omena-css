@@ -74,11 +74,7 @@ const semanticTransportAnchors = [
   {
     id: "query-module-interface-families",
     relativePath: "rust/crates/omena-query/src/style/module_interface.rs",
-    needles: [
-      "pub class_exports:",
-      "pub icss_exports:",
-      "declare const styles: typeof classExports;",
-    ],
+    needles: ["pub class_exports:", "pub icss_exports:", "export default classExports;"],
   },
   {
     id: "query-bundler-host-families",
@@ -125,8 +121,8 @@ const semanticTransportAnchors = [
     id: "vite-runtime-families",
     relativePath: "packages/vite-plugin/index.cjs",
     needles: [
-      "const classExports = ${JSON.stringify(classExports)}",
-      "const valueExports = ${JSON.stringify(valueExports)}",
+      "const classExports = ${renderRecord(classExports)}",
+      "const valueExports = ${renderRecord(valueExports)}",
     ],
   },
   {
@@ -134,7 +130,7 @@ const semanticTransportAnchors = [
     relativePath: "rust/crates/omena-napi/src/lib.rs",
     needles: [
       "resolve_css_module_for_bundler_host_json",
-      "resolve_omena_bundler_host_module_v0(request)",
+      "project_omena_bundler_host_module_v0(request)",
     ],
   },
   {
@@ -142,7 +138,7 @@ const semanticTransportAnchors = [
     relativePath: "rust/crates/omena-wasm/src/lib.rs",
     needles: [
       "resolve_css_module_for_bundler_host(request",
-      "resolve_omena_bundler_host_module_v0(request)",
+      "project_omena_bundler_host_module_v0(request)",
     ],
   },
 ] as const;

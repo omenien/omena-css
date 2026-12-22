@@ -72,6 +72,57 @@ pub(crate) fn refresh_workspace_resolution_inputs(state: &mut LspShellState) {
     }
 }
 
+/// Replace just the observed candidate. A stale inventory must not
+/// resurrect a deleted document when a receiver rebuilds source facts.
+pub(crate) fn update_watched_style_identity(state: &mut LspShellState, uri: &str, deleted: bool) {
+    let Some(path) = file_uri_to_path(uri) else {
+        return;
+    };
+    let key = normalize_path(path.clone()).to_string_lossy().into_owned();
+    let owner = resolve_workspace_folder_uri(state, uri);
+    let next = if deleted {
+        None
+    } else {
+        omena_query::style_disk_identity(&path)
+    };
+    let affected = state
+        .resolution
+        .workspace_style_resolution_inputs
+        .iter()
+        .filter_map(|(root, inputs)| {
+            let rows = &inputs.disk_style_path_identities;
+            let position = rows.binary_search_by(|entry| entry.style_path.cmp(&key));
+            let prior = position.ok().map(|i| &rows[i]);
+            if prior == next.as_ref() || (prior.is_none() && Some(root) != owner.as_ref()) {
+                return None;
+            }
+            Some((root.clone(), position))
+        })
+        .collect::<Vec<_>>();
+    if affected.is_empty() {
+        return;
+    }
+    state.invalidate_sdk_snapshots_before_owner_mutation();
+    for (root, position) in affected {
+        let Some(inputs) = state
+            .resolution
+            .workspace_style_resolution_inputs
+            .get_mut(&root)
+        else {
+            continue;
+        };
+        let rows = &mut inputs.disk_style_path_identities;
+        match (position, next.as_ref()) {
+            (Ok(i), None) => {
+                rows.remove(i);
+            }
+            (Ok(i), Some(entry)) => rows[i] = entry.clone(),
+            (Err(i), Some(entry)) => rows.insert(i, entry.clone()),
+            (Err(_), None) => {}
+        }
+    }
+}
+
 pub(crate) fn refresh_workspace_resolution_inputs_for_uri(state: &mut LspShellState, uri: &str) {
     let Some(workspace_uri) = resolve_workspace_folder_uri(state, uri) else {
         return;

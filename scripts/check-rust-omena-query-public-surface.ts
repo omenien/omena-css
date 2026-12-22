@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { ensureRustApiTool } from "./lib/rust-api-tools.ts";
 import { runDeclaredRustSemverCheck } from "./lib/rust-semver-intent.ts";
 
 const evidenceScanSurface = resolveScanSurfaceForScanner(import.meta.url);
@@ -26,20 +27,10 @@ const semverChecksRequired =
   process.env.OMENA_QUERY_PUBLIC_SURFACE_BASELINE_REV !== undefined ||
   requiresSteadyStateSemver(workspaceVersion);
 
-ensureCargoSubcommand({
-  subcommand: "public-api",
-  crate: "cargo-public-api",
-  version: "0.52.0",
-  versionArgs: ["-V"],
-});
-if (semverChecksRequired) {
-  ensureCargoSubcommand({
-    subcommand: "semver-checks",
-    crate: "cargo-semver-checks",
-    version: "0.48.0",
-    versionArgs: ["--version"],
-  });
-}
+const cargoPublicApiVersion = ensureRustApiTool(repoRoot, "public-api");
+const cargoSemverChecksVersion = semverChecksRequired
+  ? ensureRustApiTool(repoRoot, "semver-checks")
+  : null;
 ensureRustupToolchain({
   toolchain: "nightly",
   reason: "cargo-public-api requires nightly rustdoc JSON support",
@@ -155,8 +146,8 @@ process.stdout.write(
       baselineKind: baseline?.kind ?? null,
       baselineRev: baseline?.kind === "revision" ? baseline.rev : null,
       baselineVersion: null,
-      cargoPublicApiVersion: "0.52.0",
-      cargoSemverChecksVersion: "0.48.0",
+      cargoPublicApiVersion,
+      cargoSemverChecksVersion,
       wildcardReexportBaseline: path.relative(repoRoot, wildcardBaselinePath),
       wildcardReexportCount: wildcardReexports.total,
     },
@@ -164,36 +155,6 @@ process.stdout.write(
     2,
   )}\n`,
 );
-
-function ensureCargoSubcommand(tool: {
-  readonly subcommand: string;
-  readonly crate: string;
-  readonly version: string;
-  readonly versionArgs: readonly string[];
-}): void {
-  const probe = spawnSync("cargo", [tool.subcommand, ...tool.versionArgs], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  });
-  if (probe.status === 0) {
-    return;
-  }
-
-  execFileSync("cargo", ["install", tool.crate, "--version", tool.version, "--locked"], {
-    cwd: repoRoot,
-    stdio: "inherit",
-  });
-
-  const afterInstall = spawnSync("cargo", [tool.subcommand, ...tool.versionArgs], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  });
-  if (afterInstall.status !== 0) {
-    throw new Error(
-      `cargo ${tool.subcommand} was not available after installing ${tool.crate}@${tool.version}`,
-    );
-  }
-}
 
 function ensureRustupToolchain(tool: {
   readonly toolchain: string;

@@ -9,11 +9,9 @@ use crate::bundler_config_alias::load_omena_bridge_workspace_bundler_path_alias_
 #[cfg(any(feature = "sif-attestation", test))]
 use crate::external_sif_signature::verify_omena_external_sif_keyless_bundle;
 use omena_resolver::{
-    OmenaResolverBundlerPathAliasMappingV0, OmenaResolverStyleModuleConfirmationOptionsV0,
-    OmenaResolverStyleModuleDiskCandidateIdentityV0, OmenaResolverStylePackageManifestV0,
-    OmenaResolverTsconfigPathMappingV0,
+    OmenaResolverBundlerPathAliasMappingV0, OmenaResolverStyleModuleDiskCandidateIdentityV0,
+    OmenaResolverStylePackageManifestV0, OmenaResolverTsconfigPathMappingV0,
     collect_omena_resolver_style_module_source_candidates_with_path_mappings,
-    confirm_omena_resolver_style_module_candidate_with_options,
     is_omena_resolver_indexable_style_module_path,
     normalize_omena_resolver_style_module_source_for_routing,
 };
@@ -314,7 +312,58 @@ pub fn resolve_omena_bridge_style_uri_for_specifier_with_resolution_inputs(
     specifier: &str,
     resolution_inputs: &OmenaBridgeStyleResolutionInputsV0,
 ) -> Option<String> {
-    let source_path = normalize_path(file_uri_to_path(source_uri)?);
+    observe_source_style_resolution(source_uri, specifier, resolution_inputs).target
+}
+
+/// The ordered paths include unsuccessful higher-priority probes. A lexical
+/// target for a missing relative import is useful for watching, not proof of
+/// presence. Preserve lexical aliases as well as the resolved real path.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SourceStyleResolutionV0 {
+    pub target: Option<String>,
+    pub confirmed: bool,
+    pub candidates: Vec<String>,
+}
+pub fn observe_source_style_resolution(
+    source_uri: &str,
+    specifier: &str,
+    resolution_inputs: &OmenaBridgeStyleResolutionInputsV0,
+) -> SourceStyleResolutionV0 {
+    // Compatibility for the generic resolver endpoint, including hosts
+    // that supplied recorded disk identities but cannot access those files.
+    let view = omena_resolver::SourceStyleViewV0::live(
+        resolution_inputs
+            .disk_style_path_identities
+            .iter()
+            .map(|entry| entry.style_path.as_str()),
+    );
+    observe_style_in_view(source_uri, specifier, resolution_inputs, &view)
+}
+
+pub fn observe_style_in_view(
+    source_uri: &str,
+    specifier: &str,
+    resolution_inputs: &OmenaBridgeStyleResolutionInputsV0,
+    view: &omena_resolver::SourceStyleViewV0,
+) -> SourceStyleResolutionV0 {
+    use omena_resolver::file_uri::path_to_file_uri_from_normalized_path;
+    let is_uri = source_uri.starts_with("file://");
+    let source_path = if is_uri {
+        let Some(path) = file_uri_to_path(source_uri) else {
+            return SourceStyleResolutionV0::default();
+        };
+        path
+    } else if Path::new(source_uri).is_absolute() {
+        PathBuf::from(source_uri)
+    } else {
+        return SourceStyleResolutionV0::default();
+    };
+    let source_path = if view.is_frozen() {
+        normalize_path_lexical(source_path)
+    } else {
+        normalize_path(source_path)
+    };
     let source_path_text = source_path.to_string_lossy().to_string();
     let routing_specifier = normalize_omena_resolver_style_module_source_for_routing(specifier);
     let requires_existing_candidate = (package_name_from_specifier(routing_specifier).is_some()
@@ -339,11 +388,39 @@ pub fn resolve_omena_bridge_style_uri_for_specifier_with_resolution_inputs(
         resolution_inputs.tsconfig_path_mappings.as_slice(),
     );
 
-    style_uri_for_resolver_candidates(
-        candidates.as_slice(),
-        resolution_inputs.disk_style_path_identities.as_slice(),
-        requires_existing_candidate,
-    )
+    let winner = view.first_present(&candidates);
+    let confirmed = winner.is_some();
+    let provisional = if requires_existing_candidate {
+        None
+    } else {
+        candidates
+            .iter()
+            .position(|path| is_omena_resolver_indexable_style_module_path(path))
+    };
+    let locate = |path: &str, canonical: bool| {
+        let path = Path::new(path);
+        if !is_uri {
+            return path.to_string_lossy().into_owned();
+        }
+        if canonical && !view.is_frozen() {
+            path_to_file_uri(path)
+        } else {
+            path_to_file_uri_from_normalized_path(path)
+        }
+    };
+    let target = winner.or(provisional).map(|i| locate(&candidates[i], true));
+    // Only a winner and its predecessors can invalidate a positive read.
+    // Keep every candidate when resolution could not be confirmed.
+    let candidates = candidates
+        .iter()
+        .take(winner.map_or(candidates.len(), |i| i + 1))
+        .map(|p| locate(p, false))
+        .collect();
+    SourceStyleResolutionV0 {
+        target,
+        confirmed,
+        candidates,
+    }
 }
 
 /// Bridges the resolver→generator hop in-process: takes a resolved external
@@ -1265,16 +1342,9 @@ fn workspace_style_path_identities(
                 queue.push_back(path);
                 continue;
             }
-            if !is_indexable_style_path(path.as_path()) {
-                continue;
+            if let Some(entry) = style_disk_identity(&path) {
+                identities.push(entry);
             }
-            let Some(metadata_identity) = file_metadata_identity(path.as_path()) else {
-                continue;
-            };
-            identities.push(OmenaResolverStyleModuleDiskCandidateIdentityV0 {
-                style_path: normalize_path(path).to_string_lossy().to_string(),
-                metadata_identity,
-            });
         }
     }
     identities.sort_by(|left, right| left.style_path.cmp(&right.style_path));
@@ -1287,6 +1357,18 @@ fn should_skip_style_identity_scan_dir(name: &str) -> bool {
         name,
         ".git" | ".next" | ".nuxt" | ".svelte-kit" | "coverage" | "target"
     )
+}
+
+pub fn style_disk_identity(path: &Path) -> Option<OmenaResolverStyleModuleDiskCandidateIdentityV0> {
+    if !is_indexable_style_path(path) || !path.is_file() {
+        return None;
+    }
+    Some(OmenaResolverStyleModuleDiskCandidateIdentityV0 {
+        style_path: normalize_path(path.to_path_buf())
+            .to_string_lossy()
+            .into_owned(),
+        metadata_identity: file_metadata_identity(path)?,
+    })
 }
 
 fn file_metadata_identity(path: &Path) -> Option<String> {
@@ -1623,29 +1705,6 @@ fn is_external_style_specifier(specifier: &str) -> bool {
     specifier.starts_with("sass:")
         || specifier.starts_with("http://")
         || specifier.starts_with("https://")
-}
-
-fn style_uri_for_resolver_candidates(
-    candidates: &[String],
-    disk_style_path_identities: &[OmenaResolverStyleModuleDiskCandidateIdentityV0],
-    requires_existing_candidate: bool,
-) -> Option<String> {
-    let empty_available = BTreeSet::new();
-    let confirmation = confirm_omena_resolver_style_module_candidate_with_options(
-        candidates,
-        &empty_available,
-        disk_style_path_identities,
-        OmenaResolverStyleModuleConfirmationOptionsV0 {
-            allow_disk_confirmation: true,
-            allow_live_disk_confirmation: true,
-            allow_unconfirmed_indexable_candidate: !requires_existing_candidate,
-            ..OmenaResolverStyleModuleConfirmationOptionsV0::default()
-        },
-    );
-    confirmation
-        .resolved_style_path
-        .map(PathBuf::from)
-        .map(|path| path_to_file_uri(normalize_path(path).as_path()))
 }
 
 fn is_indexable_style_path(path: &Path) -> bool {

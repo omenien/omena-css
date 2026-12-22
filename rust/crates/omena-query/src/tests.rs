@@ -2382,6 +2382,15 @@ fn closed_world_bundle_projects_reachability_into_imported_styles()
 
     assert!(summary.execution.output_css.contains(".app"));
     assert!(summary.execution.output_css.contains(".token"));
+    assert!(summary.execution.output_css.contains(".deadApp"));
+    assert!(summary.execution.output_css.contains(".deadToken"));
+    let summary = crate::synthetic_usage_fixture::build(
+        "App.css",
+        &sources,
+        &["import-inline".into(), "tree-shake-class".into()],
+        &context,
+        &[],
+    )?;
     assert!(!summary.execution.output_css.contains(".deadApp"));
     assert!(!summary.execution.output_css.contains(".deadToken"));
     Ok(())
@@ -2933,7 +2942,7 @@ fn style_semantic_graph_batch_direct_api_uses_expected_execution_path() -> Resul
         },
     ];
     let input = EngineInputV2 {
-        version: "2".to_string(),
+        workspace: None, version: "2".to_string(),
         sources: Vec::new(),
         styles: Vec::new(),
         type_facts: Vec::new(),

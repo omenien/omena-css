@@ -437,3 +437,60 @@ fn execution_runtime_hashes_nested_css_module_selectors_after_unwrap() {
         vec!["nesting-unwrap", "css-modules-class-hashing", "print-css"]
     );
 }
+
+#[test]
+fn class_hashing_preserves_body_when_only_selector_is_rewritten() {
+    let context = TransformExecutionContextV0 {
+        class_name_rewrites: vec![TransformClassNameRewriteV0 {
+            original_name: "x".to_string(),
+            rewritten_name: "_hashed_x".to_string(),
+        }],
+        ..TransformExecutionContextV0::default()
+    };
+    for body in [
+        r#"{color: green;background:url("./image.png")}"#,
+        r#"{background:url("./image.png");}"#,
+        r#"{background:url(./image.png)}"#,
+        "{color: green; /* keep */}",
+        "{}",
+        r#"{content:"}"}"#,
+    ] {
+        let execution = execute_transform_passes_on_source_with_dialect_and_context(
+            &format!(".x {body}"),
+            StyleDialect::Css,
+            &[
+                TransformPassKind::HashCssModuleClassNames,
+                TransformPassKind::PrintCss,
+            ],
+            &context,
+        );
+        assert_eq!(
+            execution.output_css.replace(" {", "{"),
+            format!("._hashed_x{body}"),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn only_module_emission_consumes_icss_metadata() {
+    let source = r#":export { brand: blue; } .x{content:":export"}"#;
+    for emit in [false, true] {
+        let context = TransformExecutionContextV0 {
+            emit_module_css: Some(emit),
+            class_name_rewrites: vec![TransformClassNameRewriteV0 {
+                original_name: "x".into(),
+                rewritten_name: "_local".into(),
+            }],
+            ..Default::default()
+        };
+        let result = execute_transform_passes_on_source_with_dialect_and_context(
+            source,
+            StyleDialect::Css,
+            &[TransformPassKind::HashCssModuleClassNames],
+            &context,
+        );
+        assert_eq!(result.output_css.contains("brand: blue"), !emit);
+        assert!(result.output_css.contains(r#"._local{content:":export"}"#));
+    }
+}

@@ -1,11 +1,12 @@
 const path = require("node:path");
 const postcss = require("postcss");
-const { SourceMapConsumer, SourceMapGenerator } = require("source-map-js");
+const { SourceMapGenerator } = require("source-map-js");
 const {
   DEFAULT_INCLUDE,
   MINIFY_PASS_IDS,
   TREE_SHAKE_PASS_IDS,
   createOmenaBuildState,
+  composeOmenaSourceMaps,
   matchesInclude,
   normalizeFilePath,
   rebuildAndCache,
@@ -34,8 +35,22 @@ function omenaPostcss(options = {}) {
         result,
         filePath,
       );
-      const output = await rebuildAndCache(filePath, source, effectiveOptions, state);
-      const composition = composeWithPreviousSourceMap(output.map, filePath, previousMap);
+      const stage = effectiveOptions.inputStage ?? "source";
+      if (stage !== "source" && stage !== "css")
+        throw new Error(`[omena-css] Unknown input stage for ${filePath}.`);
+      const inputStages = [
+        { id: filePath, stage: stage === "css" ? "preprocessed" : "source", map: previousMap },
+      ];
+      const output = await rebuildAndCache(filePath, source, effectiveOptions, state, {
+        inputStages,
+      });
+      const composition = composeWithPreviousSourceMap(
+        output.map,
+        filePath,
+        source,
+        previousMap,
+        stageMutated,
+      );
       replacePostcssRoot(root, output.code, filePath, composition.sourceMap);
       result.messages.push({
         type: "omena-css",
@@ -45,6 +60,7 @@ function omenaPostcss(options = {}) {
         sourceMap: composition.sourceMap,
         sourceMapSources: composition.sourceMap?.sources ?? [],
         upstreamMapApplied: composition.upstreamMapApplied,
+        ...(composition.reason ? { sourceMapReason: composition.reason } : {}),
         liveAstStageConsumed: stageMutated,
       });
     },
@@ -71,7 +87,7 @@ function readLivePostcssStageInput(root, result, filePath) {
     };
   }
 
-  let stageMap = upstreamMap;
+  let stageMap = null;
   if (typeof root.toResult === "function") {
     try {
       const stageResult = root.toResult({
@@ -84,11 +100,11 @@ function readLivePostcssStageInput(root, result, filePath) {
           prev: upstreamMap ?? false,
         },
       });
-      if (stageResult?.map) {
+      if (stageResult?.map && stageResult.css === serializedAst) {
         stageMap = stageResult.map.toJSON();
       }
     } catch {
-      stageMap = upstreamMap;
+      stageMap = null;
     }
   }
 
@@ -109,52 +125,21 @@ function readPreviousSourceMap(root) {
   return null;
 }
 
-function composeWithPreviousSourceMap(sourceMap, filePath, previousMap) {
-  if (!sourceMap || !previousMap) {
-    return { sourceMap, upstreamMapApplied: false };
-  }
-
-  const sourceFile = selectDownstreamSourceFile(sourceMap, filePath);
-  if (!sourceFile) {
-    return { sourceMap, upstreamMapApplied: false };
-  }
-
-  try {
-    const downstream = new SourceMapConsumer(sourceMap);
-    const upstream = new SourceMapConsumer(previousMap);
-    const generator = SourceMapGenerator.fromSourceMap(downstream);
-    generator.applySourceMap(upstream, sourceFile);
-    const composed = generator.toJSON();
-    return {
-      sourceMap: {
-        ...sourceMap,
-        ...composed,
-        x_omenaPostcssUpstreamMapApplied: true,
-      },
-      upstreamMapApplied: true,
-    };
-  } catch {
-    return { sourceMap, upstreamMapApplied: false };
-  }
-}
-
-function selectDownstreamSourceFile(sourceMap, filePath) {
-  const target = normalizeSourcePathForCompare(filePath);
-  return (
-    sourceMap.sources?.find((source) => normalizeSourcePathForCompare(source) === target) ??
-    sourceMap.sources?.[0] ??
-    null
-  );
-}
-
-function normalizeSourcePathForCompare(sourcePath) {
-  if (!sourcePath) return "";
-  if (!path.isAbsolute(sourcePath)) return path.normalize(sourcePath);
-  try {
-    return require("node:fs").realpathSync.native(sourcePath);
-  } catch {
-    return path.resolve(sourcePath);
-  }
+function composeWithPreviousSourceMap(map, id, code, previousMap, stageMutated) {
+  if (!previousMap && !stageMutated) return { sourceMap: map, upstreamMapApplied: false };
+  const result = composeOmenaSourceMaps(map, [{ id, code, map: previousMap }]);
+  const applied = Boolean(result?.x_omenaComposedSegments);
+  return {
+    sourceMap: result && { ...result, x_omenaPostcssUpstreamMapApplied: applied },
+    upstreamMapApplied: applied,
+    reason: !previousMap
+      ? "missingStageMap"
+      : !applied
+        ? "unmatchedInputMap"
+        : result.x_omenaUnmappedSegments
+          ? "partialInputMap"
+          : undefined,
+  };
 }
 
 function resolvePostcssInputPath(root, result, options) {

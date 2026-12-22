@@ -1,12 +1,22 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
 const repoRoot = process.cwd();
+const workspaceRequire = createRequire(import.meta.url);
 const tempRoot = mkdtempSync(path.join(os.tmpdir(), "omena-plugin-package-staging-"));
 const stageRoot = path.join(tempRoot, "stage");
 const packRoot = path.join(tempRoot, "packs");
@@ -17,11 +27,28 @@ const PACKAGES = [
   {
     name: "@omena/css-build-adapter",
     dir: "css-build-adapter",
-    exports: ["createOmenaBuildState", "rebuildAndCache", "runOmenaBuild"],
-    requiredFiles: ["semantic-minify-pass-ids.json"],
+    exports: [
+      "createOmenaBuildState",
+      "rebuildAndCache",
+      "runOmenaBuild",
+      "resolveOmenaModuleDeclaration",
+      "composeOmenaSourceMaps",
+    ],
+    requiredFiles: [
+      "semantic-minify-pass-ids.json",
+      "bundler-host-contract.generated.d.ts",
+      "runtime-bridge.cjs",
+    ],
+  },
+  {
+    name: "@omena/typescript-content-mapper",
+    requiredFiles: ["host-css.d.ts", "host-text.d.ts", "host-bytes.d.ts"],
+    dir: "typescript-content-mapper",
+    exports: [],
   },
   {
     name: "@omena/vite-plugin",
+    requiredFiles: ["resource-views.cjs"],
     dir: "vite-plugin",
     exports: ["omenaCss"],
   },
@@ -32,83 +59,128 @@ const PACKAGES = [
   },
 ];
 
-mkdirSync(packRoot, { recursive: true });
-mkdirSync(consumerRoot, { recursive: true });
+try {
+  mkdirSync(packRoot, { recursive: true });
+  mkdirSync(consumerRoot, { recursive: true });
 
-const workspaceVersion = readWorkspaceVersion();
-run(process.execPath, ["./scripts/finalize-omena-plugin-pkgs.mjs", "--out", stageRoot], {
-  cwd: repoRoot,
-});
-
-const tarballs = [];
-for (const packageSpec of PACKAGES) {
-  const packageRoot = path.join(stageRoot, packageSpec.dir);
-  const manifestPath = path.join(packageRoot, "package.json");
-  assert.ok(existsSync(manifestPath), `staged package must include ${manifestPath}`);
-  assert.ok(
-    existsSync(path.join(packageRoot, "README.md")),
-    `staged package must include README.md for ${packageSpec.name}`,
-  );
-  for (const requiredFile of packageSpec.requiredFiles ?? []) {
-    assert.ok(
-      existsSync(path.join(packageRoot, requiredFile)),
-      `staged package must include ${requiredFile} for ${packageSpec.name}`,
-    );
-  }
-
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-  assert.equal(manifest.name, packageSpec.name);
-  assert.equal(manifest.version, workspaceVersion);
-  assert.equal(manifest.private, undefined, `${packageSpec.name} must not be private`);
-  assert.equal(manifest.publishConfig?.access, "public");
-  assertNoWorkspaceProtocol(packageSpec.name, manifest.dependencies);
-  assertNoWorkspaceProtocol(packageSpec.name, manifest.peerDependencies);
-  assertNoWorkspaceProtocol(packageSpec.name, manifest.optionalDependencies);
-
-  const packed = run("npm", ["pack", "--json", "--pack-destination", packRoot], {
-    cwd: packageRoot,
+  const workspaceVersion = readWorkspaceVersion();
+  run(process.execPath, ["./scripts/finalize-omena-plugin-pkgs.mjs", "--out", stageRoot], {
+    cwd: repoRoot,
   });
-  const packReport = JSON.parse(packed.stdout);
-  const fileName = packReport[0]?.filename;
-  assert.ok(fileName, `npm pack must report a tarball for ${packageSpec.name}`);
-  const packedFiles = new Set(packReport[0]?.files?.map((file) => file.path) ?? []);
-  assert.ok(
-    packedFiles.has("README.md"),
-    `npm pack must include README.md for ${packageSpec.name}`,
-  );
-  for (const requiredFile of packageSpec.requiredFiles ?? []) {
+
+  const tarballs = [];
+  for (const packageSpec of PACKAGES) {
+    const packageRoot = path.join(stageRoot, packageSpec.dir);
+    const manifestPath = path.join(packageRoot, "package.json");
+    assert.ok(existsSync(manifestPath), `staged package must include ${manifestPath}`);
     assert.ok(
-      packedFiles.has(requiredFile),
-      `npm pack must include ${requiredFile} for ${packageSpec.name}`,
+      existsSync(path.join(packageRoot, "README.md")),
+      `staged package must include README.md for ${packageSpec.name}`,
     );
-  }
-  const tarball = path.join(packRoot, fileName);
-  assert.ok(existsSync(tarball), `npm pack must write ${tarball}`);
-  tarballs.push(tarball);
-}
+    for (const requiredFile of packageSpec.requiredFiles ?? []) {
+      assert.ok(
+        existsSync(path.join(packageRoot, requiredFile)),
+        `staged package must include ${requiredFile} for ${packageSpec.name}`,
+      );
+    }
 
-writeFileSync(
-  path.join(consumerRoot, "package.json"),
-  `${JSON.stringify({ private: true, type: "commonjs" }, null, 2)}\n`,
-);
-run("npm", ["install", "--ignore-scripts", "--no-audit", "--package-lock=false", ...tarballs], {
-  cwd: consumerRoot,
-});
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    assert.equal(manifest.name, packageSpec.name);
+    assert.equal(manifest.version, workspaceVersion);
+    assert.equal(manifest.private, undefined, `${packageSpec.name} must not be private`);
+    assert.equal(manifest.publishConfig?.access, "public");
+    assertNoWorkspaceProtocol(packageSpec.name, manifest.dependencies);
+    assertNoWorkspaceProtocol(packageSpec.name, manifest.peerDependencies);
+    assertNoWorkspaceProtocol(packageSpec.name, manifest.optionalDependencies);
 
-for (const packageSpec of PACKAGES) {
-  const imported = requireFromConsumer(packageSpec.name);
-  for (const exportName of packageSpec.exports) {
-    assert.equal(
-      typeof imported[exportName],
-      "function",
-      `${packageSpec.name} must expose function export ${exportName}`,
+    const packed = run("npm", ["pack", "--json", "--pack-destination", packRoot], {
+      cwd: packageRoot,
+    });
+    const packReport = JSON.parse(packed.stdout);
+    const fileName = packReport[0]?.filename;
+    assert.ok(fileName, `npm pack must report a tarball for ${packageSpec.name}`);
+    const packedFiles = new Set(packReport[0]?.files?.map((file) => file.path) ?? []);
+    assert.ok(
+      packedFiles.has("README.md"),
+      `npm pack must include README.md for ${packageSpec.name}`,
     );
+    for (const requiredFile of packageSpec.requiredFiles ?? []) {
+      assert.ok(
+        packedFiles.has(requiredFile),
+        `npm pack must include ${requiredFile} for ${packageSpec.name}`,
+      );
+    }
+    const tarball = path.join(packRoot, fileName);
+    assert.ok(existsSync(tarball), `npm pack must write ${tarball}`);
+    tarballs.push(tarball);
   }
-}
 
-console.log(
-  `Omena plugin package staging ok: ${PACKAGES.map(({ name }) => `${name}@${workspaceVersion}`).join(", ")}`,
-);
+  // Exercise the actual host packages on this platform. A registry fallback
+  // carrying the same version number must never qualify a local candidate.
+  const nativeRoot = path.join(repoRoot, "rust/crates/omena-napi/pkg");
+  const nativeDir = path.join(nativeRoot, "npm");
+  const platforms = readdirSync(nativeDir)
+    .map((dir) => path.join(nativeDir, dir))
+    .filter((dir) => {
+      const manifest = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
+      return manifest.cpu.includes(process.arch) && manifest.os.includes(process.platform);
+    });
+  assert.equal(platforms.length, 1, "Build @omena/napi for this host before testing packages.");
+  for (const dir of [nativeRoot, ...platforms]) {
+    const [{ filename, version }] = JSON.parse(
+      run("npm", ["pack", "--json", "--pack-destination", packRoot], { cwd: dir }).stdout,
+    );
+    assert.equal(version, workspaceVersion);
+    tarballs.push(path.join(packRoot, filename));
+  }
+  // Vite's published peer range for Sass is still 1.x. The workspace's
+  // separate Sass 2 test cannot stand in for a clean supported install.
+  tarballs.push("sass@1.108.2", "less@" + workspaceRequire("less").version.join("."));
+  for (const name of ["vite", "typescript"]) {
+    const { version } = workspaceRequire(name + "/package.json");
+    tarballs.push(name + "@" + version);
+  }
+  writeFileSync(
+    path.join(consumerRoot, "package.json"),
+    `${JSON.stringify({ private: true, type: "commonjs" }, null, 2)}\n`,
+  );
+  run("npm", ["install", "--ignore-scripts", "--no-audit", "--package-lock=false", ...tarballs], {
+    cwd: consumerRoot,
+  });
+
+  for (const packageSpec of PACKAGES) {
+    const imported = requireFromConsumer(packageSpec.name);
+    for (const exportName of packageSpec.exports) {
+      assert.equal(
+        typeof imported[exportName],
+        "function",
+        `${packageSpec.name} must expose function export ${exportName}`,
+      );
+    }
+  }
+
+  const native = JSON.parse(readFileSync(path.join(platforms[0], "package.json"), "utf8"));
+  const installedBinary = consumerRequire.resolve(native.name);
+  assert.ok(
+    installedBinary.startsWith(consumerRoot + path.sep) ||
+      installedBinary.startsWith(realpathSync(consumerRoot) + path.sep),
+  );
+  assert.ok(
+    readFileSync(installedBinary).equals(readFileSync(path.join(platforms[0], native.main))),
+  );
+  consumerRequire("@omena/napi");
+  assert.ok(
+    consumerRequire.cache[installedBinary],
+    "The installed native loader did not use the candidate.",
+  );
+  const { runModuleConsumerGate } = await import("./check-vite-plugin-hmr.mjs");
+  await runModuleConsumerGate(realpathSync(consumerRoot));
+  console.log(
+    `Omena plugin package staging ok: ${PACKAGES.map(({ name }) => `${name}@${workspaceVersion}`).join(", ")}`,
+  );
+} finally {
+  rmSync(tempRoot, { recursive: true, force: true });
+}
 
 function readWorkspaceVersion() {
   const workspaceCargoToml = readFileSync(path.join(repoRoot, "rust", "Cargo.toml"), "utf8");

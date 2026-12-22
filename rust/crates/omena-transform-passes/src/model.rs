@@ -1480,6 +1480,9 @@ pub struct TransformFuzzSeedReportV0 {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TransformExecutionContextV0 {
+    /// A negative request is a veto. A positive request is never a proof.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed_style_world: Option<bool>,
     pub drop_dark_mode_media_queries: bool,
     pub supports_target_capability: Option<SupportsTargetCapabilityV0>,
     pub vendor_prefix_policy: Option<TransformVendorPrefixPolicyV0>,
@@ -1490,6 +1493,16 @@ pub struct TransformExecutionContextV0 {
     pub scss_module_evaluation: Option<TransformModuleEvaluationV0>,
     pub less_module_evaluation: Option<TransformModuleEvaluationV0>,
     pub import_inlines: Vec<TransformImportInlineV0>,
+    /// Identity root shared by the linked CSS emitter and its JS projection.
+    /// It never grants access to the filesystem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_workspace_root: Option<String>,
+    /// A host has already projected the module bindings. Emit the remaining
+    /// stylesheet without the compile-time ICSS export blocks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emit_module_css: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preprocessed_css_paths: Option<Vec<String>>,
     pub class_name_rewrites: Vec<TransformClassNameRewriteV0>,
     pub css_module_composes_resolutions: Vec<TransformCssModuleComposesResolutionV0>,
     pub css_module_value_resolutions: Vec<TransformCssModuleValueResolutionV0>,
@@ -1500,9 +1513,22 @@ pub struct TransformExecutionContextV0 {
     pub cascade_environment: Option<TransformCascadeEnvironmentV0>,
 }
 
+impl TransformExecutionContextV0 {
+    /// Caller-supplied symbol lists are not an upper bound on program uses.
+    /// Preserve all other controls when crossing an unverified boundary.
+    pub fn without_usage_authority(mut self) -> Self {
+        self.reachable_class_names.clear();
+        self.reachable_keyframe_names.clear();
+        self.reachable_value_names.clear();
+        self.reachable_custom_property_names.clear();
+        self
+    }
+}
+
 impl PartialEq for TransformExecutionContextV0 {
     fn eq(&self, other: &Self) -> bool {
-        self.drop_dark_mode_media_queries == other.drop_dark_mode_media_queries
+        self.closed_style_world == other.closed_style_world
+            && self.drop_dark_mode_media_queries == other.drop_dark_mode_media_queries
             && self.supports_target_capability == other.supports_target_capability
             && self.vendor_prefix_policy == other.vendor_prefix_policy
             && self.reachable_class_names == other.reachable_class_names
@@ -1514,6 +1540,9 @@ impl PartialEq for TransformExecutionContextV0 {
             )
             && self.scss_module_evaluation == other.scss_module_evaluation
             && self.less_module_evaluation == other.less_module_evaluation
+            && self.emit_module_css == other.emit_module_css
+            && self.preprocessed_css_paths == other.preprocessed_css_paths
+            && self.bundle_workspace_root == other.bundle_workspace_root
             && self.import_inlines == other.import_inlines
             && self.class_name_rewrites == other.class_name_rewrites
             && self.css_module_composes_resolutions == other.css_module_composes_resolutions

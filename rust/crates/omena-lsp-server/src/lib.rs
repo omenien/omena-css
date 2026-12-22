@@ -206,9 +206,7 @@ pub(crate) use source_selector_provider::{
     source_selector_candidates_at_position, style_selector_definitions_for_source_candidates,
     style_selector_definitions_from_open_documents, style_selector_definitions_from_uri,
 };
-pub(crate) use source_syntax_index::{
-    collect_source_imports, source_selector_candidates_from_index,
-};
+pub(crate) use source_syntax_index::source_selector_candidates_from_index;
 #[cfg(test)]
 pub(crate) use source_type_facts::apply_source_type_fact_results_to_document;
 pub(crate) use source_type_facts::refresh_source_type_fact_candidates_for_document;

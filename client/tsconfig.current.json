@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "tsBuildInfoFile": "./dist/.current.tsbuildinfo",
+    "types": ["node", "vscode-current"],
+    "paths": { "vscode": ["../node_modules/@types/vscode-current/index.d.ts"] }
+  },
+  "references": [{ "path": "../shared" }]
+}

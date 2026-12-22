@@ -38,34 +38,112 @@ pub(crate) struct SelectorBranch {
     pub(crate) bare_suffix_base: bool,
 }
 
+/// A class occurrence, excluding the dot. Repeated occurrences and escaped
+/// spellings are intentionally preserved. The range belongs to this document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CssClassSiteV0 {
+    pub range: TextRange,
+    pub global: bool,
+    /// False for references in @scope and @supports selector() preludes.
+    pub definition: bool,
+}
+
+#[derive(Default)]
+struct SelectorOutput<'a> {
+    module: bool,
+    selectors: Vec<ParsedSelectorFact>,
+    seen: BTreeSet<(ParsedSelectorFactKind, String, u32, u32)>,
+    sites: Option<&'a mut Vec<CssClassSiteV0>>,
+}
+
+impl SelectorOutput<'_> {
+    fn header(
+        &mut self,
+        tokens: &[Token<'_>],
+        start: usize,
+        end: usize,
+        in_global: bool,
+        definition: bool,
+    ) {
+        // Only module facts include references nested in selector functions.
+        // For a plain sheet all sites are global, including those references.
+        visit_module_selector(
+            tokens,
+            start,
+            end,
+            self.module || self.sites.is_some(),
+            |site| {
+                let (i, local, nested) = match site {
+                    ModuleSelectorSite::Class(i, nested) => (i, !in_global, nested),
+                    ModuleSelectorSite::GlobalClass(i) => (i, false, false),
+                    _ => return,
+                };
+                let range = tokens[i].range;
+                if let Some(sites) = self.sites.as_mut() {
+                    sites.push(CssClassSiteV0 {
+                        range,
+                        global: !self.module || !local,
+                        definition,
+                    });
+                }
+                if definition && local && (self.module || !nested) {
+                    push_selector_fact(
+                        &mut self.selectors,
+                        &mut self.seen,
+                        ParsedSelectorFactKind::Class,
+                        tokens[i].text.to_owned(),
+                        range,
+                    );
+                }
+            },
+        );
+    }
+    fn prelude(&mut self, tokens: &[Token<'_>], start: usize, end: usize, in_global: bool) {
+        if tokens[start].text.eq_ignore_ascii_case("@scope") {
+            self.header(tokens, start + 1, end, in_global, false);
+        } else if tokens[start].text.eq_ignore_ascii_case("@supports") {
+            let mut index = start + 1;
+            while index + 1 < end {
+                let open = index + 1;
+                if tokens[index].kind == SyntaxKind::Ident
+                    && tokens[index].text.eq_ignore_ascii_case("selector")
+                    && tokens[open].kind == SyntaxKind::LeftParen
+                    && let Some(close) =
+                        matching_right_paren_from_range(tokens, tokens[open].range, end)
+                {
+                    self.header(tokens, open + 1, close, in_global, false);
+                    index = close;
+                }
+                index += 1;
+            }
+        }
+    }
+}
+
 pub(crate) fn collect_selector_facts_from_sink(
     sink: &StyleFactSink<'_>,
+    module: bool,
+    sites: Option<&mut Vec<CssClassSiteV0>>,
 ) -> Vec<ParsedSelectorFact> {
-    let mut selectors = Vec::new();
-    let mut seen = BTreeSet::new();
+    let mut out = SelectorOutput {
+        module,
+        sites,
+        ..Default::default()
+    };
     let tokens = sink.tokens();
-    collect_selector_facts_in_range(
-        tokens,
-        0,
-        tokens.len(),
-        &[],
-        None,
-        &mut seen,
-        &mut selectors,
-    );
-    selectors
+    collect_selector_facts_in_range(tokens, 0..tokens.len(), &[], None, &mut out);
+    out.selectors
 }
 
 fn collect_selector_facts_in_range(
     tokens: &[Token<'_>],
-    start: usize,
-    end: usize,
+    range: std::ops::Range<usize>,
     parent_branches: &[SelectorBranch],
     css_module_scope: Option<&'static str>,
-    seen: &mut BTreeSet<(ParsedSelectorFactKind, String, u32, u32)>,
-    selectors: &mut Vec<ParsedSelectorFact>,
+    out: &mut SelectorOutput<'_>,
 ) {
-    let mut index = start;
+    let mut index = range.start;
+    let end = range.end;
     while index < end {
         index = skip_trivia_tokens(tokens, index, end);
         if index >= end {
@@ -75,31 +153,29 @@ fn collect_selector_facts_in_range(
         if tokens[index].kind == SyntaxKind::AtKeyword {
             let block = find_selector_block_after_header(tokens, index, end);
             if let Some((open, close)) = block {
-                if tokens[index].text == "@nest" {
+                if tokens[index].text.eq_ignore_ascii_case("@nest") {
+                    out.header(
+                        tokens,
+                        index + 1,
+                        open,
+                        css_module_scope == Some("global"),
+                        true,
+                    );
                     if css_module_scope == Some("global") {
                         collect_selector_facts_in_range(
                             tokens,
-                            open + 1,
-                            close,
+                            open + 1..close,
                             &[],
                             css_module_scope,
-                            seen,
-                            selectors,
+                            out,
                         );
                     } else {
                         let branches =
                             resolve_selector_header(tokens, index + 1, open, parent_branches);
-                        push_class_selector_facts_from_header(
-                            selectors,
-                            seen,
-                            tokens,
-                            index + 1,
-                            open,
-                        );
                         for branch in &branches {
                             push_selector_fact(
-                                selectors,
-                                seen,
+                                &mut out.selectors,
+                                &mut out.seen,
                                 ParsedSelectorFactKind::Class,
                                 branch.name.clone(),
                                 branch.range,
@@ -107,23 +183,22 @@ fn collect_selector_facts_in_range(
                         }
                         collect_selector_facts_in_range(
                             tokens,
-                            open + 1,
-                            close,
+                            open + 1..close,
                             &branches,
                             css_module_scope,
-                            seen,
-                            selectors,
+                            out,
                         );
                     }
                 } else if style_wrapper_at_rule(tokens[index].text) {
+                    if out.sites.is_some() {
+                        out.prelude(tokens, index, open, css_module_scope == Some("global"));
+                    }
                     collect_selector_facts_in_range(
                         tokens,
-                        open + 1,
-                        close,
+                        open + 1..close,
                         parent_branches,
                         css_module_scope,
-                        seen,
-                        selectors,
+                        out,
                     );
                 }
                 index = close + 1;
@@ -140,23 +215,15 @@ fn collect_selector_facts_in_range(
 
         let effective_scope = css_module_scope
             .or_else(|| css_module_block_scope_marker_in_header(tokens, index, open));
+        out.header(tokens, index, open, effective_scope == Some("global"), true);
         if effective_scope == Some("global") {
-            collect_selector_facts_in_range(
-                tokens,
-                open + 1,
-                close,
-                &[],
-                effective_scope,
-                seen,
-                selectors,
-            );
+            collect_selector_facts_in_range(tokens, open + 1..close, &[], effective_scope, out);
         } else {
             let branches = resolve_selector_header(tokens, index, open, parent_branches);
-            push_class_selector_facts_from_header(selectors, seen, tokens, index, open);
             for branch in &branches {
                 push_selector_fact(
-                    selectors,
-                    seen,
+                    &mut out.selectors,
+                    &mut out.seen,
                     ParsedSelectorFactKind::Class,
                     branch.name.clone(),
                     branch.range,
@@ -168,12 +235,18 @@ fn collect_selector_facts_in_range(
                     tokens, index, open,
                 ))
             {
-                push_selector_fact(selectors, seen, ParsedSelectorFactKind::Id, id.0, id.1);
+                push_selector_fact(
+                    &mut out.selectors,
+                    &mut out.seen,
+                    ParsedSelectorFactKind::Id,
+                    id.0,
+                    id.1,
+                );
             }
             for placeholder in collect_placeholder_selector_facts_from_header(tokens, index, open) {
                 push_selector_fact(
-                    selectors,
-                    seen,
+                    &mut out.selectors,
+                    &mut out.seen,
                     ParsedSelectorFactKind::Placeholder,
                     placeholder.0,
                     placeholder.1,
@@ -182,27 +255,13 @@ fn collect_selector_facts_in_range(
 
             collect_selector_facts_in_range(
                 tokens,
-                open + 1,
-                close,
+                open + 1..close,
                 &branches,
                 effective_scope,
-                seen,
-                selectors,
+                out,
             );
         }
         index = close + 1;
-    }
-}
-
-fn push_class_selector_facts_from_header(
-    selectors: &mut Vec<ParsedSelectorFact>,
-    seen: &mut BTreeSet<(ParsedSelectorFactKind, String, u32, u32)>,
-    tokens: &[Token<'_>],
-    start: usize,
-    end: usize,
-) {
-    for (name, range) in collect_class_selector_names_from_header(tokens, start, end) {
-        push_selector_fact(selectors, seen, ParsedSelectorFactKind::Class, name, range);
     }
 }
 
@@ -243,8 +302,10 @@ fn resolve_selector_group(
     end: usize,
     parent_branches: &[SelectorBranch],
 ) -> Vec<SelectorBranch> {
-    if let Some(mut local_names) = collect_local_function_selector_names(tokens, start, end) {
-        local_names.extend(collect_class_selector_names_from_header(tokens, start, end));
+    if css_module_header_contains_scope(tokens, start, end, "local")
+        || css_module_header_contains_scope(tokens, start, end, "global")
+    {
+        let local_names = collect_class_selector_names_from_header(tokens, start, end);
         let bare_suffix_base = parent_branches.is_empty() && local_names.len() == 1;
         return local_names
             .into_iter()
@@ -395,56 +456,295 @@ pub(crate) fn collect_class_selector_names_from_header(
     start: usize,
     end: usize,
 ) -> Vec<(String, TextRange)> {
-    let mut names = Vec::new();
-    let mut index = start;
-    let mut paren_depth = 0usize;
-    let mut bracket_depth = 0usize;
-    while index < end {
-        match tokens[index].kind {
-            SyntaxKind::LeftParen => paren_depth += 1,
-            SyntaxKind::RightParen => paren_depth = paren_depth.saturating_sub(1),
-            SyntaxKind::LeftBracket => bracket_depth += 1,
-            SyntaxKind::RightBracket => bracket_depth = bracket_depth.saturating_sub(1),
-            _ => {}
-        }
-        if paren_depth == 0
-            && bracket_depth == 0
-            && tokens[index].kind == SyntaxKind::Dot
-            && let Some(name) = next_non_trivia_token_until(tokens, index + 1, end)
-            && matches!(
-                name.kind,
-                SyntaxKind::Ident | SyntaxKind::CustomPropertyName
-            )
-        {
-            names.push((name.text.to_string(), name.range));
-        }
-        index += 1;
-    }
-    names
+    selector_names(tokens, start, end, false)
 }
 
-fn collect_local_function_selector_names(
+fn selector_names(
     tokens: &[Token<'_>],
     start: usize,
     end: usize,
-) -> Option<Vec<(String, TextRange)>> {
-    let colon_index = skip_trivia_tokens(tokens, start, end);
-    if tokens.get(colon_index)?.kind != SyntaxKind::Colon {
+    module: bool,
+) -> Vec<(String, TextRange)> {
+    let mut names = Vec::new();
+    visit_module_selector(tokens, start, end, module, |site| {
+        if let ModuleSelectorSite::Class(i, _) = site {
+            names.push((tokens[i].text.to_owned(), tokens[i].range));
+        }
+    });
+    names
+}
+
+/// A top-level selector branch. A nonempty owner set proves that matching
+/// this branch requires at least one of these local class occurrences.
+/// Absence of such a proof never authorizes deleting the branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CssSelectorBranchV0 {
+    pub range: std::ops::Range<usize>,
+    pub owners: Vec<CssClassSiteV0>,
+}
+
+#[derive(Default)]
+struct Alternatives {
+    positive: bool,
+    required: Vec<CssClassSiteV0>,
+    alternatives: Vec<CssClassSiteV0>,
+    unbounded: bool,
+}
+
+impl Alternatives {
+    fn finish_branch(&mut self) {
+        self.unbounded |= self.required.is_empty();
+        self.alternatives.append(&mut self.required);
+    }
+    fn finish(mut self) -> Vec<CssClassSiteV0> {
+        self.finish_branch();
+        if !self.positive || self.unbounded {
+            Vec::new()
+        } else {
+            self.alternatives
+        }
+    }
+}
+
+/// Use the very same scope/list events as name collection and rewriting.
+/// No class inside negation, a relative condition, an attribute or an
+/// opaque function proves that a local class is required. For :is/:where
+/// and scoped lists every alternative must have a positive witness.
+pub fn css_selector_branches(
+    selector: &str,
+    dialect: crate::StyleDialect,
+) -> Option<Vec<CssSelectorBranchV0>> {
+    let (tokens, errors) = crate::tokenize(selector, &crate::BuiltinDialectExtension::new(dialect));
+    if !errors.is_empty() || tokens.is_empty() {
         return None;
     }
-    let ident = next_non_trivia_token_until(tokens, colon_index + 1, end)?;
-    if ident.kind != SyntaxKind::Ident || ident.text != "local" {
-        return None;
+    let mut branches = Vec::new();
+    for (start, end) in split_selector_groups(&tokens, 0, tokens.len()) {
+        if skip_trivia_tokens(&tokens, start, end) == end {
+            return None;
+        }
+        let range =
+            usize::from(tokens[start].range.start())..usize::from(tokens[end - 1].range.end());
+        let owners = positive_owners(&tokens,start,end)?;
+        branches.push(CssSelectorBranchV0 { range, owners });
     }
-    let open_index = skip_trivia_tokens(tokens, colon_index + 2, end);
-    if tokens.get(open_index)?.kind != SyntaxKind::LeftParen {
-        return None;
+    Some(branches)
+}
+
+
+fn positive_owners(tokens:&[Token<'_>],start:usize,end:usize) -> Option<Vec<CssClassSiteV0>> {
+        let mut active = Alternatives {
+            positive: true,
+            ..Default::default()
+        };
+        let mut parents = Vec::new();
+        let mut supported = true;
+        let balanced = visit_module_selector(tokens, start, end, true, |event| match event {
+            ModuleSelectorSite::Enter { open, scope } => {
+                let positive = scope
+                    || (open >= start + 2
+                        && tokens[open - 2].kind == SyntaxKind::Colon
+                        && tokens[open - 1].kind == SyntaxKind::Ident
+                        && (tokens[open - 1].text.eq_ignore_ascii_case("is")
+                            || tokens[open - 1].text.eq_ignore_ascii_case("where")));
+                parents.push(std::mem::replace(
+                    &mut active,
+                    Alternatives {
+                        positive,
+                        ..Default::default()
+                    },
+                ));
+            }
+            ModuleSelectorSite::Leave => {
+                if let Some(parent) = parents.pop() {
+                    let child = std::mem::replace(&mut active, parent);
+                    if active.required.is_empty() {
+                        active.required = child.finish();
+                    }
+                } else {
+                    supported = false
+                }
+            }
+            ModuleSelectorSite::Separator => active.finish_branch(),
+            ModuleSelectorSite::Class(i, _) if active.required.is_empty() => {
+                active.required.push(CssClassSiteV0 {
+                    range: tokens[i].range,
+                    global: false,
+                    definition: true,
+                });
+            }
+            ModuleSelectorSite::Opaque => supported = false,
+            _ => (),
+        });
+        if !balanced || !parents.is_empty() {
+            return None;
+        }
+        let owners = if supported { active.finish() } else { vec![] };
+    Some(owners)
+}
+
+/// Every selector in a comma list needs a binding. Keep established
+/// descendant/suffix ownership, falling back to positive alternatives for
+/// functional selectors. A partial list must not become a complete edge.
+pub(super) fn composition_owners(tokens:&[Token<'_>],start:usize,end:usize,parents:&[SelectorBranch])->Vec<SelectorBranch>{
+    let mut branches=Vec::new();
+    for (first,last) in split_selector_groups(tokens,start,end){
+        let direct=resolve_selector_group(tokens,first,last,parents);
+        if !direct.is_empty(){
+            branches.extend(direct);
+            continue
+        }
+        let Some(owners)=positive_owners(tokens,first,last).filter(|o|!o.is_empty()) else {return vec![]};
+        for site in owners {
+            let Ok(i)=tokens[first..last].binary_search_by_key(&site.range.start(),|t|t.range.start()) else {return vec![]};
+            branches.push(SelectorBranch{name:tokens[first+i].text.to_string(),range:site.range,bare_suffix_base:false});
+        }
     }
-    Some(collect_class_selector_names_from_header(
-        tokens,
-        open_index + 1,
-        end.saturating_sub(1),
-    ))
+    branches
+}
+
+enum ModuleSelectorSite {
+    Enter { open: usize, scope: bool },
+    Leave,
+    Separator,
+    Opaque,
+    Class(usize, bool),
+    GlobalClass(usize),
+    Marker(TextRange),
+}
+
+/// Each comma starts in its enclosing list's initial mode. In particular
+/// a bare :global is local to the branch, not the remainder of the rule.
+/// Keep the same token walk for the exported names and emitted selectors.
+fn visit_module_selector(
+    tokens: &[Token<'_>],
+    start: usize,
+    end: usize,
+    module: bool,
+    mut emit: impl FnMut(ModuleSelectorSite),
+) -> bool {
+    let mut balanced = true;
+    let mut local = true;
+    let mut initial = true;
+    let mut nested = 0usize;
+    let mut parents = Vec::new();
+    let mut brackets = 0usize;
+    let mut index = start;
+    while index < end {
+        let token = &tokens[index];
+        match token.kind {
+            SyntaxKind::LeftBracket => brackets += 1,
+            SyntaxKind::RightBracket => {
+                balanced &= brackets > 0;
+                brackets = brackets.saturating_sub(1);
+            }
+            _ if brackets > 0 => {}
+            SyntaxKind::LeftParen => {
+                emit(ModuleSelectorSite::Enter {
+                    open: index,
+                    scope: false,
+                });
+                parents.push((local, initial, false));
+                nested += 1;
+                initial = local;
+            }
+            SyntaxKind::RightParen => {
+                if let Some((outside, base, marker)) = parents.pop() {
+                    if marker {
+                        emit(ModuleSelectorSite::Marker(token.range));
+                    } else {
+                        nested -= 1;
+                    }
+                    emit(ModuleSelectorSite::Leave);
+                    local = outside;
+                    initial = base;
+                } else {
+                    balanced = false;
+                }
+            }
+            SyntaxKind::Comma => {
+                emit(ModuleSelectorSite::Separator);
+                local = initial;
+            }
+            SyntaxKind::Ampersand
+            | SyntaxKind::DoubleAmpersand
+            | SyntaxKind::ScssInterpolationStart
+            | SyntaxKind::LessInterpolationStart
+            | SyntaxKind::TemplateInterpolationStart
+            | SyntaxKind::LeftBrace
+            | SyntaxKind::RightBrace
+            | SyntaxKind::Semicolon
+            | SyntaxKind::BadString
+            | SyntaxKind::BadUrl => emit(ModuleSelectorSite::Opaque),
+            SyntaxKind::Colon => {
+                if let Some(mode) = css_module_scope_marker_after_colon(tokens, index, end) {
+                    let name = skip_trivia_tokens(tokens, index + 1, end);
+                    let open = name + 1;
+                    let function = open < end && tokens[open].kind == SyntaxKind::LeftParen;
+                    if function {
+                        emit(ModuleSelectorSite::Enter { open, scope: true });
+                        parents.push((local, initial, true));
+                        initial = mode == "local";
+                    }
+                    local = mode == "local";
+                    index = if function { open } else { name };
+                    emit(ModuleSelectorSite::Marker(TextRange::new(
+                        token.range.start(),
+                        tokens[index].range.end(),
+                    )));
+                }
+            }
+            SyntaxKind::Dot if module || (local && nested == 0) => {
+                let name = skip_trivia_tokens(tokens, index + 1, end);
+                if name < end
+                    && matches!(
+                        tokens[name].kind,
+                        SyntaxKind::Ident | SyntaxKind::CustomPropertyName
+                    )
+                {
+                    emit(if local {
+                        ModuleSelectorSite::Class(name, nested > 0)
+                    } else {
+                        ModuleSelectorSite::GlobalClass(name)
+                    });
+                } else {
+                    emit(ModuleSelectorSite::Opaque);
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    balanced && brackets == 0 && parents.is_empty()
+}
+
+/// Non-overlapping sites in a selector or @scope prelude, in source order.
+/// A class range excludes the dot. Scope markers include only the delimiters
+/// and mode names, never their inner selectors or adjacent combinators.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CssModuleSelectorSiteV0 {
+    LocalClass(std::ops::Range<usize>),
+    ScopeMarker(std::ops::Range<usize>),
+}
+pub fn css_module_selector_sites(
+    selector: &str,
+    dialect: crate::StyleDialect,
+) -> Vec<CssModuleSelectorSiteV0> {
+    let (tokens, _) = crate::tokenize(selector, &crate::BuiltinDialectExtension::new(dialect));
+    let mut result = Vec::new();
+    let offsets = |range: TextRange| usize::from(range.start())..usize::from(range.end());
+    visit_module_selector(&tokens, 0, tokens.len(), true, |site| {
+        result.push(match site {
+            ModuleSelectorSite::Class(i, _) => {
+                CssModuleSelectorSiteV0::LocalClass(offsets(tokens[i].range))
+            }
+            ModuleSelectorSite::Marker(range) => {
+                CssModuleSelectorSiteV0::ScopeMarker(offsets(range))
+            }
+            _ => return,
+        })
+    });
+    result
 }
 
 fn collect_local_function_id_selector_facts_from_header(
@@ -476,6 +776,23 @@ fn collect_local_function_id_selector_facts_from_header(
     ids
 }
 
+/// Resolve the owner set for a selector in isolation. Nested suffixes
+/// requiring parent context deliberately do not create a binding here.
+pub fn css_module_composition_owners(selector:&str,dialect:crate::StyleDialect)->Option<Vec<String>>{
+    let (tokens,errors)=crate::tokenize(selector,&crate::BuiltinDialectExtension::new(dialect));
+    if !errors.is_empty() || tokens.is_empty(){return None}
+    let owners=composition_owners(&tokens,0,tokens.len(),&[]);
+    (!owners.is_empty()).then(||owners.into_iter().map(|o|o.name).collect())
+}
+
+/// A bare scope block marker, allowing CSS trivia around the tokens.
+pub fn css_module_scope_header(selector:&str,dialect:crate::StyleDialect)->Option<&'static str>{
+    if !selector.contains(':'){return None}
+    let (tokens,errors)=crate::tokenize(selector,&crate::BuiltinDialectExtension::new(dialect));
+    if !errors.is_empty(){return None}
+    css_module_block_scope_marker_in_header(&tokens,0,tokens.len())
+}
+
 pub(crate) fn css_module_block_scope_marker_in_header(
     tokens: &[Token<'_>],
     start: usize,
@@ -487,8 +804,10 @@ pub(crate) fn css_module_block_scope_marker_in_header(
         return None;
     }
 
-    css_module_scope_marker_after_colon(tokens, start, end)
-        .filter(|_| !css_module_scope_marker_is_function(tokens, start, end))
+    let scope = css_module_scope_marker_after_colon(tokens, start, end)?;
+    let colon = skip_trivia_tokens(tokens, start, end);
+    let ident = skip_trivia_tokens(tokens, colon + 1, end);
+    (skip_trivia_tokens(tokens, ident + 1, end) == end).then_some(scope)
 }
 
 pub(crate) fn css_module_header_is_global_only(
@@ -503,9 +822,6 @@ pub(crate) fn css_module_header_is_global_only(
     }
     css_module_header_contains_scope(tokens, start, end, "global")
         && collect_class_selector_names_from_header(tokens, start, end).is_empty()
-        && collect_local_function_selector_names(tokens, start, end)
-            .map(|names| names.is_empty())
-            .unwrap_or(true)
 }
 
 fn css_module_header_contains_scope(
@@ -546,24 +862,6 @@ fn css_module_scope_marker_after_colon(
         "local" => Some("local"),
         _ => None,
     }
-}
-
-fn css_module_scope_marker_is_function(tokens: &[Token<'_>], start: usize, end: usize) -> bool {
-    let colon = skip_trivia_tokens(tokens, start, end);
-    let mut index = colon + 1;
-    let Some(scope) = next_non_trivia_token_until(tokens, index, end) else {
-        return false;
-    };
-    while index < end {
-        if tokens[index].range == scope.range {
-            break;
-        }
-        index += 1;
-    }
-    let Some(next) = next_non_trivia_token_until(tokens, index + 1, end) else {
-        return false;
-    };
-    scope.kind == SyntaxKind::Ident && next.kind == SyntaxKind::LeftParen
 }
 
 fn collect_id_selector_facts_from_header(

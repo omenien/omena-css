@@ -1186,9 +1186,30 @@ fn memo_source_workspace_projection(
 ) -> OmenaQuerySourceDocumentInputV0 {
     #[cfg(any(test, feature = "test-support"))]
     source_workspace_projection_probe::record(file.source_path(db));
-    let source_syntax_index = file.source_syntax_index(db).clone();
-    let source_source =
-        source_workspace_projected_text(file.source_source(db), source_syntax_index.as_ref());
+    let source = file.source_source(db);
+    let mut source_syntax_index = file
+        .source_syntax_index(db)
+        .as_ref()
+        .filter(|index| {
+            index
+                .module_reads
+                .as_ref()
+                .is_none_or(|reads| reads.matches(file.source_path(db), source))
+        })
+        .cloned();
+    let source_source = source_workspace_projected_text(source, source_syntax_index.as_ref());
+    // Only this private, read-only projection sees the elided text. Check the
+    // input witness before elision. Never mutate or persist the input index.
+    if source_source != *source
+        && let Some(reads) = source_syntax_index
+            .as_mut()
+            .and_then(|index| index.module_reads.as_mut())
+    {
+        std::sync::Arc::make_mut(reads).text_digest =
+            omena_sif::compute_omena_sif_leaf_hash_v1(source_source.as_bytes())
+                .as_str()
+                .to_owned();
+    }
     OmenaQuerySourceDocumentInputV0 {
         source_path: file.source_path(db).clone(),
         source_source,
@@ -1204,7 +1225,8 @@ fn source_workspace_projected_text(
     let Some(index) = source_syntax_index else {
         return source.to_string();
     };
-    let index_is_consumable = !index.imported_style_bindings.is_empty()
+    let index_is_consumable = index.module_reads.is_some()
+        || !index.imported_style_bindings.is_empty()
         || index
             .selector_references
             .iter()
@@ -1226,10 +1248,30 @@ fn source_workspace_projected_text(
         }))
         .then_some(access.byte_span)
     }));
-    if spans.is_empty() {
-        return String::new();
+    // Cross-file references also consume these bytes for UTF-16 locations.
+    // Keep line terminators and multibyte characters up to the last
+    // observable coordinate. Elision must not move a later reference.
+    let end = spans
+        .iter()
+        .map(|s| s.end)
+        .chain(index.selector_references.iter().map(|r| r.byte_span.end))
+        .chain(
+            index
+                .module_accesses
+                .iter()
+                .flat_map(|a| std::iter::once(a.key_span.end).chain(a.reads.iter().map(|s| s.end))),
+        )
+        .max()
+        .unwrap_or(0);
+    let Some(prefix) = source.get(..end) else {
+        return source.to_owned();
+    };
+    let mut projected = prefix.as_bytes().to_vec();
+    for byte in &mut projected {
+        if byte.is_ascii() && !matches!(*byte, b'\n' | b'\r') {
+            *byte = b' ';
+        }
     }
-    let mut projected = vec![b' '; source.len()];
     for span in spans {
         let Some(fragment) = source.as_bytes().get(span.start..span.end) else {
             return source.to_string();
@@ -1311,14 +1353,19 @@ fn memo_style_fact_entry(
     let style_source = file.style_source(db);
     let dialect = omena_parser_dialect_for_style_path(style_path);
     let parsed = parse_omena_query_omena_parser_style_source(style_source, dialect);
-    let (raw_facts, icss_export_values) =
-        collect_omena_query_style_facts_with_icss_values_from_parse(style_source, &parsed);
+    let (raw_facts, icss_export_values, module_literals) =
+        collect_omena_query_style_facts_with_icss_values_from_parse(
+            style_path,
+            style_source,
+            &parsed,
+        );
     collect_omena_query_style_fact_entry_from_raw(
         style_path,
         style_source,
         dialect,
         raw_facts,
         icss_export_values,
+        module_literals,
     )
     .with_parser_materialization(parsed)
 }
@@ -5298,7 +5345,7 @@ const cls = styles.root;"#
     -> Result<(), &'static str> {
         let corpus = parallel_probe_corpus();
         let input = EngineInputV2 {
-            version: "2".to_string(),
+            workspace: None, version: "2".to_string(),
             sources: Vec::new(),
             styles: Vec::new(),
             type_facts: Vec::new(),
@@ -5961,6 +6008,65 @@ export const classes = [a.ghostA, b.usedB, c.usedC];
             set_of(["/workspace/src/App.module.scss"]),
             "editing one file must not dirty unchanged file fact entries",
         );
+    }
+
+    #[test]
+    fn source_workspace_projection_keeps_reads_utf16_and_rejects_stale_indexes() {
+        let path = "file:///workspace/src/App.ts";
+        let styles = [OmenaQueryStyleSourceInputV0 {
+            style_path: "file:///workspace/src/App.module.css".into(),
+            style_source: ".card{}.tile{}".into(),
+        }];
+        let inputs = OmenaQueryStyleResolutionInputsV0::default();
+        let make = |key: &str, body: &str| {
+            let text = format!(
+                "import * as m from './App.module.css';\r\n/*😀*/ m.default.{key}; let num='{body}';"
+            );
+            let (analysis, has_unresolved_style_import) =
+                crate::analyze_omena_query_source_document(
+                    path,
+                    &text,
+                    Some("typescript"),
+                    None,
+                    &inputs,
+                );
+            OmenaQuerySourceDocumentInputV0 {
+                source_path: path.into(),
+                source_source: text,
+                source_syntax_index: Some(analysis.syntax.source_syntax_index),
+                has_unresolved_style_import,
+            }
+        };
+        let mut host = OmenaQueryStyleMemoHostV0::new();
+        let documents = [make("card", "one")];
+        let workspace = host.sync_workspace(&styles, &documents, &[], &[], &inputs);
+        let projected = source_workspace_projections(&host.db, workspace);
+        assert_ne!(projected[0].source_source, documents[0].source_source);
+        let refs = |docs: &[OmenaQuerySourceDocumentInputV0]| {
+            crate::style::source_refs::collect_omena_query_source_selector_references_with_resolution_inputs(&styles,docs,&[],&inputs,None)
+        };
+        let raw = refs(&documents);
+        assert_eq!(raw.len(), 1);
+        assert_eq!(raw[0].candidate.range.start.line, 1);
+        assert_eq!(raw[0].candidate.range.start.character, 17);
+        assert_eq!(refs(&projected), raw);
+        let usage = |docs: &[OmenaQuerySourceDocumentInputV0]| {
+            crate::summarize_omena_query_css_modules_export_usage(&styles, docs, &[], None)
+        };
+        assert_eq!(usage(&documents).used_export_count, 1);
+        assert_eq!(usage(&projected), usage(&documents));
+        exercise_source_workspace_projection_consumers(&host.db, workspace);
+        let edited = host.sync_workspace(&styles, &[make("card", "two")], &[], &[], &inputs);
+        source_workspace_query_probe::reset();
+        exercise_source_workspace_projection_consumers(&host.db, edited);
+        assert_eq!(source_workspace_query_probe::read(), (0, 0));
+        let mut stale = make("tile", "two");
+        stale.source_syntax_index = documents[0].source_syntax_index.clone();
+        let changed = host.sync_workspace(&styles, &[stale], &[], &[], &inputs);
+        let fresh = source_workspace_projections(&host.db, changed);
+        assert!(fresh[0].source_syntax_index.is_none());
+        assert_eq!(refs(&fresh)[0].candidate.name, "tile");
+        assert_eq!(usage(&fresh), usage(&[make("tile", "two")]));
     }
 
     #[test]

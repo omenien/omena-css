@@ -27,10 +27,7 @@ use crate::helpers::{
         TransformIrSourceReplacementV0, delete_ir_nodes_in_ir, replace_ir_node_spans_in_ir,
     },
     rules::{SimpleRuleSlice, collect_declaration_ordinary_rule_slices},
-    selectors::{
-        css_class_selector_name_end, global_pseudo_function_end, local_pseudo_function_end,
-        simple_class_selector_names,
-    },
+    selectors::css_class_selector_name_end, dialect_from_ir_label,
     source_rewrite::{remove_source_ranges, replace_source_ranges},
     tokens::{matching_right_brace_index, token_end, token_start},
     values::matching_function_end,
@@ -70,11 +67,11 @@ pub(crate) fn tree_shake_css_class_rules_with_lexer(
 
 pub(crate) fn tree_shake_css_class_rules_with_ir_transaction_on_ir(
     ir: &mut TransformIrV0,
-    _dialect: StyleDialect,
+    dialect: StyleDialect,
     reachable_class_names: &[String],
 ) -> Result<Vec<TransformSemanticRemovalCandidate>, TransformIrSourceReplacementErrorV0> {
     let (replacements, removals) =
-        collect_tree_shake_css_class_rule_replacements_from_ir(ir, reachable_class_names);
+        collect_tree_shake_css_class_rule_replacements_from_ir(ir, reachable_class_names, dialect);
     let replacements = non_overlapping_class_rule_replacements(replacements);
     let (rule_deletions, selector_replacements): (Vec<_>, Vec<_>) =
         replacements.into_iter().partition(|replacement| {
@@ -110,7 +107,8 @@ fn collect_tree_shake_css_class_rule_replacements(
         {
             continue;
         }
-        let Some(plan) = selector_list_class_tree_shake_plan(&rule.selector, reachable_class_names)
+        let Some(plan) =
+            selector_list_class_tree_shake_plan(&rule.selector, reachable_class_names, dialect)
         else {
             continue;
         };
@@ -144,6 +142,7 @@ fn collect_tree_shake_css_class_rule_replacements(
 fn collect_tree_shake_css_class_rule_replacements_from_ir(
     ir: &TransformIrV0,
     reachable_class_names: &[String],
+    dialect: StyleDialect,
 ) -> (
     Vec<TransformIrSourceReplacementV0>,
     Vec<TransformSemanticRemovalCandidate>,
@@ -154,12 +153,20 @@ fn collect_tree_shake_css_class_rule_replacements_from_ir(
     let mut replacements = Vec::new();
 
     for rule in &rules {
+        // Removing a whole rule may detach author comments. Removing one
+        // resolved declaration never requires removing those comments.
+        if rule_prelude_contains_comment_before_selector(ir.source_text(), rule.start)
+            || source_text_contains_comment(&rule.block)
+        {
+            continue;
+        }
         if css_module_scope_kind_for_range(rule.start, rule.end, &scope_blocks)
             == Some(CssModuleScopeBlockKind::Global)
         {
             continue;
         }
-        let Some(plan) = selector_list_class_tree_shake_plan(&rule.selector, reachable_class_names)
+        let Some(plan) =
+            selector_list_class_tree_shake_plan(&rule.selector, reachable_class_names, dialect)
         else {
             continue;
         };
@@ -206,12 +213,10 @@ fn css_module_scope_block_from_ir(
     node: &IrNodeV0,
 ) -> Option<CssModuleScopeBlock> {
     let selector = style_rule_selector_from_ir(ir, node)?;
-    let kind = if selector.eq_ignore_ascii_case(":local") {
-        CssModuleScopeBlockKind::Local
-    } else if selector.eq_ignore_ascii_case(":global") {
-        CssModuleScopeBlockKind::Global
-    } else {
-        return None;
+    let kind=match omena_parser::css_module_scope_header(&selector,dialect_from_ir_label(ir.dialect)?)? {
+        "local"=>CssModuleScopeBlockKind::Local,
+        "global"=>CssModuleScopeBlockKind::Global,
+        _=>return None,
     };
     let (body_start, body_end) = style_rule_body_bounds_from_ir(ir.source_text(), node)?;
     Some(CssModuleScopeBlock {
@@ -246,13 +251,10 @@ fn declaration_ordinary_rule_slice_from_ir(
         return None;
     }
     let source = ir.source_text();
-    if rule_prelude_contains_comment_before_selector(source, node.source_span_start) {
-        return None;
-    }
     let selector = style_rule_selector_from_ir(ir, node)?.trim().to_string();
     let (body_start, body_end) = style_rule_body_bounds_from_ir(source, node)?;
     let block = source.get(body_start..body_end)?.trim().to_string();
-    if selector.is_empty() || block.is_empty() || source_text_contains_comment(&block) {
+    if selector.is_empty() || block.is_empty() {
         return None;
     }
     let (context_start, context_end) = style_rule_context_from_ir(ir, node);
@@ -288,13 +290,26 @@ fn style_rule_selector_from_ir<'source>(
 ) -> Option<&'source str> {
     let source = ir.source_text();
     let rule_source = source.get(node.source_span_start..node.source_span_end)?;
-    let open = rule_source.find('{')?;
+    let open = if let Some(span) = node
+        .block_span
+        .filter(|s| s.rule_end == node.source_span_end)
+    {
+        span.open_brace_start.checked_sub(node.source_span_start)?
+    } else {
+        rule_source.find('{')?
+    };
     source
         .get(node.source_span_start..node.source_span_start + open)
         .map(str::trim)
 }
 
 fn style_rule_body_bounds_from_ir(source: &str, node: &IrNodeV0) -> Option<(usize, usize)> {
+    if let Some(block) = node
+        .block_span
+        .filter(|s| s.rule_end == node.source_span_end)
+    {
+        return Some((block.body_start, block.body_end));
+    }
     let rule_source = source.get(node.source_span_start..node.source_span_end)?;
     let open = rule_source.find('{')?;
     let close = rule_source.rfind('}')?;
@@ -468,7 +483,7 @@ fn collect_resolved_css_module_composes_replacements(
         {
             continue;
         }
-        let Some(class_names) = simple_class_selector_names(&rule.selector) else {
+        let Some(class_names) = omena_parser::css_module_composition_owners(&rule.selector,dialect) else {
             continue;
         };
         if !class_names
@@ -516,7 +531,7 @@ fn collect_resolved_css_module_composes_replacements_from_ir(
         {
             continue;
         }
-        let Some(class_names) = simple_class_selector_names(&rule.selector) else {
+        let Some(class_names) = dialect_from_ir_label(ir.dialect).and_then(|dialect|omena_parser::css_module_composition_owners(&rule.selector,dialect)) else {
             continue;
         };
         if !class_names
@@ -600,9 +615,36 @@ pub(crate) fn rewrite_css_module_class_names_with_ir_transaction_on_ir(
     ir: &mut TransformIrV0,
     dialect: StyleDialect,
     rewrites: &[TransformClassNameRewriteV0],
+    emit_module_css: bool,
 ) -> Result<usize, TransformIrSourceReplacementErrorV0> {
-    let replacements =
+    let mut replacements =
         collect_css_module_class_name_rewrite_replacements_from_ir(ir, dialect, rewrites);
+    if emit_module_css {
+        // The module metadata and its local selectors are consumed by one
+        // transaction. In particular, never erase :export in arbitrary CSS.
+        replacements.extend(
+            ir.nodes
+                .iter()
+                .filter(|node| {
+                    !node.deleted
+                        && node.kind == IrNodeKindV0::StyleRule
+                        && node.parent.is_none()
+                        && style_rule_selector_from_ir(ir, node).is_some_and(|s| {
+                            s.eq_ignore_ascii_case(":export")
+                                || (s
+                                    .get(..8)
+                                    .is_some_and(|start| start.eq_ignore_ascii_case(":import("))
+                                    && s.ends_with(')'))
+                        })
+                })
+                .map(|node| TransformIrSourceReplacementV0 {
+                    source_span_start: node.source_span_start,
+                    source_span_end: node.source_span_end,
+                    replacement: String::new(),
+                    kind: TransformIrReplacementKindV0::StyleRule,
+                }),
+        );
+    }
     let replacements = css_module_class_name_rewrite_node_replacements(replacements.as_slice())?;
     replace_ir_node_spans_in_ir(ir, "css-modules-class-hashing", replacements.as_slice())
 }
@@ -676,9 +718,9 @@ fn collect_css_module_class_name_rewrite_replacements(
             let prelude_end = token_start(&tokens[prelude_end_index]);
             let prelude = &source[prelude_start..prelude_end];
             let rewritten_prelude = if css_keyword(&tokens[index].text).equals("@scope") {
-                rewrite_class_selectors_in_selector(prelude, rewrites)
+                rewrite_class_selectors_in_selector(dialect, prelude, rewrites)
             } else {
-                rewrite_supports_selector_functions(prelude, rewrites)
+                rewrite_supports_selector_functions(dialect, prelude, rewrites)
             };
             if css_module_scope_kind_for_range(prelude_start, prelude_end, &scope_blocks)
                 != Some(CssModuleScopeBlockKind::Global)
@@ -707,7 +749,7 @@ fn collect_css_module_class_name_rewrite_replacements(
             continue;
         }
         let Some(rewritten_selector) =
-            rewrite_class_selectors_in_selector(&rule.selector, rewrites)
+            rewrite_class_selectors_in_selector(dialect, &rule.selector, rewrites)
         else {
             continue;
         };
@@ -792,9 +834,9 @@ fn collect_css_module_class_name_rewrite_replacements_from_ir(
             continue;
         }
         let rewritten_prelude = if css_keyword(at_rule.keyword).equals("@scope") {
-            rewrite_class_selectors_in_selector(at_rule.prelude, rewrites)
+            rewrite_class_selectors_in_selector(dialect, at_rule.prelude, rewrites)
         } else {
-            rewrite_supports_selector_functions(at_rule.prelude, rewrites)
+            rewrite_supports_selector_functions(dialect, at_rule.prelude, rewrites)
         };
         if let Some(rewritten_prelude) = rewritten_prelude {
             replacements.push(TransformIrSourceReplacementV0 {
@@ -816,7 +858,7 @@ fn collect_css_module_class_name_rewrite_replacements_from_ir(
             continue;
         }
         let Some(rewritten_selector) =
-            rewrite_class_selectors_in_selector(&rule.selector, rewrites)
+            rewrite_class_selectors_in_selector(dialect, &rule.selector, rewrites)
         else {
             continue;
         };
@@ -939,16 +981,18 @@ fn css_module_class_hashing_rule_slice_from_ir(
     node: &IrNodeV0,
 ) -> Option<SimpleRuleSlice> {
     let source = ir.source_text();
-    let selector = style_rule_selector_from_ir(ir, node)?.trim().to_string();
+    // Only the selector is rewritten. Nested rules, comments, empty rules
+    // and braces inside a string or URL do not change its eligibility.
     let (body_start, body_end) = style_rule_body_bounds_from_ir(source, node)?;
-    let body = source.get(body_start..body_end)?;
-    if body.contains('{') || body.contains('}') {
+    let selector = source
+        .get(node.source_span_start..body_start.checked_sub(1)?)?
+        .trim()
+        .to_string();
+    if selector.is_empty() || matches!(selector.to_ascii_lowercase().as_str(), ":local" | ":global")
+    {
         return None;
     }
-    let block = body.trim().to_string();
-    if selector.is_empty() || block.is_empty() || source_text_contains_comment(&block) {
-        return None;
-    }
+    let block = source.get(body_start..body_end)?.trim().to_string();
     let (context_start, context_end) = style_rule_context_from_ir(ir, node);
     Some(SimpleRuleSlice {
         selector,
@@ -1166,104 +1210,37 @@ fn less_rule_selector_is_mixin_definition(selector: &str) -> bool {
 }
 
 fn rewrite_class_selectors_in_selector(
+    dialect: StyleDialect,
     selector: &str,
     rewrites: &[TransformClassNameRewriteV0],
 ) -> Option<String> {
-    let mut output = String::with_capacity(selector.len());
-    let mut index = 0usize;
-    let mut changed = false;
-    let mut quote: Option<char> = None;
-    let mut bracket_depth = 0usize;
-
-    while index < selector.len() {
-        let ch = selector[index..].chars().next()?;
-
-        if let Some(quote_ch) = quote {
-            output.push(ch);
-            index += ch.len_utf8();
-            if ch == '\\' {
-                if let Some(escaped) = selector[index..].chars().next() {
-                    output.push(escaped);
-                    index += escaped.len_utf8();
-                }
-            } else if ch == quote_ch {
-                quote = None;
-            }
-            continue;
-        }
-
-        if bracket_depth == 0
-            && let Some(global_end) = global_pseudo_function_end(selector, index)
-        {
-            let inner_start = index + ":global(".len();
-            let inner_end = global_end.saturating_sub(1);
-            output.push_str(&selector[inner_start..inner_end]);
-            index = global_end;
-            changed = true;
-            continue;
-        }
-        if bracket_depth == 0
-            && let Some(local_end) = local_pseudo_function_end(selector, index)
-        {
-            let inner_start = index + ":local(".len();
-            let inner_end = local_end.saturating_sub(1);
-            let inner = &selector[inner_start..inner_end];
-            if let Some(rewritten_inner) = rewrite_class_selectors_in_selector(inner, rewrites) {
-                output.push_str(&rewritten_inner);
-            } else {
-                output.push_str(inner);
-            }
-            index = local_end;
-            changed = true;
-            continue;
-        }
-
-        match ch {
-            '"' | '\'' => {
-                quote = Some(ch);
-                output.push(ch);
-                index += ch.len_utf8();
-            }
-            '[' => {
-                bracket_depth += 1;
-                output.push(ch);
-                index += ch.len_utf8();
-            }
-            ']' => {
-                bracket_depth = bracket_depth.saturating_sub(1);
-                output.push(ch);
-                index += ch.len_utf8();
-            }
-            '.' if bracket_depth == 0 => {
-                let name_start = index + ch.len_utf8();
-                let name_end = css_class_selector_name_end(selector, name_start);
-                if name_end == name_start {
-                    output.push(ch);
-                    index += ch.len_utf8();
+    use omena_parser::CssModuleSelectorSiteV0;
+    let mut output = String::new();
+    let mut cursor = 0;
+    for site in omena_parser::css_module_selector_sites(selector, dialect) {
+        let (span, replacement) = match site {
+            CssModuleSelectorSiteV0::ScopeMarker(range) => (range, ""),
+            CssModuleSelectorSiteV0::LocalClass(range) => {
+                let Some(name) = rewritten_class_name_for(&selector[range.clone()], rewrites)
+                else {
                     continue;
-                }
-                let class_name = &selector[name_start..name_end];
-                if let Some(rewritten_name) = rewritten_class_name_for(class_name, rewrites) {
-                    output.push('.');
-                    output.push_str(rewritten_name);
-                    index = name_end;
-                    changed = true;
-                } else {
-                    output.push_str(&selector[index..name_end]);
-                    index = name_end;
-                }
+                };
+                (range, name)
             }
-            _ => {
-                output.push(ch);
-                index += ch.len_utf8();
-            }
-        }
+        };
+        output.push_str(&selector[cursor..span.start]);
+        output.push_str(replacement);
+        cursor = span.end;
     }
-
-    changed.then_some(output)
+    if cursor == 0 {
+        return None;
+    }
+    output.push_str(&selector[cursor..]);
+    Some(output)
 }
 
 fn rewrite_supports_selector_functions(
+    dialect: StyleDialect,
     prelude: &str,
     rewrites: &[TransformClassNameRewriteV0],
 ) -> Option<String> {
@@ -1303,7 +1280,9 @@ fn rewrite_supports_selector_functions(
             let inner_end = function_end.saturating_sub(1);
             output.push_str(&prelude[index..inner_start]);
             let inner = &prelude[inner_start..inner_end];
-            if let Some(rewritten_inner) = rewrite_class_selectors_in_selector(inner, rewrites) {
+            if let Some(rewritten_inner) =
+                rewrite_class_selectors_in_selector(dialect, inner, rewrites)
+            {
                 output.push_str(&rewritten_inner);
                 changed = true;
             } else {
@@ -1435,7 +1414,7 @@ fn collect_local_css_module_composes_edges(
         {
             continue;
         }
-        let Some(owner_class_names) = simple_class_selector_names(&rule.selector) else {
+        let Some(owner_class_names) = omena_parser::css_module_composition_owners(&rule.selector,dialect) else {
             continue;
         };
         let Some(block_start_index) = tokens.iter().position(|token| {
@@ -1487,7 +1466,7 @@ fn collect_local_css_module_composes_edges_from_ir(
         {
             continue;
         }
-        let Some(owner_class_names) = simple_class_selector_names(&rule.selector) else {
+        let Some(owner_class_names) = dialect_from_ir_label(ir.dialect).and_then(|dialect|omena_parser::css_module_composition_owners(&rule.selector,dialect)) else {
             continue;
         };
         for declaration in collect_simple_declarations_from_ir(ir, rule) {

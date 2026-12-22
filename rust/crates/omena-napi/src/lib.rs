@@ -12,7 +12,7 @@ use engine_napi_contract_idl_generated::{
 };
 use napi_derive::napi;
 use omena_query::{
-    OmenaBundlerHostResolveModuleRequestV0, OmenaError, OmenaErrorClassV0, OmenaErrorContextV0,
+    OmenaBundlerHostProjectModuleRequestV0, OmenaError, OmenaErrorClassV0, OmenaErrorContextV0,
     OmenaErrorRecoverabilityV0, OmenaErrorSeverityV0, OmenaParserStyleDialect,
     OmenaQueryBuildSnapshotContentDigestV0, OmenaQueryBuildSnapshotContentInputV0,
     OmenaQueryBuildSnapshotIdentityInputV0, OmenaQueryBuildSnapshotIdentityV0,
@@ -60,8 +60,8 @@ use omena_query::{
     execute_omena_query_consumer_build_style_sources_for_target_query_with_context_and_options,
     execute_omena_query_consumer_build_style_sources_with_context,
     list_omena_query_transform_pass_summaries, parse_style_document_typed_v0,
-    read_omena_query_cascade_at_position, read_omena_query_style_context_index,
-    resolve_omena_bundler_host_module_v0, run_omena_query_bundle_for_style_sources_with_context,
+    project_omena_bundler_host_module_v0, read_omena_query_cascade_at_position,
+    read_omena_query_style_context_index, run_omena_query_bundle_for_style_sources_with_context,
     run_omena_query_bundle_with_evidence_for_style_sources_with_context,
     run_omena_query_bundle_with_execution_scope_for_style_sources_with_context_and_options,
     semantic_omena_query_minify_build_profile, summarize_omena_query_bundle_evidence,
@@ -355,6 +355,18 @@ pub struct OmenaNapiBundleExecutionScopeResultV0 {
     pub execution_scope: Option<OmenaNapiBundleExecutionScopeEvidenceV0>,
 }
 
+#[napi(js_name = "readBundlerSourceRequestsJson")]
+pub fn read_bundler_source_requests_json(request_json: String) -> napi::Result<String> {
+    let input =
+        serde_json::from_str::<omena_query::OmenaBundlerHostSourceRequestInputV0>(&request_json)
+            .map_err(|error| {
+                napi::Error::from_reason(format!("invalid source request: {error}"))
+            })?;
+    to_json_string(&omena_query::project_omena_bundler_host_source_requests_v0(
+        input,
+    ))
+}
+
 #[napi(js_name = "bundlerHostCapabilitiesJson")]
 pub fn bundler_host_capabilities_json() -> napi::Result<String> {
     to_json_string(&current_omena_bundler_host_capabilities_v0())
@@ -362,11 +374,11 @@ pub fn bundler_host_capabilities_json() -> napi::Result<String> {
 
 #[napi(js_name = "resolveCssModuleForBundlerHostJson")]
 pub fn resolve_css_module_for_bundler_host_json(request_json: String) -> napi::Result<String> {
-    let request = serde_json::from_str::<OmenaBundlerHostResolveModuleRequestV0>(&request_json)
+    let request = serde_json::from_str::<OmenaBundlerHostProjectModuleRequestV0>(&request_json)
         .map_err(|error| {
             napi::Error::from_reason(format!("invalid bundler host request: {error}"))
         })?;
-    to_json_string(&resolve_omena_bundler_host_module_v0(request))
+    to_json_string(&project_omena_bundler_host_module_v0(request))
 }
 
 #[napi(js_name = "buildSnapshotIdentity")]
@@ -420,7 +432,9 @@ pub fn build_style_source_with_context(
     pass_ids: Vec<String>,
     context: EngineNapiTransformExecutionContextV0Json,
 ) -> napi::Result<EngineNapiConsumerBuildSummaryV0Json> {
-    let context = context.try_into_query("buildStyleSourceWithContext")?;
+    let context = context
+        .try_into_query("buildStyleSourceWithContext")?
+        .without_usage_authority();
     EngineNapiConsumerBuildSummaryV0Json::from_query(
         build_style_source_with_context_summary(&source, &path, &pass_ids, &context),
         "buildStyleSourceWithContext",
@@ -1472,9 +1486,11 @@ fn parse_context_json(context_json: &str) -> napi::Result<OmenaNapiTransformExec
     if json_argument_is_absent(context_json) {
         return Ok(OmenaNapiTransformExecutionContextV0::default());
     }
-    serde_json::from_str(context_json).map_err(|error| {
-        napi::Error::from_reason(format!("failed to parse transform context JSON: {error}"))
-    })
+    serde_json::from_str(context_json)
+        .map(OmenaNapiTransformExecutionContextV0::without_usage_authority)
+        .map_err(|error| {
+            napi::Error::from_reason(format!("failed to parse transform context JSON: {error}"))
+        })
 }
 
 fn parse_style_sources_json(sources_json: &str) -> napi::Result<Vec<OmenaNapiStyleSourceInputV0>> {
@@ -1591,6 +1607,7 @@ fn json_argument_is_absent(input_json: &str) -> bool {
 
 fn empty_engine_input() -> OmenaNapiEngineInputV2 {
     OmenaNapiEngineInputV2 {
+        workspace: None,
         version: "2".to_string(),
         sources: Vec::new(),
         styles: Vec::new(),

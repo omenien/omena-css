@@ -12,6 +12,8 @@
 // over the TRANSITIVE needs closure of `ci-required`, not over any named
 // intermediate aggregator.
 
+import { RUST_API_TOOLS } from "./rust-api-tools";
+
 export interface CiStructureJobView {
   readonly name: string;
   readonly block: readonly string[];
@@ -165,14 +167,17 @@ export function findProductTestCiStructureErrors(
     if (!contractJob.block.some((line) => line.trim() === `uses: ${PREBUILT_INSTALLER_ACTION}`)) {
       errors.push(`job "${CONTRACT_JOB}" must retain the pinned prebuilt tool installer`);
     }
-    if (
-      !contractJob.block.some((line) =>
-        /key: rust-api-tools-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-public-api-0\.52\.0-semver-checks-0\.48\.0/u.test(
-          line,
-        ),
-      )
-    ) {
+    const api = RUST_API_TOOLS["public-api"].version;
+    const semver = RUST_API_TOOLS["semver-checks"].version;
+    const cacheKey =
+      "key: rust-api-tools-${{ runner.os }}-${{ runner.arch }}-" +
+      `public-api-${api}-semver-checks-${semver}`;
+    if (!contractJob.block.some((line) => line.trim() === cacheKey)) {
       errors.push(`job "${CONTRACT_JOB}" must cache its versioned Rust API tools`);
+    }
+    const installerInput = `tool: cargo-public-api@${api},cargo-semver-checks@${semver}`;
+    if (!contractJob.block.some((line) => line.trim() === installerInput)) {
+      errors.push(`job "${CONTRACT_JOB}" must install the Rust API tool versions used locally`);
     }
   }
 

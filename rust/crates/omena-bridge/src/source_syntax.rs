@@ -22,19 +22,22 @@ use oxc_ast::ast::{
 };
 use oxc_parser::{Parser, ParserReturn};
 use oxc_semantic::{Scoping, SemanticBuilder, SymbolId};
-use oxc_span::{GetSpan, SourceType, Span};
+use oxc_span::{GetSpan, Span};
 use serde::Serialize;
+mod module_access;
+pub use module_access::{
+    SourceModuleAccessV0, SourceModuleNamespaceV0, SourceKeySyntaxV0, observe_isolated_module_reads,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::source_imports::{
-    SourceStyleImportResolutionV0, source_declaration_id,
-    summarize_omena_bridge_source_import_declarations_for_source_language,
+    SourceImportDeclarationSummaryV0, SourceModuleRequestsV0, SourceStyleImportResolutionV0,
+    requests_from_program, source_declaration_id, with_source_program,
 };
 use crate::source_language::{
     ServerTemplateDelimiterFamilyV0, is_astro_source, is_html_source, is_markdown_source,
     is_server_template_source, is_svelte_source, is_vue_source, project_source_for_language,
-    recover_panicked_editor_source, server_template_delimiter_family, source_type_for_language,
-    tag_content_ranges,
+    server_template_delimiter_family, source_type_for_language, tag_content_ranges,
 };
 use crate::style_intelligence::{
     BuiltInRecipeCallShapeV0 as VariantRecipeCallShape,
@@ -52,6 +55,11 @@ const SOURCE_TYPE_FACT_TARGET_SKIPPED_UNSUPPORTED_EXPRESSION_SHAPE: &str =
 pub struct SourceSyntaxIndexV0 {
     pub schema_version: &'static str,
     pub product: &'static str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub module_accesses: Vec<SourceModuleAccessV0>,
+    /// Local input evidence. Only the versioned source shard transports it.
+    #[serde(skip)]
+    pub module_reads: Option<std::sync::Arc<SourceReadSetV0>>,
     pub imported_style_bindings: Vec<SourceImportedStyleBindingV0>,
     pub class_string_literals: Vec<ParserByteSpanV0>,
     pub style_property_accesses: Vec<SourceStylePropertyAccessFactV0>,
@@ -758,47 +766,255 @@ pub fn summarize_omena_bridge_source_syntax_index_for_source_language_with_type_
     source_language: Option<&str>,
     style_import_resolutions: Vec<SourceStyleImportResolutionV0>,
 ) -> SourceSyntaxIndexWithTypeFactAttemptsV0 {
-    let projected_source = project_source_for_language(source_path, source, source_language);
-    let import_context = resolved_source_import_context(
+    analyze_source(source_path, source, source_language, false, |_| {
+        style_import_resolutions
+    })
+    .syntax
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SourceReadSetV0 {
+    pub source_path: String,
+    pub text_digest: String,
+    pub complete: bool,
+    pub specifiers: Vec<String>,
+    pub occurrences: Vec<crate::SourceModuleRequestV0>,
+    pub resources: BTreeMap<String, crate::SourceStyleResolutionV0>,
+}
+impl SourceReadSetV0 {
+    pub fn matches(&self, path: &str, text: &str) -> bool {
+        self.source_path == path
+            && self.text_digest
+                == omena_sif::compute_omena_sif_leaf_hash_v1(text.as_bytes()).as_str()
+    }
+    /// Validate persisted coordinates against the exact document and join
+    /// symbol reads back to their declaration and selected resource. A shard
+    /// checksum alone says nothing about these cross-record invariants.
+    pub fn covers_source_index(&self, text: &str, index: &SourceSyntaxIndexV0) -> bool {
+        let valid = |s: ParserByteSpanV0| text.get(s.start..s.end).is_some();
+        let mut bindings = BTreeMap::new();
+        for request in &self.occurrences {
+            let within = |s: ParserByteSpanV0| {
+                request.byte_span.start <= s.start && s.end <= request.byte_span.end && valid(s)
+            };
+            if !valid(request.byte_span)
+                || !within(request.specifier_byte_span)
+                || request.source_expression_end < request.specifier_byte_span.end
+                || request.source_expression_end > request.byte_span.end
+                || !text.is_char_boundary(request.source_expression_end)
+                || request.attributes_byte_span.is_some_and(|s| !within(s))
+                || request.phase.as_deref().is_some_and(|phase| {
+                    !matches!(phase, "source" | "defer")
+                        || request.kind != crate::SourceModuleRequestKindV0::UnsupportedPhase
+                })
+            {
+                return false;
+            }
+            for b in &request.bindings {
+                if !within(b.local_span)
+                    || !within(b.remote_span)
+                    || Some(&b.local.specifier) != request.specifier.as_ref()
+                    || b.local.specifier_byte_span != request.specifier_byte_span
+                    || b.local.declaration_id
+                        != crate::source_imports::source_declaration_id(
+                            text,
+                            "import",
+                            &b.local.binding,
+                            b.local_span.start,
+                            b.local_span.end,
+                            &b.local.specifier,
+                        )
+                    || bindings
+                        .insert(&b.local.declaration_id, (request, b))
+                        .is_some()
+                {
+                    return false;
+                }
+            }
+        }
+        index.module_accesses.iter().all(|access| {
+            let Some(&(request, b)) = bindings.get(&access.declaration_id) else {
+                return false;
+            };
+            !request.type_only
+                && request.kind == crate::SourceModuleRequestKindV0::Ordinary
+                && b.local.binding == access.binding
+                && b.local_span == access.local_span
+                && valid(access.key_span)
+                && access.reads.iter().copied().all(valid)
+                && self
+                    .resources
+                    .get(&b.local.specifier)
+                    .and_then(|r| r.target.as_ref())
+                    == Some(&access.target_style_uri)
+        }) && index.selector_references.iter().all(|r| valid(r.byte_span))
+            && index
+                .style_property_accesses
+                .iter()
+                .all(|r| valid(r.byte_span))
+    }
+
+    pub fn unresolved_resources(&self) -> impl Iterator<Item = &crate::SourceModuleRequestV0> {
+        self.occurrences.iter().filter(|r| {
+            !r.type_only
+                && r.resource()
+                    .and_then(|key| self.resources.get(key))
+                    .is_some_and(|r| !r.confirmed)
+        })
+    }
+    pub fn resources_for_usage(
+        &self,
+    ) -> impl Iterator<Item = (&crate::SourceModuleRequestV0, Option<&str>)> {
+        self.occurrences
+            .iter()
+            .filter(|r| r.needs_usage_observation())
+            .filter_map(|r| {
+                let resolution = self.resources.get(r.resource()?)?;
+                Some((r, resolution.target.as_deref()))
+            })
+    }
+}
+
+/// Read products of one parse. No arena handles or authored path decisions
+/// escape into a process-global cache.
+pub struct SourceDocumentAnalysisV0 {
+    pub requests: SourceModuleRequestsV0,
+    pub syntax: SourceSyntaxIndexWithTypeFactAttemptsV0,
+    pub module_specifiers: Vec<String>,
+}
+
+/// Resolve import identities against the calling workspace, before matching
+/// symbols and evaluating uses. Unmatched declaration IDs have no authority.
+pub fn analyze_omena_bridge_source_with_resolver(
+    source_path: &str,
+    source: &str,
+    source_language: Option<&str>,
+    resolve: impl FnOnce(&SourceModuleRequestsV0) -> Vec<SourceStyleImportResolutionV0>,
+) -> SourceDocumentAnalysisV0 {
+    let analysis = analyze_source(source_path, source, source_language, true, resolve);
+    let mut module_specifiers = analysis
+        .facts
+        .module_specifiers
+        .into_iter()
+        .map(|f| f.specifier)
+        .collect::<Vec<_>>();
+    module_specifiers.extend(
+        analysis
+            .requests
+            .occurrences
+            .iter()
+            .filter_map(|r| r.specifier.clone()),
+    );
+    module_specifiers.sort_unstable();
+    module_specifiers.dedup();
+    SourceDocumentAnalysisV0 {
+        requests: analysis.requests,
+        syntax: analysis.syntax,
+        module_specifiers,
+    }
+}
+
+struct Analysis {
+    syntax: SourceSyntaxIndexWithTypeFactAttemptsV0,
+    requests: SourceModuleRequestsV0,
+    style_targets: Vec<SourceStyleBindingTarget>,
+    facts: SourceSyntaxAstFacts,
+}
+
+fn analyze_source(
+    source_path: &str,
+    source: &str,
+    source_language: Option<&str>,
+    observe_occurrences: bool,
+    resolve: impl FnOnce(&SourceModuleRequestsV0) -> Vec<SourceStyleImportResolutionV0>,
+) -> Analysis {
+    let projected = project_source_for_language(source_path, source, source_language);
+    let source_type = source_type_for_language(source_path, source_language);
+    let (requests, context, mut facts) =
+        with_source_program(&projected, source_type, |program, end, complete| {
+            let requests = requests_from_program(
+                source,
+                program,
+                end,
+                complete,
+                observe_occurrences || source.contains("import"),
+            );
+            let resolutions = resolve(&requests);
+            let context = resolved_source_import_context(
+                source_path,
+                source,
+                source_language,
+                &requests.imports,
+                &resolutions,
+            );
+            let facts = program.map_or_else(empty_source_syntax_ast_facts, |program| {
+                collect_source_syntax_ast_facts_from_program(
+                    source_path,
+                    &projected,
+                    program,
+                    end,
+                    &context.style_targets,
+                    &context.classnames_bind_bindings,
+                    (&requests, &resolutions),
+                )
+            });
+            (requests, context, facts)
+        });
+    let syntax = syntax_from_facts(
         source_path,
         source,
         source_language,
-        style_import_resolutions.as_slice(),
+        &projected,
+        context.imported_style_bindings,
+        &context.style_targets,
+        &mut facts,
     );
-    let imported_style_targets = import_context.style_targets;
-    let property_access_targets = imported_style_targets.clone();
-    let ast_facts = collect_source_syntax_ast_facts(
-        source_path,
-        projected_source.as_ref(),
-        source_type_for_language(source_path, source_language),
-        property_access_targets.as_slice(),
-        imported_style_targets.as_slice(),
-        import_context.classnames_bind_bindings.as_slice(),
-    );
-    let class_string_literals = ast_facts.class_string_literals;
-    let style_property_accesses = ast_facts.style_property_accesses;
-    let style_property_access_selector_names = ast_facts.style_property_access_selector_names;
-    let class_name_expression_spans = ast_facts.class_name_expression_spans;
-    let classnames_bind_targets = ast_facts.classnames_bind_utility_bindings;
-    let classnames_bind_call_arguments = ast_facts.classnames_bind_call_arguments;
-    let local_class_values = collect_local_class_value_bindings(projected_source.as_ref());
+    Analysis {
+        syntax,
+        requests,
+        style_targets: context.style_targets,
+        facts,
+    }
+}
+
+fn syntax_from_facts(
+    source_path: &str,
+    source: &str,
+    source_language: Option<&str>,
+    projected_source: &str,
+    imported_style_bindings: Vec<SourceImportedStyleBindingV0>,
+    imported_style_targets: &[SourceStyleBindingTarget],
+    ast_facts: &mut SourceSyntaxAstFacts,
+) -> SourceSyntaxIndexWithTypeFactAttemptsV0 {
+    let class_string_literals = std::mem::take(&mut ast_facts.class_string_literals);
+    let style_property_accesses = std::mem::take(&mut ast_facts.style_property_accesses);
+    let style_property_access_selector_names =
+        std::mem::take(&mut ast_facts.style_property_access_selector_names);
+    let class_name_expression_spans = std::mem::take(&mut ast_facts.class_name_expression_spans);
+    let classnames_bind_targets = &ast_facts.classnames_bind_utility_bindings;
+    let classnames_bind_call_arguments =
+        std::mem::take(&mut ast_facts.classnames_bind_call_arguments);
+    let local_class_values = collect_local_class_value_bindings(projected_source);
 
     let mut index = SourceSyntaxIndexV0 {
         schema_version: "0",
         product: "omena-bridge.source-syntax-index",
-        imported_style_bindings: import_context.imported_style_bindings,
+        module_accesses: std::mem::take(&mut ast_facts.module_accesses),
+        module_reads: None,
+        imported_style_bindings,
         class_string_literals,
         style_property_accesses,
-        inline_style_declarations: ast_facts.inline_style_declarations,
+        inline_style_declarations: std::mem::take(&mut ast_facts.inline_style_declarations),
         selector_references: Vec::new(),
         type_fact_targets: Vec::new(),
         type_fact_target_skipped: Vec::new(),
         type_fact_target_skipped_count: 0,
         type_fact_provider_unavailable: Vec::new(),
-        class_value_universes: ast_facts.class_value_universes,
-        domain_class_references: ast_facts.domain_class_references,
-        source_elements: ast_facts.source_elements,
-        element_parent_edges: ast_facts.element_parent_edges,
+        class_value_universes: std::mem::take(&mut ast_facts.class_value_universes),
+        domain_class_references: std::mem::take(&mut ast_facts.domain_class_references),
+        source_elements: std::mem::take(&mut ast_facts.source_elements),
+        element_parent_edges: std::mem::take(&mut ast_facts.element_parent_edges),
     };
     let mut type_fact_attempts = Vec::new();
 
@@ -883,7 +1099,7 @@ pub fn summarize_omena_bridge_source_syntax_index_for_source_language_with_type_
         source_path,
         source,
         source_language,
-        imported_style_targets.as_slice(),
+        imported_style_targets,
         &mut index.selector_references,
     );
     canonicalize_source_selector_references(&mut index.selector_references);
@@ -918,14 +1134,16 @@ pub(crate) fn summarize_source_control_flow_graph_with_semantic(
     let projected_source = project_source_for_language(source_path, source, source_language);
     let allocator = Allocator::default();
     let ParserReturn {
-        program, panicked, ..
+        program,
+        fatal_error,
+        ..
     } = Parser::new(
         &allocator,
         projected_source.as_ref(),
         source_type_for_language(source_path, source_language),
     )
     .parse();
-    if panicked {
+    if fatal_error {
         return None;
     }
 
@@ -956,29 +1174,15 @@ pub fn summarize_omena_bridge_source_binding_index_for_source_language(
     source_language: Option<&str>,
     style_import_resolutions: Vec<SourceStyleImportResolutionV0>,
 ) -> SourceBindingIndexV0 {
-    let syntax_index = summarize_omena_bridge_source_syntax_index_for_source_language(
-        source_path,
-        source,
-        source_language,
-        style_import_resolutions.clone(),
-    );
-    let projected_source = project_source_for_language(source_path, source, source_language);
-    let import_context = resolved_source_import_context(
-        source_path,
-        source,
-        source_language,
-        style_import_resolutions.as_slice(),
-    );
-    let imported_style_targets = import_context.style_targets;
-    let property_access_targets = imported_style_targets.clone();
-    let ast_facts = collect_source_syntax_ast_facts(
-        source_path,
-        projected_source.as_ref(),
-        source_type_for_language(source_path, source_language),
-        property_access_targets.as_slice(),
-        imported_style_targets.as_slice(),
-        import_context.classnames_bind_bindings.as_slice(),
-    );
+    let Analysis {
+        syntax,
+        style_targets: imported_style_targets,
+        facts: ast_facts,
+        ..
+    } = analyze_source(source_path, source, source_language, false, |_| {
+        style_import_resolutions
+    });
+    let syntax_index = syntax.source_syntax_index;
     let mut binding_scopes = ast_facts.binding_scopes;
     binding_scopes.sort();
     binding_scopes.dedup();
@@ -1283,14 +1487,16 @@ fn collect_vue_style_module_binding_identities(
     let projected_source = project_source_for_language(source_path, source, source_language);
     let allocator = Allocator::default();
     let ParserReturn {
-        program, panicked, ..
+        program,
+        fatal_error,
+        ..
     } = Parser::new(
         &allocator,
         projected_source.as_ref(),
         source_type_for_language(source_path, source_language),
     )
     .parse();
-    if panicked {
+    if fatal_error {
         return Vec::new();
     }
     collect_vue_use_css_module_bindings(source, &program)
@@ -1924,13 +2130,9 @@ fn resolved_source_import_context(
     source_path: &str,
     source: &str,
     source_language: Option<&str>,
+    imports: &SourceImportDeclarationSummaryV0,
     resolutions: &[SourceStyleImportResolutionV0],
 ) -> ResolvedSourceImportContext {
-    let imports = summarize_omena_bridge_source_import_declarations_for_source_language(
-        source_path,
-        source,
-        source_language,
-    );
     let mut uris_by_declaration_id = BTreeMap::<String, BTreeSet<String>>::new();
     for resolution in resolutions {
         uris_by_declaration_id
@@ -2115,6 +2317,7 @@ fn binding_identifier_symbol_id(identifier: &BindingIdentifier<'_>) -> Option<Sy
 }
 
 struct SourceSyntaxAstFacts {
+    module_accesses: Vec<SourceModuleAccessV0>,
     binding_scopes: Vec<SourceBindingScopeFactV0>,
     scope_parent_edges: Vec<SourceScopeParentFactV0>,
     binding_decls: Vec<SourceBindingDeclFactV0>,
@@ -2135,62 +2338,9 @@ struct SourceSyntaxAstFacts {
     element_parent_edges: Vec<SourceElementParentFactV0>,
 }
 
-fn collect_source_syntax_ast_facts(
-    source_path: &str,
-    source: &str,
-    source_type: SourceType,
-    property_access_targets: &[SourceStyleBindingTarget],
-    style_targets: &[SourceStyleBindingTarget],
-    classnames_bind_imports: &[String],
-) -> SourceSyntaxAstFacts {
-    let allocator = Allocator::default();
-    let ParserReturn {
-        program,
-        panicked,
-        diagnostics,
-        ..
-    } = Parser::new(&allocator, source, source_type).parse();
-    if panicked {
-        let diagnostic_offsets = diagnostics
-            .iter()
-            .flat_map(|diagnostic| diagnostic.labels.as_slice())
-            .map(|label| label.offset() as usize)
-            .collect::<Vec<_>>();
-        let Some(recovered) =
-            recover_panicked_editor_source(source, source_type, diagnostic_offsets.as_slice())
-        else {
-            return empty_source_syntax_ast_facts();
-        };
-        let recovered_allocator = Allocator::default();
-        let recovered_parse =
-            Parser::new(&recovered_allocator, recovered.source.as_str(), source_type).parse();
-        if recovered_parse.panicked {
-            return empty_source_syntax_ast_facts();
-        }
-        return collect_source_syntax_ast_facts_from_program(
-            source_path,
-            source,
-            &recovered_parse.program,
-            recovered.trusted_byte_end,
-            property_access_targets,
-            style_targets,
-            classnames_bind_imports,
-        );
-    }
-
-    collect_source_syntax_ast_facts_from_program(
-        source_path,
-        source,
-        &program,
-        source.len(),
-        property_access_targets,
-        style_targets,
-        classnames_bind_imports,
-    )
-}
-
 fn empty_source_syntax_ast_facts() -> SourceSyntaxAstFacts {
     SourceSyntaxAstFacts {
+        module_accesses: Vec::new(),
         binding_scopes: Vec::new(),
         scope_parent_edges: Vec::new(),
         binding_decls: Vec::new(),
@@ -2217,15 +2367,20 @@ fn collect_source_syntax_ast_facts_from_program<'a>(
     source: &'a str,
     program: &'a Program<'a>,
     trusted_source_byte_end: usize,
-    property_access_targets: &'a [SourceStyleBindingTarget],
     style_targets: &'a [SourceStyleBindingTarget],
     classnames_bind_imports: &'a [String],
+    inputs: (&SourceModuleRequestsV0, &[SourceStyleImportResolutionV0]),
 ) -> SourceSyntaxAstFacts {
-    let semantic = SemanticBuilder::new().build(program).semantic;
+    let public = module_access::resolved_bindings(inputs.0, inputs.1);
+    let semantic = SemanticBuilder::new()
+        .with_build_nodes(!public.is_empty())
+        .build(program)
+        .semantic;
     let scoping = semantic.scoping();
-    let property_access_targets =
-        source_style_targets_with_symbols(property_access_targets, program);
     let style_targets = source_style_targets_with_symbols(style_targets, program);
+    // Vue and template-only bindings still need the generic AST collector.
+    let property_targets=style_targets.iter().filter(|target|!public.iter()
+        .any(|(b,_)|b.local.declaration_id==target.declaration_id)).cloned().collect::<Vec<_>>();
     let classnames_bind_import_symbols =
         classnames_bind_import_symbol_ids(program, classnames_bind_imports);
     let variant_recipe_bindings = collect_variant_recipe_bindings(source, program, scoping);
@@ -2234,7 +2389,7 @@ fn collect_source_syntax_ast_facts_from_program<'a>(
         source,
         program,
         scoping,
-        property_access_targets: property_access_targets.as_slice(),
+        property_access_targets: property_targets.as_slice(),
         style_targets: style_targets.as_slice(),
         classnames_bind_import_symbols: &classnames_bind_import_symbols,
         variant_recipe_bindings: variant_recipe_bindings.as_slice(),
@@ -2260,8 +2415,20 @@ fn collect_source_syntax_ast_facts_from_program<'a>(
         trusted_source_byte_end,
     };
     collector.collect_program(program);
+    let utilities=collector.classnames_bind_utility_bindings.iter().map(|b|b.binding_symbol_id).collect();
+    let module_accesses=module_access::collect(&semantic,program,public,trusted_source_byte_end,&utilities);
+    // V0 property spans are views of the symbol reads. Do not scan the
+    // default import a second time or project the container as a class key.
+    for a in &module_accesses {
+        if a.namespace!=SourceModuleNamespaceV0::Class || a.syntax!=SourceKeySyntaxV0::Direct {continue}
+        let Some(key)=a.name.as_ref() else {continue};
+        let target=Some(a.target_style_uri.clone());
+        collector.style_property_access_selector_names.insert((a.key_span.start,a.key_span.end,target.clone()),key.clone());
+        collector.style_property_accesses.push(SourceStylePropertyAccessFactV0{byte_span:a.key_span,target_style_uri:target});
+    }
     collector.canonicalize();
     SourceSyntaxAstFacts {
+        module_accesses,
         binding_scopes: collector.binding_scopes,
         scope_parent_edges: collector.scope_parent_edges,
         binding_decls: collector.binding_decls,
@@ -2385,9 +2552,11 @@ fn collect_variant_recipe_import_symbol_ids(
             continue;
         };
         if import.import_kind != ImportOrExportKind::Value
-            || !config
-                .import_sources
-                .contains(&import.source.value.as_str())
+            || !import
+                .source
+                .value
+                .as_str()
+                .is_some_and(|source| config.import_sources.contains(&source))
         {
             continue;
         }
@@ -2557,7 +2726,7 @@ fn variant_recipe_variants(
         let ObjectPropertyKind::ObjectProperty(property) = property else {
             continue;
         };
-        if property.computed {
+        if property.key.is_computed() {
             continue;
         }
         let Some(axis_name) = property_key_text(source, &property.key) else {
@@ -2573,7 +2742,7 @@ fn variant_recipe_variants(
             let ObjectPropertyKind::ObjectProperty(option) = option else {
                 continue;
             };
-            if option.computed {
+            if option.key.is_computed() {
                 continue;
             }
             let Some(option_name) = property_key_text(source, &option.key) else {
@@ -2640,7 +2809,7 @@ fn collect_variant_recipe_call_references(
         let ObjectPropertyKind::ObjectProperty(property) = property else {
             continue;
         };
-        if property.computed {
+        if property.key.is_computed() {
             continue;
         }
         let Some(axis_name) = property_key_text(source, &property.key) else {
@@ -2730,8 +2899,7 @@ fn collect_vue_use_css_module_import_names(program: &Program<'_>) -> BTreeSet<St
         let Statement::ImportDeclaration(import) = statement else {
             continue;
         };
-        if import.import_kind != ImportOrExportKind::Value || import.source.value.as_str() != "vue"
-        {
+        if import.import_kind != ImportOrExportKind::Value || import.source.value != "vue" {
             continue;
         }
         let Some(specifiers) = import.specifiers.as_ref() else {
@@ -3085,9 +3253,12 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
         if import.import_kind != ImportOrExportKind::Value {
             return;
         }
+        let Some(module) = import.source.value.as_str() else {
+            return;
+        };
         self.module_specifiers.push(SourceModuleSpecifierFactV0 {
             kind: "import",
-            specifier: import.source.value.as_str().to_string(),
+            specifier: module.to_owned(),
             byte_span: parser_byte_span(import.source.span),
         });
         let Some(specifiers) = import.specifiers.as_ref() else {
@@ -3099,11 +3270,7 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
                 ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier) => &specifier.local,
                 ImportDeclarationSpecifier::ImportNamespaceSpecifier(specifier) => &specifier.local,
             };
-            self.push_binding_identifier_decl_fact(
-                local,
-                "import",
-                Some(import.source.value.as_str()),
-            );
+            self.push_binding_identifier_decl_fact(local, "import", Some(module));
         }
     }
 
@@ -3114,9 +3281,12 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
         if export.export_kind != ImportOrExportKind::Value {
             return;
         }
+        let Some(module) = export.source.value.as_str() else {
+            return;
+        };
         self.module_specifiers.push(SourceModuleSpecifierFactV0 {
             kind: "export",
-            specifier: export.source.value.as_str().to_string(),
+            specifier: module.to_owned(),
             byte_span: parser_byte_span(export.source.span),
         });
     }
@@ -3128,9 +3298,12 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
         if export.export_kind != ImportOrExportKind::Value {
             return;
         }
+        let Some(module) = export.source.value.as_str() else {
+            return;
+        };
         self.module_specifiers.push(SourceModuleSpecifierFactV0 {
             kind: "export",
-            specifier: export.source.value.as_str().to_string(),
+            specifier: module.to_owned(),
             byte_span: parser_byte_span(export.source.span),
         });
     }
@@ -3144,9 +3317,12 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
         }
         if let TSModuleReference::ExternalModuleReference(reference) = &declaration.module_reference
         {
+            let Some(module) = reference.expression.value.as_str() else {
+                return;
+            };
             self.module_specifiers.push(SourceModuleSpecifierFactV0 {
                 kind: "importEquals",
-                specifier: reference.expression.value.as_str().to_string(),
+                specifier: module.to_owned(),
                 byte_span: parser_byte_span(reference.expression.span),
             });
         }
@@ -3335,10 +3511,11 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
         for element in &class.body.body {
             match element {
                 ClassElement::MethodDefinition(method) => {
+                    self.collect_property_key(&method.key);
                     self.collect_function(&method.value, false);
                 }
                 ClassElement::PropertyDefinition(property) => {
-                    if property.computed {
+                    if property.key.is_computed() {
                         self.collect_property_key(&property.key);
                     }
                     if let Some(value) = &property.value {
@@ -3346,7 +3523,7 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
                     }
                 }
                 ClassElement::AccessorProperty(property) => {
-                    if property.computed {
+                    if property.key.is_computed() {
                         self.collect_property_key(&property.key);
                     }
                     if let Some(value) = &property.value {
@@ -3609,7 +3786,11 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
                 {
                     match attribute.value.as_ref() {
                         Some(JSXAttributeValue::StringLiteral(literal)) => {
-                            names.extend(split_class_names(literal.value.as_str()));
+                            if let Some(value) = literal.value.as_str() {
+                                names.extend(split_class_names(value));
+                            } else {
+                                exact = false;
+                            }
                         }
                         _ => exact = false,
                     }
@@ -3672,11 +3853,10 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
             Some(JSXAttributeValue::StringLiteral(literal)) => (
                 Some(parser_byte_span(literal.span)),
                 "stringLiteral",
-                Some(
-                    crate::source_cfg::summarize_source_class_site_literal_value(
-                        literal.value.as_str(),
-                    ),
-                ),
+                literal
+                    .value
+                    .as_str()
+                    .map(crate::source_cfg::summarize_source_class_site_literal_value),
                 Vec::new(),
             ),
             Some(JSXAttributeValue::ExpressionContainer(container)) => {
@@ -3845,7 +4025,7 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
             let ObjectPropertyKind::ObjectProperty(property) = property else {
                 continue;
             };
-            if property.computed {
+            if property.key.is_computed() {
                 continue;
             }
             let Some((property_name, byte_span)) = self.inline_style_property_name(&property.key)
@@ -3950,10 +4130,14 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
         for property in &expression.properties {
             match property {
                 ObjectPropertyKind::ObjectProperty(property) => {
-                    if property.computed {
+                    if property.key.is_computed() {
                         self.collect_property_key(&property.key);
                     }
                     self.collect_expression(&property.value);
+                }
+                ObjectPropertyKind::MethodProperty(method) => {
+                    self.collect_property_key(&method.key);
+                    self.collect_function(&method.value, false);
                 }
                 ObjectPropertyKind::SpreadProperty(spread) => {
                     self.collect_expression(&spread.argument);
@@ -4027,17 +4211,11 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
 
     fn inline_style_important_suffix_present(&self, expression: &Expression<'a>) -> bool {
         match expression {
-            Expression::StringLiteral(literal) => literal
-                .value
-                .trim_end()
-                .get(
-                    literal
-                        .value
-                        .trim_end()
-                        .len()
-                        .saturating_sub("!important".len())..,
-                )
-                .is_some_and(|suffix| suffix.eq_ignore_ascii_case("!important")),
+            Expression::StringLiteral(literal) => literal.value.as_str().is_some_and(|value| {
+                let text = value.trim_end();
+                text.get(text.len().saturating_sub("!important".len())..)
+                    .is_some_and(|suffix| suffix.eq_ignore_ascii_case("!important"))
+            }),
             Expression::ParenthesizedExpression(expression) => {
                 self.inline_style_important_suffix_present(&expression.expression)
             }
@@ -4140,7 +4318,7 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
                     let ObjectPropertyKind::ObjectProperty(property) = property else {
                         continue;
                     };
-                    if property.computed
+                    if property.key.is_computed()
                         && let Some(expression) = property.key.as_expression()
                     {
                         self.collect_class_value_symbol_refs_from_expression(
@@ -4178,7 +4356,7 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
         let root = root_identifier_for_symbol_ref_expression(expression)?;
         let root_symbol_id = reference_symbol_id(self.scoping, root)?;
         if self
-            .property_access_targets
+            .style_targets
             .iter()
             .any(|target| target.binding_symbol_id == Some(root_symbol_id))
         {
@@ -4280,10 +4458,10 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
     ) -> Option<(ParserByteSpanV0, String)> {
         let (span, selector_name) = match expression {
             Expression::StringLiteral(literal) => {
-                (literal.span, literal.value.as_str().to_string())
+                (literal.span, literal.value.as_str()?.to_owned())
             }
             Expression::TemplateLiteral(literal) if literal.expressions.is_empty() => {
-                let selector_name = literal.quasis.first()?.value.cooked.as_ref()?.to_string();
+                let selector_name = literal.quasis.first()?.value.cooked?.as_str()?.to_owned();
                 (literal.span, selector_name)
             }
             _ => return None,
@@ -4421,14 +4599,14 @@ fn is_jsx_class_attribute(name: &JSXAttributeName<'_>) -> bool {
 
 fn static_class_token_value(expression: &Expression<'_>) -> Option<String> {
     match unwrap_transparent_expression(expression)? {
-        Expression::StringLiteral(literal) => Some(literal.value.as_str().to_string()),
+        Expression::StringLiteral(literal) => literal.value.as_str().map(str::to_owned),
         Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
             .quasis
             .first()?
             .value
-            .cooked
-            .as_ref()
-            .map(ToString::to_string),
+            .cooked?
+            .as_str()
+            .map(str::to_owned),
         _ => None,
     }
 }
@@ -4553,7 +4731,9 @@ fn object_property_expression<'a>(
         let ObjectPropertyKind::ObjectProperty(property) = property else {
             return None;
         };
-        if property.computed || property_key_text(source, &property.key).as_deref() != Some(name) {
+        if property.key.is_computed()
+            || property_key_text(source, &property.key).as_deref() != Some(name)
+        {
             return None;
         }
         Some(&property.value)
@@ -4674,7 +4854,11 @@ fn collect_binding_pattern_decl_facts(
             }
         }
         BindingPattern::ArrayPattern(pattern) => {
-            for element in pattern.elements.iter().flatten() {
+            for element in pattern
+                .elements
+                .iter()
+                .filter_map(|element| element.as_binding_pattern())
+            {
                 collect_binding_pattern_decl_facts(element, kind, import_path, out);
             }
             if let Some(rest) = &pattern.rest {

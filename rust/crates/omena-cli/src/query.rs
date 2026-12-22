@@ -324,7 +324,7 @@ pub(crate) fn style_completion(
 
 fn empty_engine_input() -> OmenaQueryEngineInputV2 {
     OmenaQueryEngineInputV2 {
-        version: "2".to_string(),
+        workspace: None, version: "2".to_string(),
         sources: Vec::new(),
         styles: Vec::new(),
         type_facts: Vec::new(),

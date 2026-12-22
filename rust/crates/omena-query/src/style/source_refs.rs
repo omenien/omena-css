@@ -206,7 +206,7 @@ pub fn summarize_omena_query_source_selector_occurrence_index(
                 role: OmenaWorkspaceOccurrenceRoleV0::Reference,
                 source: source_reference_occurrence_surface(reference.projection_surface()),
                 target_style_uri: reference.target_style_uri.clone(),
-                rename_target: reference.kind == "sourceSelectorReference"
+                rename_target: matches!(reference.kind,"sourceSelectorReference"|"sourceModuleShorthand"|"sourceModuleComputedKey")
                     && reference.name == selector_name,
             });
         }
@@ -334,6 +334,7 @@ pub fn summarize_omena_query_rename_plan_from_occurrence_index(
             .into_iter()
             .filter(|occurrence| occurrence.rename_target)
             .map(|occurrence| OmenaQuerySourceSelectorReferenceEditTargetV0 {
+                syntax: occurrence.kind.key_syntax(),
                 uri: occurrence.uri.clone(),
                 name: occurrence.selector_name.clone(),
                 range: occurrence.range,
@@ -524,9 +525,18 @@ pub(crate) fn build_workspace_rename_semantic_graph(
         ));
     }
     let css_modules = css_modules_cross_file_style_facts_for_query(style_fact_entries.as_slice());
+    rename_graph_from_module_facts(snapshot_id, &css_modules, definitions, references)
+}
+
+pub(crate) fn rename_graph_from_module_facts(
+    snapshot_id: u64,
+    css_modules: &[omena_semantic::CssModulesCrossFileStyleFactsV0],
+    definitions: &[OmenaQueryStyleSelectorDefinitionV0],
+    references: &[OmenaQuerySourceSelectorReferenceEditTargetV0],
+) -> omena_semantic::SemanticGraphV0 {
     let mut graph = omena_semantic::SemanticGraphV0::from_tier_a_cross_file_facts(
         snapshot_id,
-        css_modules.as_slice(),
+        css_modules,
         &[],
     );
     for definition in definitions {
@@ -722,6 +732,76 @@ pub fn summarize_omena_query_source_diagnostics_for_file(
     }
 }
 
+fn missing_resource(
+    source_source: &str,
+    line_index: &OmenaLineIndexV0,
+    request: &crate::OmenaQuerySourceModuleRequestV0,
+    confirmed_missing: bool,
+) -> OmenaQuerySourceDiagnosticV0 {
+    let specifier = request.specifier.as_deref().unwrap_or_default();
+    OmenaQuerySourceDiagnosticV0 {
+        code: "missing-module",
+        severity: "warning",
+        provenance: omena_query_evidence_graph_provenance![
+            "omena-query.source-import-declarations",
+            "omena-resolver.style-module-resolution",
+        ],
+        range: parser_range_for_byte_span_with_line_index(
+            source_source,
+            line_index,
+            request.specifier_byte_span,
+        ),
+        message: if !confirmed_missing {
+            format!(
+                "Cannot resolve CSS Module '{}' from the provided workspace inputs.",
+                specifier
+            )
+        } else {
+            format!(
+                "Cannot resolve CSS Module '{}'. The file does not exist.",
+                specifier
+            )
+        },
+        precision: Some(source_diagnostic_precision(
+            ValueDomainPrecisionV1::StyleModuleResolution,
+            FlowPrecisionV1::SourceImportResolution,
+            ContextPrecisionV1::PerImportSpecifier,
+            1,
+            false,
+        )),
+        suggestion: None,
+        create_selector: None,
+    }
+}
+
+/// A host-provided wildcard type or a syntactically valid candidate is
+/// insufficient evidence of resource presence. The caller supplies only
+/// occurrences lacking a corresponding resource in its current view.
+pub fn summarize_omena_query_unresolved_source_resources(
+    source: &str,
+    missing: &[crate::OmenaQuerySourceModuleRequestV0],
+) -> Vec<OmenaQuerySourceDiagnosticV0> {
+    if missing.is_empty() {
+        return vec![];
+    }
+    let line = omena_query_line_index(source);
+    let mut diagnostics: Vec<_> = missing
+        .iter()
+        .filter(|request| {
+            request
+                .resource()
+                .is_some_and(is_query_source_style_module_specifier)
+                && request.specifier_byte_span.start <= request.specifier_byte_span.end
+                && source
+                    .get(request.specifier_byte_span.start..request.specifier_byte_span.end)
+                    .is_some()
+        })
+        .map(|request| missing_resource(source, &line, request, false))
+        .collect();
+    apply_omena_query_checker_product_gate_to_source_diagnostics(&mut diagnostics);
+    diagnostics
+}
+
 pub fn summarize_omena_query_source_diagnostics_for_workspace_file(
     source_path: &str,
     source_source: &str,
@@ -800,79 +880,56 @@ fn summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_i
         .map(|source| source.style_path.as_str())
         .collect::<BTreeSet<_>>();
     let definitions = summarize_omena_query_style_selector_definitions(style_sources);
-    let imports = summarize_omena_query_source_import_declarations_for_source_language(
-        source_path,
-        source_source,
-        None,
-    );
-    let mut style_import_resolutions = Vec::new();
-    let mut diagnostics = Vec::new();
-    let line_index = omena_query_line_index(source_source);
-
-    for import in imports.imports {
-        if import.specifier == "classnames/bind" {
-            continue;
+    let mut lookup = BTreeMap::<String, Option<String>>::new();
+    let mut resolve = |specifier: &str| {
+        if let Some(path) = lookup.get(specifier) {
+            return path.clone();
         }
-
-        if !is_query_source_style_module_specifier(import.specifier.as_str()) {
-            continue;
-        }
-
-        match resolve_style_module_source_with_path_mappings_and_identity_index(
+        let path = resolve_style_module_source_with_path_mappings_and_identity_index(
             source_path,
-            import.specifier.as_str(),
+            specifier,
             &available_style_paths,
             package_manifests,
-            resolution_inputs.bundler_path_mappings.as_slice(),
-            resolution_inputs.tsconfig_path_mappings.as_slice(),
-            resolution_inputs.disk_style_path_identities.as_slice(),
+            &resolution_inputs.bundler_path_mappings,
+            &resolution_inputs.tsconfig_path_mappings,
+            &resolution_inputs.disk_style_path_identities,
             resolver_identity_index,
-        ) {
-            Some(style_path) => {
-                style_import_resolutions.push(import.style_resolution(style_path.as_str()))
-            }
-            None => diagnostics.push(OmenaQuerySourceDiagnosticV0 {
-                code: "missing-module",
-                severity: "warning",
-                provenance: omena_query_evidence_graph_provenance![
-                    "omena-query.source-import-declarations",
-                    "omena-resolver.style-module-resolution",
-                ],
-                range: parser_range_for_byte_span_with_line_index(
-                    source_source,
-                    &line_index,
-                    import.specifier_byte_span,
-                ),
-                message: if resolution_inputs.disk_style_path_identities.is_empty() {
-                    format!(
-                        "Cannot resolve CSS Module '{}' from the provided workspace inputs.",
-                        import.specifier
-                    )
-                } else {
-                    format!(
-                        "Cannot resolve CSS Module '{}'. The file does not exist.",
-                        import.specifier
-                    )
-                },
-                precision: Some(source_diagnostic_precision(
-                    ValueDomainPrecisionV1::StyleModuleResolution,
-                    FlowPrecisionV1::SourceImportResolution,
-                    ContextPrecisionV1::PerImportSpecifier,
-                    1,
-                    false,
-                )),
-                suggestion: None,
-                create_selector: None,
-            }),
-        }
-    }
-
-    let index = summarize_omena_query_source_syntax_index_for_source_language(
+        );
+        lookup.insert(specifier.to_owned(), path.clone());
+        path
+    };
+    let analysis = crate::analyze_omena_query_source_with_resolver(
         source_path,
         source_source,
         None,
-        style_import_resolutions,
+        |requests| {
+            requests
+                .style_imports()
+                .filter(|i| is_query_source_style_module_specifier(&i.specifier))
+                .filter_map(|i| resolve(&i.specifier).map(|path| i.style_resolution(&path)))
+                .collect()
+        },
     );
+    let index = analysis.syntax.source_syntax_index;
+    let line_index = omena_query_line_index(source_source);
+    let diagnostics = analysis
+        .requests
+        .occurrences
+        .iter()
+        .filter_map(|request| {
+            let resource = request.resource()?;
+            if !is_query_source_style_module_specifier(resource) || resolve(resource).is_some() {
+                return None;
+            }
+            Some(missing_resource(
+                source_source,
+                &line_index,
+                request,
+                !resolution_inputs.disk_style_path_identities.is_empty()
+                    && !request.needs_usage_observation(),
+            ))
+        })
+        .collect();
     summarize_omena_query_source_diagnostics_from_syntax_index(
         source_path,
         source_source,
@@ -1067,6 +1124,68 @@ fn summarize_omena_query_source_diagnostics_from_syntax_index(
         .map(|source| (source.style_path.as_str(), source.style_source.as_str()))
         .collect::<BTreeMap<_, _>>();
     let mut style_line_indexes_by_path = BTreeMap::new();
+    source_bindings::visit(index, workspace_facts.style_sources, |access, target| {
+        use crate::OmenaQuerySourceModuleNamespaceV0 as Space;
+        if !matches!(target, source_bindings::Target::Missing) {
+            return;
+        }
+        let Some(key) = access.name.as_deref() else {
+            return;
+        };
+        if access.namespace==Space::Class &&
+            let Some(AccessTarget {path, text})=public_class_target(&style_sources_by_path,&access.target_style_uri) {
+            let index = style_line_indexes_by_path.entry(path).or_insert_with(||omena_query_line_index(text));
+            let mut diagnostic=summarize_omena_query_unresolved_source_reference_diagnostic(
+                source_source,&line_index,&OmenaQuerySourceSelectorReferenceFactV0 {
+                  byte_span:access.key_span, selector_name: Some(key.into()),
+                  match_kind:OmenaQuerySourceSelectorReferenceMatchKindV0::Exact,
+                  target_style_uri:Some(path.into()),surface:OmenaQuerySourceSelectorReferenceSurfaceV0::OmenaQuerySourceSyntaxIndex,
+                },key,Some(OmenaQueryTargetStyleInsertionContext{source:text,line_index:index}),
+                workspace_facts.definitions,1);
+            if diagnostic.code=="missingStaticClass" {
+                diagnostic.provenance=omena_query_evidence_graph_provenance!["omena-query.source-syntax-index","omena-query.css-module-interface"];
+                diagnostics.push(diagnostic);
+                return;
+            }
+        }
+        let (code, message) = match access.namespace {
+            Space::Class => (
+                "missingStaticClass",
+                format!("Class '.{key}' not found in target CSS Module."),
+            ),
+            Space::Value => (
+                "missingModuleValue",
+                format!("Value '{key}' not found in target CSS Module."),
+            ),
+            Space::Named => (
+                "missingModuleExport",
+                format!("No unambiguous named export '{key}' in target CSS Module."),
+            ),
+        };
+        diagnostics.push(OmenaQuerySourceDiagnosticV0 {
+            code,
+            severity: "warning",
+            message,
+            provenance: omena_query_evidence_graph_provenance![
+                "omena-query.source-syntax-index",
+                "omena-query.css-module-interface"
+            ],
+            range: parser_range_for_byte_span_with_line_index(
+                source_source,
+                &line_index,
+                access.key_span,
+            ),
+            precision: Some(source_diagnostic_precision(
+                ValueDomainPrecisionV1::ClassValueResolution,
+                FlowPrecisionV1::SourceSelectorReference,
+                ContextPrecisionV1::PerSourceReference,
+                1,
+                false,
+            )),
+            suggestion: None,
+            create_selector: None,
+        });
+    });
     diagnostics.extend(summarize_omena_query_domain_class_reference_diagnostics(
         source_source,
         index,
@@ -1117,6 +1236,7 @@ fn summarize_omena_query_source_diagnostics_from_syntax_index(
         }
 
         for reference in &index.selector_references {
+            if index.module_key(reference.byte_span,reference.target_style_uri.as_deref()).is_some(){continue}
             let Some(target_style_uri) = reference.target_style_uri.as_deref() else {
                 continue;
             };
@@ -1160,14 +1280,7 @@ fn summarize_omena_query_source_diagnostics_from_syntax_index(
             {
                 continue;
             }
-            let target_style = style_sources_by_path
-                .get_key_value(target_style_uri)
-                .or_else(|| {
-                    style_sources_by_path
-                        .iter()
-                        .find(|(style_uri, _)| file_uri_equivalent(style_uri, target_style_uri))
-                })
-                .map(|(style_uri, source)| (*style_uri, *source));
+            let target_style = public_class_target(&style_sources_by_path,target_style_uri).map(|t|(t.path,t.text));
             let target_style_line_index = target_style.map(|(style_uri, source)| {
                 &*style_line_indexes_by_path
                     .entry(style_uri)
@@ -1462,6 +1575,8 @@ pub(crate) fn collect_omena_query_source_selector_reference_edit_targets(
         reference
             .is_exact
             .then_some(OmenaQuerySourceSelectorReferenceEditTargetV0 {
+                syntax: workspace_occurrence_kind_from_source_reference_kind(reference.candidate.kind)
+                    .map(OmenaWorkspaceOccurrenceKindV0::key_syntax).unwrap_or_default(),
                 uri: reference.candidate.uri,
                 name: reference.candidate.name,
                 range: reference.candidate.range,
@@ -1477,6 +1592,17 @@ pub(super) fn collect_omena_query_source_selector_references_with_resolution_inp
     package_manifests: &[OmenaQueryStylePackageManifestV0],
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+) -> Vec<OmenaQueryWorkspaceSourceReferenceCandidateV0> {
+    references_on_interface(style_sources,source_documents,package_manifests,resolution_inputs,resolver_identity_index,None)
+}
+
+pub(super) fn references_on_interface(
+    style_sources: &[OmenaQueryStyleSourceInputV0],
+    source_documents: &[OmenaQuerySourceDocumentInputV0],
+    package_manifests: &[OmenaQueryStylePackageManifestV0],
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+    modules:Option<&[OmenaQueryModuleInterfaceProjectionV0]>,
 ) -> Vec<OmenaQueryWorkspaceSourceReferenceCandidateV0> {
     let available_style_paths = style_sources
         .iter()
@@ -1494,28 +1620,28 @@ pub(super) fn collect_omena_query_source_selector_references_with_resolution_inp
         ) else {
             continue;
         };
+        let public = source_bindings::projected_references(&index, style_sources,modules);
+        let mut legacy=std::mem::take(&mut index.selector_references);
+        legacy.retain(|r|index.module_key(r.byte_span,r.target_style_uri.as_deref()).is_none());
+        index.selector_references=legacy;
+        index.selector_references.extend(public);
         canonicalize_omena_query_source_selector_references(&mut index.selector_references);
         let line_index = omena_query_line_index(document.source_source.as_str());
 
-        for reference in index.selector_references {
+        for reference in std::mem::take(&mut index.selector_references) {
             let Some(name) = reference.selector_name.clone().or_else(|| {
                 source_reference_text_selector_name(&document.source_source, reference.byte_span)
             }) else {
                 continue;
             };
-            let is_exact = matches!(
-                reference.match_kind,
-                OmenaQuerySourceSelectorReferenceMatchKindV0::Exact
-            );
+            let kind=if matches!(reference.match_kind,OmenaQuerySourceSelectorReferenceMatchKindV0::Prefix) {
+                "sourceSelectorPrefixReference"
+            } else { index.module_reference_kind(reference.byte_span,reference.target_style_uri.as_deref()) };
             references.push(OmenaQueryWorkspaceSourceReferenceCandidateV0 {
-                is_exact,
+                is_exact: !matches!(kind,"sourceModuleAliasReference"|"sourceSelectorPrefixReference"),
                 candidate: OmenaQuerySourceSelectorReferenceCandidateV0 {
                     uri: document.source_path.clone(),
-                    kind: if is_exact {
-                        "sourceSelectorReference"
-                    } else {
-                        "sourceSelectorPrefixReference"
-                    },
+                    kind,
                     name,
                     range: parser_range_for_byte_span_with_line_index(
                         &document.source_source,
@@ -1553,60 +1679,62 @@ fn source_selector_reference_index_for_document(
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
 ) -> Option<OmenaQuerySourceSyntaxIndexV0> {
-    if let Some(index) = document.source_syntax_index.clone()
-        && (!index.imported_style_bindings.is_empty()
+    if let Some(index) = document.source_syntax_index.as_ref()
+        && index
+            .module_reads
+            .as_ref()
+            .is_none_or(|reads| reads.matches(&document.source_path, &document.source_source))
+        && (index.module_reads.is_some()
+            || !index.module_accesses.is_empty()
+            || !index.imported_style_bindings.is_empty()
             || index
                 .selector_references
                 .iter()
                 .any(|reference| reference.target_style_uri.is_some()))
     {
-        return Some(index);
+        return Some(index.clone());
     }
 
-    let imports = summarize_omena_query_source_import_declarations_for_source_language(
-        document.source_path.as_str(),
+    let analysis = crate::analyze_omena_query_source_with_resolver(
+        &document.source_path,
         &document.source_source,
         None,
+        |requests| {
+            requests
+                .style_imports()
+                .filter(|import| import.specifier != "classnames/bind")
+                .filter_map(|import| {
+                    resolve_style_module_source_with_path_mappings_and_identity_index(
+                        &document.source_path,
+                        &import.specifier,
+                        available_style_paths,
+                        package_manifests,
+                        &resolution_inputs.bundler_path_mappings,
+                        &resolution_inputs.tsconfig_path_mappings,
+                        &resolution_inputs.disk_style_path_identities,
+                        resolver_identity_index,
+                    )
+                    .map(|uri| import.style_resolution(&uri))
+                })
+                .collect()
+        },
     );
-    let mut style_import_resolutions = Vec::new();
-
-    for import in imports.imports {
-        if import.specifier == "classnames/bind" {
-            continue;
-        }
-        let Some(style_uri) = resolve_style_module_source_with_path_mappings_and_identity_index(
-            &document.source_path,
-            &import.specifier,
-            available_style_paths,
-            package_manifests,
-            resolution_inputs.bundler_path_mappings.as_slice(),
-            resolution_inputs.tsconfig_path_mappings.as_slice(),
-            resolution_inputs.disk_style_path_identities.as_slice(),
-            resolver_identity_index,
-        ) else {
-            continue;
-        };
-        style_import_resolutions.push(import.style_resolution(style_uri.as_str()));
-    }
-
-    if style_import_resolutions.is_empty() {
-        return None;
-    }
-
-    Some(
-        summarize_omena_query_source_syntax_index_for_source_language(
-            document.source_path.as_str(),
-            &document.source_source,
-            None,
-            style_import_resolutions,
-        ),
-    )
+    let index = analysis.syntax.source_syntax_index;
+    (!index.imported_style_bindings.is_empty() || !index.module_accesses.is_empty())
+        .then_some(index)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct OmenaQueryWorkspaceSourceReferenceCandidateV0 {
     pub(super) is_exact: bool,
     pub(super) candidate: OmenaQuerySourceSelectorReferenceCandidateV0,
+}
+
+struct AccessTarget<'a>{path:&'a str,text:&'a str}
+
+fn public_class_target<'a>(styles:&BTreeMap<&'a str,&'a str>, target:&str)->Option<AccessTarget<'a>> {
+    styles.get_key_value(target).or_else(|| styles.iter().find(|(uri,_)|file_uri_equivalent(uri,target)))
+        .map(|(&path,&text)|AccessTarget{path,text})
 }
 
 fn summarize_omena_query_unresolved_source_reference_diagnostic(
@@ -1791,11 +1919,7 @@ fn bounded_levenshtein_distance(left: &str, right: &str, max_distance: usize) ->
 }
 
 fn is_query_source_style_module_specifier(specifier: &str) -> bool {
-    specifier.contains(".module.")
-        || specifier.ends_with(".css")
-        || specifier.ends_with(".scss")
-        || specifier.ends_with(".sass")
-        || specifier.ends_with(".less")
+    specifier.contains(".module.") || crate::source::source_specifier_is_style_module(specifier)
 }
 
 pub fn resolve_omena_query_source_provider_candidates(
@@ -1908,7 +2032,11 @@ pub fn resolve_omena_query_selector_rename_edits(
                 .map(|reference| OmenaQueryWorkspaceTextEditV0 {
                     uri: reference.uri.clone(),
                     range: reference.range,
-                    new_text: replacement.to_string(),
+                    new_text: match reference.syntax {
+                        omena_bridge::SourceKeySyntaxV0::Direct=>replacement.to_string(),
+                        omena_bridge::SourceKeySyntaxV0::Shorthand=>format!("{replacement}: {}",reference.name),
+                        omena_bridge::SourceKeySyntaxV0::Computed=>serde_json::Value::String(replacement.to_string()).to_string(),
+                    },
                 }),
         )
         .collect::<Vec<_>>();
@@ -2074,6 +2202,8 @@ fn workspace_occurrence_kind_from_source_reference_kind(
     kind: &str,
 ) -> Option<OmenaWorkspaceOccurrenceKindV0> {
     match kind {
+        "sourceModuleShorthand"=>Some(OmenaWorkspaceOccurrenceKindV0::SourceModuleShorthand),
+        "sourceModuleComputedKey"=>Some(OmenaWorkspaceOccurrenceKindV0::SourceModuleComputedKey),
         "sourceSelectorReference" => Some(OmenaWorkspaceOccurrenceKindV0::SourceSelectorReference),
         "sourceSelectorPrefixReference" => {
             Some(OmenaWorkspaceOccurrenceKindV0::SourceSelectorPrefixReference)
@@ -2118,7 +2248,7 @@ fn reference_location_role_rank(role: &str) -> u8 {
     }
 }
 
-fn file_uri_equivalent(left: &str, right: &str) -> bool {
+pub(super) fn file_uri_equivalent(left: &str, right: &str) -> bool {
     if left == right {
         return true;
     }

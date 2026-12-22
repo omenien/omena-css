@@ -1247,7 +1247,7 @@ fn parse_closed_world_keyword_closure_certificate(
             digest.update(property_test.property.as_str().as_bytes());
             digest.update([0]);
             digest.update(keyword.as_bytes());
-            digest.update([b'\n']);
+            digest.update(b"\n");
         }
         if accepted_keywords_by_property
             .insert(
@@ -3610,7 +3610,7 @@ mod tests {
                 audit.missing_syntax_count,
                 audit.grammar_defect_count,
             ),
-            (1_574, 132, 57)
+            (1_584, 130, 56)
         );
     }
 
@@ -4170,7 +4170,20 @@ mod tests {
             .count();
 
         println!("identifierRejectionAuthorityPropertyCount={property_count}");
-        assert_eq!(property_count, 501);
+        assert_eq!(property_count, 505);
+    }
+
+    #[test]
+    fn svg_markers_accept_references_but_reject_unknown_bare_identifiers() {
+        // Webref 8.8.4 resolves the formerly unspecified <marker-ref> to <url>.
+        for property in ["marker", "marker-start", "marker-mid", "marker-end"] {
+            for value in ["none", "url(#arrow)", "url(\"#arrow\")"] {
+                let result = validate_standard_property_value_v0(property, value);
+                assert_ne!(result.class, CssValueValidationClassV0::Invalid, "{property}: {value}");
+            }
+            let result = validate_standard_property_value_v0(property, "made-up-marker");
+            assert_eq!(result.class, CssValueValidationClassV0::Invalid, "{property}");
+        }
     }
 
     #[test]

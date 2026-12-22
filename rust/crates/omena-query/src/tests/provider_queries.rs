@@ -932,6 +932,7 @@ fn rename_plan_is_query_owned_and_workspace_scoped() {
         },
     };
     let reference = OmenaQuerySourceSelectorReferenceEditTargetV0 {
+                syntax:Default::default(),
         uri: "file:///workspace/src/App.tsx".to_string(),
         name: "root".to_string(),
         range: ParserRangeV0 {
@@ -1134,6 +1135,8 @@ fn workspace_refs_consume_precomputed_source_syntax_index() -> Result<(), &'stat
             source_source: source.to_string(),
             source_syntax_index: Some(OmenaQuerySourceSyntaxIndexV0 {
                 schema_version: "0",
+                module_accesses: Vec::new(),
+                module_reads: None,
                 product: "omena-bridge.source-syntax-index",
                 imported_style_bindings: vec![OmenaQuerySourceImportedStyleBindingV0 {
                     binding: "styles".to_string(),

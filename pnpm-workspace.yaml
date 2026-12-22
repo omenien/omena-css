@@ -6,10 +6,22 @@ packages:
   - "examples"
   - "shared"
 
+# Use the platform binaries installed as optional dependencies. The workspace
+# prepare script owns hooks. No dependency may run its own install hook here.
+allowBuilds:
+  "@parcel/watcher": false
+  "@vscode/vsce-sign": false
+  esbuild: false
+  lefthook: false
+
 # Keep transitive packages above published security-fix floors even when an
 # upstream tool still admits a vulnerable version through a broad range.
 overrides:
-  "@types/node": "26.6.11"
+  # Both hosts still declare a Sass 1 peer. Keep this exception tied to the
+  # versions exercised by the real Sass serve/build fixture.
+  "vite@8.4.4>sass:peer": "^1.70.0 || 2.2.0"
+  "@voidzero-dev/vite-plus-core@8.4.4001>sass:peer": "^1.70.0 || 2.2.0"
+  "@types/node": "26.6.12"
   "@vitest/mocker@>=4.0.0 <4.1.12": ">=4.1.12"
   "brace-expansion@>=4.0.0 <5.0.12": ">=5.0.12"
   "colord@<2.9.4": ">=2.9.4"
@@ -24,7 +36,7 @@ overrides:
   "minimatch@>=7.0.0 <11.0.8": ">=11.0.8"
   "nanoid@>=3.0.0 <3.3.18": "3.3.18"
   "next@>=16.0.0 <16.3.1": "16.3.1"
-  "postcss@>=8.0.0 <8.5.34": "8.5.34"
+  "postcss@>=8.0.0 <8.5.35": ">=8.5.35 <9.0.0"
   "postcss-selector-parser@>=7.0.0 <7.1.6": ">=7.1.6"
   "qs@>=2.2.5 <6.16.1": ">=6.16.1"
   "seroval@<=1.6.10": ">=1.6.11"
@@ -32,9 +44,9 @@ overrides:
   "tar@>=7.0.0 <7.5.24": ">=7.5.24 <8.0.0"
   "tinypool@<2.1.2": ">=2.1.2"
   "undici@>=7.0.0 <7.30.1": ">=7.30.1"
-  "vite@>=8.0.0 <8.4.1": "8.4.1"
+  "vite@>=8.0.0 <8.4.4": ">=8.4.4 <9.0.0"
   "ws@>=8.0.0 <8.23.0": ">=8.23.0"
 
 patchedDependencies:
   # Keep static server-function cache requests inside the configured router base path.
-  "@tanstack/start-static-server-functions@1.167.44": patches/@tanstack__start-static-server-functions@1.167.44.patch
+  "@tanstack/start-static-server-functions@1.167.45": patches/@tanstack__start-static-server-functions@1.167.45.patch

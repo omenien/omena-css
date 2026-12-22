@@ -1,10 +1,12 @@
+use crate::sdk_workflow_contract_idl_generated::{
+    OmenaBundlerHostClassEmissionV0, OmenaBundlerHostClassTokenV0,
+    OmenaBundlerHostModuleProjectionV0, OmenaBundlerHostViewV0,
+};
 use crate::{
     OmenaBundlerHostCapabilitiesV0, OmenaBundlerHostComposesEdgeV0,
     OmenaBundlerHostDiagnosticSourceAnchorV0, OmenaBundlerHostDiagnosticV0,
     OmenaBundlerHostExportKindV0, OmenaBundlerHostNamedExportV0,
-    OmenaBundlerHostResolveModuleRequestV0, OmenaBundlerHostResolveModuleResponseV0,
-    render_omena_query_css_module_typescript_declaration,
-    summarize_omena_query_css_modules_interface_bundle_with_module_identity_root,
+    OmenaBundlerHostProjectModuleRequestV0, OmenaBundlerHostResolveModuleResponseV0,
 };
 use omena_syntax::ident::ClassNameV0;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,62 +22,234 @@ pub fn current_omena_bundler_host_capabilities_v0() -> OmenaBundlerHostCapabilit
             "typedExportNamespaces".to_string(),
             "namedExports".to_string(),
             "composesEdges".to_string(),
+            "moduleProjection".to_string(),
+            "localDeclaration".to_string(),
+            "bundleWorkspaceRoot".to_string(),
+            "emitModuleCss".to_string(),
+            "preprocessedCss".to_string(),
+            "inputPlan".to_string(),
+            "residentModule".to_string(),
+            "moduleBuild".to_string(),
+            "moduleBuildLegacy".to_string(),
+            "moduleValueImports".to_string(),
+            "stylesheetImports".to_string(),
+            "sourceRequests".to_string(),
+            "moduleInputs".to_string(),
         ],
     }
 }
 
-pub fn resolve_omena_bundler_host_module_v0(
-    request: OmenaBundlerHostResolveModuleRequestV0,
-) -> OmenaBundlerHostResolveModuleResponseV0 {
-    let bundle = match summarize_omena_query_css_modules_interface_bundle_with_module_identity_root(
-        request.workspace_root.as_str(),
-        request.style_sources.as_slice(),
-        request.package_manifests.as_slice(),
-    ) {
-        Ok(bundle) => bundle,
-        Err(message) => {
-            return OmenaBundlerHostResolveModuleResponseV0 {
-                snapshot_id: request.snapshot_id,
-                protocol_version: OMENA_BUNDLER_HOST_PROTOCOL_VERSION_V0.to_string(),
-                module_id: request.style_path,
-                class_exports: BTreeMap::new(),
-                value_exports: BTreeMap::new(),
-                named_exports: Vec::new(),
-                typescript_declaration: String::new(),
-                composes_edges: Vec::new(),
-                diagnostics: vec![OmenaBundlerHostDiagnosticV0 {
-                    code: "invalidModuleIdentityRoot".to_string(),
-                    message,
-                    source_anchors: Vec::new(),
-                }],
-                ready: false,
-            };
-        }
+/// Extract only the occurrences whose request identity would be lost by
+/// treating a specifier as a path. Span endpoints refer to the original
+/// importer bytes, not a cooked string or a normalized path.
+pub fn project_omena_bundler_host_source_requests_v0(
+    input: crate::OmenaBundlerHostSourceRequestInputV0,
+) -> crate::OmenaBundlerHostSourceRequestsV0 {
+    use crate::OmenaQuerySourceModuleRequestKindV0 as Request;
+    use crate::sdk_workflow_contract_idl_generated::{
+        OmenaBundlerHostResourceKindV0 as Kind, OmenaBundlerHostSourceOccurrenceV0,
     };
-    let Some(module) = bundle
-        .modules
+    let requests = crate::summarize_omena_query_source_module_requests(
+        &input.source_path,
+        &input.source,
+        None,
+    );
+    let occurrences = requests
+        .occurrences
         .into_iter()
-        .find(|module| module.style_path == request.style_path)
-    else {
+        .filter_map(|request| {
+            if request.type_only
+                || (request.attributes_byte_span.is_none() && request.phase.is_none())
+            {
+                return None;
+            }
+            // A computed template with a known style suffix can be refused
+            // locally. It must never be passed to the resolver as a path.
+            let resource = request.resource().or(request.template_tail.as_deref())?;
+            if !crate::source::source_specifier_is_style_module(resource) {
+                return None;
+            }
+            let kind = match request.kind {
+                Request::Stylesheet => Kind::Stylesheet,
+                Request::Text => Kind::Text,
+                Request::Bytes => Kind::Bytes,
+                Request::UnsupportedPhase => Kind::UnsupportedPhase,
+                Request::UnknownAttributes => Kind::UnknownAttributes,
+                Request::UnknownQualifier => Kind::UnknownQualifier,
+                Request::DynamicOptions => Kind::DynamicOptions,
+                Request::NonLiteral => Kind::NonLiteral,
+                Request::Ordinary | Request::Raw | Request::Url | Request::Inline => return None,
+            };
+            let span = request.specifier_byte_span;
+            Some(OmenaBundlerHostSourceOccurrenceV0 {
+                kind,
+                specifier: request.specifier.unwrap_or_default(),
+                dynamic: request.form == crate::OmenaQuerySourceModuleRequestFormV0::Dynamic,
+                start_byte: span.start as u64,
+                end_byte: span.end as u64,
+                source_end_byte: request.source_expression_end as u64,
+                attributes_end_byte: request.attributes_byte_span.map_or(span.end + 1, |s| s.end)
+                    as u64,
+            })
+        })
+        .collect();
+    crate::OmenaBundlerHostSourceRequestsV0 {
+        protocol_version: OMENA_BUNDLER_HOST_PROTOCOL_VERSION_V0.to_owned(),
+        complete: requests.complete,
+        occurrences,
+    }
+}
+
+/// Compatibility boundary for clients constructing an unversioned V0 literal.
+pub fn resolve_omena_bundler_host_module_v0(
+    request: crate::OmenaBundlerHostResolveModuleRequestV0,
+) -> OmenaBundlerHostResolveModuleResponseV0 {
+    project_omena_bundler_host_module_v0(OmenaBundlerHostProjectModuleRequestV0 {
+        view: None,
+        preprocessed_css_paths: None,
+        snapshot_id: request.snapshot_id,
+        workspace_root: request.workspace_root,
+        style_path: request.style_path,
+        style_sources: request.style_sources,
+        package_manifests: request.package_manifests,
+    })
+}
+
+pub fn project_omena_bundler_host_module_v0(
+    request: OmenaBundlerHostProjectModuleRequestV0,
+) -> OmenaBundlerHostResolveModuleResponseV0 {
+    project_with_workspace(&request, None, None, None)
+}
+
+pub(crate) fn project_with_workspace(
+    request: &OmenaBundlerHostProjectModuleRequestV0,
+    workspace: Option<&crate::OmenaSdkWorkspaceV0>,
+    selected: Option<&crate::sdk_workspace::ModuleTargets>,
+    runtime_values: Option<&mut crate::style::ModuleValues>,
+) -> OmenaBundlerHostResolveModuleResponseV0 {
+    let empty = || OmenaBundlerHostResolveModuleResponseV0 {
+        snapshot_id: request.snapshot_id,
+        protocol_version: OMENA_BUNDLER_HOST_PROTOCOL_VERSION_V0.to_string(),
+        module_id: request.style_path.clone(),
+        class_exports: BTreeMap::new(),
+        value_exports: BTreeMap::new(),
+        named_exports: Vec::new(),
+        input_plan: None,
+        module_projection: None,
+        typescript_declaration: String::new(),
+        composes_edges: Vec::new(),
+        diagnostics: Vec::new(),
+        ready: false,
+    };
+    let unavailable = |code: &str, message: String| OmenaBundlerHostResolveModuleResponseV0 {
+        diagnostics: vec![OmenaBundlerHostDiagnosticV0 {
+            code: code.to_owned(),
+            message,
+            source_anchors: Vec::new(),
+        }],
+        ..empty()
+    };
+    let mut targets = request
+        .style_sources
+        .iter()
+        .filter(|input| input.style_path == request.style_path);
+    let Some(target) = targets.next() else {
+        return unavailable(
+            "moduleNotFound",
+            format!(
+                "CSS Module '{}' is not present in the bundler host snapshot.",
+                request.style_path
+            ),
+        );
+    };
+    if targets.next().is_some() {
+        return unavailable(
+            "ambiguousModuleInput",
+            format!("Duplicate CSS Module input for '{}'.", request.style_path),
+        );
+    }
+    let staged = request
+        .preprocessed_css_paths
+        .as_deref()
+        .unwrap_or_default();
+    if let Err(message) = crate::style::validate_preprocessed_inputs(&request.style_sources, staged)
+    {
+        return unavailable("invalidInputStage", message);
+    }
+    let document = || {
+        workspace.map_or_else(
+            || {
+                std::sync::Arc::new(crate::style::ResidentStyleV0::new(
+                    &target.style_path,
+                    &target.style_source,
+                    crate::style::input_dialect(&target.style_path, staged),
+                ))
+            },
+            |w| w.document_for_input(&target.style_path, &target.style_source, staged),
+        )
+    };
+    if request.view == Some(OmenaBundlerHostViewV0::Plan) {
+        let input = document();
+        // Local imports permit the host to fetch dependencies. They confer no
+        // authority to emit the module or to assume its closure is complete.
         return OmenaBundlerHostResolveModuleResponseV0 {
-            snapshot_id: request.snapshot_id,
-            protocol_version: OMENA_BUNDLER_HOST_PROTOCOL_VERSION_V0.to_string(),
-            module_id: request.style_path.clone(),
-            class_exports: BTreeMap::new(),
-            value_exports: BTreeMap::new(),
-            named_exports: Vec::new(),
-            typescript_declaration: String::new(),
-            composes_edges: Vec::new(),
-            diagnostics: vec![OmenaBundlerHostDiagnosticV0 {
-                code: "moduleNotFound".to_string(),
-                message: format!(
-                    "CSS Module '{}' is not present in the bundler host snapshot.",
-                    request.style_path
-                ),
-                source_anchors: Vec::new(),
-            }],
-            ready: false,
+            input_plan: Some(input.input_plan().clone()),
+            ..empty()
         };
+    }
+    if request.view == Some(OmenaBundlerHostViewV0::Runtime) {
+        let errors = document().syntax_error_count();
+        if errors > 0 {
+            return unavailable(
+                "invalidModuleSyntax",
+                format!("{} has {errors} syntax error(s)", target.style_path),
+            );
+        }
+    }
+    let standalone=runtime_values.is_none();
+    let declaration_only = request.view == Some(OmenaBundlerHostViewV0::Declaration);
+    let module = if declaration_only {
+        if !target.style_path.ends_with(".module.css") {
+            return unavailable(
+                "unsupportedDeclarationInput",
+                "Local declarations require .module.css input.".into(),
+            );
+        }
+        document().declaration()
+    } else {
+        let (bundle, failures, values) = match crate::style::projected_css_modules(
+            request.workspace_root.as_str(),
+            request.style_sources.as_slice(),
+            request.package_manifests.as_slice(),
+            staged,
+            workspace,
+            selected,
+            Some(&request.style_path),
+        ) {
+            Ok(bundle) => bundle,
+            Err(message) => return unavailable("invalidModuleIdentityRoot", message),
+        };
+        if request.view == Some(OmenaBundlerHostViewV0::Runtime)
+            && let Some(message) = failures.get(&request.style_path)
+        {
+            return unavailable("unresolvedComposition", message.clone());
+        }
+        if request.view == Some(OmenaBundlerHostViewV0::Runtime)
+            && let Some(message) = values.failures.get(&request.style_path)
+        {
+            return unavailable("unresolvedModuleValue", message.clone());
+        }
+        if let Some(table) = runtime_values {
+            *table = values;
+        }
+        let Some(module) = bundle
+            .modules
+            .into_iter()
+            .find(|module| module.style_path == request.style_path)
+        else {
+            return unavailable("moduleNotFound", request.style_path.clone());
+        };
+        module
     };
 
     let mut class_exports = BTreeMap::new();
@@ -84,7 +258,31 @@ pub fn resolve_omena_bundler_host_module_v0(
     let mut composes_edges = Vec::new();
     let mut diagnostics = Vec::new();
     let mut has_blocking_diagnostic = false;
-    let typescript_declaration = render_omena_query_css_module_typescript_declaration(&module);
+    let mut declaration = module.declaration_view();
+    // Only this owner has both texts and every origin. Never infer an edit
+    // range from the spelling in a generated declaration alone.
+    for span in &mut declaration.spans {
+        let binding = &declaration.bindings[span.binding_index as usize];
+        let [source] = binding.origins.as_slice() else {
+            continue;
+        };
+        if binding.name == binding.canonical_name
+            && binding.named_rejection.as_deref() != Some("ambiguousName")
+            && source.style_path == target.style_path
+            && source.kind == binding.kind
+            && target
+                .style_source
+                .get(source.start_byte as usize..source.end_byte as usize)
+                == Some(binding.name.as_str())
+            && declaration
+                .text
+                .get(span.start_byte as usize..span.end_byte as usize)
+                == Some(binding.name.as_str())
+        {
+            span.source = Some(source.clone());
+        }
+    }
+    let mut emissions = Vec::with_capacity(module.class_exports.len());
 
     let mut spellings_by_identity = BTreeMap::new();
     for export in &module.class_exports {
@@ -200,7 +398,14 @@ pub fn resolve_omena_bundler_host_module_v0(
             });
             continue;
         }
-        if export.emitted_classes.len() != export.resolved_classes.len() {
+        if declaration_only {
+            continue;
+        }
+        if export.emitted_classes.len() != export.resolved_classes.len()
+            || export.resolved_classes.first().is_none_or(|local| {
+                local.module_id != module.module_id || local.name != export.name
+            })
+        {
             has_blocking_diagnostic = true;
             diagnostics.push(OmenaBundlerHostDiagnosticV0 {
                 code: "unresolvedEmittedClass".to_string(),
@@ -221,6 +426,23 @@ pub fn resolve_omena_bundler_host_module_v0(
             });
             continue;
         }
+        let mut tokens = export
+            .resolved_classes
+            .iter()
+            .zip(&export.emitted_classes)
+            .map(|(class, token)| OmenaBundlerHostClassTokenV0 {
+                global: class.global,
+                module_id: class.module_id.as_str().to_string(),
+                class_name: class.name.clone(),
+                token: token.clone(),
+            });
+        if let Some(local) = tokens.next() {
+            emissions.push(OmenaBundlerHostClassEmissionV0 {
+                exported_name: export.name.clone(),
+                local,
+                composed: tokens.collect(),
+            });
+        }
         let value = export.emitted_classes.join(" ");
         class_exports.insert(export.name.clone(), value.clone());
         if let Some(named_export) = export.named_export {
@@ -230,16 +452,25 @@ pub fn resolve_omena_bundler_host_module_v0(
                 value,
             });
         }
-        composes_edges.extend(export.resolved_classes.into_iter().skip(1).map(|class| {
-            OmenaBundlerHostComposesEdgeV0 {
-                exported_name: export.name.clone(),
-                module_id: class.module_id.as_str().to_string(),
-                class_name: class.name,
-            }
-        }));
+        composes_edges.extend(
+            export
+                .resolved_classes
+                .into_iter()
+                .skip(1)
+                .filter(|class| class.global != Some(true))
+                .map(|class| OmenaBundlerHostComposesEdgeV0 {
+                    exported_name: export.name.clone(),
+                    module_id: class.module_id.as_str().to_string(),
+                    class_name: class.name,
+                }),
+        );
     }
 
-    for export in module.icss_exports {
+    for export in module
+        .icss_exports
+        .into_iter()
+        .filter(|_| !declaration_only)
+    {
         value_exports.insert(export.name.clone(), export.value.clone());
         if let Some(named_export) = export.named_export {
             named_exports.push(OmenaBundlerHostNamedExportV0 {
@@ -248,6 +479,9 @@ pub fn resolve_omena_bundler_host_module_v0(
                 value: export.value,
             });
         }
+    }
+    if standalone && !declaration_only && !has_blocking_diagnostic && let Err(message)=crate::style::verify_projected_tokens(&request.style_path,&emissions,&request.style_sources,staged,&request.workspace_root,workspace){
+        return unavailable("invalidTokenOwnership",message)
     }
     named_exports.sort_by(|left, right| {
         (&left.exported_name, left.kind).cmp(&(&right.exported_name, right.kind))
@@ -260,9 +494,20 @@ pub fn resolve_omena_bundler_host_module_v0(
         class_exports,
         value_exports,
         named_exports,
-        typescript_declaration,
+        typescript_declaration: declaration.text,
+        input_plan: None,
+        module_projection: request
+            .view
+            .clone()
+            .map(|view| OmenaBundlerHostModuleProjectionV0 {
+                view,
+                bindings: declaration.bindings,
+                declaration_spans: declaration.spans,
+                emissions,
+            }),
         composes_edges,
-        ready: !has_blocking_diagnostic,
+        // A declaration view never authorizes a runtime build, even for old clients.
+        ready: !declaration_only && !has_blocking_diagnostic,
         diagnostics,
     }
 }
@@ -277,8 +522,10 @@ mod tests {
     fn request(
         style_path: &str,
         style_sources: Vec<OmenaQueryStyleSourceInputV0>,
-    ) -> OmenaBundlerHostResolveModuleRequestV0 {
-        OmenaBundlerHostResolveModuleRequestV0 {
+    ) -> OmenaBundlerHostProjectModuleRequestV0 {
+        OmenaBundlerHostProjectModuleRequestV0 {
+            preprocessed_css_paths: None,
+            view: Some(OmenaBundlerHostViewV0::Runtime),
             snapshot_id: crate::OmenaWorkspaceSnapshotIdV0::from_revision(IncrementalRevisionV0 {
                 value: 7,
             }),
@@ -294,6 +541,115 @@ mod tests {
         }
     }
 
+    #[test]
+    fn attribute_projection_uses_utf8_literal_and_expression_offsets() {
+        let source = r#"/* 😀 */ import((`./x.module.css` as const),{with:{type:"text"}});import(`./${name}.module.css`,{with:{type:"css"}});import(`./${name}.js`,{with:{type:"json"}});"#;
+        let result = super::project_omena_bundler_host_source_requests_v0(
+            crate::OmenaBundlerHostSourceRequestInputV0 {
+                source_path: "/view.ts".to_owned(),
+                source: source.to_owned(),
+            },
+        );
+        assert!(result.complete);
+        assert_eq!(result.occurrences.len(), 2);
+        let item = &result.occurrences[0];
+        assert_eq!(
+            &source[item.start_byte as usize..item.end_byte as usize],
+            "./x.module.css"
+        );
+        assert_eq!(
+            &source[item.source_end_byte as usize..item.attributes_end_byte as usize],
+            r#",{with:{type:"text"}}"#
+        );
+        assert!(result.occurrences[1].specifier.is_empty());
+    }
+
+    #[test]
+    fn legacy_request_literal_retains_the_wire_shape_and_no_opt_in_views()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let path = "/ui/book.module.css";
+        let req = crate::OmenaBundlerHostResolveModuleRequestV0 {
+            snapshot_id: crate::OmenaWorkspaceSnapshotIdV0::from_revision(IncrementalRevisionV0 {
+                value: 9,
+            }),
+            workspace_root: "/ui".into(),
+            style_path: path.into(),
+            style_sources: vec![OmenaQueryStyleSourceInputV0 {
+                style_path: path.into(),
+                style_source: ".book{}".into(),
+            }],
+            package_manifests: vec![],
+        };
+        let wire = serde_json::to_value(&req)?;
+        let projected = project_omena_bundler_host_module_v0(serde_json::from_value(wire)?);
+        let old = resolve_omena_bundler_host_module_v0(req);
+        assert!(old.ready && old.module_projection.is_none() && old.input_plan.is_none());
+        assert_eq!(old, projected);
+        Ok(())
+    }
+
+    #[test]
+    fn a_css_plan_retains_the_host_path_and_cannot_authorize_emission()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let path = "/ui/card.module.scss";
+        let mut req=request(path, vec![OmenaQueryStyleSourceInputV0 {
+            style_path:path.into(),
+            style_source:r#".카드{composes: item from "./base.module.css"; color:red} .café{color:blue} .foo-bar{color:green} .Ᲊ{display:inline}"#.into(),
+        }]);
+        req.view = Some(OmenaBundlerHostViewV0::Plan);
+        let scss = project_omena_bundler_host_module_v0(req.clone())
+            .input_plan
+            .ok_or("source plan")?;
+        assert_eq!(scss.dialect, "scss");
+        req.preprocessed_css_paths = Some(vec![path.into()]);
+        let result = project_omena_bundler_host_module_v0(req.clone());
+        assert!(
+            !result.ready && result.module_projection.is_none() && result.diagnostics.is_empty()
+        );
+        assert_eq!(result.module_id, path);
+        let plan = result.input_plan.ok_or("local CSS plan")?;
+        assert_eq!(plan.dialect, "css");
+        assert_eq!(plan.composition_imports, ["./base.module.css"]);
+        assert!(
+            plan.planned_pass_ids
+                .iter()
+                .all(|pass| !pass.ends_with("module-evaluate"))
+        );
+        req.view = Some(OmenaBundlerHostViewV0::Runtime);
+        req.style_sources.push(OmenaQueryStyleSourceInputV0 {
+            style_path: "/ui/base.module.css".into(),
+            style_source: ".item{display:block}".into(),
+        });
+        let result = project_omena_bundler_host_module_v0(req.clone());
+        assert!(result.ready, "{:?}", result.diagnostics);
+        let bindings = result.module_projection.ok_or("runtime")?.bindings;
+        for name in ["카드", "café"] {
+            assert!(
+                bindings
+                    .iter()
+                    .any(|item| item.named_export.as_deref() == Some(name))
+            );
+        }
+        assert!(
+            bindings
+                .iter()
+                .any(|item| item.name == "foo-bar" && item.named_export.is_none())
+        );
+        // U+1C89 first became an identifier start in Unicode 16.
+        assert!(
+            bindings
+                .iter()
+                .any(|item| item.name == "\u{1c89}" && item.named_export.is_none())
+        );
+        for invalid in [vec![path.into(), path.into()], vec!["/missing.scss".into()]] {
+            req.preprocessed_css_paths = Some(invalid);
+            let result = project_omena_bundler_host_module_v0(req.clone());
+            assert!(!result.ready && result.input_plan.is_none());
+            assert_eq!(result.diagnostics[0].code, "invalidInputStage");
+        }
+        Ok(())
+    }
+
     fn named_export_value<'response>(
         response: &'response OmenaBundlerHostResolveModuleResponseV0,
         exported_name: &str,
@@ -304,6 +660,57 @@ mod tests {
             .iter()
             .find(|entry| entry.exported_name == exported_name && entry.kind == kind)
             .map(|entry| entry.value.as_str())
+    }
+
+    #[test]
+    fn runtime_keeps_composition_order_and_scope_while_declarations_stay_local()
+    -> Result<(), String> {
+        let file = "/src/button.module.css";
+        let mut input=request(file,vec![
+            OmenaQueryStyleSourceInputV0{style_path:file.into(),style_source:r#".button{composes: z global(reset) a z;composes: theme from global;} .z{composes:b;} .b{} .a{} .reset{}"#.into()},
+            OmenaQueryStyleSourceInputV0{style_path:"/src/unrelated.module.css".into(), style_source:".bad{composes:absent;}".into()},
+        ]);
+        let result = project_omena_bundler_host_module_v0(input.clone());
+        assert!(result.ready, "{:?}", result.diagnostics);
+        let projection = result.module_projection.ok_or("no projection")?;
+        let button = projection
+            .emissions
+            .iter()
+            .find(|x| x.exported_name == "button")
+            .ok_or("button")?;
+        assert_eq!(
+            button
+                .composed
+                .iter()
+                .map(|r| r.class_name.as_str())
+                .collect::<Vec<_>>(),
+            ["z", "b", "reset", "a", "theme"]
+        );
+        assert_eq!(button.composed[2].global, Some(true));
+        assert_eq!(button.composed[2].token, "reset");
+        assert_eq!(button.composed[4].token, "theme");
+        for fragment in [
+            "missing",
+            "button",
+            "nope from './missing.module.css'",
+            "z absent from './button.module.css'",
+        ] {
+            input.style_sources[0].style_source =
+                format!(".button{{composes: {fragment};}} .z{{}}");
+            input.view = Some(OmenaBundlerHostViewV0::Runtime);
+            let blocked = project_omena_bundler_host_module_v0(input.clone());
+            assert!(!blocked.ready, "{fragment}");
+            assert_eq!(blocked.diagnostics[0].code, "unresolvedComposition");
+            input.view = Some(OmenaBundlerHostViewV0::Declaration);
+            let local = project_omena_bundler_host_module_v0(input.clone());
+            assert!(
+                local
+                    .typescript_declaration
+                    .contains("readonly button: string;")
+            );
+            assert!(!local.ready && local.class_exports.is_empty());
+        }
+        Ok(())
     }
 
     #[test]
@@ -326,8 +733,8 @@ mod tests {
         );
         second.workspace_root = "/workspace-b".to_string();
 
-        let first = resolve_omena_bundler_host_module_v0(first);
-        let second = resolve_omena_bundler_host_module_v0(second);
+        let first = project_omena_bundler_host_module_v0(first);
+        let second = project_omena_bundler_host_module_v0(second);
         assert!(first.ready, "{:?}", first.diagnostics);
         assert!(second.ready, "{:?}", second.diagnostics);
         assert_eq!(first.class_exports, second.class_exports);
@@ -344,7 +751,7 @@ mod tests {
         );
         outside.workspace_root = "/workspace".to_string();
 
-        let response = resolve_omena_bundler_host_module_v0(outside);
+        let response = project_omena_bundler_host_module_v0(outside);
         assert!(!response.ready);
         assert_eq!(response.diagnostics.len(), 1);
         assert_eq!(response.diagnostics[0].code, "invalidModuleIdentityRoot");
@@ -353,7 +760,7 @@ mod tests {
     #[test]
     fn resolves_scoped_classes_named_exports_and_composes_from_one_interface_view()
     -> Result<(), String> {
-        let response = resolve_omena_bundler_host_module_v0(request(
+        let response = project_omena_bundler_host_module_v0(request(
             "/src/button.module.css",
             vec![
                 OmenaQueryStyleSourceInputV0 {
@@ -390,7 +797,7 @@ mod tests {
 
     #[test]
     fn keeps_non_identifier_exports_only_on_the_default_map() {
-        let response = resolve_omena_bundler_host_module_v0(request(
+        let response = project_omena_bundler_host_module_v0(request(
             "/src/tokens.module.css",
             vec![OmenaQueryStyleSourceInputV0 {
                 style_path: "/src/tokens.module.css".to_string(),
@@ -417,7 +824,7 @@ mod tests {
 
     #[test]
     fn rejects_decoded_ascii_whitespace_but_not_non_ascii_class_names() {
-        let whitespace = resolve_omena_bundler_host_module_v0(request(
+        let whitespace = project_omena_bundler_host_module_v0(request(
             "/src/whitespace.module.css",
             vec![OmenaQueryStyleSourceInputV0 {
                 style_path: "/src/whitespace.module.css".to_string(),
@@ -435,7 +842,7 @@ mod tests {
         assert!(diagnostic.message.contains("/src/whitespace.module.css"));
         assert!(diagnostic.message.contains(r"a\20 b"));
 
-        let non_ascii = resolve_omena_bundler_host_module_v0(request(
+        let non_ascii = project_omena_bundler_host_module_v0(request(
             "/src/korean.module.css",
             vec![OmenaQueryStyleSourceInputV0 {
                 style_path: "/src/korean.module.css".to_string(),
@@ -452,7 +859,7 @@ mod tests {
 
     #[test]
     fn fails_closed_when_the_requested_module_is_absent() {
-        let response = resolve_omena_bundler_host_module_v0(request(
+        let response = project_omena_bundler_host_module_v0(request(
             "/src/missing.module.css",
             vec![OmenaQueryStyleSourceInputV0 {
                 style_path: "/src/present.module.css".to_string(),
@@ -467,7 +874,7 @@ mod tests {
 
     #[test]
     fn resolves_every_raw_export_through_decoded_class_identity() {
-        let response = resolve_omena_bundler_host_module_v0(request(
+        let response = project_omena_bundler_host_module_v0(request(
             "/src/names.module.css",
             vec![OmenaQueryStyleSourceInputV0 {
                 style_path: "/src/names.module.css".to_string(),
@@ -496,7 +903,7 @@ mod tests {
 
     #[test]
     fn decode_equivalent_exports_keep_distinct_raw_identity_tokens() {
-        let response = resolve_omena_bundler_host_module_v0(request(
+        let response = project_omena_bundler_host_module_v0(request(
             "/src/card.module.css",
             vec![OmenaQueryStyleSourceInputV0 {
                 style_path: "/src/card.module.css".to_string(),
@@ -538,7 +945,7 @@ mod tests {
 
     #[test]
     fn composes_resolves_a_target_spelled_only_by_the_importer() {
-        let response = resolve_omena_bundler_host_module_v0(request(
+        let response = project_omena_bundler_host_module_v0(request(
             "/src/b.module.css",
             vec![
                 OmenaQueryStyleSourceInputV0 {
@@ -568,7 +975,7 @@ mod tests {
 
     #[test]
     fn escape_free_interface_emitted_class_total_is_stable() {
-        let response = resolve_omena_bundler_host_module_v0(request(
+        let response = project_omena_bundler_host_module_v0(request(
             "/src/button.module.css",
             vec![
                 OmenaQueryStyleSourceInputV0 {
@@ -597,7 +1004,7 @@ mod tests {
 
     #[test]
     fn same_named_class_and_value_exports_remain_separate_and_diagnostic() {
-        let response = resolve_omena_bundler_host_module_v0(request(
+        let response = project_omena_bundler_host_module_v0(request(
             "/src/collision.module.css",
             vec![OmenaQueryStyleSourceInputV0 {
                 style_path: "/src/collision.module.css".to_string(),
@@ -666,7 +1073,7 @@ mod tests {
 
     #[test]
     fn decode_equivalent_class_and_value_exports_are_diagnosed() {
-        let response = resolve_omena_bundler_host_module_v0(request(
+        let response = project_omena_bundler_host_module_v0(request(
             "/src/escaped-collision.module.css",
             vec![OmenaQueryStyleSourceInputV0 {
                 style_path: "/src/escaped-collision.module.css".to_string(),

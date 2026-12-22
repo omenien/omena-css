@@ -74,6 +74,8 @@ model EngineNapiCascadeEnvironmentV0 {
 }
 
 model EngineNapiTransformExecutionContextV0 {
+  /** An explicit false vetoes pruning. A request cannot establish complete coverage. */
+  closedStyleWorld?: boolean;
   dropDarkModeMediaQueries?: boolean;
   supportsTargetCapability?: unknown;
   vendorPrefixPolicy?: EngineNapiVendorPrefixPolicyV0;
@@ -84,6 +86,9 @@ model EngineNapiTransformExecutionContextV0 {
   scssModuleEvaluation?: unknown;
   lessModuleEvaluation?: unknown;
   importInlines?: EngineNapiTransformImportInlineV0[];
+  bundleWorkspaceRoot?: string;
+  emitModuleCss?: boolean;
+  preprocessedCssPaths?: string[];
   classNameRewrites?: EngineNapiClassNameRewriteV0[];
   cssModuleComposesResolutions?: EngineNapiCssModuleComposesResolutionV0[];
   cssModuleValueResolutions?: EngineNapiCssModuleValueResolutionV0[];

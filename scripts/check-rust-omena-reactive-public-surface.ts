@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { ensureRustApiTool } from "./lib/rust-api-tools.ts";
 import { runDeclaredRustSemverCheck } from "./lib/rust-semver-intent.ts";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -21,18 +22,8 @@ const skipSemver = process.env.OMENA_REACTIVE_PUBLIC_SURFACE_SKIP_SEMVER === "1"
 const workspaceVersion = readWorkspaceVersion();
 const baselineVersion = "0.4.0";
 
-ensureCargoSubcommand({
-  subcommand: "public-api",
-  crate: "cargo-public-api",
-  version: "0.52.0",
-  versionArgs: ["-V"],
-});
-ensureCargoSubcommand({
-  subcommand: "semver-checks",
-  crate: "cargo-semver-checks",
-  version: "0.48.0",
-  versionArgs: ["--version"],
-});
+const cargoPublicApiVersion = ensureRustApiTool(repoRoot, "public-api");
+const cargoSemverChecksVersion = !skipSemver ? ensureRustApiTool(repoRoot, "semver-checks") : null;
 ensureRustupToolchain({
   toolchain: "nightly",
   reason: "cargo-public-api requires nightly rustdoc JSON support",
@@ -101,8 +92,8 @@ process.stdout.write(
       baselineSemantics: "published-crates-io-release",
       declaredFailureCount: semverResult.declaredFailureCount,
       declaredReleaseVersion: semverResult.declaredReleaseVersion,
-      cargoPublicApiVersion: "0.52.0",
-      cargoSemverChecksVersion: "0.48.0",
+      cargoPublicApiVersion,
+      cargoSemverChecksVersion,
     },
     null,
     2,
@@ -129,36 +120,6 @@ function renderPublicApi(): string {
     throw new Error("omena-reactive public API snapshot is unexpectedly small");
   }
   return normalized;
-}
-
-function ensureCargoSubcommand(tool: {
-  readonly subcommand: string;
-  readonly crate: string;
-  readonly version: string;
-  readonly versionArgs: readonly string[];
-}): void {
-  const probe = spawnSync("cargo", [tool.subcommand, ...tool.versionArgs], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  });
-  if (probe.status === 0) {
-    return;
-  }
-
-  execFileSync("cargo", ["install", tool.crate, "--version", tool.version, "--locked"], {
-    cwd: repoRoot,
-    stdio: "inherit",
-  });
-
-  const afterInstall = spawnSync("cargo", [tool.subcommand, ...tool.versionArgs], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  });
-  if (afterInstall.status !== 0) {
-    throw new Error(
-      `cargo ${tool.subcommand} was not available after installing ${tool.crate}@${tool.version}`,
-    );
-  }
 }
 
 function ensureRustupToolchain(tool: {

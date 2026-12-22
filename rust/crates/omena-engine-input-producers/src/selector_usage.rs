@@ -204,15 +204,9 @@ fn collect_selector_usage_input_rows_with_flow_hedges(
     input: &EngineInputV2,
     selector_certainty_flow_hedges: &ExpressionDomainSelectorCertaintyFlowHedgesV0,
 ) -> SelectorUsageInputRows {
-    let mut expression_index = BTreeMap::new();
+    let expression_index = input.expression_index();
     let mut style_index = BTreeMap::new();
     let mut canonical_by_file = BTreeMap::<String, BTreeSet<String>>::new();
-
-    for source in &input.sources {
-        for expression in &source.document.class_expressions {
-            expression_index.insert(expression.id.clone(), expression);
-        }
-    }
 
     for style in &input.styles {
         style_index.insert(style.file_path.clone(), style);
@@ -232,7 +226,7 @@ fn collect_selector_usage_input_rows_with_flow_hedges(
     let mut source_counts = BTreeMap::<(String, String), SelectorUsageAggregate>::new();
 
     for entry in &input.type_facts {
-        let Some(expression) = expression_index.get(&entry.expression_id) else {
+        let Some(expression) = expression_index.get(&entry.file_path,&entry.expression_id) else {
             continue;
         };
         let Some(style) = style_index.get(&expression.scss_module_path) else {

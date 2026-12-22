@@ -1,6 +1,6 @@
 use crate::{
     LspQueryReadView, LspStyleDocumentSummary, LspStyleHoverCandidate, LspTextDocumentState,
-    collect_source_imports, collect_style_hover_candidates,
+    collect_style_hover_candidates,
     protocol::{
         byte_offset_for_parser_position_with_line_index, file_uri_to_path, is_style_document_uri,
         parser_range_for_byte_span_with_line_index,
@@ -16,7 +16,6 @@ use omena_query::{
     OmenaQueryStyleCascadeNarrowingSubstrateV0, OmenaQueryStyleResolutionInputsV0,
     OmenaQueryStyleSourceInputV0, ParserByteSpanV0, append_omena_query_utility_class_intelligence,
     load_omena_query_workspace_utility_class_intelligence,
-    summarize_omena_query_source_binding_index_for_source_language,
 };
 use omena_sif::compute_omena_sif_leaf_hash_v1;
 use omena_syntax::OmenaLineIndexV0;
@@ -161,6 +160,7 @@ pub(crate) fn effective_style_package_manifests(
 pub(crate) fn refresh_document_reusable_indexes(
     document: &mut LspTextDocumentState,
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    view: &omena_query::SourceStyleViewV0,
 ) {
     document.optimizing_tier_feedback = None;
     document.text_hash = compute_omena_sif_leaf_hash_v1(document.text.as_bytes())
@@ -178,8 +178,6 @@ pub(crate) fn refresh_document_reusable_indexes(
                 .unwrap_or_default()
         };
         document.has_unresolved_style_import = false;
-        document.source_module_specifiers.clear();
-        document.source_module_specifier_index_complete = true;
         document.source_selector_candidates.clear();
         document.source_syntax_index = Default::default();
         document.source_type_fact_lexical_attempts.clear();
@@ -195,11 +193,14 @@ pub(crate) fn refresh_document_reusable_indexes(
         document.style_summary = None;
         document.style_candidates = Vec::new();
     }
-    let source_imports = collect_source_imports(document, resolution_inputs);
-    let source_index_build = crate::source_syntax_index::build_source_syntax_index_from_imports(
-        document,
-        &source_imports,
+    let (analysis, unresolved) = omena_query::analyze_source_in_view(
+        &document.uri,
+        &document.text,
+        Some(&document.language_id),
+        resolution_inputs,
+        view,
     );
+    let source_index_build = analysis.syntax;
     let mut source_syntax_index = source_index_build.source_syntax_index;
     if let Some(workspace_root) = document
         .workspace_folder_uri
@@ -214,19 +215,7 @@ pub(crate) fn refresh_document_reusable_indexes(
             &utility_intelligence,
         );
     }
-    document.has_unresolved_style_import = source_imports.has_unresolved_style_import;
-    document.source_module_specifiers =
-        summarize_omena_query_source_binding_index_for_source_language(
-            document.uri.as_str(),
-            document.text.as_str(),
-            Some(document.language_id.as_str()),
-            source_imports.style_import_resolutions,
-        )
-        .module_specifiers
-        .into_iter()
-        .map(|fact| fact.specifier)
-        .collect();
-    document.source_module_specifier_index_complete = true;
+    document.has_unresolved_style_import = unresolved;
     document.source_selector_candidates =
         source_selector_candidates_from_index(document, &source_syntax_index);
     document.source_syntax_index = source_syntax_index;

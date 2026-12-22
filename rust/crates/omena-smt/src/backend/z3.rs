@@ -38,11 +38,14 @@ impl SmtBackendV0 for Z3SmtBackendV0 {
             SmtBackendSatResultV0::Unknown
         } else {
             let solver = Solver::new();
-            solver.from_string(input.smtlib2_script.as_str());
-            match solver.check() {
-                SatResult::Sat => SmtBackendSatResultV0::Sat,
-                SatResult::Unsat => SmtBackendSatResultV0::Unsat,
-                SatResult::Unknown => SmtBackendSatResultV0::Unknown,
+            // A failed load leaves the solver empty. Checking it would report a spurious model.
+            match solver.load_smtlib2(input.smtlib2_script.as_str()) {
+                Err(_) => SmtBackendSatResultV0::Unknown,
+                Ok(()) => match solver.check() {
+                    SatResult::Sat => SmtBackendSatResultV0::Sat,
+                    SatResult::Unsat => SmtBackendSatResultV0::Unsat,
+                    SatResult::Unknown => SmtBackendSatResultV0::Unknown,
+                },
             }
         };
         SmtBackendCheckV0 {

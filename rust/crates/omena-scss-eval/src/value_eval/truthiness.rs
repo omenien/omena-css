@@ -359,10 +359,8 @@ fn syntax_node_text(node: &SyntaxNode<SyntaxKind>) -> Option<String> {
     {
         if let Some(resolver) = token.resolver() {
             text.push_str(token.resolve_text(&**resolver));
-        } else if let Some(static_text) = token.static_text() {
-            text.push_str(static_text);
         } else {
-            return None;
+            text.push_str(token.static_text()?);
         }
     }
     Some(text)

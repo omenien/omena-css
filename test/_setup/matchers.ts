@@ -8,7 +8,7 @@ import type { Range } from "@omena/shared";
  * verbose `{ start: { line, character }, end: { line, character: char + len } }`
  * literal that recurs in every provider test's assertion.
  *
- * Wired via `vitest.config.ts` `setupFiles` so all tests have
+ * Wired via `vitest.config.mts` `setupFiles` so all tests have
  * the matcher without importing anything.
  */
 

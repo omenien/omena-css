@@ -202,6 +202,8 @@ button({ intent: "ghost" });"#,
             provider_source,
             &OmenaQuerySourceSyntaxIndexV0 {
                 schema_version: "0",
+                module_accesses: Vec::new(),
+                module_reads: None,
                 product: "omena-bridge.source-syntax-index",
                 imported_style_bindings: vec![OmenaQuerySourceImportedStyleBindingV0 {
                     binding: "styles".to_string(),

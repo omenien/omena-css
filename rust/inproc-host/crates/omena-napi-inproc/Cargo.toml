@@ -11,9 +11,8 @@ description = "Node N-API bindings exposing oxc-project/tsrs in-process TypeScri
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-napi = { version = "3.9.2", features = ["serde-json"] }
-napi-derive = "3.5.6"
+napi = { version = "3.17.0", features = ["serde-json"] }
+napi-derive = "3.8.0"
 omena-tsgo-client = { path = "../../../crates/omena-tsgo-client" }
 omena-tsrs-inproc = { path = "../omena-tsrs-inproc" }
-serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

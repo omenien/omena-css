@@ -6,6 +6,8 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 
 pub mod engine_contract_v2_idl_generated;
 mod expression_domain;
+mod expression_index;
+pub use expression_index::ExpressionIndex;
 mod expression_semantics;
 mod query_plan;
 mod selector_usage;
@@ -58,6 +60,29 @@ pub use source_side::summarize_source_side_canonical_candidate_bundle_input;
 pub use source_side::summarize_source_side_canonical_producer_signal_input;
 pub use source_side::summarize_source_side_evaluator_candidates_input;
 pub use type_facts::summarize_type_fact_input;
+pub type EngineWorkspace = engine_contract_v2_idl_generated::EngineWorkspaceV1Json;
+impl EngineInputV2 {
+    /// Typed callers may provide an explicit root to relate absolute and
+    /// workspace-relative spellings. Never infer one from a common suffix.
+    pub fn with_workspace_root(mut self, root: &str) -> Self {
+        if let Some(workspace)=self.workspace.as_mut() {
+            workspace.root=root.to_owned();
+            return self
+        }
+        self.workspace = Some(EngineWorkspace {
+            root: root.to_owned(),
+            classname_transform: engine_contract_v2_idl_generated::ClassnameTransformModeJson::AsIs,
+            settings_key: "native".to_owned(),
+        });
+        self
+    }
+
+    pub fn untransformed_bindings(&self) -> bool {
+        self.workspace.as_ref().is_none_or(|w|
+            w.classname_transform == engine_contract_v2_idl_generated::ClassnameTransformModeJson::AsIs
+        )
+    }
+}
 pub type EngineInputWireV2 = engine_contract_v2_idl_generated::EngineInputV2Json;
 pub type StringTypeFactsV2 = engine_contract_v2_idl_generated::StringTypeFactsV2Json;
 pub type Utf16CodeUnitLengthV2 = engine_contract_v2_idl_generated::Utf16CodeUnitLengthV2Json;
@@ -69,6 +94,7 @@ pub type TypeFactEntryV2 = engine_contract_v2_idl_generated::TypeFactEntryV2Json
 
 #[derive(Debug)]
 pub struct EngineInputV2 {
+    pub workspace: Option<engine_contract_v2_idl_generated::EngineWorkspaceV1Json>,
     pub version: String,
     pub sources: Vec<SourceAnalysisInputV2>,
     pub styles: Vec<StyleAnalysisInputV2>,
@@ -91,6 +117,7 @@ impl TryFrom<EngineInputWireV2> for EngineInputV2 {
 
     fn try_from(value: EngineInputWireV2) -> Result<Self, Self::Error> {
         Ok(Self {
+            workspace: Some(value.workspace),
             version: value.version,
             sources: value
                 .sources
@@ -110,6 +137,7 @@ impl TryFrom<EngineInputWireV2> for EngineInputV2 {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceAnalysisInputV2 {
+    pub file_path: String,
     pub document: SourceDocumentV2,
 }
 
@@ -122,7 +150,10 @@ impl TryFrom<engine_contract_v2_idl_generated::SourceAnalysisInputV2Json>
         value: engine_contract_v2_idl_generated::SourceAnalysisInputV2Json,
     ) -> Result<Self, Self::Error> {
         Ok(Self {
+            file_path: value.file_path,
             document: SourceDocumentV2 {
+                file_path: value.document.file_path,
+                style_imports: value.document.style_imports,
                 class_expressions: value
                     .document
                     .class_expressions
@@ -145,6 +176,8 @@ impl TryFrom<engine_contract_v2_idl_generated::SourceAnalysisInputV2Json>
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceDocumentV2 {
+    pub file_path: Option<String>,
+    pub style_imports: Option<Vec<engine_contract_v2_idl_generated::EngineStyleImportBindingV2Json>>,
     pub class_expressions: Vec<ClassExpressionInputV2>,
 }
 
@@ -217,6 +250,7 @@ impl TryFrom<engine_contract_v2_idl_generated::StyleAnalysisInputV2Json> for Sty
             file_path: value.file_path,
             source: value.source,
             document: StyleDocumentV2 {
+                file_path: value.document.file_path,
                 selectors: value
                     .document
                     .selectors
@@ -241,6 +275,7 @@ impl TryFrom<engine_contract_v2_idl_generated::StyleAnalysisInputV2Json> for Sty
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StyleDocumentV2 {
+    pub file_path: Option<String>,
     pub selectors: Vec<StyleSelectorV2>,
 }
 

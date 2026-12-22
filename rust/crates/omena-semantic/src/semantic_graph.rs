@@ -752,7 +752,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let source = ".button { color: red; }\n.primary { composes: button; }";
         let input = EngineInputV2 {
-            version: "2".to_string(),
+            workspace: None, version: "2".to_string(),
             sources: Vec::new(),
             styles: Vec::new(),
             type_facts: Vec::new(),
@@ -818,7 +818,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let source = ".button { color: red; }\n.primary { composes: button; }";
         let input = EngineInputV2 {
-            version: "2".to_string(),
+            workspace: None, version: "2".to_string(),
             sources: Vec::new(),
             styles: Vec::new(),
             type_facts: Vec::new(),

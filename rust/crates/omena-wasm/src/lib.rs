@@ -5,7 +5,7 @@ mod sdk_workspace;
 pub use sdk_workspace::OmenaWasmWorkspaceV0;
 
 use omena_query::{
-    OmenaBundlerHostResolveModuleRequestV0, OmenaParserStyleDialect,
+    OmenaBundlerHostProjectModuleRequestV0, OmenaParserStyleDialect,
     OmenaQueryBuildVerificationProfileV0, OmenaQueryBundleArtifactV0 as OmenaWasmBundleArtifactV0,
     OmenaQueryBundleEmissionPathV0,
     OmenaQueryBundleExecutionScopeEvidenceV0 as OmenaWasmBundleExecutionScopeEvidenceV0,
@@ -51,8 +51,8 @@ use omena_query::{
     execute_omena_query_consumer_build_style_sources_for_target_query_with_context_and_options,
     execute_omena_query_consumer_build_style_sources_with_context,
     list_omena_query_transform_pass_summaries, parse_style_document_typed_v0,
-    read_omena_query_cascade_at_position, read_omena_query_style_context_index,
-    resolve_omena_bundler_host_module_v0, run_omena_query_bundle_for_style_sources_with_context,
+    project_omena_bundler_host_module_v0, read_omena_query_cascade_at_position,
+    read_omena_query_style_context_index, run_omena_query_bundle_for_style_sources_with_context,
     run_omena_query_bundle_with_evidence_for_style_sources_with_context,
     run_omena_query_bundle_with_execution_scope_for_style_sources_with_context_and_options,
     semantic_omena_query_minify_build_profile, summarize_omena_query_bundle_evidence,
@@ -83,6 +83,18 @@ pub struct OmenaWasmBundleExecutionScopeResultV0 {
     pub execution_scope: Option<OmenaWasmBundleExecutionScopeEvidenceV0>,
 }
 
+#[wasm_bindgen(js_name = readBundlerSourceRequests)]
+pub fn read_bundler_source_requests(request: JsValue) -> Result<JsValue, JsValue> {
+    let input =
+        serde_wasm_bindgen::from_value::<omena_query::OmenaBundlerHostSourceRequestInputV0>(
+            request,
+        )
+        .map_err(|error| JsValue::from_str(&format!("invalid source request: {error}")))?;
+    to_json_compatible_js_value(&omena_query::project_omena_bundler_host_source_requests_v0(
+        input,
+    ))
+}
+
 #[wasm_bindgen(js_name = bundlerHostCapabilities)]
 pub fn bundler_host_capabilities() -> Result<JsValue, JsValue> {
     to_json_compatible_js_value(&current_omena_bundler_host_capabilities_v0())
@@ -90,9 +102,9 @@ pub fn bundler_host_capabilities() -> Result<JsValue, JsValue> {
 
 #[wasm_bindgen(js_name = resolveCssModuleForBundlerHost)]
 pub fn resolve_css_module_for_bundler_host(request: JsValue) -> Result<JsValue, JsValue> {
-    let request = serde_wasm_bindgen::from_value::<OmenaBundlerHostResolveModuleRequestV0>(request)
+    let request = serde_wasm_bindgen::from_value::<OmenaBundlerHostProjectModuleRequestV0>(request)
         .map_err(|error| JsValue::from_str(&format!("invalid bundler host request: {error}")))?;
-    let response = resolve_omena_bundler_host_module_v0(request);
+    let response = project_omena_bundler_host_module_v0(request);
     to_json_compatible_js_value(&response)
 }
 
@@ -1244,11 +1256,13 @@ fn parse_context_value(value: JsValue) -> Result<OmenaWasmTransformExecutionCont
         return Ok(OmenaWasmTransformExecutionContextV0::default());
     }
 
-    serde_wasm_bindgen::from_value(value).map_err(|error| {
-        JsValue::from_str(&format!(
-            "context must be a TransformExecutionContextV0-compatible object: {error}"
-        ))
-    })
+    serde_wasm_bindgen::from_value(value)
+        .map(OmenaWasmTransformExecutionContextV0::without_usage_authority)
+        .map_err(|error| {
+            JsValue::from_str(&format!(
+                "context must be a TransformExecutionContextV0-compatible object: {error}"
+            ))
+        })
 }
 
 fn parse_style_sources_value(value: JsValue) -> Result<Vec<OmenaWasmStyleSourceInputV0>, JsValue> {
@@ -1363,6 +1377,7 @@ fn parse_optional_engine_input_value(value: JsValue) -> Result<OmenaWasmEngineIn
 
 fn empty_engine_input() -> OmenaWasmEngineInputV2 {
     OmenaWasmEngineInputV2 {
+        workspace: None,
         version: "2".to_string(),
         sources: Vec::new(),
         styles: Vec::new(),
@@ -1409,7 +1424,7 @@ mod tests {
 
     #[test]
     fn bundler_host_boundary_keeps_same_named_export_families_separate() {
-        let request = serde_json::from_str::<OmenaBundlerHostResolveModuleRequestV0>(
+        let request = serde_json::from_str::<OmenaBundlerHostProjectModuleRequestV0>(
             r#"{
               "snapshotId": { "value": 1 },
               "workspaceRoot": "/workspace",
@@ -1425,7 +1440,7 @@ mod tests {
         let Ok(request) = request else {
             return;
         };
-        let payload = serde_json::to_value(resolve_omena_bundler_host_module_v0(request));
+        let payload = serde_json::to_value(project_omena_bundler_host_module_v0(request));
         assert!(payload.is_ok(), "wasm bundler response must serialize");
         let Ok(payload) = payload else {
             return;

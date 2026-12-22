@@ -10,13 +10,7 @@ use std::{
 };
 
 use omena_lsp_server::{LspShellState, run_stdio_server_with_state};
-use omena_tsgo_client::{
-    SourceTypeFactOracleV0, TsgoNeverCancelledTokenV0, TsgoSpanTypeFactRequestV0,
-    TsgoSpanTypeFactTargetV0, TsgoTypeFactRequestV0, TsgoTypeFactTargetV0,
-    TypeFactDocumentOverlayV0,
-};
-use omena_tsrs_inproc::TsrsInProcessTypeFactOracleV0;
-use serde::{Deserialize, Serialize};
+use omena_tsrs_inproc::{TsrsInProcessTypeFactOracleV0, collect_with_oracle};
 #[cfg(test)]
 use serde_json::Value;
 
@@ -72,93 +66,11 @@ fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<Value>> {
     Ok(Some(message))
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CliCollectTypeFactsInputV0 {
-    workspace_root: String,
-    config_path: String,
-    #[serde(default)]
-    targets: Vec<CliPositionTargetV0>,
-    #[serde(default)]
-    span_targets: Vec<CliSpanTargetV0>,
-    #[serde(default)]
-    overlays: Vec<TypeFactDocumentOverlayV0>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CliPositionTargetV0 {
-    file_path: String,
-    expression_id: String,
-    position: u32,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CliSpanTargetV0 {
-    file_path: String,
-    expression_id: String,
-    start_position: u32,
-    end_position: u32,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CliCollectTypeFactsOutputV0 {
-    provider_id: &'static str,
-    engine_fingerprint: String,
-    type_fact_entries: Vec<omena_tsgo_client::TsgoTypeFactResultEntryV0>,
-    span_type_fact_entries: Vec<omena_tsgo_client::TsgoSpanTypeFactResultEntryV0>,
-}
-
 fn run_collect_type_facts_cli() -> Result<(), Box<dyn std::error::Error>> {
     let mut raw = String::new();
     io::stdin().read_to_string(&mut raw)?;
-    let input: CliCollectTypeFactsInputV0 = serde_json::from_str(raw.as_str())?;
-    let mut oracle = TsrsInProcessTypeFactOracleV0::new();
-    if !input.overlays.is_empty() {
-        oracle.sync_overlay_documents(1, input.overlays.as_slice());
-    }
-    let request = TsgoTypeFactRequestV0 {
-        workspace_root: input.workspace_root.clone(),
-        config_path: input.config_path.clone(),
-        targets: input
-            .targets
-            .into_iter()
-            .map(|target| TsgoTypeFactTargetV0 {
-                file_path: target.file_path,
-                expression_id: target.expression_id,
-                position: target.position,
-            })
-            .collect(),
-    };
-    let span_request = TsgoSpanTypeFactRequestV0::new(
-        input.workspace_root,
-        input.config_path,
-        input
-            .span_targets
-            .into_iter()
-            .map(|target| {
-                TsgoSpanTypeFactTargetV0::new(
-                    target.file_path,
-                    target.expression_id,
-                    target.start_position,
-                    target.end_position,
-                )
-            })
-            .collect(),
-    );
-    let collected = oracle
-        .collect_type_facts_batch(&request, &span_request, &TsgoNeverCancelledTokenV0)
-        .map_err(|err| format!("tsrs in-process type-fact collection failed: {err:?}"))?;
-    let output = CliCollectTypeFactsOutputV0 {
-        provider_id: oracle.provider_id(),
-        engine_fingerprint: oracle.engine_fingerprint().to_string(),
-        type_fact_entries: collected.type_fact_entries,
-        span_type_fact_entries: collected.span_type_fact_entries,
-    };
-    serde_json::to_writer(io::stdout().lock(), &output)?;
-    println!();
+    let output = collect_with_oracle(&mut TsrsInProcessTypeFactOracleV0::new(), &raw)?;
+    writeln!(io::stdout().lock(), "{output}")?;
     Ok(())
 }
 
@@ -341,6 +253,242 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&workspace_root);
+        Ok(())
+    }
+
+    #[test]
+    fn configured_mapper_survives_css_overlay_changes_at_the_lsp_reference_boundary()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let base = std::env::temp_dir().join(format!(
+            "omena-mapped-lsp-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let mapper = base.join("node_modules/@omena/typescript-content-mapper");
+        std::fs::create_dir_all(&mapper)?;
+        let root = std::fs::canonicalize(&base)?;
+        for name in ["package.json", "index.cjs"] {
+            std::fs::copy(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../../../packages/typescript-content-mapper")
+                    .join(name),
+                mapper.join(name),
+            )?;
+        }
+        std::fs::write(
+            root.join("tsconfig.json"),
+            r#"{
+          "compilerOptions":{"strict":true,"jsx":"preserve","noEmit":true,"module":"esnext","moduleResolution":"bundler","types":[]},
+          "files":["Button.tsx"], "contentMappers":[{"package":"@omena/typescript-content-mapper"}]
+        }"#,
+        )?;
+        let source = r#"import bind from 'classnames/bind';
+import styles from './Button.module.css';
+const cx = bind.bind(styles);
+type Variant = keyof typeof styles;
+export function Btn({variant}:{variant:Variant}) {return <button className={cx(variant)}/>;}"#;
+        let css = ".primary {color:red}\n.other {color:green}";
+        let style_path = root.join("Button.module.css");
+        let source_path = root.join("Button.tsx");
+        std::fs::write(&style_path, css)?;
+        std::fs::write(&source_path, source)?;
+        let folder = file_uri(&root);
+        let style = file_uri(&style_path);
+        let main = file_uri(&source_path);
+        let mut state = build_inproc_lsp_state_for_backend(Some("tsrs"));
+        handle_lsp_message_outputs(
+            &mut state,
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                "rootUri":folder,"workspaceFolders":[{"uri":folder,"name":"mapped"}],"capabilities":{}
+            }}),
+        );
+        handle_lsp_message_outputs(
+            &mut state,
+            json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+        );
+        for (uri, language, text) in [(&style, "css", css), (&main, "typescriptreact", source)] {
+            handle_lsp_message_outputs(
+                &mut state,
+                json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{
+                    "textDocument":{"uri":uri,"languageId":language,"version":1,"text":text}
+                }}),
+            );
+        }
+        for (revision, key) in [(1, "primary"), (2, "another"), (3, "primary")] {
+            if revision > 1 {
+                handle_lsp_message_outputs(
+                    &mut state,
+                    json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{
+                        "textDocument":{"uri":style,"version":revision},"contentChanges":[{"text":css.replace("primary",key)}]
+                    }}),
+                );
+            }
+            let response = handle_lsp_message_outputs(
+                &mut state,
+                json!({"jsonrpc":"2.0","id":revision+1,
+                "method":"textDocument/references","params":{"textDocument":{"uri":style},
+                "position":{"line":0,"character":3},"context":{"includeDeclaration":false}}}),
+            );
+            let response = serde_json::to_value(response)?;
+            assert!(
+                response
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|frame| frame["result"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|item| item["uri"] == main && item["range"]["start"]["line"] == 4)),
+                "expected TSX use for {key} in revision {revision}: {response}"
+            );
+        }
+        // The source still binds Button.module.css. Its allowed keys are
+        // imported via a TS file whose own CSS dependency is *different*.
+        // Neither opening nor closing the dependency edits Button.tsx.
+        let variants_path = root.join("Variants.module.css");
+        let keys_path = root.join("keys.ts");
+        let variants_uri = file_uri(&variants_path);
+        let keys_uri = file_uri(&keys_path);
+        std::fs::write(&variants_path, ".primary{}")?;
+        std::fs::write(
+            &keys_path,
+            "import styles from './Variants.module.css';export type Key=keyof typeof styles;",
+        )?;
+        let derived = source.replace(
+            "type Variant = keyof typeof styles;",
+            "import type {Key as Variant} from './keys';",
+        );
+        let mut send = |method: &str, params: Value| {
+            handle_lsp_message_outputs(
+                &mut state,
+                json!({"jsonrpc":"2.0","method":method,"params":params}),
+            );
+            let response = handle_lsp_message_outputs(
+                &mut state,
+                json!({"jsonrpc":"2.0","id":77,
+                "method":"textDocument/references","params":{"textDocument":{"uri":style},
+                "position":{"line":0,"character":3},"context":{"includeDeclaration":false}}}),
+            );
+            let output = serde_json::to_value(response).unwrap_or_default();
+            output.as_array().into_iter().flatten().any(|frame| {
+                frame["result"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|item| item["uri"] == main && item["range"]["start"]["line"] == 4)
+            })
+        };
+        assert!(
+            send(
+                "textDocument/didChange",
+                json!({"textDocument":{"uri":main,"version":2},"contentChanges":[{"text":derived}]})
+            ),
+            "the imported keyof should contain primary"
+        );
+        assert!(
+            !send(
+                "textDocument/didOpen",
+                json!({"textDocument":{"uri":variants_uri,"languageId":"css","version":1,"text":".other{}"}})
+            ),
+            "transitive CSS overlay must retire primary"
+        );
+        assert!(
+            send(
+                "textDocument/didChange",
+                json!({"textDocument":{"uri":variants_uri,"version":2},"contentChanges":[{"text":".primary{}"}]})
+            ),
+            "undo must restore primary"
+        );
+        assert!(
+            !send(
+                "textDocument/didChange",
+                json!({"textDocument":{"uri":variants_uri,"version":3},"contentChanges":[{"text":".other{}"}]})
+            ),
+            "new revision must retire primary"
+        );
+        assert!(
+            !send(
+                "textDocument/didChange",
+                json!({"textDocument":{"uri":variants_uri,"version":2},"contentChanges":[{"text":".primary{}"}]})
+            ),
+            "a late revision must not resurrect primary"
+        );
+        assert!(
+            !send(
+                "textDocument/didChange",
+                json!({"textDocument":{"uri":variants_uri,"version":4},"contentChanges":[{"text":".primary{}"},{"range":{"start":{"line":1,"character":0},"end":{"line":0,"character":0}},"text":"poison"}]})
+            ),
+            "a rejected batch must not commit its first edit"
+        );
+        assert!(
+            send(
+                "textDocument/didChange",
+                json!({"textDocument":{"uri":variants_uri,"version":4},"contentChanges":[{"text":".primary{}"}]})
+            ),
+            "a rejected batch must not advance the reader"
+        );
+        assert!(!send(
+            "textDocument/didChange",
+            json!({"textDocument":{"uri":variants_uri,"version":5},"contentChanges":[{"text":".other{}"}]})
+        ));
+        assert!(
+            send(
+                "textDocument/didClose",
+                json!({"textDocument":{"uri":variants_uri}})
+            ),
+            "close restores disk"
+        );
+        assert!(
+            !send(
+                "textDocument/didOpen",
+                json!({"textDocument":{"uri":keys_uri,"languageId":"typescript","version":1,"text":"export type Key='other';"}})
+            ),
+            "transitive TS overlay must retire primary"
+        );
+        assert!(
+            send(
+                "textDocument/didClose",
+                json!({"textDocument":{"uri":keys_uri}})
+            ),
+            "close TypeScript restores disk"
+        );
+        let config_uri = file_uri(&root.join("tsconfig.json"));
+        let unmapped = r#"{"compilerOptions":{"strict":true,"types":[],"jsx":"preserve","module":"esnext","moduleResolution":"bundler"},"files":["Button.tsx"]}"#;
+        assert!(
+            !send(
+                "textDocument/didOpen",
+                json!({"textDocument":{"uri":config_uri,"languageId":"json","version":1,"text":unmapped}})
+            ),
+            "removing the mapper from an open config must retire mapped keys"
+        );
+        assert!(
+            send(
+                "textDocument/didClose",
+                json!({"textDocument":{"uri":config_uri}})
+            ),
+            "close config restores disk mapper"
+        );
+        std::fs::write(&variants_path, ".other{}")?;
+        assert!(
+            !send(
+                "workspace/didChangeWatchedFiles",
+                json!({"changes":[{"uri":variants_uri,"type":2}]})
+            ),
+            "a disk change in a transitive CSS dependency must retire primary"
+        );
+        std::fs::write(&variants_path, ".primary{}")?;
+        assert!(
+            send(
+                "workspace/didChangeWatchedFiles",
+                json!({"changes":[{"uri":variants_uri,"type":2}]})
+            ),
+            "a disk update must restore primary"
+        );
+        drop(state);
+        std::fs::remove_dir_all(base)?;
         Ok(())
     }
 

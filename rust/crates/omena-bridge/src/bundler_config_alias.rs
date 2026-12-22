@@ -112,13 +112,15 @@ pub fn summarize_omena_bridge_bundler_path_aliases_for_config(
     let allocator = Allocator::default();
     let source_type = SourceType::from_path(config_path).unwrap_or_else(|_| SourceType::ts());
     let ParserReturn {
-        program, panicked, ..
+        program,
+        fatal_error,
+        ..
     } = Parser::new(&allocator, config_source, source_type).parse();
 
     let config_path_text = config_path.to_string_lossy().to_string();
     let mut aliases = Vec::new();
     let mut unrecognized = Vec::new();
-    if !panicked {
+    if !fatal_error {
         collect_bundler_aliases_from_program(
             &program,
             config_path,
@@ -313,7 +315,7 @@ fn object_property_value<'a>(
         let ObjectPropertyKind::ObjectProperty(property) = property else {
             continue;
         };
-        if property.computed || property_key_text(&property.key) != Some(name) {
+        if property.key.is_computed() || property_key_text(&property.key) != Some(name) {
             continue;
         }
         return Some(&property.value);
@@ -423,7 +425,7 @@ fn collect_object_alias_entries(
             );
             continue;
         };
-        if property.computed {
+        if property.key.is_computed() {
             push_unrecognized(
                 config_path_text,
                 "dynamic-alias-entry",

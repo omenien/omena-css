@@ -136,7 +136,7 @@ fn bound_lsp_workspace(
         OmenaWorkspaceSnapshotInputsV0, OmenaWorkspaceSnapshotSettingsV0,
         OmenaWorkspaceSnapshotSourceV0, OmenaWorkspaceSnapshotTransferV0,
     };
-    let styles = lsp_style_sources(state, root);
+    let mut styles = lsp_style_sources(state, root);
     let mut documents = state
         .documents
         .values()
@@ -149,6 +149,30 @@ fn bound_lsp_workspace(
         })
         .collect::<Vec<_>>();
     documents.sort_by(|left, right| left.uri.cmp(&right.uri));
+    // Include a cross-project editor dependency only through a confirmed
+    // request, never by broadening the set of workspace owners. Do not
+    // follow provisional paths or reread an arbitrary file during export.
+    let mut included = styles
+        .iter()
+        .map(|s| s.style_path.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    for dependency in documents
+        .iter()
+        .filter_map(|doc| doc.source_syntax_index.module_reads.as_ref())
+        .flat_map(|reads| reads.resources.values())
+        .filter(|r| r.confirmed)
+        .filter_map(|r| r.target.as_deref())
+        .filter_map(|target| state.document(target))
+        .filter(|doc| is_style_document_uri(&doc.uri))
+    {
+        if included.insert(dependency.uri.clone()) {
+            styles.push(OmenaQueryStyleSourceInputV0 {
+                style_path: dependency.uri.clone(),
+                style_source: dependency.text.clone(),
+            });
+        }
+    }
+    styles.sort_by(|left, right| left.style_path.cmp(&right.style_path));
     let sources = documents
         .iter()
         .map(|document| omena_query::OmenaQuerySourceDocumentInputV0 {

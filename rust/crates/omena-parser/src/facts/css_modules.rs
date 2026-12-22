@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     SelectorBranch, Token, css_module_block_scope_marker_in_header, matches_ignore_ascii_case,
-    next_non_trivia_token_index_until, previous_non_trivia_token_index, resolve_selector_header,
+    next_non_trivia_token_index_until, previous_non_trivia_token_index,
     skip_trivia_tokens, top_level_token_kind_index, top_level_token_text_index,
 };
 
@@ -27,6 +27,43 @@ pub enum ParsedCssModuleValueFactKind {
     Definition,
     Reference,
     ImportSource,
+}
+
+/// Local @value right-hand sides, with the same syntactic ownership as
+/// Definition facts. A path alias used by an import is not a public value.
+pub fn collect_css_module_value_literals_from_cst(
+    text: &str,
+    parsed: &crate::ParseResult,
+) -> Vec<(String, String)> {
+    let sink = StyleFactSink::from_cst(text, parsed);
+    let mut result = Vec::new();
+    for node in css_module_value_statement_nodes(&sink) {
+        let tokens = sink.node_tokens(node);
+        let Some(at) = tokens
+            .iter()
+            .position(|t| t.kind == SyntaxKind::AtKeyword && css_keyword(t.text).equals("@value"))
+        else {
+            continue;
+        };
+        let start = skip_trivia_tokens(tokens, at + 1, tokens.len());
+        let end = css_module_value_statement_end(tokens, start);
+        let Some(colon) = top_level_token_kind_index(tokens, start, end, SyntaxKind::Colon) else {
+            continue;
+        };
+        if start >= colon
+            || !css_module_value_name_token_can_define(tokens[start])
+            || skip_trivia_tokens(tokens, start + 1, colon) != colon
+            || css_module_value_path_alias_from_tokens(tokens, start, colon, end).is_some()
+        {
+            continue;
+        }
+        let value = tokens[colon + 1..end]
+            .iter()
+            .map(|token| token.text)
+            .collect::<String>();
+        result.push((tokens[start].text.to_owned(), value.trim().to_owned()));
+    }
+    result
 }
 
 pub(crate) fn collect_css_module_value_facts_from_sink(
@@ -849,7 +886,7 @@ fn css_module_composes_owner_branches_from_sink(
                 if effective_scope == Some("global") {
                     branches.clear();
                 } else {
-                    branches = resolve_selector_header(tokens, header_start, open, &branches);
+                    branches = super::selectors::composition_owners(tokens, header_start, open, &branches);
                 }
                 css_module_scope = effective_scope;
             }
@@ -920,13 +957,6 @@ fn collect_immediate_css_module_composes_edge_facts(
         let value_end = css_module_value_statement_end(tokens, value_start).min(end);
         let from_index = top_level_token_text_index(tokens, value_start, value_end, "from");
         let target_end = from_index.unwrap_or(value_end);
-        let target_names =
-            collect_css_module_composes_target_names(tokens, value_start, target_end);
-        if target_names.is_empty() {
-            index = value_end;
-            continue;
-        }
-
         let (kind, import_source) = from_index
             .and_then(|from_index| {
                 css_module_composes_import_edge_source(tokens, from_index + 1, value_end)
@@ -945,13 +975,57 @@ fn collect_immediate_css_module_composes_edge_facts(
             .map(|token| token.range.end())
             .unwrap_or_else(|| tokens[index].range.end());
 
-        edges.push(ParsedCssModuleComposesEdgeFact {
-            kind,
-            owner_selector_names: owner_selector_names.clone(),
-            target_names,
-            import_source,
-            range: TextRange::new(tokens[index].range.start(), range_end),
-        });
+        // Keep adjacent targets of the same kind in authored order. A
+        // global() target never takes the source or scope of its neighbours.
+        let mut targets = Vec::new();
+        let mut cursor = value_start;
+        while cursor < target_end {
+            if let Some((open, close)) =
+                css_module_global_composes_function_range(tokens, cursor, target_end)
+            {
+                if !targets.is_empty() {
+                    edges.push(ParsedCssModuleComposesEdgeFact {
+                        kind,
+                        owner_selector_names: owner_selector_names.clone(),
+                        target_names: std::mem::take(&mut targets),
+                        import_source: import_source.clone(),
+                        range: TextRange::new(tokens[index].range.start(), range_end),
+                    });
+                }
+                let mut globals = Vec::new();
+                collect_css_module_composes_target_names_into(
+                    tokens,
+                    open + 1,
+                    close,
+                    &mut globals,
+                );
+                if !globals.is_empty() {
+                    edges.push(ParsedCssModuleComposesEdgeFact {
+                        kind: ParsedCssModuleComposesEdgeKind::Global,
+                        owner_selector_names: owner_selector_names.clone(),
+                        target_names: globals,
+                        import_source: None,
+                        range: TextRange::new(
+                            tokens[cursor].range.start(),
+                            tokens[close].range.end(),
+                        ),
+                    });
+                }
+                cursor = close + 1;
+            } else {
+                push_css_module_composes_target_name(tokens[cursor], &mut targets);
+                cursor += 1;
+            }
+        }
+        if !targets.is_empty() {
+            edges.push(ParsedCssModuleComposesEdgeFact {
+                kind,
+                owner_selector_names: owner_selector_names.clone(),
+                target_names: targets,
+                import_source,
+                range: TextRange::new(tokens[index].range.start(), range_end),
+            });
+        }
         index = value_end;
     }
 }
@@ -963,32 +1037,6 @@ fn sorted_selector_branch_names(branches: &[SelectorBranch]) -> Vec<String> {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()
-}
-
-fn collect_css_module_composes_target_names(
-    tokens: &[Token<'_>],
-    start: usize,
-    end: usize,
-) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut index = start;
-    while index < end {
-        if let Some((open_index, close_index)) =
-            css_module_global_composes_function_range(tokens, index, end)
-        {
-            collect_css_module_composes_target_names_into(
-                tokens,
-                open_index + 1,
-                close_index,
-                &mut names,
-            );
-            index = close_index + 1;
-            continue;
-        }
-        push_css_module_composes_target_name(tokens[index], &mut names);
-        index += 1;
-    }
-    names
 }
 
 fn css_module_composes_import_edge_source(

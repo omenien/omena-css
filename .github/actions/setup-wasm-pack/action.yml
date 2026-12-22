@@ -4,7 +4,7 @@ inputs:
   version:
     description: wasm-pack version to install.
     required: false
-    default: "0.13.1"
+    default: "0.15.2"
 runs:
   using: composite
   steps:

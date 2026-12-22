@@ -237,9 +237,9 @@ jobs:
           fi
           echo "publish provenance source verified: ${checked_out_sha}"
       - uses: ./.github/actions/setup-pnpm
-      # Install the rust-toolchain.toml-pinned 1.96.0 WITH the wasm32 target ON it —
-      # wasm-pack runs cargo from rust/ (1.96.0), so a bare `rustup target add` (which
-      # targets the default toolchain) leaves 1.96.0 without wasm32 -> "can't find crate
+      # Install the rust-toolchain.toml-pinned 1.100.1 WITH the wasm32 target ON it —
+      # wasm-pack runs cargo from rust/ (1.100.1), so a bare `rustup target add` (which
+      # targets the default toolchain) leaves 1.100.1 without wasm32 -> "can't find crate
       # for core". setup-rust-pinned adds the target to the pinned toolchain.
       - uses: ./.github/actions/setup-rust-pinned
         with:

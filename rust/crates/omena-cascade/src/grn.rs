@@ -218,7 +218,7 @@ pub fn choose_grn_attractor_strategy(variable_count: usize) -> AttractorEnumerat
 pub fn transition_cascade_grn_state_v0(variable_count: usize, state: u64) -> u64 {
     let mask = grn_state_mask(variable_count);
     let active = state & mask;
-    active & active.wrapping_neg()
+    active.isolate_lowest_one()
 }
 
 pub fn enumerate_explicit_grn_attractor_v0(

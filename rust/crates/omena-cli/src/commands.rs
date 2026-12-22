@@ -217,7 +217,7 @@ pub(crate) enum Command {
         /// JSON file containing EngineInputV2 source/style/type facts for semantic reachability.
         #[arg(long)]
         engine_input_json: Option<PathBuf>,
-        /// Treat the provided context/engine input as a closed style world for tree shaking.
+        /// Request closed-world analysis of the typed EngineInput corpus. A context alone cannot authorize removal.
         #[arg(long)]
         closed_style_world: bool,
         /// Enable the public CSS Modules tree-shake build mode.

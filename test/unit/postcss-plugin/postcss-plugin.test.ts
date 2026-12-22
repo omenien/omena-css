@@ -156,6 +156,50 @@ describe("@omena/postcss-plugin", () => {
     expect(result.css).toBe(".upstream{color:green}");
   });
 
+  it.each(["missing", "stale", "wrong-file"])(
+    "refuses a %s map after a live AST edit without losing the edit",
+    async (reason) => {
+      const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omena-postcss-stage-")));
+      tempRoots.push(root);
+      const file = path.join(root, "live.module.css");
+      const original = ".used { color: red }";
+      const engine = {
+        buildStyleSourcesWithContextJson(_file: string, sources: string) {
+          const [{ styleSource }] = JSON.parse(sources);
+          return JSON.stringify({
+            execution: { outputCss: styleSource },
+            ...(reason === "missing"
+              ? {}
+              : {
+                  sourceMapV3: identitySourceMap(
+                    reason === "wrong-file" ? path.join(root, "unrelated.css") : file,
+                    reason === "stale" ? original : styleSource,
+                  ),
+                }),
+          });
+        },
+      };
+      const result = await postcss([
+        {
+          postcssPlugin: "upstream",
+          Once(css) {
+            css.walkDecls("color", (decl) => {
+              decl.value = "blue";
+            });
+          },
+        },
+        omenaPostcss({ cwd: root, configFile: false, engine }),
+      ]).process(original, { from: file, map: { inline: false, annotation: false } });
+      expect(result.css).toContain("color: blue");
+      expect(result.messages.find((m) => m.type === "omena-css")).toMatchObject({
+        liveAstStageConsumed: true,
+        sourceMap: null,
+        upstreamMapApplied: false,
+        sourceMapReason: "unmatchedInputMap",
+      });
+    },
+  );
+
   it("analyzes live AST mutations from preceding PostCSS plugins instead of stale input.css", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "omena-postcss-live-ast-"));
     tempRoots.push(root);

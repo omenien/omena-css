@@ -566,6 +566,7 @@ pub fn summarize_omena_query_source_selector_reference_cross_file_summary_with_r
         package_manifests,
         resolution_inputs,
         definitions.as_slice(),
+        None,
         Some(&resolver_identity_index),
     )
 }
@@ -606,6 +607,7 @@ fn summarize_omena_query_source_selector_reference_cross_file_summary_from_modul
         package_manifests,
         resolution_inputs,
         definitions.as_slice(),
+        Some(module_interfaces),
         resolver_identity_index,
     )
 }
@@ -616,15 +618,17 @@ fn summarize_omena_query_source_selector_reference_cross_file_summary_with_defin
     package_manifests: &[OmenaQueryStylePackageManifestV0],
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     definitions: &[OmenaQueryStyleSelectorDefinitionV0],
+    modules:Option<&[OmenaQueryModuleInterfaceProjectionV0]>,
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
 ) -> OmenaQueryCrossFileSummaryV0 {
     let references =
-        super::source_refs::collect_omena_query_source_selector_references_with_resolution_inputs(
+        super::source_refs::references_on_interface(
             style_sources,
             source_documents,
             package_manifests,
             resolution_inputs,
             resolver_identity_index,
+            modules,
         );
     let mut edges = references
         .into_iter()
@@ -656,7 +660,7 @@ fn summarize_omena_query_source_selector_reference_cross_file_summary_with_defin
                 "resolved"
             };
             build_omena_query_cross_file_summary_edge(OmenaQueryCrossFileSummaryEdgeInput {
-                edge_kind: candidate.kind,
+                edge_kind: if candidate.kind=="sourceSelectorPrefixReference" {candidate.kind} else {"sourceSelectorReference"},
                 from_kind: "source",
                 from_path: candidate.uri,
                 target_kind: candidate.target_style_uri.as_ref().map(|_| "style"),
@@ -837,6 +841,7 @@ pub(super) fn summarize_omena_query_workspace_cross_file_summary_from_style_summ
             package_manifests,
             resolution_inputs,
             definitions.as_slice(),
+            None,
             resolver_identity_index,
         );
 

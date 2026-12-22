@@ -682,10 +682,41 @@ pub fn lower_transform_ir_from_source(
     dialect: StyleDialect,
     source_id: impl Into<String>,
 ) -> TransformIrV0 {
+    lower_transform_ir_and_facts(source, dialect, source_id).0
+}
+
+/// Both outputs describe the very same CST and input revision.
+pub fn lower_transform_ir_and_facts(
+    source: &str,
+    dialect: StyleDialect,
+    source_id: impl Into<String>,
+) -> (TransformIrV0, ParsedStyleFacts) {
     let source_id = source_id.into();
     let parse = parse_only(source, dialect);
-    let cst = parse.cst();
     let facts = facts_from_cst(source, &parse);
+    (lower_from_parse(source, source_id, &parse, &facts), facts)
+}
+
+pub fn lower_transform_ir_from_document(
+    document: &omena_parser::ParsedStyleDocumentV0,
+    source_id: impl Into<String>,
+) -> TransformIrV0 {
+    lower_from_parse(
+        document.text(),
+        source_id.into(),
+        document.parsed(),
+        document.facts(),
+    )
+}
+
+fn lower_from_parse(
+    source: &str,
+    source_id: String,
+    parse: &omena_parser::ParseResult,
+    facts: &ParsedStyleFacts,
+) -> TransformIrV0 {
+    let dialect = parse.dialect();
+    let cst = parse.cst();
     let mut candidates = Vec::new();
 
     candidates.extend(
@@ -698,12 +729,12 @@ pub fn lower_transform_ir_from_source(
             .into_iter()
             .map(|node| candidate_from_typed_node(IrNodeKindV0::AtRule, node)),
     );
-    candidates.extend(css_module_value_statement_candidates(&facts, cst.root()));
+    candidates.extend(css_module_value_statement_candidates(facts, cst.root()));
     candidates.extend(css_module_composes_declaration_candidates(
-        &facts,
+        facts,
         cst.root(),
     ));
-    candidates.extend(icss_module_block_candidates(&facts, cst.root()));
+    candidates.extend(icss_module_block_candidates(facts, cst.root()));
     candidates.extend(
         cst.declarations()
             .into_iter()
@@ -1723,9 +1754,10 @@ fn assign_parent_links(nodes: &mut [IrNodeV0], graph_brand: u64) {
     // Lowering sorts candidates by start ascending and end descending. CST
     // ranges are therefore a laminar interval stream, so the nearest strict
     // container is the top open range instead of an all-nodes search. Keep
-    // only the first representative of an equal range: equal-span candidates
-    // are siblings, while their nested children retain the same deterministic
-    // parent that the former minimum-span scan selected.
+    // only the first representative of an equal range. A URL that occupies
+    // the entire value is a typed child of that value even when their byte
+    // ranges coincide. Making them siblings would print the same bytes twice
+    // or lose the URL span when an enclosing selector changes.
     let mut open_ranges = Vec::<usize>::new();
     let mut parents = vec![None; nodes.len()];
     for index in 0..nodes.len() {
@@ -1744,7 +1776,11 @@ fn assign_parent_links(nodes: &mut [IrNodeV0], graph_brand: u64) {
             candidate.source_span_start == node.source_span_start
                 && candidate.source_span_end == node.source_span_end
         });
-        parents[index] = if same_range_as_top {
+        let url_is_entire_value = nodes[index].kind == IrNodeKindV0::UrlValue
+            && open_ranges
+                .last()
+                .is_some_and(|parent| nodes[*parent].kind == IrNodeKindV0::Value);
+        parents[index] = if same_range_as_top && !url_is_entire_value {
             open_ranges.iter().rev().nth(1).copied()
         } else {
             open_ranges.last().copied()
@@ -4081,6 +4117,23 @@ mod tests {
             print_transform_ir_css(&ir).map_err(|err| format!("print should succeed: {err:?}"))?,
             source
         );
+        Ok(())
+    }
+
+    #[test]
+    fn whole_value_url_has_one_structural_owner() -> Result<(), String> {
+        let source = r#".x{background:url("./icon.svg")}"#;
+        let ir = lower_transform_ir_from_source(source, StyleDialect::Css, "whole-url");
+        let url = ir
+            .nodes
+            .iter()
+            .find(|n| n.kind == IrNodeKindV0::UrlValue)
+            .ok_or("url")?;
+        let parent = &ir.nodes[url.parent.ok_or("owner")?.index()];
+        assert_eq!(parent.kind, IrNodeKindV0::Value);
+        assert_eq!(parent.source_span_start, url.source_span_start);
+        assert_eq!(parent.source_span_end, url.source_span_end);
+        assert_eq!(parent.children, [url.node_id]);
         Ok(())
     }
 

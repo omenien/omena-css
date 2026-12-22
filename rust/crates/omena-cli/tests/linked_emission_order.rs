@@ -226,12 +226,49 @@ fn linked_emission_routes_reachability_by_owning_module() -> Result<(), String> 
     )
     .map_err(|error| format!("failed to write {}: {error}", engine_input_path.display()))?;
 
+    // A preset and an otherwise identical typed input cannot confer
+    // deletion authority. Neither can a declaration for stale CSS bytes.
+    for (label, closed) in [("preset-only", false), ("stale", true)] {
+        let mut input = engine_input.clone();
+        if closed {
+            input["styles"][1]["source"] = serde_json::json!(".shared {padding: 8px}");
+        }
+        let candidate = fixture.path().join(format!("{label}.json"));
+        fs::write(&candidate, input.to_string()).map_err(|e| e.to_string())?;
+        let destination = fixture.path().join(format!("{label}.css"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_omena"));
+        command
+            .current_dir(fixture.path())
+            .arg("build")
+            .arg(&entry_path)
+            .args(["--bundle", "--tree-shake", "--engine-input-json"])
+            .arg(&candidate)
+            .arg("--source")
+            .arg(&dependency_path)
+            .arg("--output")
+            .arg(&destination);
+        if closed {
+            command.arg("--closed-style-world");
+        }
+        let result = command.output().map_err(|e| e.to_string())?;
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let retained = fs::read_to_string(destination).map_err(|e| e.to_string())?;
+        assert!(
+            retained.contains("tan") && retained.contains("gray"),
+            "{label}: {retained}"
+        );
+    }
     let output = Command::new(env!("CARGO_BIN_EXE_omena"))
         .current_dir(fixture.path())
         .arg("build")
         .arg(&entry_path)
         .arg("--bundle")
         .arg("--tree-shake")
+        .arg("--closed-style-world")
         .arg("--strict-verification")
         .arg("--engine-input-json")
         .arg(&engine_input_path)
@@ -423,6 +460,7 @@ fn workspace_reachability_outside_build_sources_does_not_block_cli_bundle() -> R
             .arg(&entry_path)
             .arg("--bundle")
             .arg("--tree-shake")
+            .arg("--closed-style-world")
             .arg("--strict-verification")
             .arg("--engine-input-json")
             .arg(&engine_input_path)
@@ -574,6 +612,7 @@ fn linked_emission_preserves_composes_target_from_dependency() -> Result<(), Str
             .arg(&entry_path)
             .arg("--bundle")
             .arg("--tree-shake")
+            .arg("--closed-style-world")
             .arg("--strict-verification")
             .arg("--engine-input-json")
             .arg(&engine_input_path)

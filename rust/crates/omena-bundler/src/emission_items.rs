@@ -141,6 +141,9 @@ pub struct LinkedEmissionItemOrderV0 {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub enum LinkedEmissionItemMaterializationErrorV0 {
+    SegmentRefused {
+        reason: crate::LinkedEmissionSegmentRefusalReasonV0,
+    },
     LegacyMaterialization {
         error: LinkedEmissionMaterializationErrorV0,
     },

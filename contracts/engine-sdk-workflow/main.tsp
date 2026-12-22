@@ -190,8 +190,42 @@ model OmenaSdkSnapshotResponseV0 {
   workspaceRoot: string;
 }
 
+/** Selected by queryKind cssModuleBuild and capability moduleBuild.
+ * Stage, module identity and output kind have one owner. */
+model OmenaSdkModuleBuildInputV0 {
+  /** Select the live owner's source corpus. A serialized claim cannot authorize deletion. */
+  usageBinding?: OmenaWorkspaceSnapshotBindingV0;
+  /** Select the V0 wire shape of a linked result. Never changes token authority. */
+  legacyEmission?: boolean;
+  linked: boolean;
+  passIds: string[];
+  context?: Omena.EngineNapi.EngineNapiTransformExecutionContextV0;
+  targetQuery?: string;
+  targetOptions?: Omena.EngineNapi.EngineNapiTargetTransformOptionsV0;
+}
+
+model OmenaSdkModuleUsageDecisionV0 {
+  reason: string;
+  sourceCount: safeint;
+  retainedClasses: string[];
+  removedClasses: string[];
+  binding?: OmenaWorkspaceSnapshotBindingV0;
+}
+
+model OmenaSdkModuleBuildResultV0 {
+  usage?: OmenaSdkModuleUsageDecisionV0;
+  moduleInterface: OmenaBundlerHostResolveModuleResponseV0;
+  /** Absent when module diagnostics prevent a runtime build. */
+  summary?: unknown;
+}
+
 model OmenaSdkStyleQueryInputV0 {
+  build?: OmenaSdkModuleBuildInputV0;
   stylePath: string;
+  className?: string;
+  newName?: string;
+  view?: OmenaBundlerHostViewV0;
+  preprocessedCssPaths?: string[];
 }
 
 model OmenaSdkQueryRequestV0 {
@@ -356,9 +390,48 @@ model OmenaWorkspaceSessionResponseV0 {
   error?: OmenaErrorV0;
 }
 
+/** OXC observation over the supplied importer bytes. A host must check
+ * the actual resolver and runtime separately before lowering a request. */
+model OmenaBundlerHostSourceRequestInputV0 {
+  sourcePath: string;
+  source: string;
+}
+enum OmenaBundlerHostResourceKindV0 {
+  stylesheet: "stylesheet",
+  text: "text",
+  bytes: "bytes",
+  unsupportedPhase: "unsupportedPhase",
+  unknownAttributes: "unknownAttributes",
+  unknownQualifier: "unknownQualifier",
+  dynamicOptions: "dynamicOptions",
+  nonLiteral: "nonLiteral",
+}
+model OmenaBundlerHostSourceOccurrenceV0 {
+  kind: OmenaBundlerHostResourceKindV0;
+  specifier: string;
+  dynamic: boolean;
+  /** Half-open UTF-8 byte range of the contents of the authored literal. */
+  startByte: safeint;
+  endByte: safeint;
+  /** End of the complete source expression, before the options separator. */
+  sourceEndByte: safeint;
+  attributesEndByte: safeint;
+}
+model OmenaBundlerHostSourceRequestsV0 {
+  protocolVersion: "0";
+  complete: boolean;
+  occurrences: OmenaBundlerHostSourceOccurrenceV0[];
+}
+
 model OmenaBundlerHostCapabilitiesV0 {
   protocolVersion: "0";
   capabilities: string[];
+}
+
+enum OmenaBundlerHostViewV0 {
+  plan: "plan",
+  declaration: "declaration",
+  runtime: "runtime",
 }
 
 model OmenaBundlerHostResolveModuleRequestV0 {
@@ -367,6 +440,12 @@ model OmenaBundlerHostResolveModuleRequestV0 {
   stylePath: string;
   styleSources: Omena.EngineNapi.EngineNapiStyleSourceInputV0[];
   packageManifests: Omena.EngineNapi.EngineNapiStylePackageManifestV0[];
+}
+
+model OmenaBundlerHostProjectModuleRequestV0 {
+  ...OmenaBundlerHostResolveModuleRequestV0;
+  view?: OmenaBundlerHostViewV0;
+  preprocessedCssPaths?: string[];
 }
 
 model OmenaBundlerHostComposesEdgeV0 {
@@ -399,13 +478,101 @@ model OmenaBundlerHostDiagnosticV0 {
   sourceAnchors: OmenaBundlerHostDiagnosticSourceAnchorV0[];
 }
 
+// This opt-in view refines V0 without changing the legacy namespace tables.
+model OmenaBundlerHostBindingV0 {
+  name: string;
+  canonicalName: string;
+  kind: OmenaBundlerHostExportKindV0;
+  namedExport?: string;
+  namedRejection?: string;
+  origins: OmenaBundlerHostDiagnosticSourceAnchorV0[];
+}
+
+model OmenaBundlerHostDeclarationSpanV0 {
+  bindingIndex: safeint;
+  /** Present only for a unique byte-preserving source range in this revision. */
+  source?: OmenaBundlerHostDiagnosticSourceAnchorV0;
+  startByte: safeint;
+  endByte: safeint;
+}
+
+model OmenaBundlerHostClassTokenV0 {
+  global?: boolean;
+  moduleId: string;
+  className: string;
+  token: string;
+}
+
+model OmenaBundlerHostClassEmissionV0 {
+  exportedName: string;
+  local: OmenaBundlerHostClassTokenV0;
+  composed: OmenaBundlerHostClassTokenV0[];
+}
+
+model OmenaBundlerHostModuleProjectionV0 {
+  view: OmenaBundlerHostViewV0;
+  bindings: OmenaBundlerHostBindingV0[];
+  declarationSpans: OmenaBundlerHostDeclarationSpanV0[];
+  emissions: OmenaBundlerHostClassEmissionV0[];
+}
+
+model OmenaBundlerHostDependencyV0 {
+  kind: string;
+  specifier: string;
+  ordinal: safeint;
+  startByte: safeint;
+  endByte: safeint;
+}
+
+model OmenaBundlerHostDecisionV0 {
+  importer: string;
+  request: OmenaBundlerHostDependencyV0;
+  target: string;
+  phase: string;
+  targetStage: string;
+  watchPaths: string[];
+  missingCandidates: string[];
+  completeReads: boolean;
+}
+
+model OmenaBundlerHostModuleInputsV0 {
+  stylePath: string;
+  styleSources: Omena.EngineNapi.EngineNapiStyleSourceInputV0[];
+  packageManifests: Omena.EngineNapi.EngineNapiStylePackageManifestV0[];
+  preprocessedCssPaths: string[];
+  environment: string;
+  conditions: string[];
+  decisions: OmenaBundlerHostDecisionV0[];
+}
+
+model OmenaBundlerHostPlanRequestV0 {
+  stylePath: string;
+  styleSource: string;
+  preprocessed: boolean;
+}
+
+model OmenaBundlerHostInputPlanV0 {
+  requests?: OmenaBundlerHostDependencyV0[];
+  dialect: string;
+  plannedPassIds: string[];
+  compositionImports: string[];
+  /** Local ICSS and @value requests. This list only discovers inputs. */
+  valueImports?: string[];
+  /** Local CSS requests, preserving source order and multiplicity. */
+  stylesheetImports?: string[];
+}
+
 model OmenaBundlerHostResolveModuleResponseV0 {
+  inputPlan?: OmenaBundlerHostInputPlanV0;
   snapshotId: OmenaWorkspaceSnapshotIdV0;
   protocolVersion: "0";
   moduleId: string;
   classExports: Record<string>;
   valueExports: Record<string>;
+  /** V0 typed family candidates, including collisions. Only moduleProjection.bindings
+   * with a namedExport authorize a runtime named export. */
   namedExports: OmenaBundlerHostNamedExportV0[];
+  moduleProjection?: OmenaBundlerHostModuleProjectionV0;
   typescriptDeclaration: string;
   composesEdges: OmenaBundlerHostComposesEdgeV0[];
   diagnostics: OmenaBundlerHostDiagnosticV0[];
@@ -624,11 +791,19 @@ model OmenaBundlerHostBundleAdmissionV0 {
 }
 
 model OmenaBundlerHostPackageContractV0 {
+  moduleInputs: OmenaBundlerHostModuleInputsV0;
+  planRequest: OmenaBundlerHostPlanRequestV0;
+  sourceRequestInput: OmenaBundlerHostSourceRequestInputV0;
+  sourceRequests: OmenaBundlerHostSourceRequestsV0;
   resolveModuleResponse: OmenaBundlerHostResolveModuleResponseV0;
   bundleAdmission: OmenaBundlerHostBundleAdmissionV0;
 }
 
 model OmenaSdkWorkflowSurfaceV0 {
+  moduleInputs: OmenaBundlerHostModuleInputsV0;
+  planRequest: OmenaBundlerHostPlanRequestV0;
+  sourceRequestInput: OmenaBundlerHostSourceRequestInputV0;
+  sourceRequests: OmenaBundlerHostSourceRequestsV0;
   boundRequest: OmenaWorkspaceBoundRequestV1;
   boundResponse: OmenaWorkspaceBoundResponseV1;
   boundHandshake: OmenaWorkspaceBoundHandshakeV1;
@@ -638,6 +813,7 @@ model OmenaSdkWorkflowSurfaceV0 {
   snapshotResponse: OmenaSdkSnapshotResponseV0;
   queryRequest: OmenaSdkQueryRequestV0;
   queryResponse: OmenaSdkQueryResponseV0;
+  moduleBuildResult: OmenaSdkModuleBuildResultV0;
   diagnosticsRequest: OmenaSdkDiagnosticsRequestV0;
   sourceDiagnosticsRequest: OmenaSdkSourceDiagnosticsRequestV0;
   diagnosticsResponse: OmenaSdkDiagnosticsResponseV0;
@@ -652,6 +828,7 @@ model OmenaSdkWorkflowSurfaceV0 {
   workspaceSessionResponse: OmenaWorkspaceSessionResponseV0;
   bundlerHostCapabilities: OmenaBundlerHostCapabilitiesV0;
   bundlerHostResolveModuleRequest: OmenaBundlerHostResolveModuleRequestV0;
+  bundlerHostProjectModuleRequest: OmenaBundlerHostProjectModuleRequestV0;
   bundlerHostResolveModuleResponse: OmenaBundlerHostResolveModuleResponseV0;
   bundlerHostBundleAdmission: OmenaBundlerHostBundleAdmissionV0;
 }

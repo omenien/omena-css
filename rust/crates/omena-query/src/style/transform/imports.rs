@@ -7,15 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn derive_import_inlines_for_transform_context(
     entry: &OmenaQueryStyleFactEntry,
-    entries: &[OmenaQueryStyleFactEntry],
+    entries_by_path: &BTreeMap<&str, &OmenaQueryStyleFactEntry>,
     available_style_paths: &BTreeSet<&str>,
     source_by_path: &BTreeMap<String, String>,
     resolution_context: TransformResolutionContext<'_>,
 ) -> Vec<TransformImportInlineV0> {
-    let entries_by_path = entries
-        .iter()
-        .map(|entry| (entry.style_path.as_str(), entry))
-        .collect::<BTreeMap<_, _>>();
     entry
         .facts
         .sass_module_edges
@@ -29,7 +25,7 @@ pub(super) fn derive_import_inlines_for_transform_context(
             )?;
             let replacement_css = resolve_import_inline_replacement_for_transform_context(
                 resolved.as_str(),
-                &entries_by_path,
+                entries_by_path,
                 available_style_paths,
                 source_by_path,
                 resolution_context,
@@ -73,7 +69,7 @@ pub(super) fn resolve_import_inline_replacement_for_transform_context(
     );
     visiting.remove(style_path);
 
-    let dialect = omena_parser_dialect_for_style_path(style_path);
+    let dialect = input_dialect(style_path, resolution_context.preprocessed_css_paths);
     if !nested_inlines.is_empty() {
         let (inlined_source, mutation_count) =
             inline_css_imports(&source, dialect, &nested_inlines);

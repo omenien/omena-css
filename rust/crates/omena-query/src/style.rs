@@ -35,12 +35,16 @@ mod diagnostics;
 mod dynamic_classname;
 mod insights;
 mod module_interface;
+mod module_values;
+pub(crate) use module_values::ModuleValues;
 mod origin_inputs;
 mod parser_facade;
 mod registered_property_values;
 #[cfg(feature = "salsa-memo")]
 mod salsa_memo;
 mod sass;
+mod source_bindings;
+pub use source_bindings::project_omena_query_module_references;
 mod source_refs;
 mod stylesheet_evaluation;
 mod substrate;
@@ -252,7 +256,8 @@ pub use sass::{
 };
 #[cfg(test)]
 pub(crate) use source_refs::global_class_fallthrough_label_tests::empty_resolved_class_domain_precision_fixture;
-pub(crate) use source_refs::summarize_omena_query_style_selector_definitions;
+mod resident;
+pub(crate) use resident::ResidentStyleV0;
 pub use source_refs::{
     OmenaWorkspaceMonikerInput, occurrences_for_monikers, omena_workspace_moniker,
     resolve_omena_query_selector_rename_edits, resolve_omena_query_source_candidate_selector_names,
@@ -276,12 +281,12 @@ pub use source_refs::{
     summarize_omena_query_source_diagnostics_for_workspace_file_with_source_syntax_index_and_context_depth,
     summarize_omena_query_source_diagnostics_for_workspace_file_with_source_syntax_index_and_definitions,
     summarize_omena_query_source_selector_occurrence_index,
+    summarize_omena_query_unresolved_source_resources,
     summarize_omena_query_workspace_occurrence_index_from_occurrences,
     summarize_omena_query_workspace_occurrence_index_from_source_occurrences,
 };
 pub(crate) use source_refs::{
-    build_workspace_rename_semantic_graph,
-    collect_omena_query_source_selector_reference_edit_targets,
+    collect_omena_query_source_selector_reference_edit_targets, rename_graph_from_module_facts,
     select_rename_plan_from_semantic_graph,
 };
 pub use substrate::{
@@ -291,6 +296,7 @@ pub use substrate::{
     summarize_omena_query_style_edit_distance_cascade_margin_bridge,
 };
 pub(crate) use transform::build_closed_world_bundle_for_single_style_source_context;
+pub(crate) use transform::{build_resident_module,verify_projected_tokens};
 pub use transform::derive_omena_query_module_reachability_from_engine_input;
 #[cfg(test)]
 pub(crate) use transform::{
@@ -560,6 +566,14 @@ pub fn summarize_omena_query_style_hover_candidates(
 ) -> Option<OmenaQueryStyleHoverCandidatesV0> {
     let dialect = omena_parser_dialect_for_style_path(style_path);
     let facts = collect_omena_query_omena_parser_style_facts_raw(style_source, dialect);
+    Some(hover_candidates_from_facts(style_source, &facts))
+}
+
+fn hover_candidates_from_facts(
+    style_source: &str,
+    facts: &ParsedStyleFacts,
+) -> OmenaQueryStyleHoverCandidatesV0 {
+    let dialect = facts.dialect;
     let line_index = omena_query_line_index(style_source);
     let mut seen = BTreeSet::new();
     let mut candidates = Vec::new();
@@ -592,12 +606,12 @@ pub fn summarize_omena_query_style_hover_candidates(
         &mut candidates,
     );
     candidates.sort();
-    Some(OmenaQueryStyleHoverCandidatesV0 {
+    OmenaQueryStyleHoverCandidatesV0 {
         schema_version: "0",
         product: "omena-query.style-hover-candidates",
         language: omena_parser_style_dialect_label(dialect),
         candidates,
-    })
+    }
 }
 
 pub fn summarize_omena_query_custom_property_occurrence_index(
@@ -1808,10 +1822,12 @@ impl Eq for OmenaQueryStyleParserMaterializationV0 {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct OmenaQueryStyleFactEntry {
+    compositions_complete: bool,
     style_path: String,
     style_source: String,
     facts: OmenaQueryOmenaParserStyleFactsV0,
     icss_export_values: BTreeMap<String, String>,
+    module_literals: Vec<(String, String)>,
     class_export_source_spans: BTreeMap<String, Vec<OmenaQueryCssModuleExportSourceSpanV0>>,
     icss_export_source_spans: BTreeMap<String, Vec<OmenaQueryCssModuleExportSourceSpanV0>>,
     semantic_runtime_index: Option<omena_semantic::StyleRuntimeIndexFactsV0>,
@@ -1849,6 +1865,9 @@ impl OmenaQueryStyleFactEntry {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OmenaQueryModuleInterfaceProjectionV0 {
+    // Kept with the semantic interface even when the resident projection
+    // intentionally drops all CSS text. Origins belong to the location view.
+    pub(crate) public_bindings: source_bindings::Table,
     pub style_path: String,
     pub style_selector_definitions: Vec<OmenaQueryStyleSelectorDefinitionV0>,
     pub css_modules_style_facts: omena_semantic::CssModulesCrossFileStyleFactsV0,
@@ -1928,10 +1947,54 @@ pub fn summarize_omena_query_sass_module_cross_file_resolution_for_workspace(
 fn collect_omena_query_style_fact_entries(
     style_sources: &[(&str, &str)],
 ) -> Vec<OmenaQueryStyleFactEntry> {
+    collect_style_facts_for_inputs(style_sources, &[])
+}
+
+pub(crate) fn validate_preprocessed_inputs(
+    sources: &[OmenaQueryStyleSourceInputV0],
+    paths: &[String],
+) -> Result<(), String> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let staged = paths.iter().collect::<BTreeSet<_>>();
+    let known = sources
+        .iter()
+        .map(|s| &s.style_path)
+        .collect::<BTreeSet<_>>();
+    if known.len() != sources.len() || staged.len() != paths.len() || !staged.is_subset(&known) {
+        return Err(
+            "Each preprocessed input must identify a unique source in this snapshot.".into(),
+        );
+    }
+    Ok(())
+}
+
+// Host-produced CSS retains its physical path for resolution, identity and
+// source maps. Only the syntax of the bytes being observed changes.
+pub(crate) fn input_dialect(
+    path: &str,
+    preprocessed_css_paths: &[String],
+) -> OmenaParserStyleDialect {
+    if preprocessed_css_paths.iter().any(|p| p == path) {
+        OmenaParserStyleDialect::Css
+    } else {
+        omena_parser_dialect_for_style_path(path)
+    }
+}
+
+fn collect_style_facts_for_inputs(
+    style_sources: &[(&str, &str)],
+    preprocessed_css_paths: &[String],
+) -> Vec<OmenaQueryStyleFactEntry> {
     style_sources
         .iter()
-        .map(|(style_path, style_source)| {
-            collect_omena_query_style_fact_entry(style_path, style_source)
+        .map(|(path, source)| {
+            collect_style_entry_with_dialect(
+                path,
+                source,
+                input_dialect(path, preprocessed_css_paths),
+            )
         })
         .collect()
 }
@@ -1940,15 +2003,27 @@ fn collect_omena_query_style_fact_entry(
     style_path: &str,
     style_source: &str,
 ) -> OmenaQueryStyleFactEntry {
-    let dialect = omena_parser_dialect_for_style_path(style_path);
-    let (raw_facts, icss_export_values) =
-        collect_omena_query_style_facts_with_icss_values_raw(style_source, dialect);
+    collect_style_entry_with_dialect(
+        style_path,
+        style_source,
+        omena_parser_dialect_for_style_path(style_path),
+    )
+}
+
+fn collect_style_entry_with_dialect(
+    style_path: &str,
+    style_source: &str,
+    dialect: OmenaParserStyleDialect,
+) -> OmenaQueryStyleFactEntry {
+    let (raw_facts, icss_export_values, module_literals) =
+        collect_omena_query_style_facts_with_icss_values_raw(style_path, style_source, dialect);
     collect_omena_query_style_fact_entry_from_raw(
         style_path,
         style_source,
         dialect,
         raw_facts,
         icss_export_values,
+        module_literals,
     )
 }
 
@@ -1958,6 +2033,7 @@ fn collect_omena_query_style_fact_entry_from_raw(
     dialect: OmenaParserStyleDialect,
     raw_facts: ParsedStyleFacts,
     icss_export_values: BTreeMap<String, String>,
+    module_literals: Vec<(String, String)>,
 ) -> OmenaQueryStyleFactEntry {
     let mut class_export_source_spans =
         BTreeMap::<String, Vec<OmenaQueryCssModuleExportSourceSpanV0>>::new();
@@ -1985,6 +2061,17 @@ fn collect_omena_query_style_fact_entry_from_raw(
                 });
         }
     }
+    for value in &raw_facts.css_module_values {
+        if value.kind == omena_parser::ParsedCssModuleValueFactKind::Definition {
+            icss_export_source_spans
+                .entry(value.name.clone())
+                .or_default()
+                .push(OmenaQueryCssModuleExportSourceSpanV0 {
+                    start: usize::from(value.range.start()),
+                    end: usize::from(value.range.end()),
+                });
+        }
+    }
     for spans in class_export_source_spans.values_mut() {
         spans.sort();
         spans.dedup();
@@ -1998,14 +2085,17 @@ fn collect_omena_query_style_fact_entry_from_raw(
         sass_module_public_mixin_names,
         sass_module_public_function_names,
     ) = sass_module_public_member_names_from_parser_facts(&raw_facts);
+    let compositions_complete=module_interface::composition_occurrences_bound(&raw_facts);
     let facts = summarize_omena_query_omena_parser_style_facts_from_facts(raw_facts, dialect);
     let semantic_runtime_index = semantic_runtime_index_from_query_style_facts(style_path, &facts);
     OmenaQueryStyleFactEntry {
+        compositions_complete,
         style_path: style_path.to_string(),
         style_source: style_source.to_string(),
         semantic_runtime_index,
         facts,
         icss_export_values,
+        module_literals,
         class_export_source_spans,
         icss_export_source_spans,
         sass_module_public_variable_names,
@@ -2041,6 +2131,12 @@ pub fn summarize_omena_query_module_interface_change_projection(
     ))
 }
 
+/// Local text is sufficient to declare class keys and string-valued ICSS exports.
+/// No closure walk, token hashing, source discovery or transform is permitted here.
+fn declaration_from_entry(entry: &OmenaQueryStyleFactEntry) -> OmenaQueryCssModuleInterfaceV0 {
+    module_interface::module_interface_from_projection(entry, None, &EmittedClassNameIndexV0::new())
+}
+
 pub fn summarize_omena_query_css_modules_interface_bundle(
     style_sources: &[OmenaQueryStyleSourceInputV0],
     package_manifests: &[OmenaQueryStylePackageManifestV0],
@@ -2049,8 +2145,12 @@ pub fn summarize_omena_query_css_modules_interface_bundle(
         |module_instance| Ok::<_, std::convert::Infallible>(module_instance.clone()),
         style_sources,
         package_manifests,
+        &[],
+        None,
+        None,
+        None,
     ) {
-        Ok(bundle) => bundle,
+        Ok((bundle, _, _)) => bundle,
         Err(unreachable) => match unreachable {},
     }
 }
@@ -2060,12 +2160,44 @@ pub fn summarize_omena_query_css_modules_interface_bundle_with_module_identity_r
     style_sources: &[OmenaQueryStyleSourceInputV0],
     package_manifests: &[OmenaQueryStylePackageManifestV0],
 ) -> Result<OmenaQueryCssModulesInterfaceBundleV0, String> {
+    projected_css_modules(
+        workspace_root,
+        style_sources,
+        package_manifests,
+        &[],
+        None,
+        None,
+        None,
+    )
+    .map(|(bundle, _, _)| bundle)
+}
+
+pub(crate) fn projected_css_modules(
+    workspace_root: &str,
+    style_sources: &[OmenaQueryStyleSourceInputV0],
+    package_manifests: &[OmenaQueryStylePackageManifestV0],
+    preprocessed_css_paths: &[String],
+    workspace: Option<&crate::OmenaSdkWorkspaceV0>,
+    selected: Option<&crate::sdk_workspace::ModuleTargets>,
+    target: Option<&str>,
+) -> Result<
+    (
+        OmenaQueryCssModulesInterfaceBundleV0,
+        BTreeMap<String, String>,
+        ModuleValues,
+    ),
+    String,
+> {
     summarize_omena_query_css_modules_interface_bundle_inner(
         |module_instance| {
             transform::module_instance_key_relative_to_root(module_instance, workspace_root)
         },
         style_sources,
         package_manifests,
+        preprocessed_css_paths,
+        workspace,
+        selected,
+        target,
     )
 }
 
@@ -2075,38 +2207,44 @@ fn summarize_omena_query_css_modules_interface_bundle_inner<E>(
     ) -> Result<omena_parser::ModuleInstanceKeyV0, E>,
     style_sources: &[OmenaQueryStyleSourceInputV0],
     package_manifests: &[OmenaQueryStylePackageManifestV0],
-) -> Result<OmenaQueryCssModulesInterfaceBundleV0, E> {
-    let style_source_refs = style_sources
-        .iter()
-        .map(|source| (source.style_path.as_str(), source.style_source.as_str()))
-        .collect::<Vec<_>>();
-    let entries = collect_omena_query_style_fact_entries(style_source_refs.as_slice());
-    let projections = entries
-        .iter()
-        .map(module_interface_projection_for_query)
-        .collect::<Vec<_>>();
-    let icss_export_values_by_path = entries
-        .iter()
-        .map(|entry| (entry.style_path.clone(), entry.icss_export_values.clone()))
-        .collect::<BTreeMap<_, _>>();
-    let class_export_source_spans_by_path = entries
-        .iter()
-        .map(|entry| {
-            (
-                entry.style_path.clone(),
-                entry.class_export_source_spans.clone(),
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
-    let icss_export_source_spans_by_path = entries
-        .iter()
-        .map(|entry| {
-            (
-                entry.style_path.clone(),
-                entry.icss_export_source_spans.clone(),
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
+    preprocessed_css_paths: &[String],
+    workspace: Option<&crate::OmenaSdkWorkspaceV0>,
+    selected: Option<&crate::sdk_workspace::ModuleTargets>,
+    target: Option<&str>,
+) -> Result<
+    (
+        OmenaQueryCssModulesInterfaceBundleV0,
+        BTreeMap<String, String>,
+        ModuleValues,
+    ),
+    E,
+> {
+    let defaults = OmenaQueryStyleResolutionInputsV0::default();
+    let resolution_inputs = workspace.map_or(&defaults, |w| w.resolution_inputs());
+    // Borrow the original entries. Projecting one module must not clone the
+    // workspace's sources, per-selector origins or unrelated language facts.
+    let resident;
+    let local;
+    let mut entries = if let Some(workspace) = workspace {
+        resident = style_sources
+            .iter()
+            .map(|s| {
+                workspace.document_for_input(&s.style_path, &s.style_source, preprocessed_css_paths)
+            })
+            .collect::<Vec<_>>();
+        resident
+            .iter()
+            .map(|document| document.entry())
+            .collect::<Vec<_>>()
+    } else {
+        let refs = style_sources
+            .iter()
+            .map(|s| (s.style_path.as_str(), s.style_source.as_str()))
+            .collect::<Vec<_>>();
+        local = collect_style_facts_for_inputs(&refs, preprocessed_css_paths);
+        local.iter().collect::<Vec<_>>()
+    };
+    entries.sort_by_key(|entry| entry.style_path.as_str());
     let mut emitted_class_names = EmittedClassNameIndexV0::new();
     for entry in &entries {
         let canonical_module = omena_resolver::canonicalize_module_id_v0(
@@ -2125,21 +2263,45 @@ fn summarize_omena_query_css_modules_interface_bundle_inner<E>(
             );
         }
     }
-    let resolution = summarize_css_modules_cross_file_resolution(&entries, package_manifests);
-    Ok(summarize_css_modules_interface_bundle_from_projections(
-        &projections,
-        &resolution,
-        &icss_export_values_by_path,
-        &class_export_source_spans_by_path,
-        &icss_export_source_spans_by_path,
+    let paths = entries
+        .iter()
+        .map(|entry| entry.style_path.as_str())
+        .collect::<BTreeSet<_>>();
+    let identities = selected.is_none().then(|| {
+        build_omena_resolver_style_module_confirmation_identity_index(
+            &paths,
+            &resolution_inputs.disk_style_path_identities,
+        )
+    });
+    let resolve = |path: &str, source: &str| {
+        if let Some(host) = selected {
+            return host.target(path, source);
+        }
+        resolve_style_module_source_with_resolution_inputs_and_identity_index(
+            path,
+            source,
+            &paths,
+            package_manifests,
+            resolution_inputs,
+            identities.as_ref(),
+        )
+    };
+    let values = ModuleValues::resolve(entries.iter().copied(), resolve);
+    let (bundle, failures) = summarize_css_modules_interface_bundle_from_projections(
+        &entries,
+        resolve,
         &emitted_class_names,
-    ))
+        target,
+        &values,
+    );
+    Ok((bundle, failures, values))
 }
 
 fn module_interface_projection_for_query(
     entry: &OmenaQueryStyleFactEntry,
 ) -> OmenaQueryModuleInterfaceProjectionV0 {
     OmenaQueryModuleInterfaceProjectionV0 {
+        public_bindings: source_bindings::Table::from_entry(entry),
         style_path: entry.style_path.clone(),
         style_selector_definitions: style_selector_definitions_for_query(entry),
         css_modules_style_facts: css_modules_cross_file_style_fact_for_query(entry),
@@ -2207,10 +2369,17 @@ fn style_selector_definitions_for_query(
     ) else {
         return Vec::new();
     };
+    selector_definitions_from_hover(&entry.style_path, &candidates)
+}
+
+fn selector_definitions_from_hover(
+    style_path: &str,
+    candidates: &OmenaQueryStyleHoverCandidatesV0,
+) -> Vec<OmenaQueryStyleSelectorDefinitionV0> {
     let mut keyed_definitions = Vec::new();
     for candidate in candidates
         .candidates
-        .into_iter()
+        .iter()
         .filter(|candidate| candidate.kind == "selector")
     {
         let mut name = String::new();
@@ -2219,7 +2388,7 @@ fn style_selector_definitions_for_query(
         keyed_definitions.push((
             identity_key,
             OmenaQueryStyleSelectorDefinitionV0 {
-                uri: entry.style_path.clone(),
+                uri: style_path.to_owned(),
                 name,
                 range: candidate.range,
             },
@@ -2353,12 +2522,12 @@ fn semantic_runtime_index_from_query_style_facts(
         product: "omena-semantic.style-runtime-index-facts",
         style_path: style_path.to_string(),
         language,
-        class_selector_names: facts.class_selector_names.clone(),
+        class_selector_names: sorted_unique_query_strings(&facts.class_selector_names),
         custom_property_names: facts.custom_property_names.clone(),
         custom_property_decl_names: facts.custom_property_decl_names.clone(),
         custom_property_ref_names: facts.custom_property_ref_names.clone(),
-        keyframe_names: facts.keyframe_names.clone(),
-        animation_reference_names: facts.animation_reference_names.clone(),
+        keyframe_names: sorted_unique_query_strings(&facts.keyframe_names),
+        animation_reference_names: sorted_unique_query_strings(&facts.animation_reference_names),
         ready_surfaces: vec![
             "semanticRuntimeIndexFacts",
             "customPropertyRuntimeIndex",
@@ -2428,7 +2597,7 @@ fn record_sass_module_resolution_internal_compute_for_test() {
 /// specifier `src/scss/design-system.scss` is then joinable under any root `<R>` for which
 /// `<R>/src/scss/design-system.scss` is itself in-graph. The resolver accepts only such existing
 /// candidates, so over-collecting roots cannot fabricate a spurious edge. (RFC-0007-I, #49)
-fn collect_load_path_roots(available_style_paths: &BTreeSet<&str>) -> Vec<String> {
+pub(crate) fn collect_load_path_roots(available_style_paths: &BTreeSet<&str>) -> Vec<String> {
     let mut roots = BTreeSet::new();
     for path in available_style_paths {
         let mut current = *path;
@@ -3487,6 +3656,9 @@ fn summarize_css_modules_import_edge_resolutions_for_module_interface(
     let mut edges = Vec::new();
 
     for edge in &origin.css_modules_style_facts.css_module_composes_edges {
+        if edge.kind == "global" {
+            continue;
+        }
         let Some(source) = edge.import_source.as_deref() else {
             continue;
         };
@@ -3989,98 +4161,85 @@ impl Ord for CssModulesComposesNode {
     }
 }
 
-fn collect_css_modules_composes_adjacency(
-    facts_by_path: &BTreeMap<&str, OmenaQueryOmenaParserStyleFactsV0>,
-    available_style_paths: &BTreeSet<&str>,
-    package_manifests: &[OmenaQueryStylePackageManifestV0],
-    resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
-) -> BTreeMap<CssModulesComposesNode, BTreeSet<CssModulesComposesNode>> {
-    collect_css_modules_composes_adjacency_with_path_mappings(
-        facts_by_path,
-        available_style_paths,
-        package_manifests,
-        &[],
-        &[],
-        &[],
-        resolver_identity_index,
-    )
+/// One instance per resolved module in the unconfigured style snapshot.
+/// Repeated imports do not create new usage roots.
+#[derive(Default)]
+struct CompositionUsage {
+    selected:BTreeMap<(String,String),Option<String>>,
+    edges: BTreeMap<CssModulesComposesNode, BTreeSet<CssModulesComposesNode>>,
+    incomplete: BTreeSet<String>,
 }
 
-fn collect_css_modules_composes_adjacency_with_path_mappings(
-    facts_by_path: &BTreeMap<&str, OmenaQueryOmenaParserStyleFactsV0>,
-    available_style_paths: &BTreeSet<&str>,
-    package_manifests: &[OmenaQueryStylePackageManifestV0],
-    bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
-    tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
-    disk_style_path_identities: &[OmenaResolverStyleModuleDiskCandidateIdentityV0],
-    resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
-) -> BTreeMap<CssModulesComposesNode, BTreeSet<CssModulesComposesNode>> {
-    let mut graph = BTreeMap::new();
-    for (style_path, facts) in facts_by_path {
-        let class_names = facts
-            .class_selector_names
+impl CompositionUsage {
+    fn propagate(&self, used: &mut BTreeMap<String, BTreeSet<String>>) {
+        if self.edges.is_empty() {
+            return;
+        }
+        let mut pending = used
             .iter()
-            .map(|name| canonical_class_key(name))
-            .collect::<BTreeSet<_>>();
-        for edge in &facts.css_module_composes_edges {
-            if edge.kind == "global" {
+            .flat_map(|(path, names)| {
+                names
+                    .iter()
+                    .map(move |name| CssModulesComposesNode::new(path, name))
+            })
+            .collect::<Vec<_>>();
+        let mut seen = BTreeSet::new();
+        while let Some(node) = pending.pop() {
+            if !seen.insert(node.clone()) {
                 continue;
             }
-            let target_style_path = if edge.kind == "external" {
-                edge.import_source.as_deref().and_then(|source| {
-                    resolve_style_module_source_with_path_mappings_and_identity_index(
-                        style_path,
-                        source,
-                        available_style_paths,
-                        package_manifests,
-                        bundler_path_mappings,
-                        tsconfig_path_mappings,
-                        disk_style_path_identities,
-                        resolver_identity_index,
-                    )
-                })
-            } else {
-                Some((*style_path).to_string())
-            };
-            let Some(target_style_path) = target_style_path else {
-                continue;
-            };
-            let target_class_names = if target_style_path == *style_path {
-                class_names.clone()
-            } else {
-                facts_by_path
-                    .get(target_style_path.as_str())
-                    .map(|facts| {
-                        facts
-                            .class_selector_names
-                            .iter()
-                            .map(|name| canonical_class_key(name))
-                            .collect::<BTreeSet<_>>()
-                    })
-                    .unwrap_or_default()
-            };
-            for owner_selector_name in &edge.owner_selector_names {
-                if !class_names.contains(&canonical_class_key(owner_selector_name)) {
-                    continue;
-                }
-                let owner =
-                    CssModulesComposesNode::new((*style_path).to_string(), owner_selector_name);
-                for target_selector_name in &edge.target_names {
-                    if !target_class_names.contains(&canonical_class_key(target_selector_name)) {
-                        continue;
-                    }
-                    graph
-                        .entry(owner.clone())
-                        .or_insert_with(BTreeSet::new)
-                        .insert(CssModulesComposesNode::new(
-                            target_style_path.clone(),
-                            target_selector_name,
-                        ));
+            if let Some(children) = self.edges.get(&node) {
+                for child in children {
+                    used.entry(child.style_path.clone())
+                        .or_default()
+                        .insert(child.selector_name.clone());
+                    pending.push(child.clone());
                 }
             }
         }
     }
-    graph
+
+    /// Index upstream roots before projecting to one module. Kahn's walk
+    /// also checks disconnected cycles without recursive traversal.
+    fn upstream(&self, target: &str) -> (BTreeSet<CssModulesComposesNode>, bool) {
+        let mut parents = BTreeMap::<_, Vec<_>>::new();
+        let mut remaining = BTreeMap::new();
+        let mut upstream = BTreeSet::new();
+        for (owner, targets) in &self.edges {
+            remaining.insert(owner, targets.len());
+            for child in targets {
+                parents.entry(child).or_default().push(owner);
+                if child.style_path == target {
+                    upstream.insert(child.clone());
+                }
+            }
+        }
+        let mut leaves = parents
+            .keys()
+            .copied()
+            .filter(|key| !remaining.contains_key(key))
+            .collect::<Vec<_>>();
+        while let Some(child) = leaves.pop() {
+            let contributes = upstream.contains(child);
+            if let Some(nodes) = parents.get(child) {
+                for &node in nodes {
+                    if contributes {
+                        upstream.insert(node.clone());
+                    }
+                    if let Some(count) = remaining.get_mut(node) {
+                        *count -= 1;
+                        if *count == 0 {
+                            leaves.push(node);
+                        }
+                    }
+                }
+            }
+        }
+        (
+            upstream,
+            self.incomplete.is_empty() && remaining.values().all(|count| *count == 0),
+        )
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -5291,3 +5450,7 @@ mod runtime_index_tests {
         );
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use transform::synthetic_usage_fixture;

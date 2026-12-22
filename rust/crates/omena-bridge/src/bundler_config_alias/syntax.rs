@@ -14,7 +14,7 @@ pub(super) fn skip_parens_and_ts<'a>(expression: &'a Expression<'a>) -> &'a Expr
 pub(super) fn property_key_text<'a>(key: &'a PropertyKey<'a>) -> Option<&'a str> {
     match key {
         PropertyKey::StaticIdentifier(identifier) => Some(identifier.name.as_str()),
-        PropertyKey::StringLiteral(literal) => Some(literal.value.as_str()),
+        PropertyKey::StaticStringLiteral(literal) => literal.value.as_str(),
         _ => None,
     }
 }

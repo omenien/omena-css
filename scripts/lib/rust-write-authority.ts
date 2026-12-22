@@ -18,6 +18,8 @@ export const FS_CAPABILITY_BIRTH_SET = [
   "std::fs::remove_file",
   "std::fs::rename",
   "std::fs::set_permissions",
+  "std::fs::set_times",
+  "std::fs::set_times_nofollow",
   "std::fs::soft_link",
   "std::fs::write",
   "std::fs::DirBuilder::create",

@@ -4,9 +4,8 @@ use std::path::PathBuf;
 use super::{
     OmenaQuerySourceDocumentInputV0, OmenaQueryStyleFactEntry, OmenaQueryStylePackageManifestV0,
     SourceSelectorUsageResolutionContext, collect_classname_transform_aliases,
-    collect_css_modules_composes_adjacency, collect_omena_query_source_selector_usage_by_style,
-    propagate_omena_query_composes_usage, source_usage_file_uri_path, source_usage_normalize_path,
-    source_usage_style_paths_equivalent, specifier_targets_style_module,
+    collect_omena_query_source_selector_usage_by_style, source_usage_file_uri_path,
+    source_usage_normalize_path, source_usage_style_paths_equivalent,
 };
 use crate::style::diagnostics::CssModulesComposesNode;
 use crate::{
@@ -75,7 +74,7 @@ pub(super) fn classify_unresolved_style_import_scope(
     bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
     tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
 ) -> UnresolvedStyleImportScopeV0 {
-    let bare_specifier = specifier.split(['?', '#']).next().unwrap_or(specifier);
+    let bare_specifier = specifier;
     if bare_specifier.starts_with("./") || bare_specifier.starts_with("../") {
         let candidate_paths = relative_candidate_paths_for_specifier(source_path, bare_specifier);
         let matched = matched_available_style_paths(&candidate_paths, available_style_paths);
@@ -93,63 +92,6 @@ pub(super) fn classify_unresolved_style_import_scope(
     }
 
     UnresolvedStyleImportScopeV0::UnboundedWorkspace
-}
-
-pub(super) fn classify_syntax_index_unresolved_import_scope(
-    document: &OmenaQuerySourceDocumentInputV0,
-    context: &SourceSelectorUsageResolutionContext<'_>,
-) -> UnresolvedStyleImportScopeV0 {
-    if document.source_source.is_empty() {
-        return UnresolvedStyleImportScopeV0::UnboundedWorkspace;
-    }
-    let imports = crate::summarize_omena_query_source_import_declarations_for_source_language(
-        document.source_path.as_str(),
-        document.source_source.as_str(),
-        None,
-    );
-    let mut bounded_targets = BTreeSet::new();
-    let mut saw_unresolved_style_specifier = false;
-    for import in &imports.imports {
-        if import.specifier == "classnames/bind"
-            || !specifier_targets_style_module(import.specifier.as_str())
-        {
-            continue;
-        }
-        if super::resolve_style_module_source_with_path_mappings_and_identity_index(
-            document.source_path.as_str(),
-            import.specifier.as_str(),
-            context.available_style_paths,
-            context.package_manifests,
-            context.bundler_path_mappings,
-            context.tsconfig_path_mappings,
-            context.disk_style_path_identities,
-            context.resolver_identity_index,
-        )
-        .is_some()
-        {
-            continue;
-        }
-        saw_unresolved_style_specifier = true;
-        match classify_unresolved_style_import_scope(
-            document.source_path.as_str(),
-            import.specifier.as_str(),
-            context.available_style_paths,
-            context.bundler_path_mappings,
-            context.tsconfig_path_mappings,
-        ) {
-            UnresolvedStyleImportScopeV0::UnboundedWorkspace => {
-                return UnresolvedStyleImportScopeV0::UnboundedWorkspace;
-            }
-            UnresolvedStyleImportScopeV0::BoundedTargets(targets) => {
-                bounded_targets.extend(targets);
-            }
-        }
-    }
-    if !saw_unresolved_style_specifier {
-        // Sidecar flagged an unresolved style import that could not be recovered from source text.
-        return UnresolvedStyleImportScopeV0::UnboundedWorkspace;
-    }
-    UnresolvedStyleImportScopeV0::BoundedTargets(bounded_targets)
 }
 
 fn normalized_slash_path(path: PathBuf) -> String {
@@ -290,6 +232,7 @@ pub(in crate::style) fn collect_omena_query_unused_selector_shared(
         unresolved_style_import_targets,
         has_unbounded_unresolved_style_import,
     ) = collect_omena_query_source_selector_usage_by_style(SourceSelectorUsageResolutionContext {
+        entries: style_fact_entries,
         available_style_paths: &available_style_paths,
         source_documents,
         package_manifests,
@@ -299,13 +242,30 @@ pub(in crate::style) fn collect_omena_query_unused_selector_shared(
         disk_style_path_identities,
         resolver_identity_index,
     });
-    let composes_graph = collect_css_modules_composes_adjacency(
-        &facts_by_path,
-        &available_style_paths,
-        package_manifests,
-        resolver_identity_index,
+    let composition = crate::style::module_interface::CompositionOrder::new(
+        &style_fact_entries.iter().collect::<Vec<_>>(),
+        |from, source| {
+            crate::style::resolve_style_module_source_with_path_mappings_and_identity_index(
+                from,
+                source,
+                &available_style_paths,
+                package_manifests,
+                bundler_path_mappings,
+                tsconfig_path_mappings,
+                disk_style_path_identities,
+                resolver_identity_index,
+            )
+        },
+    )
+    .into_usage();
+    composition.propagate(&mut used_selectors);
+    let composes_graph = composition.edges;
+    let mut unresolved_style_import_targets = unresolved_style_import_targets;
+    unresolved_style_import_targets.extend(composition.incomplete);
+    let unresolved_dynamic_usage = propagate_unresolved_style_import_targets_via_composes(
+        &composes_graph,
+        unresolved_dynamic_usage,
     );
-    propagate_omena_query_composes_usage(&composes_graph, &mut used_selectors);
     let unresolved_style_import_targets = propagate_unresolved_style_import_targets_via_composes(
         &composes_graph,
         unresolved_style_import_targets,

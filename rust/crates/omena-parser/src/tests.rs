@@ -1204,7 +1204,7 @@ fn extracts_css_module_composes_global_function_target_without_function_name() {
         .collect::<Vec<_>>();
 
     assert_eq!(targets, vec!["base", "reset"]);
-    assert_eq!(facts.css_module_composes_edge_count, 1);
+    assert_eq!(facts.css_module_composes_edge_count, 2);
     assert_eq!(
         facts.css_module_composes_edges[0].kind,
         ParsedCssModuleComposesEdgeKind::Local
@@ -1215,7 +1215,15 @@ fn extracts_css_module_composes_global_function_target_without_function_name() {
     );
     assert_eq!(
         facts.css_module_composes_edges[0].target_names,
-        vec!["base", "reset"]
+        vec!["base"]
+    );
+    assert_eq!(
+        facts.css_module_composes_edges[1].kind,
+        ParsedCssModuleComposesEdgeKind::Global
+    );
+    assert_eq!(
+        facts.css_module_composes_edges[1].target_names,
+        vec!["reset"]
     );
 }
 
@@ -5619,10 +5627,8 @@ fn source_text(node: &SyntaxNode<SyntaxKind>) -> Option<String> {
     {
         if let Some(resolver) = token.resolver() {
             text.push_str(token.resolve_text(&**resolver));
-        } else if let Some(static_text) = token.static_text() {
-            text.push_str(static_text);
         } else {
-            return None;
+            text.push_str(token.static_text()?);
         }
     }
     Some(text)
@@ -5738,5 +5744,28 @@ fn partition_fixture_for_dialect(dialect: StyleDialect) -> &'static str {
         StyleDialect::Css | StyleDialect::Scss | StyleDialect::Less => {
             "@media (width > 100px) { a > b, a || b { color: red; } } @media (width >= 100px) { .m { color: red; } } @container (width >= 1px) { .c { color: blue; } }"
         }
+    }
+}
+
+#[test]
+fn nested_function_commas_belong_to_the_innermost_arguments() {
+    for source in [
+        ".a{background:repeating-linear-gradient(45deg, transparent, rgba(0,0,0,0.1) 8px, rgba(0,0,0,0.1) 16px)}",
+        ".a{color:var(--accent, rgb(1,2,3));border:0}",
+        ".a{background:linear-gradient(red, var(--accent, rgb(10,20,30))),url(b.png)}",
+    ] {
+        let document = ParsedStyleDocumentV0::for_css_module(source, StyleDialect::Css);
+        assert!(
+            document.parsed().errors().is_empty(),
+            "{source}: {:?}",
+            document.parsed().errors()
+        );
+    }
+    for source in [
+        ".a{color:var(--x,rgb(0,1,2);margin:0}",
+        ".a{color:var(--x,clamp(1px,,2px))}",
+    ] {
+        let document = ParsedStyleDocumentV0::for_css_module(source, StyleDialect::Css);
+        assert!(!document.parsed().errors().is_empty(), "{source}");
     }
 }

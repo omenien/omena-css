@@ -98,6 +98,27 @@ impl OmenaNapiWorkspaceV0 {
         )
     }
 
+    #[napi(js_name = "planModuleJson")]
+    pub fn plan_module_json(&self, request_json: String) -> napi::Result<String> {
+        let request = parse_json::<omena_query::OmenaBundlerHostPlanRequestV0>(
+            request_json.as_str(),
+            "module request",
+        )?;
+        to_json(&self.inner.plan_module(request).map_err(native_error)?)
+    }
+    #[napi(js_name = "replaceModuleInputsJson")]
+    pub fn replace_module_inputs_json(&mut self, request_json: String) -> napi::Result<String> {
+        let request = parse_json::<omena_query::OmenaBundlerHostModuleInputsV0>(
+            request_json.as_str(),
+            "module request",
+        )?;
+        to_json(
+            &self
+                .inner
+                .replace_module_inputs(request)
+                .map_err(native_error)?,
+        )
+    }
     #[napi(js_name = "queryJson")]
     pub fn query_json(&self, request_json: String) -> napi::Result<String> {
         let request = parse_json::<OmenaSdkQueryRequestV0>(request_json.as_str(), "query request")?;

@@ -15,6 +15,14 @@ describe("pnpm CLI command selection", () => {
     });
   });
 
+  it("executes the native pnpm binary when building N-API bindings", () => {
+    const args = ["exec", "napi", "build"];
+    const executable = "/opt/homebrew/bin/pnpm";
+    expect(pnpmCliCommand(args, { platform: "darwin", env: { npm_execpath: executable } })).toEqual(
+      { executable, args },
+    );
+  });
+
   it("uses the command interpreter instead of spawning a Windows shim", () => {
     expect(
       pnpmCliCommand(["exec", "napi", "build"], {

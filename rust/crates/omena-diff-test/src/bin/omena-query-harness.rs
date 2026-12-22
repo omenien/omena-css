@@ -23,7 +23,7 @@ use omena_checker::{
     evaluate_omena_checker_m_tier_rules, summarize_omena_checker_rule_enforcement_coverage_v0,
 };
 use omena_query::{
-    OmenaBundlerHostResolveModuleRequestV0, OmenaQueryBuildVerificationProfileV0,
+    OmenaBundlerHostProjectModuleRequestV0, OmenaQueryBuildVerificationProfileV0,
     OmenaQueryConsumerBuildOptionsV0, OmenaQueryStylePackageManifestV0,
     OmenaQueryStyleResolutionInputsV0, OmenaQueryStyleSourceInputV0,
     OmenaQueryTargetFeatureSupportV0, OmenaQueryTargetTransformOptionsV0,
@@ -35,7 +35,7 @@ use omena_query::{
     execute_omena_query_consumer_build_style_sources_with_context,
     execute_omena_query_consumer_build_style_sources_with_context_and_options,
     execute_omena_query_transform_passes_from_source_with_context,
-    list_omena_query_transform_pass_summaries, resolve_omena_bundler_host_module_v0,
+    list_omena_query_transform_pass_summaries, project_omena_bundler_host_module_v0,
     safe_omena_query_minify_build_profile, semantic_omena_query_minify_build_profile,
     strict_omena_query_verification_build_profile,
     summarize_omena_query_native_css_evaluator_from_engine_input,
@@ -1053,8 +1053,8 @@ fn execute_command(
 ) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
     match command {
         "bundler-host-resolve-module" => {
-            let input: OmenaBundlerHostResolveModuleRequestV0 = serde_json::from_str(stdin)?;
-            Ok(serde_json::to_value(resolve_omena_bundler_host_module_v0(
+            let input: OmenaBundlerHostProjectModuleRequestV0 = serde_json::from_str(stdin)?;
+            Ok(serde_json::to_value(project_omena_bundler_host_module_v0(
                 input,
             ))?)
         }
@@ -1091,6 +1091,29 @@ fn execute_command(
                 .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?
             };
             Ok(serde_json::to_value(output)?)
+        }
+        "synthetic-usage-build" => {
+            let input: ConsumerStyleSourcesBuildInputV0 = serde_json::from_str(stdin)?;
+            let output = omena_query::synthetic_usage_fixture::build(
+                &input.target_style_path,
+                &input.styles,
+                &input.requested_pass_ids,
+                &input.transform_context,
+                &input.package_manifests,
+            )
+            .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+            Ok(serde_json::to_value(output)?)
+        }
+        "synthetic-usage-transform" => {
+            let input: TransformExecuteInputV0 = serde_json::from_str(stdin)?;
+            Ok(serde_json::to_value(
+                omena_query::synthetic_usage_fixture::transform(
+                    &input.style_path,
+                    &input.style_source,
+                    &input.requested_pass_ids,
+                    &input.transform_context,
+                ),
+            )?)
         }
         "consumer-build-style-sources" => {
             let input: ConsumerStyleSourcesBuildInputV0 = serde_json::from_str(stdin)?;

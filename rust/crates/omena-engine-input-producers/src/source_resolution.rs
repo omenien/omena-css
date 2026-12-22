@@ -34,13 +34,12 @@ fn collect_source_resolution_input_rows_with_flow_hedges(
     input: &EngineInputV2,
     selector_certainty_flow_hedges: &ExpressionDomainSelectorCertaintyFlowHedgesV0,
 ) -> SourceResolutionInputRows {
-    let mut expression_index = BTreeMap::new();
+    let expression_index = input.expression_index();
     let mut style_index = BTreeMap::new();
     let mut query_fragments = Vec::new();
 
     for source in &input.sources {
         for expression in &source.document.class_expressions {
-            expression_index.insert(expression.id.clone(), expression);
             query_fragments.push(SourceResolutionQueryFragmentV0 {
                 query_id: expression.id.clone(),
                 expression_id: expression.id.clone(),
@@ -60,7 +59,7 @@ fn collect_source_resolution_input_rows_with_flow_hedges(
     let mut evaluator_candidates = Vec::new();
 
     for entry in &input.type_facts {
-        let Some(expression) = expression_index.get(&entry.expression_id) else {
+        let Some(expression) = expression_index.get(&entry.file_path,&entry.expression_id) else {
             continue;
         };
         let Some(style) = style_index.get(&expression.scss_module_path) else {

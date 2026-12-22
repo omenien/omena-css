@@ -21,7 +21,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-const SOURCE_DOCUMENT_INDEX_SCHEMA_VERSION: &str = "0";
+const SOURCE_DOCUMENT_INDEX_SCHEMA_VERSION: &str = "3";
 const SOURCE_DOCUMENT_INDEX_SIDECAR_PRODUCT: &str =
     "omena-lsp-server.source-document-index-sidecar";
 const SOURCE_DOCUMENT_INDEX_KEY_PRODUCT: &str = "omena-lsp-server.source-document-index-key";
@@ -53,9 +53,12 @@ pub(crate) fn load_source_document_index_sidecar(
     workspace_folder_uri: Option<&str>,
     document_uri: &str,
     language_id: &str,
-    text_hash: &str,
+    text: &str,
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    view: &omena_query::SourceStyleViewV0,
 ) -> Option<LspSourceDocumentIndexSidecarLoadV0> {
+    let hash = source_document_text_hash(text);
+    let text_hash = hash.as_str();
     let key = source_document_index_key(
         workspace_folder_uri,
         document_uri,
@@ -88,10 +91,22 @@ pub(crate) fn load_source_document_index_sidecar(
     if shard.pointer("/payloadDigest").and_then(Value::as_str) != Some(payload_digest.as_str()) {
         return None;
     }
+    let mut source_syntax_index =
+        source_syntax_index_from_value(payload.pointer("/sourceSyntaxIndex")?)?;
+    // Preserve all forms, including requests without an object binding.
+    // A missing or obsolete record is a cache miss, never an empty graph.
+    let reads: omena_query::OmenaQuerySourceReadSetV0 =
+        serde_json::from_value(payload.get("moduleReads")?.clone()).ok()?;
+    if reads.source_path != document_uri
+        || reads.text_digest != text_hash
+        || !reads.covers_source_index(text, &source_syntax_index)
+        || !omena_query::source_reads_are_current(&reads, resolution_inputs, view)
+    {
+        return None;
+    }
+    source_syntax_index.module_reads = Some(std::sync::Arc::new(reads));
     Some(LspSourceDocumentIndexSidecarLoadV0 {
-        source_syntax_index: source_syntax_index_from_value(
-            payload.pointer("/sourceSyntaxIndex")?,
-        )?,
+        source_syntax_index,
         source_type_fact_attempts: source_type_fact_attempts_from_value(
             payload.pointer("/sourceTypeFactAttempts")?,
         )?,
@@ -132,6 +147,7 @@ pub(crate) fn store_source_document_index_sidecar(
     };
     let payload = json!({
         "sourceSyntaxIndex": source_syntax_index,
+        "moduleReads":source_syntax_index.module_reads.as_deref(),
         "sourceTypeFactAttempts": source_type_fact_attempts,
         "hasUnresolvedStyleImport": has_unresolved_style_import,
     });
@@ -281,6 +297,11 @@ fn source_syntax_index_from_value(value: &Value) -> Option<OmenaQuerySourceSynta
     }
     Some(OmenaQuerySourceSyntaxIndexV0 {
         schema_version: "0",
+        module_reads: None,
+        module_accesses: match value.get("moduleAccesses") {
+            Some(items) => serde_json::from_value(items.clone()).ok()?,
+            None => Vec::new(),
+        },
         product: "omena-bridge.source-syntax-index",
         imported_style_bindings: imported_style_bindings_from_value(
             value.get("importedStyleBindings")?,
@@ -881,5 +902,132 @@ mod cache_limit_tests {
             "storeEntryCaps cache=source-document-index resolvedEditorRoot=true defaultCount=true defaultTotalBytes=true defaultMaxShardRefused=true lowLevelCount=true lowLevelTotalBytes=true lowLevelShardBytes=true"
         );
         let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod request_cache_tests {
+    use super::*;
+    use crate::document_state::{
+        lsp_text_document_state, lsp_text_document_state_with_source_syntax_index,
+    };
+    use crate::protocol::path_to_file_uri;
+    use std::fs;
+
+    fn filesystem_changed() {
+        omena_query::invalidate_omena_resolver_style_identity_cache();
+        crate::protocol::invalidate_file_uri_identity_cache();
+    }
+
+    #[test]
+    fn restore_requests_and_reject_stale_positive_and_negative_resolution()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root =
+            std::env::temp_dir().join(format!("omena-lsp-module-reads-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root)?;
+        let root = fs::canonicalize(root)?;
+        let folder = path_to_file_uri(&root);
+        let uri = path_to_file_uri(&root.join("App.ts"));
+        let config = LspCacheStorageConfigV0 {
+            initialization_workspace_storage: Some(root.join("storage")),
+            location: crate::cache_root::CacheLocationV0::Editor,
+            ..Default::default()
+        };
+        let inputs = OmenaQueryStyleResolutionInputsV0::default();
+        let text = "import * as m from './button.module.scss'; import ghost from './ghost.module.css' with {type:'css'}; m.default.primary;";
+        let partial = root.join("_button.module.scss");
+        let preferred = root.join("button.module.scss");
+        let missing = root.join("ghost.module.css");
+        fs::write(&partial, ".primary{color:red}")?;
+        let open = || {
+            lsp_text_document_state(
+                uri.clone(),
+                Some(folder.clone()),
+                "typescript".into(),
+                0,
+                text.into(),
+                &inputs,
+            )
+        };
+        let live = open();
+        store_source_document_index_sidecar(
+            &config,
+            Some(&folder),
+            &uri,
+            "typescript",
+            &live.text_hash,
+            &inputs,
+            &live.source_syntax_index,
+            &live.source_type_fact_lexical_attempts,
+            live.has_unresolved_style_import,
+        );
+        let load = || {
+            load_source_document_index_sidecar(
+                &config,
+                Some(&folder),
+                &uri,
+                "typescript",
+                text,
+                &inputs,
+                &Default::default(),
+            )
+        };
+        let shard = load().ok_or("unexpected cache miss")?;
+        let cached = lsp_text_document_state_with_source_syntax_index(
+            uri.clone(),
+            Some(folder.clone()),
+            "typescript".into(),
+            0,
+            text.into(),
+            shard.source_syntax_index,
+            shard.source_type_fact_attempts,
+            shard.has_unresolved_style_import,
+        );
+        assert_eq!(
+            live.source_syntax_index.module_reads,
+            cached.source_syntax_index.module_reads
+        );
+        assert_eq!(
+            live.source_syntax_index.module_accesses,
+            cached.source_syntax_index.module_accesses
+        );
+        assert!(!cached.source_syntax_index.module_accesses.is_empty());
+        assert_eq!(cached.source_resources().count(), 1);
+        assert!(!cached.source_module_specifier_index_complete());
+        let reads = cached
+            .source_syntax_index
+            .module_reads
+            .as_ref()
+            .ok_or("missing reads")?;
+        assert_eq!(reads.occurrences.len(), 2);
+        assert!(reads.resources["./button.module.scss"].confirmed);
+        assert_eq!(
+            reads.resources["./button.module.scss"].target,
+            Some(path_to_file_uri(&partial))
+        );
+        assert!(!reads.resources["./ghost.module.css"].confirmed);
+        assert!(cached.reads_style_path(&path_to_file_uri(&missing)));
+        assert!(cached.reads_style_path(&path_to_file_uri(&preferred)));
+        fs::write(&missing, ".late{}")?;
+        filesystem_changed();
+        assert!(load().is_none());
+        fs::remove_file(&missing)?;
+        filesystem_changed();
+        assert!(load().is_some());
+        fs::write(&preferred, ".replacement{color:blue}")?;
+        filesystem_changed();
+        assert!(load().is_none());
+        let new = open();
+        assert!(
+            new.source_style_dependencies()
+                .any(|target| target == path_to_file_uri(&preferred))
+        );
+        assert!(
+            !new.source_style_dependencies()
+                .any(|target| target == path_to_file_uri(&partial))
+        );
+        fs::remove_dir_all(root)?;
+        Ok(())
     }
 }

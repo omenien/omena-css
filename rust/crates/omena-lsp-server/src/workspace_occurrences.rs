@@ -335,6 +335,13 @@ fn source_selector_occurrence_read_set(
         .map(|binding| binding.style_uri.clone())
         .chain(
             document
+                .source_syntax_index
+                .module_accesses
+                .iter()
+                .map(|a| a.target_style_uri.clone()),
+        )
+        .chain(
+            document
                 .source_selector_candidates
                 .iter()
                 .filter_map(|candidate| candidate.target_style_uri.clone()),
@@ -397,12 +404,23 @@ fn source_selector_occurrence_read_set(
             ))
     });
     definitions.dedup();
-    let dependency_digest =
-        if let Some(type_fact_digest) = source_type_fact_occurrence_digest(document) {
-            workspace_occurrence_dependency_digest(&(&definitions, &type_fact_digest))
-        } else {
-            workspace_occurrence_dependency_digest(&definitions)
-        };
+    // A same-name ICSS export can invalidate a named class reference
+    // without changing any selector definitions.
+    let dependency_digest = if !document.source_syntax_index.module_accesses.is_empty() {
+        let inputs = target_uris
+            .iter()
+            .map(|uri| (uri, crate::style_text_for_uri(state, uri)))
+            .collect::<Vec<_>>();
+        workspace_occurrence_dependency_digest(&(
+            &definitions,
+            &inputs,
+            source_type_fact_occurrence_digest(document),
+        ))
+    } else if let Some(type_fact_digest) = source_type_fact_occurrence_digest(document) {
+        workspace_occurrence_dependency_digest(&(&definitions, &type_fact_digest))
+    } else {
+        workspace_occurrence_dependency_digest(&definitions)
+    };
     let dependency_document_uris = target_uris
         .iter()
         .map(|target_uri| {
@@ -699,7 +717,7 @@ fn source_selector_workspace_occurrences_for_document(
                 role: OmenaWorkspaceOccurrenceRoleV0::Reference,
                 source: OmenaWorkspaceOccurrenceSurfaceV0::OmenaQuerySourceSyntaxIndex,
                 target_style_uri: reference.target_style_uri.clone(),
-                rename_target: reference.kind == "sourceSelectorReference"
+                rename_target: matches!(reference.kind,"sourceSelectorReference"|"sourceModuleShorthand"|"sourceModuleComputedKey")
                     && reference.name == selector_name,
             };
             occurrences.push(

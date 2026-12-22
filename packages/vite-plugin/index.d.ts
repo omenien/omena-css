@@ -22,7 +22,29 @@ export interface OmenaVitePluginOptions {
   readonly cwd?: string;
   readonly configFile?: false | string;
   readonly wasmFallback?: boolean;
+  /** False keeps CSS Modules, including HMR, under Vite ownership in both environments. */
   readonly devRuntime?: boolean;
+  /** Opt in to matching host types. Stylesheets require a browser with constructable stylesheets. */
+  readonly importAttributes?: readonly ("css" | "text" | "bytes")[];
+  /** Complete input provider for a cooperating pre-transform chain. The provider
+   * owns that chain once per request and returns absolute dependency paths. */
+  readonly styleInput?: (input: {
+    readonly id: string;
+    readonly code: string;
+    readonly command: "serve" | "build";
+    /** Register an absolute dependency before reading it, including reads
+     * that can fail before the provider returns its dependency list. */
+    readonly addWatchFile: (file: string) => void;
+  }) => OmenaViteStyleInput | Promise<OmenaViteStyleInput>;
+}
+
+export interface OmenaViteStyleInput {
+  readonly code: string;
+  /** By default the provider supplies source in the original language.
+   * Set "css" for fully preprocessed CSS, preserving the original file ID. */
+  readonly stage?: "source" | "css";
+  readonly map?: unknown;
+  readonly dependencies: readonly string[];
 }
 
 export declare const MINIFY_PASS_IDS: readonly string[];

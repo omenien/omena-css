@@ -86,6 +86,9 @@ fn parse_boundary_json<T: serde::de::DeserializeOwned>(
 #[napi(object)]
 #[serde(default, rename_all = "camelCase")]
 pub struct EngineNapiTransformExecutionContextV0Json {
+    #[napi(js_name = "closedStyleWorld")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_style_world: Option<bool>,
     #[napi(js_name = "dropDarkModeMediaQueries")]
     pub drop_dark_mode_media_queries: Option<bool>,
     #[napi(js_name = "supportsTargetCapability")]
@@ -106,6 +109,15 @@ pub struct EngineNapiTransformExecutionContextV0Json {
     pub less_module_evaluation: Option<serde_json::Value>,
     #[napi(js_name = "importInlines")]
     pub import_inlines: Option<Vec<serde_json::Value>>,
+    #[napi(js_name = "bundleWorkspaceRoot")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_workspace_root: Option<String>,
+    #[napi(js_name = "emitModuleCss")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emit_module_css: Option<bool>,
+    #[napi(js_name = "preprocessedCssPaths")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preprocessed_css_paths: Option<Vec<String>>,
     #[napi(js_name = "classNameRewrites")]
     pub class_name_rewrites: Option<Vec<serde_json::Value>>,
     #[napi(js_name = "cssModuleComposesResolutions")]

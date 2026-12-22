@@ -181,14 +181,14 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
 
       # 2. Pinned toolchain. setup-rust-pinned installs the rust-toolchain.toml
-      #    channel (1.96.0) and asserts the resolved cargo matches it (docs 14 §3).
+      #    channel (1.100.1) and asserts the resolved cargo matches it (docs 14 §3).
       - uses: ./.github/actions/setup-rust-pinned
 
       # 2a. DEMONSTRATE, don't assert: the all-or-nothing `cargo publish --workspace`
-      #     verify behavior is a 1.96.0 property; local dev also pins 1.96.0 via the
+      #     verify behavior is a 1.100.1 property; local dev also pins 1.100.1 via the
       #     repo-root rust-toolchain.toml. Fail loudly if the resolved toolchain is
       #     not the pinned one (docs 12 §5a).
-      - name: Assert pinned toolchain (1.96.0)
+      - name: Assert pinned toolchain (1.100.1)
         shell: bash
         run: |
           set -euo pipefail
@@ -257,7 +257,7 @@ jobs:
             echo "Skipping cargo-semver-checks for ${workspace_version}; 0.2.x is still the genesis-line publish train."
             exit 0
           fi
-          cargo install cargo-semver-checks --version 0.48.0 --locked
+          cargo install cargo-semver-checks --version 0.52.0 --locked
           while IFS= read -r crate; do
             if [ -z "${crate}" ]; then
               continue
@@ -380,7 +380,7 @@ jobs:
 
       - name: Cut crate-train GitHub release
         if: ${{ env.DRY_RUN != 'true' && env.RELEASE_IS_TAG == 'true' }}
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: omena crate train ${{ env.RELEASE_TAG }}

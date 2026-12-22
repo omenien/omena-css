@@ -4,7 +4,7 @@ inputs:
   version:
     description: cargo-fuzz version to install.
     required: false
-    default: "0.13.1"
+    default: "0.13.2"
 runs:
   using: composite
   steps:

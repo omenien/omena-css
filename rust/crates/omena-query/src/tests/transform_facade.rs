@@ -1656,9 +1656,59 @@ fn token_integrity_default_path_tree_shakes_media_nested_dependency_classes() ->
     println!("media-tree-shake-bytes output={output:?}");
     assert!(output.contains("@media"), "{output}");
     assert!(output.contains("color: red"), "{output}");
-    assert!(!output.contains("color: black"), "{output}");
+    assert!(output.contains("color: black"), "{output}");
     assert!(!output.contains(".m"), "{output}");
     assert!(result.ownership_census.interface_mismatches.is_empty());
+    let entry = &sources[0];
+    let dependency = &sources[1];
+    let input = super::consumer_reachability::module_reachability_input(
+        &[
+            ("root", &entry.style_path, "entry"),
+            ("child", &dependency.style_path, "a"),
+            ("media", &dependency.style_path, "m"),
+        ],
+        &[
+            (&entry.style_path, &entry.style_source, &["entry"]),
+            (
+                &dependency.style_path,
+                &dependency.style_source,
+                &["a", "m", "dead"],
+            ),
+        ],
+    );
+    let usage = crate::derive_omena_query_module_reachability_from_engine_input(
+        &input,
+        &entry.style_path,
+        true,
+    );
+    let result = crate::run_omena_query_bundle_with_module_reachability_and_options(
+        OmenaQueryBundlePlanInputV0 {
+            target_style_path: &entry.style_path,
+            style_sources: &sources,
+            source_map_sources: &sources,
+            requested_pass_ids: &[
+                "import-inline".into(),
+                "tree-shake-class".into(),
+                "css-modules-class-hashing".into(),
+                "print-css".into(),
+            ],
+            context: &Default::default(),
+            resolution_inputs: &Default::default(),
+            asset_rewrites: Vec::new(),
+            bundle_entry_style_paths: &[],
+        },
+        &[],
+        &Default::default(),
+        &usage,
+    )?;
+    let output = &result.bundle_result().artifact.output_css;
+    assert!(
+        output.contains("@media")
+            && output.contains("color: red")
+            && !output.contains("color: black")
+            && !output.contains(".m"),
+        "{output}"
+    );
     Ok(())
 }
 

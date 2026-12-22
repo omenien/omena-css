@@ -22,6 +22,8 @@ pub(crate) fn recover_panicked_editor_source(
 ) -> Option<RecoveredEditorSourceV0> {
     const REPAIRS: &[&str] = &[
         EDITOR_RECOVERY_IDENTIFIER,
+        // Incomplete import attributes. No span reaching into this value is trusted.
+        r#""omenaEditorRecovery"};"#,
         "omenaEditorRecovery)} />;",
         "omenaEditorRecovery')} />;",
         "omenaEditorRecovery\")} />;",
@@ -72,7 +74,7 @@ pub(crate) fn recover_panicked_editor_source(
             let allocator = Allocator::default();
             if !Parser::new(&allocator, candidate.as_str(), source_type)
                 .parse()
-                .panicked
+                .fatal_error
             {
                 return Some(RecoveredEditorSourceV0 {
                     source: candidate,

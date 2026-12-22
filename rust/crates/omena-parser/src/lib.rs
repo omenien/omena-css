@@ -54,21 +54,23 @@ pub use cst::{
 pub use extension::{BuiltinDialectExtension, DialectExtension, TemplatePlaceholderMode};
 pub(crate) use extension::{at_rule_spec, scss_at_rule_spec};
 pub use facts::{
-    ParsedAnimationFact, ParsedAnimationFactKind, ParsedAtRuleFact,
-    ParsedCssModuleComposesEdgeFact, ParsedCssModuleComposesEdgeKind, ParsedCssModuleComposesFact,
-    ParsedCssModuleComposesFactKind, ParsedCssModuleValueDefinitionEdgeFact,
-    ParsedCssModuleValueFact, ParsedCssModuleValueFactKind, ParsedCssModuleValueImportEdgeFact,
-    ParsedEmissionSelectorFactKindV0, ParsedEmissionSelectorFactV0, ParsedEmissionSelectorFactsV0,
-    ParsedExtendTargetFact, ParsedExtendTargetFactKind, ParsedIcssExportEdgeFact, ParsedIcssFact,
-    ParsedIcssFactKind, ParsedIcssImportEdgeFact, ParsedImportOccurrenceFactV0,
-    ParsedSassCallableParameterFact, ParsedSassCallableSignatureFact, ParsedSassIncludeFact,
-    ParsedSassModuleEdgeFact, ParsedSassModuleEdgeFactKind, ParsedSassPlaceholderDefinitionFact,
-    ParsedSassSymbolFact, ParsedSassSymbolFactKind, ParsedSelectorFact, ParsedSelectorFactKind,
+    CssClassSiteV0, CssModuleSelectorSiteV0, CssSelectorBranchV0, ParsedAnimationFact,
+    ParsedAnimationFactKind, ParsedAtRuleFact, ParsedCssModuleComposesEdgeFact,
+    ParsedCssModuleComposesEdgeKind, ParsedCssModuleComposesFact, ParsedCssModuleComposesFactKind,
+    ParsedCssModuleValueDefinitionEdgeFact, ParsedCssModuleValueFact, ParsedCssModuleValueFactKind,
+    ParsedCssModuleValueImportEdgeFact, ParsedEmissionSelectorFactKindV0,
+    ParsedEmissionSelectorFactV0, ParsedEmissionSelectorFactsV0, ParsedExtendTargetFact,
+    ParsedExtendTargetFactKind, ParsedIcssExportEdgeFact, ParsedIcssFact, ParsedIcssFactKind,
+    ParsedIcssImportEdgeFact, ParsedImportOccurrenceFactV0, ParsedSassCallableParameterFact,
+    ParsedSassCallableSignatureFact, ParsedSassIncludeFact, ParsedSassModuleEdgeFact,
+    ParsedSassModuleEdgeFactKind, ParsedSassPlaceholderDefinitionFact, ParsedSassSymbolFact,
+    ParsedSassSymbolFactKind, ParsedSelectorFact, ParsedSelectorFactKind,
     ParsedStyleFactCollectionV0, ParsedStyleFacts, ParsedVariableFact, ParsedVariableFactKind,
-    ParsedVariableFactNameV0, collect_emission_selector_facts_from_cst,
-    collect_icss_export_values_from_cst, collect_import_occurrence_facts_from_cst,
-    collect_style_fact_collection_from_parsed, collect_style_fact_collection_with_extension,
-    collect_style_facts_with_extension, facts_from_cst,
+    ParsedVariableFactNameV0, collect_css_module_value_literals_from_cst,
+    collect_emission_selector_facts_from_cst, collect_icss_export_values_from_cst,
+    collect_import_occurrence_facts_from_cst, collect_style_fact_collection_from_parsed,
+    collect_style_fact_collection_with_extension, collect_style_facts_with_extension,
+    css_module_facts_from_cst, css_module_selector_sites, css_selector_branches, css_module_composition_owners, css_module_scope_header, facts_from_cst,
 };
 pub(crate) use facts::{
     SelectorBranch, collect_class_selector_names_from_header,
@@ -107,11 +109,12 @@ pub use layer_path::layer_paths_from_cst;
 pub use lex::{LexResult, LexedToken};
 pub(crate) use lex::{Token, Tokenizer, public_token_text};
 pub use parse::{
-    HirId, ParseEntryPoint, ParseError, ParseErrorCode, ParseResult, ParseReuseCache, SyntaxNodeId,
-    collect_style_fact_collection, collect_style_facts, hir_id_for_syntax_node, lex,
-    lex_with_extension, parse, parse_entry_point, parse_entry_point_with_extension,
-    parse_entry_point_with_extension_and_reuse_cache, parse_entry_point_with_reuse_cache,
-    parse_only, parse_with_extension, parse_with_reuse_cache, syntax_node_id,
+    HirId, ParseEntryPoint, ParseError, ParseErrorCode, ParseResult, ParseReuseCache,
+    ParsedStyleDocumentV0, SyntaxNodeId, collect_style_fact_collection, collect_style_facts,
+    hir_id_for_syntax_node, lex, lex_with_extension, parse, parse_entry_point,
+    parse_entry_point_with_extension, parse_entry_point_with_extension_and_reuse_cache,
+    parse_entry_point_with_reuse_cache, parse_only, parse_with_extension, parse_with_reuse_cache,
+    syntax_node_id,
 };
 pub(crate) use parse::{Parser, tokenize};
 pub use parse_tree_contract_idl_generated::ParseTreeNodeV0;

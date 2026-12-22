@@ -687,7 +687,7 @@ function ResultTabs({
 
 function RawOutput({ raw }: { raw: unknown }) {
   return (
-    <Accordions type="single" className="mt-4 shadow-none">
+    <Accordions className="mt-4 shadow-none">
       <Accordion title="Raw engine output">
         <CodeBlock allowCopy className="my-2">
           <Pre className="px-4">

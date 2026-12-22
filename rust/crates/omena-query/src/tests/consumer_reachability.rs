@@ -103,7 +103,7 @@ fn closed_world_request_open_world_downgrades_and_skips_tree_shake() {
 }
 
 #[test]
-fn explicit_reachable_class_context_supplies_closed_set_precision() {
+fn explicit_reachable_class_context_cannot_supply_closed_set_precision() {
     let context = OmenaQueryTransformExecutionContextV0 {
         reachable_class_names: vec!["used".to_string()],
         ..OmenaQueryTransformExecutionContextV0::default()
@@ -115,22 +115,15 @@ fn explicit_reachable_class_context_supplies_closed_set_precision() {
         &context,
     );
 
-    assert!(
-        summary
-            .execution
-            .executed_pass_ids
-            .contains(&"tree-shake-class"),
-        "{summary:#?}"
-    );
-    assert!(summary.execution.planned_only_pass_ids.is_empty());
-    assert_eq!(summary.semantic_removal_count, 1);
+    assert_eq!(summary.semantic_removal_count, 0);
     assert!(summary.execution.output_css.contains(".used"));
-    assert!(!summary.execution.output_css.contains(".dead"));
+    assert!(summary.execution.output_css.contains(".dead"));
 }
 
 #[test]
 fn closed_world_boundary_request_open_world_downgrades_and_skips_tree_shake() {
     let input = EngineInputV2 {
+        workspace: None,
         version: "2".to_string(),
         sources: Vec::new(),
         styles: Vec::new(),
@@ -230,6 +223,20 @@ fn consumer_build_executes_tree_shaking_with_context_closed_world_bundle() {
         return;
     };
 
+    assert_eq!(summary.semantic_removal_count, 0);
+    assert_eq!(summary.execution.output_css, sources[0].style_source);
+    let path = &sources[0].style_path;
+    let root = context.reachable_class_names[0].as_str();
+    let style = &sources[0].style_source;
+    let input =
+        module_reachability_input(&[("root", path, root)], &[(path, style, &[root, "dead"])]);
+    let summary = execute_omena_query_consumer_build_style_source_with_engine_input_context(
+        path,
+        style,
+        &["tree-shake-class".to_string()],
+        &input,
+        true,
+    );
     assert!(
         summary
             .execution
@@ -270,6 +277,26 @@ fn consumer_build_executes_composes_reachability_with_context_closed_world_bundl
         return;
     };
 
+    assert_eq!(summary.semantic_removal_count, 0);
+    assert_eq!(summary.execution.output_css, sources[0].style_source);
+    let path = &sources[0].style_path;
+    let root = context.reachable_class_names[0].as_str();
+    let style = &sources[0].style_source;
+    let input = module_reachability_input(
+        &[("root", path, root)],
+        &[(path, style, &[root, "base", "utility", "dead"])],
+    );
+    let summary = execute_omena_query_consumer_build_style_source_with_engine_input_context(
+        path,
+        style,
+        &[
+            "tree-shake-class".to_string(),
+            "tree-shake-keyframes".to_string(),
+            "tree-shake-custom-property".to_string(),
+        ],
+        &input,
+        true,
+    );
     assert!(summary.execution.output_css.contains(".button"));
     assert!(summary.execution.output_css.contains(".base"));
     assert!(summary.execution.output_css.contains(".utility"));
@@ -307,6 +334,22 @@ fn consumer_build_executes_value_tree_shaking_with_context_closed_world_bundle()
         return;
     };
 
+    assert_eq!(summary.semantic_removal_count, 0);
+    assert_eq!(summary.execution.output_css, sources[0].style_source);
+    let path = &sources[0].style_path;
+    let root = context.reachable_class_names[0].as_str();
+    let style = &sources[0].style_source;
+    let input = module_reachability_input(&[("root", path, root)], &[(path, style, &[root])]);
+    let summary = execute_omena_query_consumer_build_style_source_with_engine_input_context(
+        path,
+        style,
+        &[
+            "tree-shake-keyframes".to_string(),
+            "tree-shake-value".to_string(),
+        ],
+        &input,
+        true,
+    );
     assert!(summary.execution.output_css.contains("@value used: red;"));
     assert!(summary.execution.output_css.contains("color: used;"));
     assert!(!summary.execution.output_css.contains("@value dead:"));
@@ -343,6 +386,24 @@ fn consumer_build_executes_semantic_tree_shaking_with_context_closed_world_bundl
         return;
     };
 
+    assert_eq!(summary.semantic_removal_count, 0);
+    assert_eq!(summary.execution.output_css, sources[0].style_source);
+    let path = &sources[0].style_path;
+    let root = context.reachable_class_names[0].as_str();
+    let style = &sources[0].style_source;
+    let input =
+        module_reachability_input(&[("root", path, root)], &[(path, style, &[root, "dead"])]);
+    let summary = execute_omena_query_consumer_build_style_source_with_engine_input_context(
+        path,
+        style,
+        &[
+            "tree-shake-keyframes".to_string(),
+            "tree-shake-value".to_string(),
+            "tree-shake-custom-property".to_string(),
+        ],
+        &input,
+        true,
+    );
     assert!(summary.execution.output_css.contains("@value liveValue:"));
     assert!(summary.execution.output_css.contains("@keyframes liveSpin"));
     assert!(summary.execution.output_css.contains("--live: blue"));
@@ -421,9 +482,13 @@ fn acyclic_automaton_reachability_satisfies_the_tree_shake_precision_floor() -> 
     let mut selector_names = class_names.clone();
     selector_names.push("dead".to_string());
     let input = EngineInputV2 {
+        workspace: None,
         version: "2".to_string(),
         sources: vec![SourceAnalysisInputV2 {
+            file_path: "Utilities.tsx".to_string(),
             document: SourceDocumentV2 {
+                file_path: None,
+                style_imports: None,
                 class_expressions: vec![ClassExpressionInputV2 {
                     id: "utilities".to_string(),
                     kind: "symbolRef".to_string(),
@@ -439,6 +504,7 @@ fn acyclic_automaton_reachability_satisfies_the_tree_shake_precision_floor() -> 
             file_path: style_path.to_string(),
             source: Some(style_source.clone()),
             document: StyleDocumentV2 {
+                file_path: None,
                 selectors: selector_names
                     .iter()
                     .map(|name| StyleSelectorV2 {
@@ -1180,7 +1246,8 @@ fn composes_closure_survives_equivalent_engine_and_build_path_forms() -> Result<
                 &["base", "base-live", "base-dead"],
             ),
         ],
-    );
+    )
+    .with_workspace_root("/workspace");
     let reachability =
         derive_omena_query_module_reachability_from_engine_input(&input, build_entry_path, true);
     let style_sources = vec![
@@ -1233,6 +1300,7 @@ fn unattributed_projection_fans_out_to_every_style_module() {
     let first_path = "src/first.module.css";
     let second_path = "src/second.module.css";
     let input = EngineInputV2 {
+        workspace: None,
         version: "2".to_string(),
         sources: Vec::new(),
         styles: vec![
@@ -1599,16 +1667,20 @@ fn assert_module_reachability_producer_counts(
     Ok(())
 }
 
-fn module_reachability_input(
+pub(super) fn module_reachability_input(
     references: &[(&str, &str, &str)],
     styles: &[(&str, &str, &[&str])],
 ) -> EngineInputV2 {
     EngineInputV2 {
+        workspace: None,
         version: "2".to_string(),
         sources: references
             .iter()
             .map(|(id, style_path, class_name)| SourceAnalysisInputV2 {
+                file_path: "src/references.tsx".to_string(),
                 document: SourceDocumentV2 {
+                    file_path: None,
+                    style_imports: None,
                     class_expressions: vec![ClassExpressionInputV2 {
                         id: (*id).to_string(),
                         kind: "styleAccess".to_string(),
@@ -1637,6 +1709,7 @@ fn style_input(path: &str, source: &str, selectors: &[&str]) -> StyleAnalysisInp
         file_path: path.to_string(),
         source: Some(source.to_string()),
         document: StyleDocumentV2 {
+            file_path: None,
             selectors: selectors
                 .iter()
                 .map(|name| StyleSelectorV2 {
@@ -1684,5 +1757,253 @@ fn fixture_range() -> RangeV2 {
             line: 0,
             character: 1,
         },
+    }
+}
+
+#[test]
+fn class_removal_joins_local_ids_by_owner_and_only_consumes_complete_projections() {
+    const A: &str = "/workspace/A/Button.module.css";
+    const B: &str = "/workspace/B/Button.module.css";
+    const CSS: &str = ".button{color:red}.hero{color:blue}.unused{color:black}";
+    let sample = || {
+        let mut input = module_reachability_input(
+            &[
+                ("expr-1", A, "hero"),
+                ("expr-2", A, "button"),
+                ("expr-1", B, "icon"),
+            ],
+            &[
+                (A, CSS, &["button", "hero", "unused"]),
+                (
+                    B,
+                    ".icon{color:green}.extra{color:gray}",
+                    &["icon", "extra"],
+                ),
+            ],
+        )
+        .with_workspace_root("/workspace");
+        for (i, (source, fact)) in input
+            .sources
+            .iter_mut()
+            .zip(&mut input.type_facts)
+            .enumerate()
+        {
+            source.file_path = format!("/workspace/r{i}.tsx");
+            fact.file_path.clone_from(&source.file_path);
+        }
+        input
+    };
+    let check = |input: &EngineInputV2, target: &str, authorized: bool| {
+        let summary = execute_omena_query_consumer_build_style_source_with_engine_input_context(
+            target,
+            CSS,
+            &["tree-shake-class".into()],
+            input,
+            true,
+        );
+        let result = &summary.execution.output_css;
+        assert!(
+            result.contains(".hero{color:blue}") && result.contains(".button{color:red}"),
+            "{result}"
+        );
+        assert_eq!(result.contains(".unused"), !authorized, "{target} {result}");
+        assert_eq!(summary.execution.semantic_removals.is_empty(), !authorized);
+    };
+    for forward in [true, false] {
+        for rotate in 0..3 {
+            let mut input = sample();
+            if !forward {
+                input.sources.reverse();
+            }
+            input.sources.rotate_left(rotate);
+            for reverse in [true, false] {
+                if reverse {
+                    input.type_facts.reverse();
+                }
+                for _ in 0..3 {
+                    input.type_facts.rotate_left(1);
+                    input.styles.reverse();
+                    check(&input, A, true);
+                }
+            }
+        }
+    }
+    let mut input = sample();
+    input.sources[2].document.class_expressions[0].id = "expr-3".into();
+    input.type_facts[2].expression_id = "expr-3".into();
+    check(&input, A, true);
+    check(&input, "/other/workspace/A/Button.module.css", false);
+    check(&input, "/workspace/a/Button.module.css", false);
+    check(&input, "A/Button.module.css", true);
+    for case in 0..13 {
+        let mut input = sample();
+        match case {
+            0 => {
+                input.type_facts[0].expression_id = "orphan".into();
+                input.type_facts[0].facts.values = Some(vec!["button".into()]);
+            }
+            1 => {
+                input.type_facts.remove(0);
+            }
+            2 => {
+                input.type_facts.push(input.type_facts[1].clone());
+            }
+            3 => {
+                input.styles[0].document.selectors.remove(1);
+            }
+            4 => input.styles[0].document.selectors[1].canonical_name = Some("button".into()),
+            5 => input.sources[0].document.file_path = Some("/workspace/r1.tsx".into()),
+            6 => input.styles[0].document.file_path = Some(B.into()),
+            7 => {
+                input.sources[0].document.class_expressions[0].access_path =
+                    Some(vec!["button".into()])
+            }
+            8 => input.type_facts[0].facts.values = Some(vec!["button".into()]),
+            9 => input.type_facts[0].file_path = "/workspace/other.ts".into(),
+            10 => {
+                input.sources[0].document.class_expressions[0].scss_module_path =
+                    format!("/other{A}")
+            }
+            11 => input.styles[0].source = Some(format!("{CSS} ")),
+            _ => {
+                input.styles[1].source = None;
+            }
+        }
+        check(&input, A, false);
+        input.type_facts.reverse();
+        input.sources.reverse();
+        check(&input, A, false);
+    }
+}
+
+#[test]
+fn prune_after_per_binding_composition_closure_not_per_file_reads() {
+    let a = "/workspace/A/Button.module.css";
+    let b = "/workspace/A/Panel.module.css";
+    let c = "/workspace/A/Bridge.module.css";
+    let d = "/workspace/B/Button.module.css";
+    let css = ".button{color:red}.hero{color:blue}.unused{color:black}";
+    for (import, read, bridge, expected) in [
+        (
+            "hero from './Button.module.css'",
+            "icon",
+            "hero from './Button.module.css'",
+            ".button{color:red}.hero{color:blue}",
+        ),
+        (
+            "bridge from './Bridge.module.css'",
+            "icon",
+            "hero from './Button.module.css'",
+            ".button{color:red}.hero{color:blue}",
+        ),
+        (
+            "hero from './Button.module.css'",
+            "extra",
+            "hero from './Button.module.css'",
+            ".button{color:red}",
+        ),
+        (
+            "hero from '../B/Button.module.css'",
+            "icon",
+            "hero from './Button.module.css'",
+            ".button{color:red}",
+        ),
+        (
+            "bad from './Button.module.css'",
+            "icon",
+            "hero from './Button.module.css'",
+            css,
+        ),
+        (
+            "hero from './Missing.module.css'",
+            "icon",
+            "hero from './Button.module.css'",
+            css,
+        ),
+        (
+            "bridge from './Bridge.module.css'",
+            "icon",
+            "icon from './Panel.module.css'",
+            css,
+        ),
+    ] {
+        let panel = format!(".icon{{composes:{import};color:green}}.extra{{color:gray}}");
+        let link = format!(".bridge{{composes:{bridge};color:pink}}");
+        let mut input = module_reachability_input(
+            &[("first", a, "button"), ("other", b, read)],
+            &[
+                (a, css, &["button", "hero", "unused"]),
+                (b, &panel, &["icon", "extra"]),
+                (c, &link, &["bridge"]),
+                (d, ".hero{color:purple}", &["hero"]),
+            ],
+        )
+        .with_workspace_root("/workspace");
+        for reversed in [false, true] {
+            if reversed {
+                input.sources.reverse();
+                input.styles.reverse();
+                input.type_facts.reverse();
+                input.sources[0].document.class_expressions[0].id = "first".into();
+                input.type_facts[0].expression_id = "first".into();
+                input.sources[0].file_path = "/workspace/other.ts".into();
+                input.type_facts[0]
+                    .file_path
+                    .clone_from(&input.sources[0].file_path);
+            }
+            let run = execute_omena_query_consumer_build_style_source_with_engine_input_context(
+                a,
+                css,
+                &["tree-shake-class".into()],
+                &input,
+                true,
+            );
+            assert_eq!(run.execution.output_css, expected, "{panel} {link} {read}");
+            assert_eq!(run.execution.semantic_removals.is_empty(), expected == css);
+            if expected.ends_with("blue}") {
+                let use_graph =
+                    derive_omena_query_module_reachability_from_engine_input(&input, a, true);
+                assert_eq!(
+                    use_graph.module_attribution(a).class_names(),
+                    &["button", "hero"]
+                );
+                assert_eq!(use_graph.module_attribution(d).class_names().len(), 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn selector_sites_never_let_comments_or_globals_prove_deletion() {
+    let a = "/workspace/A.module.css";
+    for selector in [
+        ":global .theme :local .button",
+        ":global(.theme) .button",
+        ":global .theme :local(.button)",
+        "div/* .fake */.button",
+        "div/* .fake,.ghost */.button",
+        r#"[data-state=" .fake "] .button"#,
+        ":is(.button,:global(.theme))",
+        ":where(.button)",
+        ":is(:where(.button),:global(.other))",
+    ] {
+        for prefix in ["", ".button{color:red}"] {
+            let expected = format!("{prefix}{selector}{{color:blue}}");
+            let css = format!("{expected}.unused{{color:black}}");
+            let input = module_reachability_input(
+                &[("read", a, "button")],
+                &[(a, &css, &["button", "unused"])],
+            );
+            let output = execute_omena_query_consumer_build_style_source_with_engine_input_context(
+                a,
+                &css,
+                &["tree-shake-class".into()],
+                &input,
+                true,
+            );
+            assert_eq!(output.execution.output_css, expected, "{css}");
+            assert_eq!(output.execution.semantic_removals.len(), 1);
+            assert_eq!(output.execution.semantic_removals[0].name, "unused");
+        }
     }
 }

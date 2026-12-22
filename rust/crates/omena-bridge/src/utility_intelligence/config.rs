@@ -47,7 +47,7 @@ pub(super) fn summarize_config(
     let allocator = Allocator::default();
     let source_type = SourceType::from_path(config_path).unwrap_or_else(|_| SourceType::ts());
     let parsed = Parser::new(&allocator, config_source, source_type).parse();
-    if parsed.panicked || !parsed.diagnostics.is_empty() {
+    if parsed.fatal_error || !parsed.diagnostics.is_empty() {
         entry.unresolved.push(unresolved(
             config_path_text,
             "config-parse-failed",
@@ -273,7 +273,7 @@ fn collect_shortcuts(
     };
     for property in &shortcuts.properties {
         match property {
-            ObjectPropertyKind::ObjectProperty(property) if !property.computed => {
+            ObjectPropertyKind::ObjectProperty(property) if !property.key.is_computed() => {
                 if let Some(name) = property_key_text(&property.key) {
                     enumerated.insert(name.to_string());
                 }
@@ -479,7 +479,7 @@ fn collect_static_scale_keys(
             ));
             continue;
         };
-        if property.computed {
+        if property.key.is_computed() {
             unresolved_items.push(unresolved_from_span(
                 config_path,
                 source,
@@ -492,7 +492,7 @@ fn collect_static_scale_keys(
         let Some(key) = property_key_text(&property.key)
             .map(str::to_string)
             .or_else(|| {
-                matches!(property.key, PropertyKey::NumericLiteral(_))
+                matches!(property.key, PropertyKey::StaticNumericLiteral(_))
                     .then(|| source_for_span(source, property.key.span()))
             })
         else {
@@ -688,7 +688,7 @@ fn object_property_value<'a>(
         let ObjectPropertyKind::ObjectProperty(property) = property else {
             return None;
         };
-        (!property.computed && property_key_text(&property.key) == Some(name))
+        (!property.key.is_computed() && property_key_text(&property.key) == Some(name))
             .then_some(&property.value)
     })
 }
@@ -696,21 +696,22 @@ fn object_property_value<'a>(
 fn property_key_text<'a>(key: &'a PropertyKey<'a>) -> Option<&'a str> {
     match key {
         PropertyKey::StaticIdentifier(identifier) => Some(identifier.name.as_str()),
-        PropertyKey::StringLiteral(literal) => Some(literal.value.as_str()),
+        PropertyKey::StaticStringLiteral(literal) => literal.value.as_str(),
         _ => None,
     }
 }
 
 fn static_string(expression: &Expression<'_>) -> Option<String> {
     match transparent_expression(expression) {
-        Expression::StringLiteral(literal) => Some(literal.value.as_str().to_string()),
+        Expression::StringLiteral(literal) => literal.value.as_str().map(str::to_owned),
         Expression::TemplateLiteral(template)
             if template.expressions.is_empty() && template.quasis.len() == 1 =>
         {
             template.quasis[0]
                 .value
                 .cooked
-                .map(|value| value.as_str().to_string())
+                .and_then(|value| value.as_str())
+                .map(str::to_owned)
         }
         _ => None,
     }

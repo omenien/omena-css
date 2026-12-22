@@ -251,7 +251,7 @@ struct ActiveWorkerGuard {
 impl ActiveWorkerGuard {
     fn try_acquire(active_worker_count: &Arc<AtomicUsize>, max_workers: usize) -> Option<Self> {
         active_worker_count
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
                 (current < max_workers).then_some(current + 1)
             })
             .ok()

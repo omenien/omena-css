@@ -63,6 +63,23 @@ impl OmenaWasmWorkspaceV0 {
         )
     }
 
+    #[wasm_bindgen(js_name = planModule)]
+    pub fn plan_module(&self, request: JsValue) -> Result<JsValue, JsValue> {
+        let request =
+            parse_value::<omena_query::OmenaBundlerHostPlanRequestV0>(request, "module request")?;
+        to_value(&self.inner.plan_module(request).map_err(browser_error)?)
+    }
+    #[wasm_bindgen(js_name = replaceModuleInputs)]
+    pub fn replace_module_inputs(&mut self, request: JsValue) -> Result<JsValue, JsValue> {
+        let request =
+            parse_value::<omena_query::OmenaBundlerHostModuleInputsV0>(request, "module request")?;
+        to_value(
+            &self
+                .inner
+                .replace_module_inputs(request)
+                .map_err(browser_error)?,
+        )
+    }
     #[wasm_bindgen(js_name = query)]
     pub fn query(&self, request: JsValue) -> Result<JsValue, JsValue> {
         let request = parse_value::<OmenaSdkQueryRequestV0>(request, "query request")?;

@@ -1,0 +1,254 @@
+//! Demand-driven projections of one exact revision of a style document.
+//! Retain immutable facts, not a thread-local parser or a workspace handle.
+use super::*;
+use std::sync::OnceLock;
+
+#[derive(Debug)]
+pub(crate) struct ResidentStyleV0 {
+    path: String,
+    pub(crate) document: std::panic::AssertUnwindSafe<omena_parser::ParsedStyleDocumentV0>,
+    plan: OnceLock<crate::OmenaBundlerHostInputPlanV0>,
+    summary: OnceLock<OmenaQueryStyleDocumentSummaryV0>,
+    hover: OnceLock<OmenaQueryStyleHoverCandidatesV0>,
+    entry: OnceLock<OmenaQueryStyleFactEntry>,
+    check: OnceLock<OmenaQueryConsumerCheckSummaryV0>,
+}
+
+impl ResidentStyleV0 {
+    pub(crate) fn new(path: &str, source: &str, dialect: OmenaParserStyleDialect) -> Self {
+        Self {
+            path: path.into(),
+            document: std::panic::AssertUnwindSafe(
+                if transform::style_path_is_css_module_path(path) {
+                    omena_parser::ParsedStyleDocumentV0::for_css_module(source, dialect)
+                } else {
+                    omena_parser::ParsedStyleDocumentV0::new(source, dialect)
+                },
+            ),
+            plan: OnceLock::new(),
+            summary: OnceLock::new(),
+            hover: OnceLock::new(),
+            entry: OnceLock::new(),
+            check: OnceLock::new(),
+        }
+    }
+
+    pub(crate) fn matches(&self, source: &str, dialect: OmenaParserStyleDialect) -> bool {
+        self.document.dialect() == dialect && self.document.text() == source
+    }
+    pub(crate) fn syntax_error_count(&self) -> usize {
+        self.document.parsed().errors().len()
+    }
+    pub(crate) fn len(&self) -> usize {
+        self.document.text().len()
+    }
+
+    pub(crate) fn summary(&self) -> &OmenaQueryStyleDocumentSummaryV0 {
+        self.summary
+            .get_or_init(|| parser_facade::document_summary(self.document.facts()))
+    }
+
+    pub(crate) fn hover(&self) -> &OmenaQueryStyleHoverCandidatesV0 {
+        self.hover.get_or_init(|| {
+            hover_candidates_from_facts(self.document.text(), self.document.facts())
+        })
+    }
+
+    pub(crate) fn definitions(&self) -> Vec<OmenaQueryStyleSelectorDefinitionV0> {
+        selector_definitions_from_hover(&self.path, self.hover())
+    }
+
+    pub(crate) fn declaration(&self) -> OmenaQueryCssModuleInterfaceV0 {
+        declaration_from_entry(self.entry())
+    }
+
+    /// Ordered requests for which a host may supply local input. The
+    /// occurrence graph, not this discovery view, owns frequency and order.
+    pub(crate) fn stylesheet_imports(&self) -> impl Iterator<Item = &str> {
+        self.document
+            .facts()
+            .sass_module_edges
+            .iter()
+            .filter(|edge| {
+                self.document.dialect() == OmenaParserStyleDialect::Css
+                    && edge.is_top_level
+                    && edge.kind == omena_parser::ParsedSassModuleEdgeFactKind::Import
+            })
+            .map(|edge| edge.source.as_str())
+            .filter(|name| {
+                !name.is_empty()
+                    && !name.starts_with(['/', '#'])
+                    && !name
+                        .split('/')
+                        .next()
+                        .is_some_and(|part| part.contains(':'))
+            })
+    }
+
+    pub(crate) fn input_plan(&self) -> &crate::OmenaBundlerHostInputPlanV0 {
+        self.plan.get_or_init(|| {
+            let facts = self.document.facts();
+            let value_imports = facts
+                .icss_import_edges
+                .iter()
+                .map(|edge| (edge.range.start(), edge.import_source.clone()))
+                .chain(
+                    facts
+                        .css_module_value_import_edges
+                        .iter()
+                        .map(|edge| (edge.range.start(), edge.import_source.clone())),
+                )
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .map(|(_, path)| path)
+                .collect::<Vec<_>>();
+            let (dialect, passes, composition_imports) = if let Some((passes, imports)) =
+                self.css_input_plan()
+            {
+                ("css", passes, imports)
+            } else {
+                let summary =
+                    omena_query_transform_runner::summarize_omena_transform_bundle_from_document(
+                        &self.path,
+                        &self.document,
+                    );
+                (
+                    summary.dialect,
+                    summary.planned_pass_ids,
+                    summary
+                        .bundle_edges
+                        .into_iter()
+                        .filter(|edge| {
+                            edge.kind == crate::TransformBundleEdgeKind::CssModuleComposesExternal
+                        })
+                        .filter_map(|edge| edge.import_source)
+                        .collect(),
+                )
+            };
+
+            // Preserve each parser occurrence, including repeated imports. Multiple
+            // names in one ICSS clause can share a range and a resolution.
+            let mut requests = Vec::new();
+            let mut record = |kind: &str, specifier: &str, start: u32, end: u32| {
+                requests.push(crate::OmenaBundlerHostDependencyV0 {
+                    kind: kind.to_owned(),
+                    specifier: specifier.to_owned(),
+                    ordinal: 0,
+                    start_byte: start.into(),
+                    end_byte: end.into(),
+                });
+            };
+            for edge in &facts.css_module_composes_edges {
+                if let Some(source) = &edge.import_source {
+                    record(
+                        "composes",
+                        source,
+                        edge.range.start().into(),
+                        edge.range.end().into(),
+                    );
+                }
+            }
+            for edge in &facts.icss_import_edges {
+                record(
+                    "icss",
+                    &edge.import_source,
+                    edge.range.start().into(),
+                    edge.range.end().into(),
+                );
+            }
+            for edge in &facts.css_module_value_import_edges {
+                record(
+                    "value",
+                    &edge.import_source,
+                    edge.range.start().into(),
+                    edge.range.end().into(),
+                );
+            }
+            let imports = self
+                .stylesheet_imports()
+                .collect::<std::collections::BTreeSet<_>>();
+            for edge in &facts.sass_module_edges {
+                if edge.is_top_level
+                    && edge.kind == omena_parser::ParsedSassModuleEdgeFactKind::Import
+                    && imports.contains(edge.source.as_str())
+                {
+                    record(
+                        "stylesheet",
+                        &edge.source,
+                        edge.range.start().into(),
+                        edge.range.end().into(),
+                    );
+                }
+            }
+            requests.sort_by_key(|r| (r.start_byte, r.end_byte));
+            requests.dedup();
+            for (ordinal, request) in requests.iter_mut().enumerate() {
+                request.ordinal = ordinal as u64;
+            }
+            crate::OmenaBundlerHostInputPlanV0 {
+                requests: Some(requests),
+                dialect: dialect.into(),
+                planned_pass_ids: passes.into_iter().map(String::from).collect(),
+                composition_imports,
+                value_imports: Some(value_imports),
+                stylesheet_imports: Some(self.stylesheet_imports().map(str::to_string).collect()),
+            }
+        })
+    }
+
+    pub(crate) fn css_input_plan(&self) -> Option<(Vec<&'static str>, Vec<String>)> {
+        if self.document.dialect() != OmenaParserStyleDialect::Css {
+            return None;
+        }
+        omena_query_transform_runner::plan_omena_css_input_from_facts(
+            &self.path,
+            self.document.facts(),
+        )
+    }
+
+    pub(super) fn entry(&self) -> &OmenaQueryStyleFactEntry {
+        self.entry.get_or_init(|| {
+            #[cfg(test)]
+            style_facts_collect_probe::record();
+            let icss = omena_parser::collect_icss_export_values_from_cst(
+                self.document.text(),
+                self.document.parsed(),
+            )
+            .into_iter()
+            .collect();
+            collect_omena_query_style_fact_entry_from_raw(
+                &self.path,
+                self.document.text(),
+                self.document.dialect(),
+                self.document.facts().clone(),
+                icss,
+                if self.document.facts().css_module_value_count == 0 {
+                    Vec::new()
+                } else {
+                    omena_parser::collect_css_module_value_literals_from_cst(
+                        self.document.text(),
+                        self.document.parsed(),
+                    )
+                },
+            )
+        })
+    }
+
+    pub(crate) fn module_facts(&self) -> omena_semantic::CssModulesCrossFileStyleFactsV0 {
+        css_modules_cross_file_style_fact_for_query(self.entry())
+    }
+
+    pub(crate) fn check(&self) -> &OmenaQueryConsumerCheckSummaryV0 {
+        self.check.get_or_init(|| {
+            let parsed = self.document.parsed();
+            transform::consumer_check_from_facts(
+                &self.path,
+                parsed.dialect(),
+                parsed.token_count(),
+                parsed.errors().len(),
+                &self.entry().facts,
+                self.entry().semantic_runtime_index.as_ref(),
+            )
+        })
+    }
+}

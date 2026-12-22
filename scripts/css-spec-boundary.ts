@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 export const CSS_SPEC_BOUNDARY_PATH = "rust/crates/omena-spec-audit/data/css-spec-boundary.json";
-export const BROWSER_SPECS_PATH = "node_modules/browser-specs/index.json";
+export const BROWSER_SPECS_PATH = "node_modules/web-specs/index.json";
 
 export type CssSpecBoundaryClassification = "in-boundary" | "forward-tier" | "excluded-with-reason";
 
@@ -27,7 +27,7 @@ interface BrowserSpecsSourceRule {
   readonly id: string;
   readonly origin: string;
   readonly pathPrefix: string;
-  readonly strategy: "browser-specs";
+  readonly strategy: "web-specs";
 }
 
 type CssSpecBoundarySourceRule = FixedSourceRule | BrowserSpecsSourceRule;
@@ -42,7 +42,7 @@ export interface CssSpecBoundaryData {
     readonly forwardSections: readonly string[];
   };
   readonly browserSpecsPolicy: {
-    readonly package: "browser-specs";
+    readonly package: "web-specs";
     readonly acceptedStanding: readonly string[];
     readonly forwardSeriesComposition: readonly string[];
     readonly unacceptedStandingReason: string;
@@ -100,9 +100,9 @@ export function classifyCssSpecEntry(
   }
 
   const root = specificationRoot(url);
-  assert.ok(root, `browser-specs boundary URL has no path segment: ${href}`);
+  assert.ok(root, `web-specs boundary URL has no path segment: ${href}`);
   const browserSpec = context.browserSpecsByRoot.get(root);
-  assert.ok(browserSpec, `browser-specs has no record for ${root} (from ${href})`);
+  assert.ok(browserSpec, `web-specs has no record for ${root} (from ${href})`);
   const policy = context.boundary.browserSpecsPolicy;
   if (!policy.acceptedStanding.includes(browserSpec.standing ?? "")) {
     return {

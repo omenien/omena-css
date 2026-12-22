@@ -4,8 +4,6 @@ This runbook covers all publish channels. Release only clean, reviewed commits w
 
 ## Version Axes
 
-The project has three independent version lines:
-
 | Axis                       | Source of truth                     | Tag              | Published artifacts                            |
 | -------------------------- | ----------------------------------- | ---------------- | ---------------------------------------------- |
 | Rust crate train           | `rust/Cargo.toml` workspace version | `release-vX.Y.Z` | crates.io, CLI archives, npm bindings/plugins  |
@@ -17,9 +15,8 @@ Current versions are crate/npm `0.5.0` and extension `5.4.0`; verify live state 
 
 ## Release-note authority
 
-Every GitHub Release follows the [release-note contract](docs/releases/README.md)
-and is rendered from the manifest plus reviewed notes. Maintainers, agents,
-reruns, and tag workflows have no exception.
+Every GitHub Release must follow the [release-note contract](docs/releases/README.md)
+and use the manifest plus reviewed notes, including reruns and tag workflows.
 
 Before creating either release tag:
 
@@ -111,6 +108,9 @@ gates, packages the VSIX, and verifies the packaged Rust LSP/type-fact path.
   `dist/bin/<platform>-<arch>/omena-lsp-server` with in-process `tsrs`) are in the VSIX.
 - Confirm Marketplace version `omena.omena-css`, tag `vscode-vX.Y.Z`, VSIX,
   CycloneDX SBOM, and build-provenance attestation all reference the same commit.
+- Check both pnpm JavaScript inventories, `sbom.json` for the workspace including
+  dev tools and `client.cdx.json` for production dependencies of `@omena/client`.
+  Rust binaries and final VSIX contents need separate verification.
 
 ### Open VSX
 

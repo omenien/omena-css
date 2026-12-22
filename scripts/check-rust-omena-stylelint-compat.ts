@@ -43,7 +43,7 @@ if (process.env.OMENA_STYLELINT_COMPAT_TEST_UNKNOWN_RULE === "1") {
 assert.equal(census.schemaVersion, "0");
 assert.equal(census.product, "omena-cli.stylelint-compat-census");
 assert.equal(census.pluginPackage, "@omena/stylelint-plugin");
-assert.equal(census.pluginPeerRange, "^17.0.0");
+assert.equal(census.pluginPeerRange, "^17.0.0 || ^18.0.0");
 assert.equal(packageJson.peerDependencies.stylelint, census.pluginPeerRange);
 assert.equal(new Set(mappings.map(({ stylelintRule }) => stylelintRule)).size, mappings.length);
 assert.equal(new Set(mappings.map(({ omenaRule }) => omenaRule)).size, mappings.length);

@@ -405,12 +405,13 @@ pub(crate) fn collect_expression_domain_selector_certainty_flow_hedges(
                 contains_flow_iteration_limit,
             },
         );
-        assert!(
-            previous.is_none(),
-            "selector-certainty flow hedge duplicate type-fact key: file_path={:?} expression_id={:?}",
-            key.0,
-            key.1
-        );
+        // Duplicate provider observations cannot establish convergence. Never
+        // let input order choose a winner or let untrusted wire data panic.
+        if previous.is_some() {
+            hedges.insert(key, ExpressionDomainSelectorCertaintyFlowHedgeV0 {
+                graph_converged: false, contains_flow_iteration_limit: false,
+            });
+        }
     }
 
     hedges
@@ -946,13 +947,14 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "selector-certainty flow hedge duplicate type-fact key")]
     fn duplicate_selector_certainty_type_fact_key_fails_closed() {
         let mut input = sample_input();
         configure_nonconvergent_selector_certainty_fixture(&mut input.type_facts[0], "x");
         input.type_facts.push(input.type_facts[0].clone());
 
-        let _ = collect_expression_domain_selector_certainty_flow_hedges(&input);
+        assert_eq!(input.expression_index().unresolved_count(),1);
+        let hedges = collect_expression_domain_selector_certainty_flow_hedges(&input);
+        assert!(hedges.values().any(|entry| !entry.graph_converged));
     }
 
     #[test]

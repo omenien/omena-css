@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Deserialize;
 
 use crate::{
-    EngineInputV2, IncrementalRevisionV0, OmenaBundlerHostResolveModuleRequestV0,
+    EngineInputV2, IncrementalRevisionV0, OmenaBundlerHostProjectModuleRequestV0,
     OmenaBundlerHostResolveModuleResponseV0, OmenaError, OmenaErrorClassV0, OmenaErrorContextV0,
     OmenaErrorRecoverabilityV0, OmenaErrorSeverityV0, OmenaQueryBuildVerificationProfileV0,
     OmenaQueryConsumerBuildOptionsV0, OmenaQueryExplainInputV0,
@@ -19,18 +19,25 @@ use crate::{
     OmenaSdkResponsePartitionV0, OmenaSdkSnapshotRequestV0, OmenaSdkSnapshotResponseV0,
     OmenaSdkSourceDiagnosticsRequestV0, OmenaWorkspaceSnapshotIdV0, ParserPositionV0,
     attach_omena_query_consumer_build_source_map_v3,
-    execute_omena_query_consumer_build_style_source_with_context_and_options,
-    execute_omena_sdk_diagnostics_workflow, explain_omena_query,
-    read_omena_query_cascade_at_position, resolve_omena_bundler_host_module_v0,
-    summarize_omena_query_consumer_check_style_source,
+    execute_omena_query_consumer_build_style_source_with_context_and_options, explain_omena_query,
+    read_omena_query_cascade_at_position,
     summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs,
-    summarize_omena_query_style_document, summarize_omena_query_style_hover_candidates,
 };
 
 use crate::workspace_engine::{
-    WorkspaceEngineMemoV0, compute_snapshot_file_hashes, compute_workspace_inputs_digest,
+    WorkspaceEngineCancellationTokenV0, WorkspaceEngineMemoV0, compute_snapshot_file_hashes,
     fnv64_source_content, next_snapshot_nonce,
 };
+
+mod module_inputs;
+use module_inputs::HostResolutions;
+pub(crate) use module_inputs::ModuleTargets;
+
+struct ModuleRead<'a> {
+    response: OmenaBundlerHostResolveModuleResponseV0,
+    selection: module_inputs::ModuleSelection<'a>,
+    values: crate::style::ModuleValues,
+}
 
 #[derive(Debug)]
 pub struct OmenaSdkWorkspaceV0 {
@@ -54,11 +61,24 @@ struct OmenaSdkWorkspaceSnapshotData {
     snapshot_nonce: u64,
     workspace_root: String,
     style_sources: BTreeMap<String, String>,
+    host: Option<Arc<HostResolutions>>,
+    load_roots: OnceLock<Vec<String>>,
     file_hashes: BTreeMap<String, u64>,
-    workspace_inputs_digest: u64,
+    cancellation: WorkspaceEngineCancellationTokenV0,
+    definitions: OnceLock<Arc<[crate::OmenaQueryStyleSelectorDefinitionV0]>>,
+    semantic: OnceLock<Arc<ResidentSemanticView>>,
+
     style_resolution_inputs: OmenaQueryStyleResolutionInputsV0,
     revision: IncrementalRevisionV0,
     bound_snapshot: Option<Arc<BoundWorkspaceSnapshot>>,
+}
+
+// Graph indices address this exact reference array. Neither may be
+// rebound using only the styles' content hashes or a linear revision.
+#[derive(Debug)]
+struct ResidentSemanticView {
+    graph: omena_semantic::SemanticGraphV0,
+    references: Vec<crate::OmenaQuerySourceSelectorReferenceEditTargetV0>,
 }
 
 impl OmenaSdkWorkspaceSnapshotData {
@@ -70,14 +90,16 @@ impl OmenaSdkWorkspaceSnapshotData {
         bound_snapshot: Option<Arc<BoundWorkspaceSnapshot>>,
     ) -> Self {
         let file_hashes = compute_snapshot_file_hashes(&style_sources);
-        let workspace_inputs_digest =
-            compute_workspace_inputs_digest(&file_hashes, &style_resolution_inputs);
         Self {
             snapshot_nonce: next_snapshot_nonce(),
             workspace_root,
             style_sources,
             file_hashes,
-            workspace_inputs_digest,
+            host: None,
+            load_roots: OnceLock::new(),
+            cancellation: WorkspaceEngineCancellationTokenV0::new(),
+            definitions: OnceLock::new(),
+            semantic: OnceLock::new(),
             style_resolution_inputs,
             revision,
             bound_snapshot,
@@ -451,6 +473,11 @@ impl OmenaSdkWorkspaceV0 {
                 ));
             }
         }
+        if self.host_resolutions().is_some() {
+            return Err(module_inputs::invalid(
+                "replace host inputs as one complete set",
+            ));
+        }
         if replacement != self.snapshot.style_sources {
             let next = self
                 .snapshot
@@ -529,6 +556,7 @@ impl OmenaSdkWorkspaceV0 {
                         }),
                     )?;
                     let next_revision = next_bound.binding.snapshot_id().revision();
+                    snapshot.cancellation.cancel();
                     *snapshot = Arc::new(OmenaSdkWorkspaceSnapshotData::new(
                         workspace_root,
                         replacement,
@@ -558,6 +586,11 @@ impl OmenaSdkWorkspaceV0 {
         &mut self,
         style_resolution_inputs: OmenaQueryStyleResolutionInputsV0,
     ) -> Result<OmenaSdkSnapshotResponseV0, OmenaError> {
+        if self.host_resolutions().is_some() {
+            return Err(module_inputs::invalid(
+                "replace host inputs as one complete set",
+            ));
+        }
         if style_resolution_inputs != self.snapshot.style_resolution_inputs {
             if self.snapshot.bound_snapshot.is_some() {
                 return Err(sdk_error(
@@ -584,45 +617,81 @@ impl OmenaSdkWorkspaceV0 {
         Ok(self.snapshot())
     }
 
-    pub(crate) fn resident_semantic_graph(&self) -> Arc<omena_semantic::SemanticGraphV0> {
-        let revision = self.snapshot.revision;
-        let snapshot_nonce = self.snapshot.snapshot_nonce;
-        let workspace_digest = self.snapshot.workspace_inputs_digest;
-        if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.sync_snapshot_with_hashes(snapshot_nonce, revision, &self.snapshot.file_hashes);
-            if let Some(graph) = BTreeMap::get(&memo.semantic_graph, &workspace_digest).cloned() {
-                if graph.snapshot_id() == revision.value {
-                    return graph;
-                }
-                let rebound = Arc::new(graph.rebind_snapshot_id(revision.value));
-                memo.insert_semantic_graph(workspace_digest, Arc::clone(&rebound));
-                return rebound;
-            }
-        }
-        let style_sources = self.style_source_inputs();
-        let definitions =
-            crate::style::summarize_omena_query_style_selector_definitions(&style_sources);
-        let references = if let Some(bound) = self.snapshot.bound_snapshot.as_deref() {
-            crate::style::collect_omena_query_source_selector_reference_edit_targets(
-                &style_sources,
-                bound.sources.as_slice(),
-                bound.transfer.package_manifests.as_slice(),
-                &self.snapshot.style_resolution_inputs,
-            )
-        } else {
-            Vec::new()
+    fn document(&self, path: &str, source: &str) -> Arc<crate::style::ResidentStyleV0> {
+        self.document_for_input(path, source, &[])
+    }
+
+    pub(crate) fn module_root(&self) -> &str {
+        &self.snapshot.workspace_root
+    }
+
+    pub(crate) fn resolution_inputs(&self) -> &OmenaQueryStyleResolutionInputsV0 {
+        &self.snapshot.style_resolution_inputs
+    }
+
+    pub(crate) fn document_for_input(
+        &self,
+        path: &str,
+        source: &str,
+        staged: &[String],
+    ) -> Arc<crate::style::ResidentStyleV0> {
+        let dialect = crate::style::input_dialect(path, staged);
+        let hash = self
+            .snapshot
+            .file_hashes
+            .get(path)
+            .filter(|_| {
+                self.snapshot
+                    .style_sources
+                    .get(path)
+                    .is_some_and(|current| current == source)
+            })
+            .copied()
+            .unwrap_or_else(|| fnv64_source_content(source));
+        let Ok(mut memo) = self.resident_memo.lock() else {
+            return Arc::new(crate::style::ResidentStyleV0::new(path, source, dialect));
         };
-        let graph = Arc::new(crate::style::build_workspace_rename_semantic_graph(
-            revision.value,
-            style_sources.as_slice(),
-            definitions.as_slice(),
-            references.as_slice(),
-        ));
-        if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.sync_snapshot_with_hashes(snapshot_nonce, revision, &self.snapshot.file_hashes);
-            memo.insert_semantic_graph(workspace_digest, Arc::clone(&graph));
-        }
-        graph
+        memo.document(self.snapshot.snapshot_nonce, path, hash, source, dialect)
+    }
+
+    fn definitions(&self) -> &[crate::OmenaQueryStyleSelectorDefinitionV0] {
+        self.snapshot.definitions.get_or_init(|| {
+            self.snapshot
+                .style_sources
+                .iter()
+                .flat_map(|(path, source)| self.document(path, source).definitions())
+                .collect::<Vec<_>>()
+                .into()
+        })
+    }
+
+    fn semantic_view(&self) -> &ResidentSemanticView {
+        self.snapshot.semantic.get_or_init(|| {
+            let definitions = self.definitions();
+            let references = if let Some(bound) = self.snapshot.bound_snapshot.as_deref() {
+                crate::style::collect_omena_query_source_selector_reference_edit_targets(
+                    &bound.styles,
+                    &bound.sources,
+                    &bound.transfer.package_manifests,
+                    &self.snapshot.style_resolution_inputs,
+                )
+            } else {
+                Vec::new()
+            };
+            let modules = self
+                .snapshot
+                .style_sources
+                .iter()
+                .map(|(path, source)| self.document(path, source).module_facts())
+                .collect::<Vec<_>>();
+            let graph = crate::style::rename_graph_from_module_facts(
+                self.snapshot.revision.value,
+                &modules,
+                definitions,
+                &references,
+            );
+            Arc::new(ResidentSemanticView { graph, references })
+        })
     }
 
     pub fn execute_query(
@@ -630,60 +699,85 @@ impl OmenaSdkWorkspaceV0 {
         request: OmenaSdkQueryRequestV0,
     ) -> Result<OmenaSdkQueryResponseV0, OmenaError> {
         self.ensure_snapshot(request.snapshot_id, "query")?;
+        if self.host_resolutions().is_some()
+            && !matches!(request.query_kind.as_str(), "cssModule" | "cssModuleBuild")
+        {
+            return Err(module_inputs::invalid(
+                "host-selected inputs only support module views",
+            ));
+        }
         let input = query_input(request.input.as_ref())?;
         let (style_path, style_source) = self.style_source(input.style_path.as_str())?;
-        let revision = self.snapshot.revision;
-        let snapshot_nonce = self.snapshot.snapshot_nonce;
-        let file_hash = BTreeMap::get(&self.snapshot.file_hashes, style_path)
-            .copied()
-            .unwrap_or_else(|| fnv64_source_content(style_source));
-        let query_cache_key = (style_path.to_string(), file_hash);
-        if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.sync_snapshot_with_hashes(snapshot_nonce, revision, &self.snapshot.file_hashes);
-            let cancellation = memo.active_cancellation.clone();
-            cancellation.check_cancelled()?;
-            let cached = match request.query_kind.as_str() {
-                "styleSummary" => BTreeMap::get(&memo.style_summary, &query_cache_key).cloned(),
-                "hoverCandidates" => {
-                    BTreeMap::get(&memo.hover_candidates, &query_cache_key).cloned()
-                }
-                _ => None,
-            };
-            if let Some(payload) = cached {
-                memo.cache_hits = memo.cache_hits.saturating_add(1);
-                return Ok(OmenaSdkQueryResponseV0 {
-                    snapshot_id: self.snapshot_id(),
-                    partition: OmenaSdkResponsePartitionV0::Public,
-                    payload,
-                });
-            }
-            memo.cache_misses = memo.cache_misses.saturating_add(1);
-        }
         let payload = match request.query_kind.as_str() {
-            "styleSummary" => summarize_omena_query_style_document(style_path, style_source)
-                .map(|summary| serde_json::to_value(summary).map_err(serialize_error))
-                .transpose()?
-                .ok_or_else(|| {
+            "cssModule" | "cssModuleBuild" => {
+                if input.build.is_some() != (request.query_kind == "cssModuleBuild") {
+                    return Err(sdk_error(
+                        OmenaErrorClassV0::Input,
+                        "a build requires an explicit cssModuleBuild request",
+                        "query.invalid-module-purpose",
+                        OmenaErrorRecoverabilityV0::UserAction,
+                    ));
+                }
+                let view = input.view.ok_or_else(|| {
                     sdk_error(
-                        OmenaErrorClassV0::Analysis,
-                        format!("style summary is unavailable for {style_path:?}"),
-                        "query.style-summary-unavailable",
-                        OmenaErrorRecoverabilityV0::Retry,
+                        OmenaErrorClassV0::Input,
+                        "cssModule requires view",
+                        "query.missing-view",
+                        OmenaErrorRecoverabilityV0::UserAction,
                     )
-                })?,
-            "hoverCandidates" => serde_json::to_value(
-                summarize_omena_query_style_hover_candidates(style_path, style_source).ok_or_else(
-                    || {
+                })?;
+                let manifests = self
+                    .snapshot
+                    .bound_snapshot
+                    .as_ref()
+                    .map_or(&self.resolution_inputs().package_manifests, |b| {
+                        &b.transfer.package_manifests
+                    });
+                let ModuleRead {
+                    response,
+                    selection,
+                    values,
+                } = self.module_projection(
+                    request.snapshot_id,
+                    style_path.into(),
+                    manifests.clone(),
+                    Some(view.clone()),
+                    input.preprocessed_css_paths.clone(),input.build.is_some(),
+                )?;
+                if let Some(build) = input.build {
+                    if view!=crate::sdk_workflow_contract_idl_generated::OmenaBundlerHostViewV0::Runtime || (self.snapshot.bound_snapshot.is_some() && build.usage_binding.is_none()){
+                        return Err(sdk_error(OmenaErrorClassV0::Input,"a module build requires a host-owned runtime snapshot","query.invalid-build-scope",OmenaErrorRecoverabilityV0::UserAction));
+                    }
+                    let result = crate::style::build_resident_module(
+                        self,
+                        response,
+                        &selection.sources,
+                        selection.targets.as_deref(),
+                        input.preprocessed_css_paths,
+                        build,
+                        &values,
+                    )
+                    .map_err(|message| {
                         sdk_error(
-                            OmenaErrorClassV0::Analysis,
-                            format!("hover candidates are unavailable for {style_path:?}"),
-                            "query.hover-candidates-unavailable",
-                            OmenaErrorRecoverabilityV0::Retry,
+                            OmenaErrorClassV0::Input,
+                            message,
+                            "query.invalid-module-build",
+                            OmenaErrorRecoverabilityV0::UserAction,
                         )
-                    },
-                )?,
-            )
-            .map_err(serialize_error)?,
+                    })?;
+                    serde_json::to_value(result).map_err(serialize_error)?
+                } else {
+                    serde_json::to_value(response).map_err(serialize_error)?
+                }
+            }
+            "styleSummary" => {
+                serde_json::to_value(self.document(style_path, style_source).summary())
+                    .map_err(serialize_error)?
+            }
+            "hoverCandidates" => {
+                serde_json::to_value(self.document(style_path, style_source).hover())
+                    .map_err(serialize_error)?
+            }
             "semanticGraphOwnership" => {
                 let target_symbol = input.target_symbol.as_deref().ok_or_else(|| {
                     sdk_error(
@@ -693,7 +787,7 @@ impl OmenaSdkWorkspaceV0 {
                         OmenaErrorRecoverabilityV0::UserAction,
                     )
                 })?;
-                let graph = self.resident_semantic_graph();
+                let graph = &self.semantic_view().graph;
                 let canonical = omena_resolver::canonicalize_module_id_v0(style_path);
                 let module_id =
                     omena_parser::ModuleIdV0::from_resolved_canonical(canonical.canonical_id());
@@ -717,27 +811,14 @@ impl OmenaSdkWorkspaceV0 {
                         OmenaErrorRecoverabilityV0::UserAction,
                     )
                 })?;
-                let graph = self.resident_semantic_graph();
-                let style_sources = self.style_source_inputs();
-                let definitions =
-                    crate::style::summarize_omena_query_style_selector_definitions(&style_sources);
-                let references = if let Some(bound) = self.snapshot.bound_snapshot.as_deref() {
-                    crate::style::collect_omena_query_source_selector_reference_edit_targets(
-                        &style_sources,
-                        bound.sources.as_slice(),
-                        bound.transfer.package_manifests.as_slice(),
-                        &self.snapshot.style_resolution_inputs,
-                    )
-                } else {
-                    Vec::new()
-                };
+                let view = self.semantic_view();
                 let plan = crate::style::select_rename_plan_from_semantic_graph(
-                    &graph,
+                    &view.graph,
                     target_symbol,
                     new_name,
                     Some(style_path),
-                    definitions.as_slice(),
-                    references.as_slice(),
+                    self.definitions(),
+                    &view.references,
                 );
                 serde_json::to_value(plan).map_err(serialize_error)?
             }
@@ -750,18 +831,7 @@ impl OmenaSdkWorkspaceV0 {
                 ));
             }
         };
-        if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.sync_snapshot_with_hashes(snapshot_nonce, revision, &self.snapshot.file_hashes);
-            match request.query_kind.as_str() {
-                "styleSummary" => {
-                    memo.insert_style_summary(style_path.to_string(), file_hash, payload.clone())
-                }
-                "hoverCandidates" => {
-                    memo.insert_hover_candidates(style_path.to_string(), file_hash, payload.clone())
-                }
-                _ => {}
-            }
-        }
+        self.ensure_snapshot(request.snapshot_id, "publish query")?;
         Ok(OmenaSdkQueryResponseV0 {
             snapshot_id: self.snapshot_id(),
             partition: OmenaSdkResponsePartitionV0::Public,
@@ -771,7 +841,7 @@ impl OmenaSdkWorkspaceV0 {
 
     pub fn execute_diagnostics(
         &self,
-        mut request: OmenaSdkDiagnosticsRequestV0,
+        request: OmenaSdkDiagnosticsRequestV0,
     ) -> Result<OmenaSdkDiagnosticsResponseV0, OmenaError> {
         self.ensure_snapshot(request.snapshot_id, "diagnostics")?;
         let (style_path, style_source) = self.style_source(request.style_path.as_str())?;
@@ -783,33 +853,10 @@ impl OmenaSdkWorkspaceV0 {
                 OmenaErrorRecoverabilityV0::Retry,
             ));
         }
-        let revision = self.snapshot.revision;
-        let snapshot_nonce = self.snapshot.snapshot_nonce;
-        let workspace_digest = self.snapshot.workspace_inputs_digest;
-        let diag_cache_key = (style_path.to_string(), workspace_digest);
-        if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.sync_snapshot_with_hashes(snapshot_nonce, revision, &self.snapshot.file_hashes);
-            if let Some(cached) = BTreeMap::get(&memo.diagnostics, &diag_cache_key).cloned() {
-                memo.cache_hits = memo.cache_hits.saturating_add(1);
-                let OmenaSdkDiagnosticsResponseV0 {
-                    snapshot_id: _,
-                    partition,
-                    summary,
-                } = cached;
-                return Ok(OmenaSdkDiagnosticsResponseV0 {
-                    snapshot_id: self.snapshot_id(),
-                    partition,
-                    summary,
-                });
-            }
-            memo.cache_misses = memo.cache_misses.saturating_add(1);
-        }
-        request.style_path = style_path.to_string();
-        let response = execute_omena_sdk_diagnostics_workflow(request, self.snapshot_id())?;
-        if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.sync_snapshot_with_hashes(snapshot_nonce, revision, &self.snapshot.file_hashes);
-            memo.insert_diagnostics(style_path.to_string(), workspace_digest, response.clone());
-        }
+        let summary = self.document(style_path, style_source).check().clone();
+        let response =
+            crate::sdk_diagnostics::diagnostics_from_consumer_check(summary, self.snapshot_id())?;
+        self.ensure_snapshot(request.snapshot_id, "publish diagnostics")?;
         Ok(response)
     }
 
@@ -820,29 +867,9 @@ impl OmenaSdkWorkspaceV0 {
     ) -> Result<serde_json::Value, OmenaError> {
         self.ensure_snapshot(snapshot_id, "check")?;
         let (style_path, style_source) = self.style_source(style_path)?;
-        let revision = self.snapshot.revision;
-        let snapshot_nonce = self.snapshot.snapshot_nonce;
-        let file_hash = BTreeMap::get(&self.snapshot.file_hashes, style_path)
-            .copied()
-            .unwrap_or_else(|| fnv64_source_content(style_source));
-        let check_cache_key = (style_path.to_string(), file_hash);
-        if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.sync_snapshot_with_hashes(snapshot_nonce, revision, &self.snapshot.file_hashes);
-            if let Some(cached) = BTreeMap::get(&memo.consumer_check, &check_cache_key).cloned() {
-                memo.cache_hits = memo.cache_hits.saturating_add(1);
-                return Ok(cached);
-            }
-            memo.cache_misses = memo.cache_misses.saturating_add(1);
-        }
-        let response = serde_json::to_value(summarize_omena_query_consumer_check_style_source(
-            style_path,
-            style_source,
-        ))
-        .map_err(serialize_error)?;
-        if let Ok(mut memo) = self.resident_memo.lock() {
-            memo.sync_snapshot_with_hashes(snapshot_nonce, revision, &self.snapshot.file_hashes);
-            memo.insert_consumer_check(style_path.to_string(), file_hash, response.clone());
-        }
+        let response = serde_json::to_value(self.document(style_path, style_source).check())
+            .map_err(serialize_error)?;
+        self.ensure_snapshot(snapshot_id, "publish check")?;
         Ok(response)
     }
 
@@ -879,17 +906,59 @@ impl OmenaSdkWorkspaceV0 {
                 OmenaErrorRecoverabilityV0::Retry,
             )
         })?;
-        let definitions =
-            crate::style::summarize_omena_query_style_selector_definitions(&bound.styles);
-        Ok(if bound.transfer.settings.deep_analysis {
+        let definitions = self.definitions();
+        let mut response = if bound.transfer.settings.deep_analysis {
             crate::summarize_omena_query_source_diagnostics_for_workspace_file_with_source_syntax_index_and_definitions(
-                &document.source_path, &document.source_source, index, &definitions, &bound.styles,
+                &document.source_path, &document.source_source, index, definitions, &bound.styles,
             )
         } else {
             crate::summarize_omena_query_source_baseline_diagnostics_for_workspace_file_with_source_syntax_index_and_definitions(
-                &document.source_path, &document.source_source, index, &definitions, &bound.styles,
+                &document.source_path, &document.source_source, index, definitions, &bound.styles,
             )
-        })
+        };
+        let fallback;
+        let reads = if let Some(reads) = index
+            .module_reads
+            .as_deref()
+            .filter(|r| r.matches(&document.source_path, &document.source_source))
+        {
+            Some(reads)
+        } else {
+            let inputs = &bound.transfer.resolution_inputs;
+            let view = crate::SourceStyleViewV0::frozen(
+                bound.styles.iter().map(|s| s.style_path.as_str()),
+                &inputs.disk_style_path_identities,
+            );
+            fallback = crate::analyze_source_in_view(
+                &document.source_path,
+                &document.source_source,
+                bound
+                    .languages
+                    .get(&document.source_path)
+                    .map(String::as_str),
+                inputs,
+                &view,
+            )
+            .0
+            .syntax
+            .source_syntax_index;
+            fallback.module_reads.as_deref()
+        };
+        if let Some(reads) = reads {
+            let missing = reads.unresolved_resources().cloned().collect::<Vec<_>>();
+            response
+                .diagnostics
+                .extend(crate::summarize_omena_query_unresolved_source_resources(
+                    &document.source_source,
+                    &missing,
+                ));
+            response
+                .diagnostics
+                .sort_by_key(|d| (d.range.start.line, d.range.start.character, d.code));
+            response.diagnostic_count = response.diagnostics.len();
+        }
+        self.ensure_snapshot(request.snapshot_id, "publish source diagnostics")?;
+        Ok(response)
     }
 
     pub fn execute_source_diagnostics(
@@ -935,7 +1004,42 @@ impl OmenaSdkWorkspaceV0 {
         style_path: String,
         package_manifests: Vec<OmenaQueryStylePackageManifestV0>,
     ) -> Result<OmenaBundlerHostResolveModuleResponseV0, OmenaError> {
+        self.module_projection(snapshot_id, style_path, package_manifests, None, None,false)
+            .map(|read| read.response)
+    }
+
+    fn module_projection(
+        &self,
+        snapshot_id: OmenaWorkspaceSnapshotIdV0,
+        style_path: String,
+        package_manifests: Vec<OmenaQueryStylePackageManifestV0>,
+        view: Option<crate::sdk_workflow_contract_idl_generated::OmenaBundlerHostViewV0>,
+        preprocessed_css_paths: Option<Vec<String>>,
+        paired:bool,
+    ) -> Result<ModuleRead<'_>, OmenaError> {
         self.ensure_snapshot(snapshot_id, "bundler resolve")?;
+        if let Some(host) = self.host_resolutions()
+            && (style_path != host.entry
+                || preprocessed_css_paths.as_deref().unwrap_or_default() != host.staged
+                || package_manifests != self.resolution_inputs().package_manifests
+                || view.is_none())
+        {
+            return Err(module_inputs::invalid(
+                "request does not match the selected module snapshot",
+            ));
+        }
+        if self.snapshot.bound_snapshot.is_some()
+            && preprocessed_css_paths
+                .as_ref()
+                .is_some_and(|paths| !paths.is_empty())
+        {
+            return Err(sdk_error(
+                OmenaErrorClassV0::Input,
+                "bound workspace inputs do not attest preprocessing",
+                "workspace.unattested-stage",
+                OmenaErrorRecoverabilityV0::UserAction,
+            ));
+        }
         if self
             .snapshot
             .bound_snapshot
@@ -949,15 +1053,41 @@ impl OmenaSdkWorkspaceV0 {
                 OmenaErrorRecoverabilityV0::Retry,
             ));
         }
-        Ok(resolve_omena_bundler_host_module_v0(
-            OmenaBundlerHostResolveModuleRequestV0 {
-                snapshot_id: self.snapshot_id(),
-                workspace_root: self.snapshot.workspace_root.clone(),
-                style_path,
-                style_sources: self.style_source_inputs(),
-                package_manifests,
-            },
-        ))
+        let mut selection = self.module_selection(
+            &style_path,
+            view.as_ref(),
+            preprocessed_css_paths.as_deref().unwrap_or_default(),
+            &package_manifests,
+        );
+        let mut values = crate::style::ModuleValues::default();
+        let preprocessed_css_paths = preprocessed_css_paths.map(|mut inputs| {
+            if selection.sources.len() < self.snapshot.style_sources.len() {
+                inputs.retain(|p| selection.sources.iter().any(|s| &s.style_path == p));
+            }
+            inputs
+        });
+        let request = OmenaBundlerHostProjectModuleRequestV0 {
+            preprocessed_css_paths,
+            view,
+            snapshot_id: self.snapshot_id(),
+            workspace_root: self.snapshot.workspace_root.clone(),
+            style_path,
+            style_sources: std::mem::take(&mut selection.sources),
+            package_manifests,
+        };
+        let response = crate::bundler_host::project_with_workspace(
+            &request,
+            Some(self),
+            selection.targets.as_deref(),
+            paired.then_some(&mut values),
+        );
+        selection.sources = request.style_sources;
+        self.ensure_snapshot(snapshot_id, "publish module")?;
+        Ok(ModuleRead {
+            response,
+            selection,
+            values,
+        })
     }
 
     pub fn execute_build(
@@ -986,8 +1116,12 @@ impl OmenaSdkWorkspaceV0 {
             },
             ..OmenaQueryConsumerBuildOptionsV0::default()
         };
-        let default_context = crate::OmenaQueryTransformExecutionContextV0::default();
-        let context = request.context.as_ref().unwrap_or(&default_context);
+        let supplied = request
+            .context
+            .take()
+            .unwrap_or_default()
+            .without_usage_authority();
+        let context = &supplied;
         let mut summary = execute_omena_query_consumer_build_style_source_with_context_and_options(
             style_path,
             style_source,
@@ -997,6 +1131,7 @@ impl OmenaSdkWorkspaceV0 {
         );
         attach_omena_query_consumer_build_source_map_v3(&mut summary, style_source);
         let verification = sdk_build_verification_summary(&summary.execution.strict_policy);
+        self.ensure_snapshot(request.snapshot_id, "publish build")?;
         Ok(OmenaSdkBuildResponseV0 {
             snapshot_id: self.snapshot_id(),
             partition: OmenaSdkResponsePartitionV0::Public,
@@ -1013,7 +1148,7 @@ impl OmenaSdkWorkspaceV0 {
         let (style_path, style_source) = self.style_source(request.style_path.as_str())?;
         let position = parser_position(request.position.line, request.position.character)?;
         let empty_input = EngineInputV2 {
-            version: "2".to_string(),
+            workspace: None, version: "2".to_string(),
             sources: Vec::new(),
             styles: Vec::new(),
             type_facts: Vec::new(),
@@ -1028,9 +1163,11 @@ impl OmenaSdkWorkspaceV0 {
                 explain_omena_query(OmenaQueryExplainInputV0::Cascade { result: &cascade })
             }
             None => {
-                let candidate_count =
-                    summarize_omena_query_style_hover_candidates(style_path, style_source)
-                        .map_or(0, |candidates| candidates.candidates.len());
+                let candidate_count = self
+                    .document(style_path, style_source)
+                    .hover()
+                    .candidates
+                    .len();
                 explain_omena_query(OmenaQueryExplainInputV0::HoverTrace {
                     document_uri: style_path,
                     position: Some(position),
@@ -1046,6 +1183,7 @@ impl OmenaSdkWorkspaceV0 {
             "line": position.line,
             "character": position.character,
         });
+        self.ensure_snapshot(request.snapshot_id, "publish explain")?;
         Ok(OmenaSdkExplainResponseV0 {
             snapshot_id: self.snapshot_id(),
             partition: OmenaSdkResponsePartitionV0::Public,
@@ -1064,8 +1202,18 @@ impl OmenaSdkWorkspaceV0 {
         if let Some(bound) = self.snapshot.bound_snapshot.as_deref() {
             bound.reader.with_current_binding(&bound.binding, || ())?;
         }
+        if self.host_resolutions().is_some()
+            && !matches!(
+                operation,
+                "query" | "publish query" | "bundler resolve" | "publish module"
+            )
+        {
+            return Err(module_inputs::invalid(
+                "host-selected inputs only support module views",
+            ));
+        }
         if requested == self.snapshot_id() {
-            return Ok(());
+            return self.snapshot.cancellation.check_cancelled();
         }
         Err(sdk_error(
             OmenaErrorClassV0::Workspace,
@@ -1175,6 +1323,9 @@ fn sdk_build_verification_reason(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OmenaSdkStyleQueryInputV0 {
+    build: Option<crate::sdk_workflow_contract_idl_generated::OmenaSdkModuleBuildInputV0>,
+    view: Option<crate::sdk_workflow_contract_idl_generated::OmenaBundlerHostViewV0>,
+    preprocessed_css_paths: Option<Vec<String>>,
     style_path: String,
     #[serde(default, rename = "className")]
     target_symbol: Option<String>,
@@ -1302,3 +1453,6 @@ fn snapshot_revision_exhausted() -> OmenaError {
         OmenaErrorRecoverabilityV0::Retry,
     )
 }
+
+#[cfg(test)]
+mod resident_tests;

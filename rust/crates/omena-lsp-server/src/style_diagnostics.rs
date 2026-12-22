@@ -233,6 +233,7 @@ pub(crate) fn prepare_deferred_style_diagnostics_for_uri(
             render_style_diagnostics_summary_value(&baseline_render_inputs, baseline_summary);
         let ledger_epoch = state.tide_ledger.epoch();
         let dispatch = LspDeferredDiagnosticsDispatchV0 {
+            source_resource_diagnostics: vec![],
             ledger_epoch,
             uri: document_uri.to_string(),
             coalesce_key: String::new(),

@@ -1,15 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use omena_parser::{
-    ImportDialectSemanticsV0, ImportOccurrenceContextV0, ImportOccurrenceIdV0, ModuleIdV0,
-    ModuleInstanceKeyV0, ParseResult, collect_import_occurrence_facts_from_cst,
-    is_at_rule_node_kind, parse,
+    ImportDialectSemanticsV0, ImportOccurrenceContextV0, ImportOccurrenceIdV0, ModuleInstanceKeyV0,
+    ParseResult, collect_import_occurrence_facts_from_cst, is_at_rule_node_kind, parse,
 };
 use serde::Serialize;
 
 use crate::{
     TransformBundleModuleInputV0, TransformBundleTransformedModuleV0,
-    occurrence_adjacency::resolve_relative_module_path,
+    occurrence_adjacency::resolve_target_instance,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -108,6 +107,11 @@ impl LinkedEmissionWrapperContextV0 {
         if body.is_empty() {
             return (String::new(), 0, 0);
         }
+        self.frame(body)
+    }
+
+    // Unlike wrap_css, an ordered layer can have a meaningful empty body.
+    fn frame(&self, body: &str) -> (String, usize, usize) {
         let mut prefix = String::new();
         let mut suffix = String::new();
 
@@ -158,6 +162,8 @@ pub enum LinkedEmissionSegmentRefusalReasonV0 {
     UnresolvedOccurrenceCycle,
     AnonymousLayerReopen,
     NamespaceSensitiveRule,
+    UnmatchedTransformedPrelude,
+    InvalidOccurrenceTarget,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -180,15 +186,16 @@ impl LinkedEmissionSegmentV0 {
     /// body inside the full materialized `output_css` (excluding synthetic
     /// wrapper headers and closing braces).
     pub fn body_generated_range(&self) -> (usize, usize) {
+        // Synthetic opening, closing or empty-layer segments have no
+        // corresponding text in the target sheet.
+        if self.source_range_start == self.source_range_end {
+            return (self.generated_end, self.generated_end);
+        }
         if self.wrapper_context.is_default() {
             return (self.generated_start, self.generated_end);
         }
-        let (_, prefix_len, _) = self.wrapper_context.wrap_css_with_body_offsets("x");
-        let suffix_len = self
-            .wrapper_context
-            .wrap_css("x")
-            .len()
-            .saturating_sub(prefix_len + 1);
+        let (frame, prefix_len, _) = self.wrapper_context.frame("");
+        let suffix_len = frame.len() - prefix_len;
         let body_start = self
             .generated_start
             .saturating_add(prefix_len)
@@ -246,74 +253,13 @@ impl LinkedEmissionSegmentPlanV0 {
     }
 
     pub fn has_interleaved_or_repeated_occurrences(&self) -> bool {
-        // 1. Spec-valid CSS `@import` prelude (`@charset` and/or statement-form
-        //    `@layer a, b;` with optional comments/trivia and case-insensitive
-        //    keywords) emitted before any later imported module segment. This
-        //    applies whether or not the parent emits additional rules after the
-        //    `@import` — otherwise topological post-order emission would hoist
-        //    imported `@layer` blocks ahead of the parent's `@layer` order
-        //    declaration.
-        for i in 0..self.segments.len() {
-            let candidate = &self.segments[i];
-            let has_later_imported_descendant = self.segments[(i + 1)..].iter().any(|later| {
-                let Some(later_occ) = later.occurrence.as_ref() else {
-                    return false;
-                };
-                if later.module_instance == candidate.module_instance {
-                    return false;
-                }
-                match candidate.occurrence.as_ref() {
-                    None => true,
-                    Some(cand_occ) => later_occ.importer() != cand_occ.importer(),
-                }
-            });
-            if !has_later_imported_descendant {
-                continue;
-            }
-            let prelude = self
-                .output_css
-                .get(candidate.generated_start..candidate.generated_end)
-                .unwrap_or("");
-            if classify_css_text_prelude(prelude) == SegmentPreludeClassV0::SpecValidAtImportPrelude
-            {
-                return true;
-            }
-        }
-
-        // 2. Repeated occurrence-semantics CSS `@import` targets (both within
-        //    one importer and across distinct importers in a valid CSS diamond)
-        //    must emit each occurrence in cascade order rather than collapsing
-        //    onto the legacy module-dedup path. Legacy post-rule `@import`
-        //    fixtures (where an importer emitted a style rule or non-prelude
-        //    block before its `@import`) retain legacy module deduplication.
-        let mut importers_with_post_rule_prelude = BTreeSet::<&ModuleInstanceKeyV0>::new();
-        let mut seen_occurrence_targets =
-            BTreeMap::<&ModuleInstanceKeyV0, &ImportOccurrenceIdV0>::new();
-        for segment in &self.segments {
-            let text = self
-                .output_css
-                .get(segment.generated_start..segment.generated_end)
-                .unwrap_or("");
-            if classify_css_text_prelude(text) == SegmentPreludeClassV0::PostRuleOrBlockLegacy {
-                importers_with_post_rule_prelude.insert(&segment.module_instance);
-            }
-            if let Some(occ) = segment.occurrence.as_ref()
-                && occ.semantics() == ImportDialectSemanticsV0::Occurrence
-            {
-                let importer = occ.importer();
-                if !importers_with_post_rule_prelude.contains(importer) {
-                    if let Some(first_occ) = seen_occurrence_targets.get(&segment.module_instance) {
-                        if *first_occ != occ {
-                            return true;
-                        }
-                    } else {
-                        seen_occurrence_targets.insert(&segment.module_instance, occ);
-                    }
-                }
-            }
-        }
-
-        false
+        needs_occurrence_order(self.segments.iter().map(|s| {
+            (
+                &s.module_instance,
+                s.occurrence.as_ref(),
+                s.generated_text.as_str(),
+            )
+        }))
     }
 
     /// Derives deterministic 0-based line and byte source-map entries for every
@@ -390,10 +336,59 @@ impl LinkedEmissionSegmentPlanV0 {
     }
 }
 
-struct SegmentEmissionAccumulator {
-    segments: Vec<LinkedEmissionSegmentV0>,
-    output_css: String,
-    emitted_once_modules: BTreeSet<ModuleInstanceKeyV0>,
+fn needs_occurrence_order<'a>(
+    entries: impl Iterator<
+        Item = (
+            &'a ModuleInstanceKeyV0,
+            Option<&'a ImportOccurrenceIdV0>,
+            &'a str,
+        ),
+    >,
+) -> bool {
+    // A valid layer order statement is a source-order barrier. A repeated
+    // occurrence is a separate barrier unless it is in a legacy, post-rule
+    // fixture. Never parse every ordinary segment twice or scan the entire
+    // suffix for every segment.
+    let mut post_rule = BTreeSet::new();
+    let mut first_occurrence = BTreeMap::<_, &ImportOccurrenceIdV0>::new();
+    let mut layer_count = 0usize;
+    let mut by_importer = BTreeMap::new();
+    let mut by_owner = BTreeMap::new();
+    let mut by_pair = BTreeMap::new();
+    for (owner, via, text) in entries {
+        if let Some(occ) = via {
+            let importer = occ.importer();
+            // A prefix in an ancestor (or the entry) must stay before
+            // imported bodies. Siblings with the same importer alone
+            // are not evidence of a split in the parent.
+            if layer_count + by_pair.get(&(owner, Some(importer))).copied().unwrap_or(0)
+                > by_owner.get(owner).copied().unwrap_or(0)
+                    + by_importer.get(&Some(importer)).copied().unwrap_or(0)
+            {
+                return true;
+            }
+            if occ.semantics() == ImportDialectSemanticsV0::Occurrence
+                && !post_rule.contains(importer)
+                && *first_occurrence.entry(owner).or_insert(occ) != occ
+            {
+                return true;
+            }
+        }
+        match classify_css_text_prelude(text) {
+            SegmentPreludeClassV0::SpecValidAtImportPrelude => {
+                let importer = via.map(ImportOccurrenceIdV0::importer);
+                layer_count += 1;
+                *by_importer.entry(importer).or_insert(0usize) += 1;
+                *by_owner.entry(owner).or_insert(0usize) += 1;
+                *by_pair.entry((owner, importer)).or_insert(0usize) += 1;
+            }
+            SegmentPreludeClassV0::PostRuleOrBlockLegacy => {
+                post_rule.insert(owner);
+            }
+            SegmentPreludeClassV0::TriviaOnly => {}
+        }
+    }
+    false
 }
 
 pub fn materialize_linked_emission_segments_v0(
@@ -415,372 +410,618 @@ pub fn materialize_linked_emission_segments_for_bundle_v0(
     materialize_linked_emission_segments_inner(entrypoint, modules, Some(&transformed_by_instance))
 }
 
+impl crate::LinkedStylesheetWithEmissionItemsV0 {
+    /// Validate the original item/selector ordering and the transformed input
+    /// set before choosing a writer. The artifact and map use the same steps.
+    /// A plain module order retains the exact historical bytes.
+    pub fn materialize_ordered(
+        &self,
+        entrypoint: &ModuleInstanceKeyV0,
+        documents: &BTreeMap<ModuleInstanceKeyV0, &omena_parser::ParsedStyleDocumentV0>,
+        transformed: &[TransformBundleTransformedModuleV0],
+    ) -> Result<
+        (
+            crate::LinkedEmissionArtifactV0,
+            Option<Vec<LinkedEmissionSegmentV0>>,
+        ),
+        crate::LinkedEmissionItemMaterializationErrorV0,
+    > {
+        use crate::LinkedEmissionItemMaterializationErrorV0::SegmentRefused;
+        let linked = &self.linked_stylesheet;
+        let (module_order, first_indices) = crate::emission_item_module_order(self)?;
+        let outputs = crate::validated_transformed_modules(linked, transformed)?;
+        if !linked.entrypoints.contains(entrypoint) {
+            return Err(SegmentRefused {
+                reason: Refusal::MissingEntrypoint,
+            });
+        }
+        if documents.len() != outputs.len() || outputs.keys().any(|id| !documents.contains_key(id))
+        {
+            return Err(SegmentRefused {
+                reason: Refusal::InvalidOccurrenceTarget,
+            });
+        }
+        let mut edges = BTreeMap::<_, Vec<_>>::new();
+        for edge in &linked.emission_plan.dependency_facts {
+            edges.entry(&edge.from_module).or_default().push(edge);
+        }
+        let mut nodes = BTreeMap::new();
+        for (id, doc) in documents {
+            let deps = edges.get(id).map(Vec::as_slice).unwrap_or_default();
+            let node = SegmentInput::prepare(
+                id,
+                doc.text(),
+                doc.parsed(),
+                Some(&outputs[id].output_css),
+                Some(deps),
+                &BTreeMap::new(),
+            )
+            .map_err(|reason| SegmentRefused { reason })?;
+            nodes.insert(id.clone(), node);
+        }
+        let mut schedule = OccurrenceSchedule::default();
+        schedule
+            .visit(
+                entrypoint,
+                None,
+                &Wrapper::default(),
+                &nodes,
+                &mut BTreeSet::new(),
+            )
+            .map_err(|reason| SegmentRefused { reason })?;
+        if !requires_segment_order(&schedule.steps) {
+            let artifact =
+                crate::write_linked_modules(linked, &outputs, module_order, &first_indices)?;
+            return Ok((artifact, None));
+        }
+        let plan = write_schedule(schedule.steps);
+        let artifact = ordered_artifact(
+            linked,
+            &module_order,
+            &first_indices,
+            plan.output_css,
+            &plan.segments,
+        )?;
+        Ok((artifact, Some(plan.segments)))
+    }
+}
+
+// Dependency order alone cannot express repeated CSS imports, conditions,
+// or a layer declaration before a later import. Inspect the scheduled input,
+// never a second parse of the assembled stylesheet.
+fn requires_segment_order(steps: &[EmissionStep<'_>]) -> bool {
+    if steps.iter().any(|step| !step.wrapper.is_default()) {
+        return true;
+    }
+    needs_occurrence_order(steps.iter().filter_map(|step| match step.part {
+        SegmentPart::Body(css) => Some((step.instance, step.via, css)),
+        _ => None,
+    }))
+}
+
+fn ordered_artifact(
+    linked: &crate::LinkedStylesheetV0,
+    module_order: &[ModuleInstanceKeyV0],
+    first_indices: &BTreeMap<ModuleInstanceKeyV0, u32>,
+    output_css: String,
+    steps: &[LinkedEmissionSegmentV0],
+) -> Result<crate::LinkedEmissionArtifactV0, crate::LinkedEmissionMaterializationErrorV0> {
+    use crate::{
+        LinkedEmissionArtifactV0, LinkedEmissionModuleRegionV0, LinkedEmissionOrderEntryRegionV0,
+    };
+    let mut module_regions = Vec::with_capacity(steps.len());
+    let mut first_region = BTreeMap::new();
+    let mut first_body = BTreeMap::new();
+    for step in steps {
+        let id = &step.module_instance;
+        let span = (step.generated_start, step.generated_end);
+        first_region.entry(id).or_insert(span);
+        if step.source_range_start < step.source_range_end {
+            first_body
+                .entry((id, step.source_range_start))
+                .or_insert((step.source_range_end, span));
+        }
+        module_regions.push(LinkedEmissionModuleRegionV0 {
+            first_global_order_index: first_indices.get(id).copied(),
+            module_instance: id.clone(),
+            generated_start: span.0,
+            generated_end: span.1,
+        });
+    }
+    let end = output_css.len();
+    for id in module_order {
+        if let std::collections::btree_map::Entry::Vacant(slot) = first_region.entry(id) {
+            slot.insert((end, end));
+            module_regions.push(LinkedEmissionModuleRegionV0 {
+                first_global_order_index: first_indices.get(id).copied(),
+                module_instance: id.clone(),
+                generated_start: end,
+                generated_end: end,
+            });
+        }
+    }
+    // The compatibility table has one row per original selector. Attribute
+    // each to the first real occurrence of its source slice, not its module's
+    // first layer header. Repetitions remain explicit in the step list.
+    let mut order_entry_regions = Vec::with_capacity(linked.global_rule_order.rules.len());
+    for rule in &linked.global_rule_order.rules {
+        let id = &rule.module_instance;
+        let Some(fallback) = first_region.get(id) else {
+            return Err(
+                crate::LinkedEmissionMaterializationErrorV0::MissingTransformedModule {
+                    module_instance: id.clone(),
+                },
+            );
+        };
+        let (generated_start, generated_end) = first_body
+            .range(..=(id, rule.range_start as usize))
+            .next_back()
+            .filter(|((owner, _), (end, _))| *owner == id && *end >= rule.range_end as usize)
+            .map(|(_, (_, span))| *span)
+            .unwrap_or(*fallback);
+        order_entry_regions.push(LinkedEmissionOrderEntryRegionV0 {
+            global_order_index: rule.global_order_index,
+            module_instance: id.clone(),
+            generated_start,
+            generated_end,
+        });
+    }
+    Ok(LinkedEmissionArtifactV0 {
+        schema_version: "0",
+        product: "omena-transform-bundle.linked-emission",
+        emitted_module_count: module_regions.len(),
+        global_order_entry_count: order_entry_regions.len(),
+        output_css,
+        module_regions,
+        order_entry_regions,
+    })
+}
+
 fn materialize_linked_emission_segments_inner(
     entrypoint: &ModuleInstanceKeyV0,
     modules: &[TransformBundleModuleInputV0],
     transformed_by_instance: Option<&BTreeMap<ModuleInstanceKeyV0, &str>>,
 ) -> Result<LinkedEmissionSegmentPlanV0, LinkedEmissionSegmentRefusalReasonV0> {
-    let mut by_instance = BTreeMap::<ModuleInstanceKeyV0, &TransformBundleModuleInputV0>::new();
-    let mut by_canonical = BTreeMap::<String, ModuleInstanceKeyV0>::new();
+    let mut by_canonical = BTreeMap::new();
     for module in modules {
         let instance = module.module_instance_key();
-        by_canonical.insert(instance.module().as_str().to_string(), instance.clone());
-        by_instance.insert(instance, module);
+        if by_canonical
+            .insert(instance.module().as_str().to_string(), instance)
+            .is_some()
+        {
+            return Err(LinkedEmissionSegmentRefusalReasonV0::InvalidOccurrenceTarget);
+        }
     }
-
-    if !by_instance.contains_key(entrypoint) {
-        return Err(LinkedEmissionSegmentRefusalReasonV0::MissingEntrypoint);
+    let mut nodes = BTreeMap::new();
+    for module in modules {
+        let id = module.module_instance_key();
+        let parsed = parse(&module.source, module.dialect);
+        let transformed = transformed_by_instance.and_then(|map| map.get(&id).copied());
+        let node = SegmentInput::prepare(
+            &id,
+            &module.source,
+            &parsed,
+            transformed,
+            None,
+            &by_canonical,
+        )?;
+        nodes.insert(id, node);
     }
-
-    let mut accumulator = SegmentEmissionAccumulator {
-        segments: Vec::new(),
-        output_css: String::new(),
-        emitted_once_modules: BTreeSet::new(),
-    };
-    let mut active_stack = BTreeSet::<ModuleInstanceKeyV0>::new();
-    materialize_module_segments_recursive(
-        entrypoint,
-        None,
-        &LinkedEmissionWrapperContextV0::default(),
-        &by_instance,
-        &by_canonical,
-        transformed_by_instance,
-        &mut active_stack,
-        &mut accumulator,
-    )?;
-
-    let interleaved_module_transition_count =
-        count_interleaved_module_transitions(accumulator.segments.as_slice());
-
-    Ok(LinkedEmissionSegmentPlanV0 {
-        segments: accumulator.segments,
-        output_css: accumulator.output_css,
-        interleaved_module_transition_count,
-    })
+    materialize_segments(entrypoint, &nodes)
 }
 
-type ActiveModuleStack = BTreeSet<ModuleInstanceKeyV0>;
+struct SegmentInput<'a> {
+    source: &'a str,
+    transformed: Option<&'a str>,
+    statements: Vec<SegmentImport>,
+    safety: ModuleCstSegmentSafety,
+    preludes: Vec<(usize, usize, usize, usize)>,
+    other_dependencies: Vec<ModuleInstanceKeyV0>,
+}
 
-#[allow(clippy::too_many_arguments)]
-fn materialize_module_segments_recursive(
-    instance: &ModuleInstanceKeyV0,
-    via_occurrence: Option<&ImportOccurrenceIdV0>,
-    wrapper: &LinkedEmissionWrapperContextV0,
-    by_instance: &BTreeMap<ModuleInstanceKeyV0, &TransformBundleModuleInputV0>,
-    by_canonical: &BTreeMap<String, ModuleInstanceKeyV0>,
-    transformed_by_instance: Option<&BTreeMap<ModuleInstanceKeyV0, &str>>,
-    active_stack: &mut ActiveModuleStack,
-    accumulator: &mut SegmentEmissionAccumulator,
-) -> Result<(), LinkedEmissionSegmentRefusalReasonV0> {
-    let Some(module) = BTreeMap::get(by_instance, instance).copied() else {
-        return Ok(());
-    };
-    if !active_stack.insert(instance.clone()) {
-        return Err(LinkedEmissionSegmentRefusalReasonV0::UnresolvedOccurrenceCycle);
-    }
+struct SegmentImport {
+    start: usize,
+    end: usize,
+    ordinal: ImportOccurrenceIdV0,
+    target: Option<ModuleInstanceKeyV0>,
+}
 
-    let source = module.source.as_str();
-    let parsed = parse(source, module.dialect);
-    let occurrence_facts = collect_import_occurrence_facts_from_cst(source, &parsed, instance);
-    let cst_safety = inspect_module_cst_segment_safety(source, &parsed);
-
-    // Compute exact CST statement spans for each import occurrence so surrounding
-    // non-import CSS segments preserve true source order (enabling A1 -> B1 -> A2).
-    let mut import_statements =
-        Vec::<(usize, usize, omena_parser::ParsedImportOccurrenceFactV0)>::new();
-    for fact in occurrence_facts {
-        let occ_start = fact.occurrence.range_start() as usize;
-        let occ_end = fact.occurrence.range_end() as usize;
-        let (stmt_start, stmt_end) =
-            find_cst_import_statement_span(source, &parsed, occ_start, occ_end);
-        import_statements.push((stmt_start, stmt_end, fact));
-    }
-    import_statements.sort_by_key(|(start, end, fact)| (*start, *end, fact.occurrence.ordinal()));
-
-    let mut has_resolved_import = false;
-    for (_, _, fact) in &import_statements {
-        if resolve_segment_target(
-            module.source_path.as_str(),
-            fact.source.as_str(),
-            by_canonical,
-        )
-        .is_some()
-        {
-            has_resolved_import = true;
-            break;
+impl<'a> SegmentInput<'a> {
+    fn prepare(
+        instance: &ModuleInstanceKeyV0,
+        source: &'a str,
+        parsed: &ParseResult,
+        transformed: Option<&'a str>,
+        dependencies: Option<&[&crate::EmissionDependencyFactV0]>,
+        by_canonical: &BTreeMap<String, ModuleInstanceKeyV0>,
+    ) -> Result<Self, LinkedEmissionSegmentRefusalReasonV0> {
+        use crate::TransformBundleEdgeKind as Edge;
+        let mut edges = Vec::new();
+        let mut other_dependencies = Vec::new();
+        if let Some(deps) = dependencies {
+            for edge in deps {
+                if matches!(
+                    edge.edge_kind,
+                    Edge::CssImport
+                        | Edge::LessImport
+                        | Edge::SassImport
+                        | Edge::SassUse
+                        | Edge::SassForward
+                ) {
+                    edges.push(*edge);
+                } else {
+                    other_dependencies.push(edge.to_module.clone());
+                }
+            }
+            edges.sort_by_key(|e| e.import_ordinal);
         }
-    }
-
-    // Fail closed if `@namespace` interacts with cross-module segment inlining.
-    if cst_safety.has_namespace_rule && (via_occurrence.is_some() || has_resolved_import) {
-        BTreeSet::remove(active_stack, instance);
-        return Err(LinkedEmissionSegmentRefusalReasonV0::NamespaceSensitiveRule);
-    }
-
-    // Fail closed if anonymous `@layer { ... }` blocks span across a resolved import.
-    if has_resolved_import && !cst_safety.anonymous_layer_starts.is_empty() {
-        let mut crosses_anonymous_layer = false;
-        for (stmt_start, stmt_end, fact) in &import_statements {
-            let resolves = resolve_segment_target(
-                module.source_path.as_str(),
-                fact.source.as_str(),
-                by_canonical,
+        let (occurrences, safety) = if source.contains('@') {
+            (
+                collect_import_occurrence_facts_from_cst(source, parsed, instance),
+                inspect_module_cst_segment_safety(source, parsed),
             )
-            .is_some();
-            if !resolves {
-                continue;
-            }
-            let mut has_before = false;
-            let mut has_after = false;
-            for &pos in &cst_safety.anonymous_layer_starts {
-                if pos < *stmt_start {
-                    has_before = true;
+        } else {
+            (Vec::new(), ModuleCstSegmentSafety::default())
+        };
+        if dependencies.is_some() && occurrences.len() != edges.len() {
+            return Err(LinkedEmissionSegmentRefusalReasonV0::InvalidOccurrenceTarget);
+        }
+        let mut statements = Vec::with_capacity(occurrences.len());
+        for (i, fact) in occurrences.into_iter().enumerate() {
+            let occ = fact.occurrence;
+            let (start, end) = find_cst_import_statement_span(
+                source,
+                &safety,
+                occ.range_start() as usize,
+                occ.range_end() as usize,
+            );
+            let target = if let Some(edge) = edges.get(i) {
+                Some(edge.to_module.clone())
+            } else {
+                resolve_target_instance(instance.module().as_str(), &fact.source, by_canonical)
+            };
+            statements.push(SegmentImport {
+                start,
+                end,
+                ordinal: occ,
+                target,
+            });
+        }
+        statements.sort_by_key(|r| (r.start, r.end, r.ordinal.ordinal()));
+        let mut preludes = Vec::new();
+        if let Some(output) = transformed
+            && !statements.is_empty()
+        {
+            // Locate each immutable inter-import prelude in the transformed
+            // module. The remaining suffix is always taken from the output.
+            // Layer-order statements may have changed trivia, never identity.
+            let mut from = 0;
+            let mut to = 0;
+            let mut lexed_output = None;
+            for stmt in &statements {
+                if stmt.start > from
+                    && !source[from..stmt.start].trim().is_empty()
+                    && classify_cst_statements_in_range(source, parsed, from, stmt.start)
+                        != SegmentPreludeClassV0::TriviaOnly
+                {
+                    let before = &source[from..stmt.start];
+                    let Some(end) = match_prelude(before, output, to, &mut lexed_output) else {
+                        return Err(
+                            LinkedEmissionSegmentRefusalReasonV0::UnmatchedTransformedPrelude,
+                        );
+                    };
+                    preludes.push((from, stmt.start, to, end));
+                    to = end;
                 }
-                if pos >= *stmt_end {
-                    has_after = true;
-                }
-            }
-            if has_before && has_after {
-                crosses_anonymous_layer = true;
-                break;
+                from = from.max(stmt.end);
             }
         }
-        if crosses_anonymous_layer {
-            BTreeSet::remove(active_stack, instance);
-            return Err(LinkedEmissionSegmentRefusalReasonV0::AnonymousLayerReopen);
-        }
+        Ok(Self {
+            source,
+            transformed,
+            statements,
+            safety,
+            preludes,
+            other_dependencies,
+        })
     }
+}
 
-    // Check whether any real (non-trivia/non-comment) CSS statement precedes a
-    // resolved import. Leading comments/whitespace alone preserve the
-    // module-monotone transformed CSS path.
-    let mut has_css_before_resolved_import = false;
-    for (stmt_start, _, fact) in &import_statements {
-        let resolves = resolve_segment_target(
-            module.source_path.as_str(),
-            fact.source.as_str(),
-            by_canonical,
-        )
-        .is_some();
-        if !resolves {
+fn match_prelude(
+    before: &str,
+    output: &str,
+    offset: usize,
+    lexed: &mut Option<omena_parser::LexResult>,
+) -> Option<usize> {
+    if output.get(offset..)?.starts_with(before) {
+        return Some(offset + before.len());
+    }
+    let dialect = omena_parser::StyleDialect::Css;
+    let left = omena_parser::lex(before, dialect);
+    let right = lexed.get_or_insert_with(|| omena_parser::lex(output, dialect));
+    if !left.errors().is_empty() || !right.errors().is_empty() {
+        return None;
+    }
+    let significant = |t: &&omena_parser::LexedToken| !t.kind.is_trivia();
+    let start = right
+        .tokens()
+        .partition_point(|tok| usize::from(tok.range.end()) <= offset);
+    let mut rest = right.tokens()[start..]
+        .iter()
+        .filter(significant)
+        .peekable();
+    let mut tokens = left.tokens().iter().filter(significant).peekable();
+    let mut end = offset;
+    while let Some(token) = tokens.next() {
+        if token.kind == omena_syntax::SyntaxKind::Semicolon
+            && tokens
+                .peek()
+                .is_some_and(|t| t.kind == omena_syntax::SyntaxKind::RightBrace)
+            && rest
+                .peek()
+                .is_some_and(|t| t.kind == omena_syntax::SyntaxKind::RightBrace)
+        {
             continue;
         }
-        let mut probe = 0usize;
-        let mut found_before = false;
-        for (prev_start, prev_end, _) in &import_statements {
-            if *prev_start >= *stmt_start {
-                break;
-            }
-            if classify_cst_statements_in_range(source, &parsed, probe, *prev_start)
-                != SegmentPreludeClassV0::TriviaOnly
-            {
-                found_before = true;
-                break;
-            }
-            probe = probe.max(*prev_end);
+        let other = rest.next()?;
+        if token.kind != other.kind || token.text != other.text {
+            return None;
         }
-        if found_before
-            || classify_cst_statements_in_range(source, &parsed, probe, *stmt_start)
-                != SegmentPreludeClassV0::TriviaOnly
-        {
-            has_css_before_resolved_import = true;
-            break;
-        }
+        end = usize::from(other.range.end());
     }
-
-    let segments_before_self = accumulator.segments.len();
-
-    if !has_css_before_resolved_import
-        && let Some(transformed_css) =
-            transformed_by_instance.and_then(|map| BTreeMap::get(map, instance).copied())
-    {
-        for (_, _, fact) in &import_statements {
-            let target_instance = resolve_segment_target(
-                module.source_path.as_str(),
-                fact.source.as_str(),
-                by_canonical,
-            );
-            if let Some(target) = target_instance {
-                let should_emit = match fact.occurrence.semantics() {
-                    ImportDialectSemanticsV0::Once => {
-                        let SegmentEmissionAccumulator {
-                            emitted_once_modules,
-                            ..
-                        } = accumulator;
-                        emitted_once_modules.insert(target.clone())
-                    }
-                    ImportDialectSemanticsV0::Occurrence => true,
-                };
-                if should_emit {
-                    let edge_wrapper = LinkedEmissionWrapperContextV0::from_occurrence_context(
-                        fact.occurrence.context(),
-                    );
-                    let child_wrapper = wrapper.compose_child(&edge_wrapper);
-                    materialize_module_segments_recursive(
-                        &target,
-                        Some(&fact.occurrence),
-                        &child_wrapper,
-                        by_instance,
-                        by_canonical,
-                        transformed_by_instance,
-                        active_stack,
-                        accumulator,
-                    )?;
-                }
-            }
-        }
-        let mut slice_start = 0usize;
-        for (_, stmt_end, _) in &import_statements {
-            slice_start = (*stmt_end).min(source.len());
-        }
-        accumulator.push_css_text_segment(
-            transformed_css,
-            slice_start,
-            source.len(),
-            instance,
-            via_occurrence,
-            wrapper,
-        );
-    } else {
-        let mut cursor = 0usize;
-        for (stmt_start, stmt_end, fact) in import_statements {
-            if stmt_start > cursor {
-                accumulator.push_source_slice_segment(
-                    source,
-                    cursor,
-                    stmt_start,
-                    instance,
-                    via_occurrence,
-                    wrapper,
-                );
-            }
-            let target_instance = resolve_segment_target(
-                module.source_path.as_str(),
-                fact.source.as_str(),
-                by_canonical,
-            );
-            if let Some(target) = target_instance {
-                let should_emit = match fact.occurrence.semantics() {
-                    ImportDialectSemanticsV0::Once => {
-                        let SegmentEmissionAccumulator {
-                            emitted_once_modules,
-                            ..
-                        } = accumulator;
-                        emitted_once_modules.insert(target.clone())
-                    }
-                    ImportDialectSemanticsV0::Occurrence => true,
-                };
-                if should_emit {
-                    let edge_wrapper = LinkedEmissionWrapperContextV0::from_occurrence_context(
-                        fact.occurrence.context(),
-                    );
-                    let child_wrapper = wrapper.compose_child(&edge_wrapper);
-                    materialize_module_segments_recursive(
-                        &target,
-                        Some(&fact.occurrence),
-                        &child_wrapper,
-                        by_instance,
-                        by_canonical,
-                        transformed_by_instance,
-                        active_stack,
-                        accumulator,
-                    )?;
-                }
-            }
-            if stmt_end > cursor {
-                cursor = stmt_end;
-            }
-        }
-
-        if cursor < source.len() {
-            accumulator.push_source_slice_segment(
-                source,
-                cursor,
-                source.len(),
-                instance,
-                via_occurrence,
-                wrapper,
-            );
-        }
-    }
-
-    // Fail closed if an anonymous `@layer` import wrapper would be reopened
-    // across multiple emitted segments of the same imported module.
-    if wrapper.anonymous_layer && wrapper.layer.is_none() {
-        let own_emitted_segments = accumulator.segments[segments_before_self..]
-            .iter()
-            .filter(|segment| &segment.module_instance == instance)
-            .count();
-        if own_emitted_segments > 1 {
-            BTreeSet::remove(active_stack, instance);
-            return Err(LinkedEmissionSegmentRefusalReasonV0::AnonymousLayerReopen);
-        }
-    }
-
-    BTreeSet::remove(active_stack, instance);
-    Ok(())
+    Some(end)
 }
 
-impl SegmentEmissionAccumulator {
-    fn push_source_slice_segment(
+// Each entry is prepared from immutable input and a resolved occurrence.
+// Only the producer may walk dependencies or decide multiplicity. The writer
+// below consumes this list in order and has no graph to walk.
+struct EmissionStep<'a> {
+    instance: &'a ModuleInstanceKeyV0,
+    via: Option<&'a ImportOccurrenceIdV0>,
+    source: std::ops::Range<usize>,
+    wrapper: LinkedEmissionWrapperContextV0,
+    part: SegmentPart<'a>,
+}
+
+enum SegmentPart<'a> {
+    Body(&'a str),
+    EmptyLayer,
+    Open,
+    Close,
+}
+
+#[derive(Default)]
+struct OccurrenceSchedule<'a> {
+    steps: Vec<EmissionStep<'a>>,
+    active: BTreeSet<&'a ModuleInstanceKeyV0>,
+    once: BTreeSet<&'a ModuleInstanceKeyV0>,
+}
+
+type Refusal = LinkedEmissionSegmentRefusalReasonV0;
+type Wrapper = LinkedEmissionWrapperContextV0;
+
+impl<'a> OccurrenceSchedule<'a> {
+    fn visit(
         &mut self,
-        source: &str,
-        slice_start: usize,
-        slice_end: usize,
-        instance: &ModuleInstanceKeyV0,
-        via_occurrence: Option<&ImportOccurrenceIdV0>,
-        wrapper: &LinkedEmissionWrapperContextV0,
-    ) {
-        let Some(raw_slice) = source.get(slice_start..slice_end) else {
-            return;
-        };
-        self.push_css_text_segment(
-            raw_slice,
-            slice_start,
-            slice_end,
-            instance,
-            via_occurrence,
-            wrapper,
-        );
+        instance: &'a ModuleInstanceKeyV0,
+        via: Option<&'a ImportOccurrenceIdV0>,
+        wrapper: &Wrapper,
+        nodes: &'a BTreeMap<ModuleInstanceKeyV0, SegmentInput<'a>>,
+        composed: &mut BTreeSet<&'a ModuleInstanceKeyV0>,
+    ) -> Result<(), Refusal> {
+        let module = nodes
+            .get(instance)
+            .ok_or(Refusal::InvalidOccurrenceTarget)?;
+        if !self.active.insert(instance) {
+            return Err(Refusal::UnresolvedOccurrenceCycle);
+        }
+        let safety = &module.safety;
+        if safety.has_namespace_rule
+            && (via.is_some() || module.statements.iter().any(|s| s.target.is_some()))
+        {
+            return Err(Refusal::NamespaceSensitiveRule);
+        }
+        let mut cursor = 0;
+        let mut out_cursor = 0;
+        let mut prelude = module.preludes.iter().peekable();
+        for stmt in &module.statements {
+            if let Some(output) = module.transformed {
+                if let Some(&(start, end, from, to)) = prelude.next_if(|p| p.1 == stmt.start) {
+                    self.body(instance, via, wrapper, start..end, &output[from..to]);
+                    out_cursor = to;
+                }
+            } else if cursor < stmt.start {
+                self.body(
+                    instance,
+                    via,
+                    wrapper,
+                    cursor..stmt.start,
+                    &module.source[cursor..stmt.start],
+                );
+            }
+            cursor = cursor.max(stmt.end);
+            let Some(target) = &stmt.target else { continue };
+            if safety
+                .anonymous_layer_starts
+                .first()
+                .is_some_and(|pos| *pos < stmt.start)
+                && safety
+                    .anonymous_layer_starts
+                    .last()
+                    .is_some_and(|pos| *pos >= stmt.end)
+            {
+                return Err(Refusal::AnonymousLayerReopen);
+            }
+            let ordinal = &stmt.ordinal;
+            if ordinal.semantics() == ImportDialectSemanticsV0::Once && !self.once.insert(target) {
+                continue;
+            }
+            let child = Wrapper::from_occurrence_context(ordinal.context());
+            let next = wrapper.compose_child(&child);
+            let nested = nodes.get(target).ok_or(Refusal::InvalidOccurrenceTarget)?;
+            let before = self.steps.len();
+            let boundary = |part| EmissionStep {
+                instance: target,
+                via: Some(ordinal),
+                source: 0..0,
+                wrapper: next.clone(),
+                part,
+            };
+            // The V0 context can represent a single anonymous layer. A
+            // containing layer must open once around *all* descendants, in
+            // particular when two anonymous layers are nested or when the
+            // parent is named and the inner layer is anonymous.
+            let grouped = (child.anonymous_layer
+                && (!nested.statements.is_empty() || !nested.other_dependencies.is_empty()))
+                || (next.layer.is_some()
+                    && nested
+                        .statements
+                        .iter()
+                        .any(|s| s.ordinal.context().anonymous_layer));
+            if grouped {
+                self.steps.push(boundary(SegmentPart::Open));
+            }
+            // A CSS import creates a fresh occurrence, including the style
+            // dependencies of its class/value graph. Once-only dependencies
+            // (Sass @use / @forward, Less once) remain instance-scoped.
+            let mut local = BTreeSet::new();
+            let scope = if ordinal.semantics() == ImportDialectSemanticsV0::Occurrence {
+                &mut local
+            } else {
+                &mut *composed
+            };
+            let reset = Wrapper::default();
+            self.visit(
+                target,
+                Some(ordinal),
+                if grouped { &reset } else { &next },
+                nodes,
+                scope,
+            )?;
+            if grouped {
+                // A late import between two rules in the same anonymous
+                // scope is not a valid CSS import prelude.
+                if child.anonymous_layer && self.steps[before+1..].iter().any(|step|{
+                    step.instance==target && step.source.end<nested.source.len()
+                        && matches!(step.part,SegmentPart::Body(css) if classify_css_text_prelude(css)==SegmentPreludeClassV0::PostRuleOrBlockLegacy)
+                }){
+                    return Err(Refusal::AnonymousLayerReopen);
+                }
+                self.steps.push(boundary(SegmentPart::Close));
+            } else if child.layer.is_some() || child.anonymous_layer {
+                // CSS Cascade 5 section 2. An empty sheet still establishes its
+                // layer, subject to this import's own conditions. A child's
+                // narrower conditions cannot postpone the parent's layer.
+                let established = self.steps.get(before).is_some_and(|step| {
+                    step.wrapper.media == next.media
+                        && step.wrapper.outer_media == next.outer_media
+                        && step.wrapper.supports == next.supports
+                });
+                if !established {
+                    self.steps.insert(before, boundary(SegmentPart::EmptyLayer));
+                }
+            }
+        }
+        for target in &module.other_dependencies {
+            if !self.active.contains(target) && composed.insert(target) {
+                self.visit(target, None, wrapper, nodes, composed)?;
+            }
+        }
+        let suffix = module
+            .transformed
+            .map_or_else(|| &module.source[cursor..], |output| &output[out_cursor..]);
+        self.body(instance, via, wrapper, cursor..module.source.len(), suffix);
+        self.active.remove(instance);
+        Ok(())
     }
 
-    fn push_css_text_segment(
+    fn body(
         &mut self,
-        raw_css: &str,
-        slice_start: usize,
-        slice_end: usize,
-        instance: &ModuleInstanceKeyV0,
-        via_occurrence: Option<&ImportOccurrenceIdV0>,
-        wrapper: &LinkedEmissionWrapperContextV0,
+        instance: &'a ModuleInstanceKeyV0,
+        via: Option<&'a ImportOccurrenceIdV0>,
+        wrapper: &Wrapper,
+        source: std::ops::Range<usize>,
+        css: &'a str,
     ) {
-        let trimmed = raw_css.trim();
-        if trimmed.is_empty() {
-            return;
+        let body = css.trim();
+        if !body.is_empty() {
+            self.steps.push(EmissionStep {
+                instance,
+                via,
+                source,
+                wrapper: wrapper.clone(),
+                part: SegmentPart::Body(body),
+            });
         }
-        let wrapped = wrapper.wrap_css(trimmed);
-        let Self {
-            segments,
-            output_css,
-            ..
-        } = self;
+    }
+}
+
+fn materialize_segments(
+    entrypoint: &ModuleInstanceKeyV0,
+    nodes: &BTreeMap<ModuleInstanceKeyV0, SegmentInput<'_>>,
+) -> Result<LinkedEmissionSegmentPlanV0, Refusal> {
+    if !nodes.contains_key(entrypoint) {
+        return Err(Refusal::MissingEntrypoint);
+    }
+    let mut schedule = OccurrenceSchedule::default();
+    schedule.visit(
+        entrypoint,
+        None,
+        &Wrapper::default(),
+        nodes,
+        &mut BTreeSet::new(),
+    )?;
+    Ok(write_schedule(schedule.steps))
+}
+
+fn write_schedule(steps: Vec<EmissionStep<'_>>) -> LinkedEmissionSegmentPlanV0 {
+    let mut output_css = String::new();
+    let mut segments = Vec::with_capacity(steps.len());
+    for step in steps {
+        let wrapper = step.wrapper;
+        let wrapped = match step.part {
+            SegmentPart::Body(body) => wrapper.wrap_css(body),
+            SegmentPart::EmptyLayer => {
+                // A layer statement also survives css minifiers which can
+                // discard empty blocks. An anonymous layer needs a block.
+                if let Some(name) = &wrapper.layer {
+                    let mut outer = wrapper.clone();
+                    outer.layer = None;
+                    outer.wrap_css(&format!("@layer {name};"))
+                } else {
+                    wrapper.frame("").0
+                }
+            }
+            SegmentPart::Open | SegmentPart::Close => {
+                let (text, start, end) = wrapper.frame("");
+                match step.part {
+                    SegmentPart::Open => text[..start].trim_end().to_string(),
+                    _ => text[end..].trim_start().to_string(),
+                }
+            }
+        };
         if !output_css.is_empty() {
             output_css.push('\n');
         }
         let generated_start = output_css.len();
-        output_css.push_str(wrapped.as_str());
-        let generated_end = output_css.len();
-        let segment_index = segments.len();
+        output_css.push_str(&wrapped);
         segments.push(LinkedEmissionSegmentV0 {
-            segment_index,
-            module_instance: instance.clone(),
-            occurrence: via_occurrence.cloned(),
-            source_range_start: slice_start,
-            source_range_end: slice_end,
+            segment_index: segments.len(),
+            module_instance: step.instance.clone(),
+            occurrence: step.via.cloned(),
+            source_range_start: step.source.start,
+            source_range_end: step.source.end,
             generated_start,
-            generated_end,
+            generated_end: output_css.len(),
             generated_text: wrapped,
-            wrapper_context: wrapper.clone(),
+            wrapper_context: wrapper,
         });
+    }
+    let interleaved_module_transition_count = count_interleaved_module_transitions(&segments);
+    LinkedEmissionSegmentPlanV0 {
+        segments,
+        output_css,
+        interleaved_module_transition_count,
     }
 }
 
@@ -794,6 +1035,9 @@ enum SegmentPreludeClassV0 {
 fn classify_css_text_prelude(css: &str) -> SegmentPreludeClassV0 {
     if css.trim().is_empty() {
         return SegmentPreludeClassV0::TriviaOnly;
+    }
+    if !css.contains('@') && !css.contains("/*") {
+        return SegmentPreludeClassV0::PostRuleOrBlockLegacy;
     }
     let parsed = parse(css, omena_parser::StyleDialect::Css);
     classify_cst_statements_in_range(css, &parsed, 0, css.len())
@@ -907,13 +1151,16 @@ fn classify_cst_statements_in_range(
     classify_top_level_node(source, &parsed.syntax(), range_start, range_end)
 }
 
+#[derive(Default)]
 struct ModuleCstSegmentSafety {
+    import_spans: Vec<(usize, usize)>,
     has_namespace_rule: bool,
     anonymous_layer_starts: Vec<usize>,
 }
 
 fn inspect_module_cst_segment_safety(source: &str, parsed: &ParseResult) -> ModuleCstSegmentSafety {
     let mut has_namespace_rule = false;
+    let mut import_spans = Vec::new();
     let mut anonymous_layer_starts = Vec::new();
     for node in parsed.syntax().descendants() {
         if !is_at_rule_node_kind(node.kind()) {
@@ -922,6 +1169,14 @@ fn inspect_module_cst_segment_safety(source: &str, parsed: &ParseResult) -> Modu
         let range = node.text_range();
         let start = usize::from(range.start()).min(source.len());
         let end = usize::from(range.end()).min(source.len());
+        use omena_syntax::SyntaxKind as Kind;
+        if matches!(
+            node.kind(),
+            Kind::ImportRule | Kind::ScssForwardRule | Kind::ScssUseRule
+        ) {
+            import_spans.push((start, end));
+            continue;
+        }
         let Some(text) = source.get(start..end) else {
             continue;
         };
@@ -967,6 +1222,7 @@ fn inspect_module_cst_segment_safety(source: &str, parsed: &ParseResult) -> Modu
         }
     }
     ModuleCstSegmentSafety {
+        import_spans,
         has_namespace_rule,
         anonymous_layer_starts,
     }
@@ -974,26 +1230,15 @@ fn inspect_module_cst_segment_safety(source: &str, parsed: &ParseResult) -> Modu
 
 fn find_cst_import_statement_span(
     source: &str,
-    parsed: &ParseResult,
+    safety: &ModuleCstSegmentSafety,
     range_start: usize,
     range_end: usize,
 ) -> (usize, usize) {
-    let mut best: Option<(usize, usize)> = None;
-    for node in parsed.syntax().descendants() {
-        if !is_at_rule_node_kind(node.kind()) {
-            continue;
-        }
-        let range = node.text_range();
-        let start = usize::from(range.start()).min(source.len());
-        let end = usize::from(range.end()).min(source.len());
-        if start <= range_start && range_end <= end {
-            match best {
-                Some((best_start, best_end)) if (end - start) >= (best_end - best_start) => {}
-                _ => best = Some((start, end)),
-            }
-        }
-    }
-    if let Some((start, end)) = best {
+    let spans = &safety.import_spans;
+    let n = spans.partition_point(|(start, _)| *start <= range_start);
+    if let Some(&(start, end)) = spans[..n].last()
+        && range_end <= end
+    {
         return (start, end);
     }
     (
@@ -1016,19 +1261,6 @@ fn find_import_statement_end(source: &str, range_end: usize) -> usize {
         return range_end + nl + 1;
     }
     source.len()
-}
-
-fn resolve_segment_target(
-    importer_path: &str,
-    specifier: &str,
-    by_canonical: &BTreeMap<String, ModuleInstanceKeyV0>,
-) -> Option<ModuleInstanceKeyV0> {
-    let resolved = resolve_relative_module_path(importer_path, specifier);
-    if let Some(found) = BTreeMap::get(by_canonical, resolved.as_str()) {
-        return Some(found.clone());
-    }
-    let direct = ModuleIdV0::from_resolved_canonical(specifier);
-    BTreeMap::get(by_canonical, direct.as_str()).cloned()
 }
 
 fn count_interleaved_module_transitions(segments: &[LinkedEmissionSegmentV0]) -> usize {

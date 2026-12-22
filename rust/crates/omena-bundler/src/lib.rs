@@ -276,6 +276,18 @@ pub struct TransformBundleParsedModuleInputV0 {
 }
 
 impl TransformBundleParsedModuleInputV0 {
+    pub fn from_document(path: &str, document: &omena_parser::ParsedStyleDocumentV0) -> Self {
+        Self::new(path, document.dialect(), document.facts().clone()).with_emission_selectors(
+            omena_parser::collect_emission_selector_facts_from_cst(
+                document.text(),
+                document.parsed(),
+            ),
+        )
+    }
+    pub fn bundle_edges(&self) -> Vec<TransformBundleEdgeV0> {
+        collect_bundle_edges_from_facts(&self.source_path, self.dialect, &self.facts)
+    }
+
     pub fn new(
         source_path: impl Into<String>,
         dialect: StyleDialect,
@@ -1024,14 +1036,42 @@ pub fn summarize_omena_transform_bundle_from_source(
     dialect: StyleDialect,
 ) -> TransformBundleSourceSummaryV0 {
     let source_path = source_path.into();
-    let facts = collect_style_facts(source, dialect);
-    let bundle_edges = collect_bundle_edges_from_facts(&source_path, dialect, &facts);
-    let asset_urls = collect_transform_ir_bundle_asset_urls(&source_path, source, dialect);
+    let (ir, facts) =
+        omena_transform_cst::lower_transform_ir_and_facts(source, dialect, &source_path);
+    summarize_bundle_input(source_path, source, &ir, &facts)
+}
+
+pub fn summarize_omena_transform_bundle_from_document(
+    path: &str,
+    document: &omena_parser::ParsedStyleDocumentV0,
+) -> TransformBundleSourceSummaryV0 {
+    let ir = omena_transform_cst::lower_transform_ir_from_document(document, path);
+    summarize_bundle_input(path.into(), document.text(), &ir, document.facts())
+}
+
+fn summarize_bundle_input(
+    source_path: String,
+    source: &str,
+    ir: &omena_transform_cst::TransformIrV0,
+    facts: &ParsedStyleFacts,
+) -> TransformBundleSourceSummaryV0 {
+    let dialect = facts.dialect;
+    let bundle_edges = collect_bundle_edges_from_facts(&source_path, dialect, facts);
+    let asset_urls = asset_urls_from_ir(&source_path, source, ir);
     let code_split_chunks = plan_bundle_code_split_chunks(&source_path, &bundle_edges, &asset_urls);
-    let mut required_passes =
-        required_passes_for_source(&source_path, dialect, &facts, &bundle_edges);
-    required_passes.sort_by_key(|pass| transform_pass_sort_ordinal(*pass));
-    required_passes.dedup();
+    let required_passes = input_passes(
+        &source_path,
+        dialect,
+        facts,
+        &bundle_edges,
+        dialect != StyleDialect::Css
+            && ir.nodes.iter().any(|node| {
+                node.kind == IrNodeKindV0::StyleRule
+                    && node.parent.is_some_and(|parent| {
+                        ir.nodes[parent.index()].kind == IrNodeKindV0::StyleRule
+                    })
+            }),
+    );
     let pass_plan = plan_transform_passes(&required_passes);
     let planned_pass_ids = pass_plan.ordered_pass_ids.clone();
     let required_pass_ids = required_passes
@@ -1514,6 +1554,22 @@ pub fn materialize_omena_transform_bundle_linked_stylesheet_with_emission_items(
     linked: &LinkedStylesheetWithEmissionItemsV0,
     transformed_modules: &[TransformBundleTransformedModuleV0],
 ) -> Result<LinkedEmissionArtifactV0, LinkedEmissionItemMaterializationErrorV0> {
+    let (module_order, first_order_index_by_instance) = emission_item_module_order(linked)?;
+    materialize_linked_stylesheet_in_module_order(
+        &linked.linked_stylesheet,
+        transformed_modules,
+        module_order,
+        &first_order_index_by_instance,
+    )
+    .map_err(LinkedEmissionItemMaterializationErrorV0::from)
+}
+
+fn emission_item_module_order(
+    linked: &LinkedStylesheetWithEmissionItemsV0,
+) -> Result<
+    (Vec<ModuleInstanceKeyV0>, BTreeMap<ModuleInstanceKeyV0, u32>),
+    LinkedEmissionItemMaterializationErrorV0,
+> {
     let linked_modules = linked
         .linked_stylesheet
         .module_instances
@@ -1555,13 +1611,7 @@ pub fn materialize_omena_transform_bundle_linked_stylesheet_with_emission_items(
 
     let (_, first_order_index_by_instance) =
         selector_materialization_module_order(&linked.linked_stylesheet)?;
-    materialize_linked_stylesheet_in_module_order(
-        &linked.linked_stylesheet,
-        transformed_modules,
-        module_order,
-        &first_order_index_by_instance,
-    )
-    .map_err(LinkedEmissionItemMaterializationErrorV0::from)
+    Ok((module_order, first_order_index_by_instance))
 }
 
 fn legacy_materialization_module_order(
@@ -1598,10 +1648,10 @@ fn selector_materialization_module_order(
                 },
             );
         }
-        if first_order_index_by_instance
-            .insert(rule.module_instance.clone(), rule.global_order_index)
-            .is_none()
+        if let std::collections::btree_map::Entry::Vacant(slot) =
+            first_order_index_by_instance.entry(rule.module_instance.clone())
         {
+            slot.insert(rule.global_order_index);
             module_order.push(rule.module_instance.clone());
         }
     }
@@ -1614,6 +1664,22 @@ fn materialize_linked_stylesheet_in_module_order(
     module_order: Vec<ModuleInstanceKeyV0>,
     first_order_index_by_instance: &BTreeMap<ModuleInstanceKeyV0, u32>,
 ) -> Result<LinkedEmissionArtifactV0, LinkedEmissionMaterializationErrorV0> {
+    let transformed_by_instance = validated_transformed_modules(linked, transformed_modules)?;
+    write_linked_modules(
+        linked,
+        &transformed_by_instance,
+        module_order,
+        first_order_index_by_instance,
+    )
+}
+
+fn validated_transformed_modules<'a>(
+    linked: &LinkedStylesheetV0,
+    transformed_modules: &'a [TransformBundleTransformedModuleV0],
+) -> Result<
+    BTreeMap<ModuleInstanceKeyV0, &'a TransformBundleTransformedModuleV0>,
+    LinkedEmissionMaterializationErrorV0,
+> {
     let linked_modules = linked
         .module_instances
         .iter()
@@ -1658,6 +1724,15 @@ fn materialize_linked_stylesheet_in_module_order(
         }
     }
 
+    Ok(transformed_by_instance)
+}
+
+fn write_linked_modules(
+    linked: &LinkedStylesheetV0,
+    transformed_by_instance: &BTreeMap<ModuleInstanceKeyV0, &TransformBundleTransformedModuleV0>,
+    module_order: Vec<ModuleInstanceKeyV0>,
+    first_order_index_by_instance: &BTreeMap<ModuleInstanceKeyV0, u32>,
+) -> Result<LinkedEmissionArtifactV0, LinkedEmissionMaterializationErrorV0> {
     let mut output_css = String::new();
     let mut module_regions = Vec::with_capacity(module_order.len());
     let mut generated_region_by_instance = BTreeMap::new();
@@ -2068,17 +2143,91 @@ pub fn rewrite_omena_transform_bundle_asset_urls_in_source(
     source: &str,
 ) -> TransformBundleAssetUrlRewriteSummaryV0 {
     let source_path = source_path.into();
+    rewrite_bundle_asset_urls(source_path, source, None)
+}
+
+/// The host processes an emitted stylesheet next to the entry. Preserve its URL
+/// base across linked modules without exposing build-machine paths to browsers.
+pub fn rebase_bundle_asset_urls_to_entry(
+    source_path: &str,
+    source: &str,
+    entry_path: &str,
+) -> TransformBundleAssetUrlRewriteSummaryV0 {
+    rewrite_bundle_asset_urls(source_path.to_string(), source, Some(entry_path))
+}
+
+fn relative_asset_specifier(entry: &str, asset: &str) -> Option<String> {
+    let base = Path::new(entry).parent()?;
+    let target = Path::new(asset);
+    let ancestor = base.ancestors().find(|path| target.starts_with(path))?;
+    let up = base.strip_prefix(ancestor).ok()?.components().count();
+    let tail = target
+        .strip_prefix(ancestor)
+        .ok()?
+        .to_str()?
+        .replace('\\', "/");
+    Some(if up == 0 {
+        format!("./{tail}")
+    } else {
+        format!("{}{tail}", "../".repeat(up))
+    })
+}
+
+fn rewrite_bundle_asset_urls(
+    source_path: String,
+    source: &str,
+    entry_path: Option<&str>,
+) -> TransformBundleAssetUrlRewriteSummaryV0 {
     let asset_urls = collect_transform_ir_bundle_asset_urls(
         &source_path,
         source,
         dialect_for_bundle_source_path(&source_path),
     );
+    rewrite_asset_urls(source_path, source, entry_path, &asset_urls)
+}
+
+/// A linked module may have a preprocessor extension but already contain CSS.
+/// Its original directory continues to own relative URL resolution.
+pub fn rewrite_bundle_asset_urls_from_document(
+    source_path: &str,
+    document: &omena_parser::ParsedStyleDocumentV0,
+    entry_path: Option<&str>,
+) -> TransformBundleAssetUrlRewriteSummaryV0 {
+    let cst = document.parsed().cst();
+    let urls = if cst.url_values().is_empty() {
+        Vec::new()
+    } else {
+        let ir = omena_transform_cst::lower_transform_ir_from_document(document, source_path);
+        asset_urls_from_ir(source_path, document.text(), &ir)
+    };
+    rewrite_asset_urls(source_path.into(), document.text(), entry_path, &urls)
+}
+
+fn rewrite_asset_urls(
+    source_path: String,
+    source: &str,
+    entry_path: Option<&str>,
+    asset_urls: &[TransformBundleAssetUrlV0],
+) -> TransformBundleAssetUrlRewriteSummaryV0 {
     let mut output_css = source.to_string();
     let mut rewritten_asset_urls = Vec::new();
 
     for asset in asset_urls.iter().rev() {
         let Some(resolved_path) = asset.resolved_path.as_deref() else {
             continue;
+        };
+        let rebased;
+        let resolved_path = if let Some(entry) = entry_path {
+            if asset.kind != TransformBundleAssetUrlKind::Relative || entry == source_path {
+                continue;
+            }
+            let Some(relative) = relative_asset_specifier(entry, resolved_path) else {
+                continue;
+            };
+            rebased = relative;
+            rebased.as_str()
+        } else {
+            resolved_path
         };
         if !asset.bundler_resolution_required || asset.normalized_url == resolved_path {
             continue;
@@ -2088,7 +2237,11 @@ pub fn rewrite_omena_transform_bundle_asset_urls_in_source(
         if range_start > range_end || range_end > output_css.len() {
             continue;
         }
-        output_css.replace_range(range_start..range_end, &format!("url(\"{resolved_path}\")"));
+        let escaped = resolved_path
+            .replace('"', r#"\""#)
+            .replace('\n', "\\a ")
+            .replace('\r', "\\d ");
+        output_css.replace_range(range_start..range_end, &format!("url(\"{escaped}\")"));
         rewritten_asset_urls.push(asset.clone());
     }
 
@@ -2940,6 +3093,14 @@ fn collect_transform_ir_bundle_asset_urls(
     dialect: StyleDialect,
 ) -> Vec<TransformBundleAssetUrlV0> {
     let ir = lower_transform_ir_from_source(source, dialect, source_path);
+    asset_urls_from_ir(source_path, source, &ir)
+}
+
+fn asset_urls_from_ir(
+    source_path: &str,
+    source: &str,
+    ir: &omena_transform_cst::TransformIrV0,
+) -> Vec<TransformBundleAssetUrlV0> {
     ir.nodes
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::UrlValue)
@@ -3235,6 +3396,46 @@ fn sanitize_bundle_chunk_id_part(value: &str) -> String {
     sanitized.trim_matches('-').to_string()
 }
 
+/// A plain CSS input does not need lowered IR, assets or split chunks to
+/// discover module dependencies. Share the ordered pass authority with build.
+pub fn plan_omena_css_input_from_facts(
+    source_path: &str,
+    facts: &ParsedStyleFacts,
+) -> Option<(Vec<&'static str>, Vec<String>)> {
+    if facts.dialect != StyleDialect::Css {
+        return None;
+    }
+    let edges = collect_bundle_edges_from_facts(source_path, facts.dialect, facts);
+    let passes = input_passes(source_path, facts.dialect, facts, &edges, false);
+    let imports = edges
+        .into_iter()
+        .filter(|edge| edge.kind == TransformBundleEdgeKind::CssModuleComposesExternal)
+        .filter_map(|edge| edge.import_source)
+        .collect();
+    Some((plan_transform_passes(&passes).ordered_pass_ids, imports))
+}
+
+fn input_passes(
+    source_path: &str,
+    dialect: StyleDialect,
+    facts: &ParsedStyleFacts,
+    bundle_edges: &[TransformBundleEdgeV0],
+    nested: bool,
+) -> Vec<TransformPassKind> {
+    let mut required_passes = required_passes_for_source(source_path, dialect, facts, bundle_edges);
+    // Sass and Less synthesize names such as &__icon. The flattened name
+    // must exist before the module's token table can be applied to it.
+    if dialect != StyleDialect::Css
+        && required_passes.contains(&TransformPassKind::HashCssModuleClassNames)
+        && nested
+    {
+        required_passes.push(TransformPassKind::NestingUnwrap);
+    }
+    required_passes.sort_by_key(|pass| transform_pass_sort_ordinal(*pass));
+    required_passes.dedup();
+    required_passes
+}
+
 fn required_passes_for_source(
     source_path: &str,
     dialect: StyleDialect,
@@ -3265,7 +3466,9 @@ fn required_passes_for_source(
         passes.push(TransformPassKind::LessModuleEvaluate);
     }
 
-    if is_css_module_path(source_path) && facts.selector_count > 0 {
+    // Scope syntax and ICSS declarations can require removal even when the
+    // module has no local class exports (e.g. :global(.reset)).
+    if is_css_module_path(source_path) {
         passes.push(TransformPassKind::HashCssModuleClassNames);
     }
 
@@ -3273,7 +3476,10 @@ fn required_passes_for_source(
         passes.push(TransformPassKind::ResolveCssModulesComposes);
     }
 
-    if facts.css_module_value_count > 0 || facts.css_module_value_import_edge_count > 0 {
+    if facts.css_module_value_count > 0
+        || facts.css_module_value_import_edge_count > 0
+        || facts.icss_import_edge_count > 0
+    {
         passes.push(TransformPassKind::ValueResolution);
     }
 
@@ -3398,6 +3604,23 @@ mod tests {
                 r"C:\workspace\src\.\nested\..\Button.module.css"
             ),
             "C:/workspace/src/Button.module.css"
+        );
+    }
+
+    #[test]
+    fn preprocessor_nesting_is_planned_before_hashing_for_generated_selectors() {
+        let plan = summarize_omena_transform_bundle_from_source(
+            "Button.module.scss",
+            ".item { &__icon { color: red; } }",
+            StyleDialect::Scss,
+        );
+        assert_eq!(
+            plan.planned_pass_ids,
+            [
+                "scss-module-evaluate",
+                "nesting-unwrap",
+                "css-modules-class-hashing"
+            ]
         );
     }
 
@@ -3704,6 +3927,30 @@ mod tests {
         assert_eq!(
             summary.asset_urls[0].resolved_path.as_deref(),
             Some("../assets/icon.svg")
+        );
+    }
+
+    #[test]
+    fn linked_assets_use_the_entry_base_and_keep_public_urls() {
+        let source = r#".a{background:url("./icon.svg?a=1#x"),url(/logo.png),url(#mask)}"#;
+        let out = super::rebase_bundle_asset_urls_to_entry(
+            "/root/ui/nested/colors.module.css",
+            source,
+            "/root/app/button.module.css",
+        );
+        assert_eq!(out.rewrite_count, 1);
+        assert_eq!(
+            out.output_css,
+            source.replace("./icon", "../ui/nested/icon")
+        );
+        assert_eq!(
+            super::rebase_bundle_asset_urls_to_entry(
+                "/root/ui/a.module.css",
+                source,
+                "/root/ui/a.module.css"
+            )
+            .output_css,
+            source
         );
     }
 

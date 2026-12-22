@@ -878,7 +878,23 @@ fn scan_closure_mutated_in_expression(
         }
         Expression::ObjectExpression(obj) => {
             for prop in &obj.properties {
+                if let Some(key) = prop.key().and_then(|key| key.as_expression()) {
+                    out.extend(scan_closure_mutated_in_expression(
+                        key,
+                        scoping,
+                        inside_nested_function,
+                    ));
+                }
                 match prop {
+                    ObjectPropertyKind::MethodProperty(method) => {
+                        if let Some(body) = method.value.body.as_deref() {
+                            out.extend(scan_closure_mutated_bindings(
+                                &body.statements,
+                                scoping,
+                                true,
+                            ));
+                        }
+                    }
                     ObjectPropertyKind::ObjectProperty(property) => {
                         out.extend(scan_closure_mutated_in_expression(
                             &property.value,
@@ -1668,7 +1684,9 @@ fn collect_destructuring_binding_nodes<'a>(
                     .as_mut()
                     .and_then(Iterator::next)
                     .and_then(|el| el.as_expression());
-                let Some(element) = element else { continue };
+                let Some(element) = element.as_binding_pattern() else {
+                    continue;
+                };
                 if element_rhs.is_some() {
                     out.extend(collect_destructuring_binding_nodes(
                         element,
@@ -1703,24 +1721,18 @@ fn collect_destructuring_binding_nodes<'a>(
                     if obj
                         .properties
                         .iter()
-                        .all(|prop| matches!(prop, ObjectPropertyKind::ObjectProperty(_))) =>
+                        .all(|prop| matches!(prop, ObjectPropertyKind::ObjectProperty(property) if !property.key.is_computed())) =>
                 {
                     Some(obj)
                 }
                 _ => None,
             });
             for prop in &object_pattern.properties {
-                let prop_key = if prop.computed {
-                    None
-                } else {
-                    prop.key.static_name()
-                };
-                let prop_rhs = prop_key.as_deref().and_then(|name| {
+                let prop_rhs = prop.key.literal_name().and_then(|name| {
                     rhs_object.and_then(|obj| {
                         obj.properties.iter().rev().find_map(|entry| {
                             if let ObjectPropertyKind::ObjectProperty(p) = entry
-                                && !p.computed
-                                && p.key.static_name().as_deref() == Some(name)
+                                && p.key.literal_name().as_ref() == Some(&name)
                             {
                                 Some(&p.value)
                             } else {
@@ -1813,7 +1825,11 @@ fn collect_opaque_binding_pattern_effects<'a>(
             });
         }
         BindingPattern::ArrayPattern(array_pattern) => {
-            for element in array_pattern.elements.iter().flatten() {
+            for element in array_pattern
+                .elements
+                .iter()
+                .filter_map(|element| element.as_binding_pattern())
+            {
                 out.extend(collect_opaque_binding_pattern_effects(
                     element,
                     reason,
@@ -1884,7 +1900,11 @@ fn collect_binding_pattern_opaque_only<'a>(
             });
         }
         BindingPattern::ArrayPattern(array_pattern) => {
-            for element in array_pattern.elements.iter().flatten() {
+            for element in array_pattern
+                .elements
+                .iter()
+                .filter_map(|element| element.as_binding_pattern())
+            {
                 out.extend(collect_binding_pattern_opaque_only(element, reason));
             }
             if let Some(rest) = &array_pattern.rest {
@@ -1923,7 +1943,11 @@ fn collect_assignment_target_opaque_only<'a>(
             });
         }
         AssignmentTarget::ArrayAssignmentTarget(array) => {
-            for element in array.elements.iter().flatten() {
+            for element in array
+                .elements
+                .iter()
+                .filter_map(|element| element.as_assignment_target_maybe_default())
+            {
                 match element {
                     AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(with_default) => {
                         out.extend(collect_assignment_target_opaque_only(
@@ -2254,18 +2278,19 @@ fn collect_expression_effects<'a>(
         }
         Expression::ObjectExpression(object) => {
             for prop in &object.properties {
+                // Computed names run when the object is built. Method bodies run
+                // only on invocation and are handled by the closure scan.
+                if let Some(key) = prop.key().and_then(|key| key.as_expression()) {
+                    out.extend(collect_expression_effects(
+                        key,
+                        lowering_ctx,
+                        active_callees,
+                        callee_depth,
+                    ));
+                }
                 match prop {
+                    ObjectPropertyKind::MethodProperty(_) => {}
                     ObjectPropertyKind::ObjectProperty(property) => {
-                        if property.computed
-                            && let Some(key_expr) = property.key.as_expression()
-                        {
-                            out.extend(collect_expression_effects(
-                                key_expr,
-                                lowering_ctx,
-                                active_callees,
-                                callee_depth,
-                            ));
-                        }
                         out.extend(collect_expression_effects(
                             &property.value,
                             lowering_ctx,
@@ -3140,18 +3165,22 @@ fn class_boundary_effect_for_expression(expression: &Expression<'_>) -> ClassBou
         Expression::TemplateLiteral(template) if !template.expressions.is_empty() => {
             let mut saw_literal_delimiter = false;
             for (index, interpolation) in template.expressions.iter().enumerate() {
-                let left = template
+                let Some(left) = template
                     .quasis
                     .get(index)
                     .and_then(|quasi| quasi.value.cooked.as_ref())
-                    .map(|value| value.as_str())
-                    .unwrap_or_default();
-                let right = template
+                    .and_then(|value| value.as_str())
+                else {
+                    return ClassBoundaryEffectV0::UnknownBoundary;
+                };
+                let Some(right) = template
                     .quasis
                     .get(index + 1)
                     .and_then(|quasi| quasi.value.cooked.as_ref())
-                    .map(|value| value.as_str())
-                    .unwrap_or_default();
+                    .and_then(|value| value.as_str())
+                else {
+                    return ClassBoundaryEffectV0::UnknownBoundary;
+                };
                 if left
                     .chars()
                     .next_back()
@@ -3254,16 +3283,18 @@ enum LiteralEdgeV0 {
 
 fn expression_literal_edge(expression: &Expression<'_>, side: LiteralEdgeSide) -> LiteralEdgeV0 {
     match transparent_expression(expression) {
-        Expression::StringLiteral(literal) => literal_edge(literal.value.as_str(), side),
+        Expression::StringLiteral(literal) => literal
+            .value
+            .as_str()
+            .map_or(LiteralEdgeV0::Unknown, |value| literal_edge(value, side)),
         Expression::TemplateLiteral(template) => {
             let value = match side {
                 LiteralEdgeSide::Leading => template.quasis.first(),
                 LiteralEdgeSide::Trailing => template.quasis.last(),
             }
             .and_then(|quasi| quasi.value.cooked.as_ref())
-            .map(|value| value.as_str())
-            .unwrap_or_default();
-            literal_edge(value, side)
+            .and_then(|value| value.as_str());
+            value.map_or(LiteralEdgeV0::Unknown, |text| literal_edge(text, side))
         }
         Expression::BinaryExpression(binary) if binary.operator == BinaryOperator::Addition => {
             let primary = match side {
@@ -3319,12 +3350,12 @@ fn transparent_expression<'a>(expression: &'a Expression<'a>) -> &'a Expression<
 
 fn static_string_value<'a>(expression: &'a Expression<'a>) -> Option<&'a str> {
     match transparent_expression(expression) {
-        Expression::StringLiteral(literal) => Some(literal.value.as_str()),
+        Expression::StringLiteral(literal) => literal.value.as_str(),
         Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
             .quasis
             .first()
             .and_then(|quasi| quasi.value.cooked.as_ref())
-            .map(|value| value.as_str()),
+            .and_then(|value| value.as_str()),
         _ => None,
     }
 }
@@ -3474,7 +3505,7 @@ fn expression_type_facts_inner(
     seen_bindings: &mut BTreeSet<usize>,
 ) -> Option<StringTypeFactsV2> {
     match expression {
-        Expression::StringLiteral(literal) => Some(exact_type_facts(literal.value.as_str())),
+        Expression::StringLiteral(literal) => literal.value.as_str().map(exact_type_facts),
         Expression::Identifier(identifier) => {
             let symbol_ordinal =
                 binding_ref_from_reference(context.scoping, identifier)?.symbol_ordinal;
@@ -3493,7 +3524,7 @@ fn expression_type_facts_inner(
             facts
         }
         Expression::TemplateLiteral(template) => {
-            let first = template.quasis.first()?.value.cooked.as_ref()?.as_str();
+            let first = template.quasis.first()?.value.cooked.as_ref()?.as_str()?;
             let mut facts = Some(exact_type_facts(first));
             for (index, expression) in template.expressions.iter().enumerate() {
                 facts = concatenate_type_facts(
@@ -3506,7 +3537,7 @@ fn expression_type_facts_inner(
                     .value
                     .cooked
                     .as_ref()?
-                    .as_str();
+                    .as_str()?;
                 facts = concatenate_type_facts(facts, Some(exact_type_facts(suffix)));
             }
             facts
@@ -4168,6 +4199,48 @@ mod tests {
         source_type_fact_control_flow_graph_from_snapshot,
         summarize_omena_bridge_source_control_flow_graph_for_source_language,
     };
+
+    #[test]
+    fn oxc_destructuring_preserves_elisions_and_only_proves_static_keys() -> Result<(), String> {
+        for (binding, expected) in [
+            (r#"const [,size] = ["ignore", "right"];"#, Some("right")),
+            (r#"const {"tone": size} = {tone: "right"};"#, Some("right")),
+            (r#"const {tone: size} = {"tone": "right"};"#, Some("right")),
+            (
+                r#"const {tone: size} = {tone: "wrong", [key]: "override"};"#,
+                None,
+            ),
+            (r#"const size = "\ud800";"#, None),
+            (r#"const size = "\\ud800";"#, Some(r"\ud800")),
+        ] {
+            let source =
+                format!("export function Card(key: string) {{ {binding} return cx(size); }}");
+            let reference = source.rfind("size").ok_or("missing size")?;
+            let graph = summarize_omena_bridge_source_control_flow_graph_for_source_language(
+                "/fake/ws/src/Card.tsx",
+                &source,
+                Some("typescriptreact"),
+                "size",
+                reference,
+            )
+            .ok_or_else(|| format!("missing CFG for {binding}"))?;
+            let blocks = graph
+                .snapshot
+                .blocks
+                .iter()
+                .filter(|b| b.variable_name.as_deref() == Some("size"))
+                .collect::<Vec<_>>();
+            assert!(!blocks.is_empty(), "missing size binding in {binding}");
+            let exact = blocks
+                .iter()
+                .filter_map(|b| b.facts.as_ref())
+                .filter(|f| f.kind == "exact")
+                .flat_map(|f| f.values.iter().flatten().map(String::as_str))
+                .collect::<Vec<_>>();
+            assert_eq!(exact, expected.into_iter().collect::<Vec<_>>(), "{binding}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn captures_branchy_css_module_source_cfg_shape() -> Result<(), String> {

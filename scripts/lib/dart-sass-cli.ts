@@ -15,11 +15,7 @@ export function assertPinnedDartSassVersion(cwd: string): string {
     `pnpm exec sass --version failed\nstdout=${result.stdout}\nstderr=${result.stderr}`,
   );
   const version = result.stdout.trim();
-  assert.match(
-    version,
-    /^1\.108\.2\b/u,
-    `dart-sass oracle must resolve to 1.108.2, got ${version}`,
-  );
+  assert.match(version, /^2\.2\.0\b/u, `dart-sass oracle must resolve to 2.2.0, got ${version}`);
   return version;
 }
 

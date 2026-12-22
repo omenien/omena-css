@@ -26,6 +26,13 @@ pub fn execute_omena_sdk_diagnostics_workflow(
         &request.style_path,
         &request.style_source,
     );
+    diagnostics_from_consumer_check(summary, read_snapshot_id)
+}
+
+pub(crate) fn diagnostics_from_consumer_check(
+    summary: crate::OmenaQueryConsumerCheckSummaryV0,
+    read_snapshot_id: OmenaWorkspaceSnapshotIdV0,
+) -> Result<OmenaSdkDiagnosticsResponseV0, OmenaError> {
     Ok(OmenaSdkDiagnosticsResponseV0 {
         snapshot_id: read_snapshot_id,
         partition: OmenaSdkResponsePartitionV0::Public,

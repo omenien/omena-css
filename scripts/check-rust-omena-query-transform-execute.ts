@@ -47,7 +47,9 @@ function spawnSync(
   assert.ok(separatorIndex >= 0, "runner invocation must include a Cargo argument separator");
   const mode = args[separatorIndex + 1];
   assert.ok(
-    mode === "transform-execute" ||
+    mode === "synthetic-usage-transform" ||
+      mode === "synthetic-usage-build" ||
+      mode === "transform-execute" ||
       mode === "consumer-build-style-source" ||
       mode === "consumer-build-style-sources",
     `unsupported omena-query-harness mode: ${mode ?? "missing"}`,
@@ -1813,7 +1815,7 @@ const escapedClassTreeShakeResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "consumer-build-style-sources",
+    "synthetic-usage-build",
   ],
   {
     cwd: process.cwd(),
@@ -1879,7 +1881,7 @@ const selectorFunctionClassTreeShakeResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "transform-execute",
+    "synthetic-usage-transform",
   ],
   {
     cwd: process.cwd(),
@@ -1947,7 +1949,7 @@ const localComposesTreeShakeResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "transform-execute",
+    "synthetic-usage-transform",
   ],
   {
     cwd: process.cwd(),
@@ -2004,7 +2006,7 @@ const escapedKeyframeTreeShakeResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "consumer-build-style-sources",
+    "synthetic-usage-build",
   ],
   {
     cwd: process.cwd(),
@@ -2063,7 +2065,7 @@ const nestedKeyframeTreeShakeResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "transform-execute",
+    "synthetic-usage-transform",
   ],
   {
     cwd: process.cwd(),
@@ -2117,7 +2119,7 @@ const atRulePreludeCustomPropertyTreeShakeResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "consumer-build-style-sources",
+    "synthetic-usage-build",
   ],
   {
     cwd: process.cwd(),
@@ -2841,7 +2843,7 @@ const scopeValueResolutionResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "transform-execute",
+    "synthetic-usage-transform",
   ],
   {
     cwd: process.cwd(),
@@ -2893,7 +2895,7 @@ const customPropertyReachabilityResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "transform-execute",
+    "synthetic-usage-transform",
   ],
   {
     cwd: process.cwd(),
@@ -2945,7 +2947,7 @@ const customPropertyKeyframeReachabilityResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "transform-execute",
+    "synthetic-usage-transform",
   ],
   {
     cwd: process.cwd(),
@@ -3007,7 +3009,7 @@ const customPropertyContainerStyleReachabilityResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "transform-execute",
+    "synthetic-usage-transform",
   ],
   {
     cwd: process.cwd(),
@@ -3078,7 +3080,7 @@ const customPropertyRegistrationDependencyResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "transform-execute",
+    "synthetic-usage-transform",
   ],
   {
     cwd: process.cwd(),
@@ -3144,7 +3146,7 @@ const customPropertyDescriptorReachabilityResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "transform-execute",
+    "synthetic-usage-transform",
   ],
   {
     cwd: process.cwd(),
@@ -3212,7 +3214,7 @@ const customPropertyIcssExportReachabilityResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "transform-execute",
+    "synthetic-usage-transform",
   ],
   {
     cwd: process.cwd(),
@@ -3272,7 +3274,7 @@ const semanticReachabilityResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "consumer-build-style-sources",
+    "synthetic-usage-build",
   ],
   {
     cwd: process.cwd(),
@@ -3373,7 +3375,7 @@ const valueKeyframeReachabilityResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "consumer-build-style-sources",
+    "synthetic-usage-build",
   ],
   {
     cwd: process.cwd(),
@@ -3433,7 +3435,7 @@ const icssExportReachabilityResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "consumer-build-style-sources",
+    "synthetic-usage-build",
   ],
   {
     cwd: process.cwd(),
@@ -3499,7 +3501,7 @@ const valueAtRulePreludeReachabilityResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "consumer-build-style-sources",
+    "synthetic-usage-build",
   ],
   {
     cwd: process.cwd(),
@@ -3574,7 +3576,7 @@ const descriptorValueReachabilityResult = spawnSync(
     "--bin",
     "omena-query-harness",
     "--",
-    "consumer-build-style-sources",
+    "synthetic-usage-build",
   ],
   {
     cwd: process.cwd(),

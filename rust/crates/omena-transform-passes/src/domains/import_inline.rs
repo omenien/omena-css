@@ -37,7 +37,8 @@ pub(crate) fn inline_css_imports_with_ir_transaction(
 ) -> Result<(String, usize), TransformIrSourceReplacementErrorV0> {
     let mut ir =
         lower_transform_ir_from_source(source, dialect, "omena-transform-passes.import-inline");
-    let mutation_count = inline_css_imports_with_ir_transaction_on_ir(&mut ir, dialect, inlines)?;
+    let mutation_count =
+        inline_css_imports_with_ir_transaction_on_ir(&mut ir, dialect, inlines, false)?;
     Ok((ir.source_text().to_string(), mutation_count))
 }
 
@@ -45,8 +46,10 @@ pub(crate) fn inline_css_imports_with_ir_transaction_on_ir(
     ir: &mut TransformIrV0,
     dialect: StyleDialect,
     inlines: &[TransformImportInlineV0],
+    linked: bool,
 ) -> Result<usize, TransformIrSourceReplacementErrorV0> {
-    let replacements = collect_inline_css_import_replacements_from_ir(ir, dialect, inlines, None);
+    let replacements =
+        collect_inline_css_import_replacements_from_ir(ir, dialect, inlines, linked, None);
     let (deletions, replacements): (Vec<_>, Vec<_>) = replacements
         .into_iter()
         .partition(|replacement| replacement.replacement.is_empty());
@@ -209,6 +212,7 @@ fn collect_inline_css_import_replacements_from_ir(
     ir: &TransformIrV0,
     dialect: StyleDialect,
     inlines: &[TransformImportInlineV0],
+    linked: bool,
     mut inline_literal_placeholders: Option<&mut Vec<TransformLessInlineLiteralPlaceholderV0>>,
 ) -> Vec<TransformIrSourceReplacementV0> {
     let mut import_rules = ir
@@ -260,7 +264,14 @@ fn collect_inline_css_import_replacements_from_ir(
             replacements.push(TransformIrSourceReplacementV0 {
                 source_span_start: import_rule.source_span_start,
                 source_span_end: import_rule.source_span_end,
-                replacement: wrap_import_replacement(&import_rule.rule, &replacement_css),
+                // A linked import is materialized later with its occurrence's
+                // complete wrapper stack. An empty standalone sheet, on the
+                // other hand, still declares its cascade layer.
+                replacement: if linked && replacement_css.is_empty() {
+                    String::new()
+                } else {
+                    wrap_import_replacement(&import_rule.rule, &replacement_css)
+                },
                 kind: TransformIrReplacementKindV0::AtRule,
             });
         } else if dialect == StyleDialect::Less && import_rule.rule.optional {

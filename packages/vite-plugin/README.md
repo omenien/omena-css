@@ -1,18 +1,11 @@
 # @omena/vite-plugin
 
-Vite consumer surface for the in-process Omena CSS native/wasm build API.
+Use the Vite plugin with a matching Omena engine and Vite 8. This page
+describes the workspace candidate. The examples require the engine, shared
+adapter and plugin from the same build. A previously published package may
+lack the module projection needed for linked classes.
 
-## Install
-
-```sh
-npm install -D @omena/vite-plugin@0.2.1 @omena/napi@0.2.1 vite@^8
-```
-
-`@omena/napi` is the preferred runtime. The plugin can fall back to
-`@omena/wasm` when native bindings are unavailable and `wasmFallback` is not
-disabled.
-
-## Vite Config
+## Vite config
 
 ```js
 import { omenaCss } from "@omena/vite-plugin";
@@ -22,47 +15,99 @@ export default {
     omenaCss({
       passes: ["comment-strip", "whitespace-strip"],
       minify: true,
-      treeShake: true,
-      bundle: true,
-      sources: ["src/styles/tokens.module.css"],
     }),
   ],
 };
 ```
 
-## Scope
+## Module ownership in development and builds
 
-The published `0.2.1` scope is intentionally conservative:
+The default export and `classExports` contain local class names and their full
+composed token sequences. `valueExports` contains ICSS values. An unambiguous,
+eligible name also has a named export. Use `styles["foo-bar"]` for a class that
+cannot be a named identifier. Import `@omena/typescript-content-mapper` through
+the TypeScript project's `contentMappers` setting for plain `.module.css` files.
+A mapper that sees only the original CSS cannot describe keys invented by
+another build plugin.
 
-- `.module.css` and `.module.scss` files are transformed by default
-- the hot path calls `@omena/napi` directly and falls back to `@omena/wasm`
-  when native bindings are unavailable
-- CLI and `cargo run` fallback are intentionally not used in Vite transforms
-- Vite dev serves an Omena-owned CSS Modules runtime with `import.meta.hot`
-  acceptance so style edits update without a full page reload
-- additional style sources, package manifests, and static config files are
-  registered with Vite's watcher; their edits rebuild every cached target whose
-  native build-snapshot receipt names that dependency
-- `treeShake`, `bundle`, and `minify` compose built-in pass presets; provide
-  `sources`/`packageManifests` when bundle context needs additional workspace
-  files
-- `omena.config.{ts,js,mjs,cjs,json,toml}` can provide defaults; explicit
-  plugin options override config values
+For a plain, included `.module.css`, `.module.scss` or `.module.less` request,
+Omena emits one JavaScript module importing an already scoped, ordinary CSS
+asset. Vite handles CSS loading, relative URLs, extraction and HMR. The plugin
+uses the in-process native binding or a compatible WASM binding when fallback
+is enabled. It never starts a CLI or a Cargo build. Use `sources` and
+`packageManifests` for explicit inputs. Vite resolves workspace dependencies for `composes`, `@value` and ICSS
+`:import`. The engine resolves their values under the same snapshot as the
+entry. An ICSS alias stays private until it is re-exported. A named `@value`
+is available through `valueExports` and through an unambiguous named export.
+A cycle, missing value, unresolved composition or invalid emitted stylesheet
+prevents publishing the affected pair.
 
-Use `include` to opt into a wider path set after the downstream build pipeline
-is ready for omena-owned preprocessing.
+To opt into additional views of the same local module in a browser project,
+use `omenaCss({ importAttributes: ["css", "text", "bytes"] })`. Select only the
+views the project needs. For example,
 
-Repository source also recognizes `.module.less`, but that behavior is not part
-of the published `0.2.1` contract. Check the installed package version before
-relying on repository-only defaults.
+```js
+import classes from "./button.module.css";
+import sheet from "./button.module.css" with { type: "css" };
+import source from "./button.module.css" with { type: "text" };
+import bytes from "./button.module.css" with { type: "bytes" };
+shadowRoot.adoptedStyleSheets = [sheet];
+```
 
-## Transform Input Provenance
+The sheet is ordinary Vite-processed CSS for the original selectors. It does
+not use the class tokens from `classes`. Text is decoded as UTF-8 and bytes
+are a `Uint8Array` of the local input. Enable the corresponding `host-css`,
+`host-text` and `host-bytes` types from `@omena/typescript-content-mapper`
+in TypeScript projects. The sheet requires browser CSS and a local `.css`
+input. Unsupported attributes on Omena-owned requests are errors. Use
+literal requests with a static `with` clause or literal dynamic options.
 
-Repository source analyzes the current Vite transform input by default. This
-lets Omena consume a style source produced by an earlier plugin instead of
-silently falling back to the file on disk. Set `requireDiskSource: true` to opt
-into strict mode, where the plugin skips transform input that differs from its
-disk file or has no corresponding disk file.
+Vite retains ordinary requests with queries, user-defined
+CSS Modules policies and non-cooperating pre-transform chains. Set
+`devRuntime: false` for host ownership in both modes. In host mode the shape
+and output follow Vite and the user's plugins. Omena's separate class and
+value namespaces apply only to Omena-owned modules. The build summary at
+`virtual:omena-css/build-summary` reports the observed host table when the
+standard callback is available. Where a plain CSS transform input can be
+observed, `decision.observation` compares that input's declared keys with the
+callback keys. For example, a later plugin can replace `primary` with `tail`.
+The summary reports the missing and extra names. This observation has no
+per-request revision or proof of the token values, source positions or
+namespace split. The surface remains `hostOnly`. User CSS Modules callbacks
+are left untouched.
+
+## Transform input and hot updates
+
+A cooperating pipeline can implement `styleInput({ id, code, command })`. Return
+the complete current `code`, all absolute `dependencies` and an optional V3
+`map` to the input document. The default stage is `"source"`. Use
+`stage: "css"` for preprocessed bytes. In supported Vite configurations the
+plugin invokes Vite's preprocessor for Sass and Less source before the
+module step. The original path stays the base for resolution and maps.
+A provider supplying CSS skips the source preprocessor. Run the transformation once in the provider.
+Omena does not replay Vite plugins. Explicit providers with changed bytes fail
+in `requireDiskSource` mode. Without a trustworthy link the emitted asset
+has no map back to disk. Non-module transform hooks can consume virtual inputs
+directly and skip them in strict mode.
+
+The build summary reports `decision.mapperInput` as `sameSource` for a CSS
+module whose observed bytes equal the file. This describes that observation,
+not the revision in a separate editor. For preprocessing or changed bytes it
+reports `unverified`. For example, if a provider replaces `.button` with
+`.action`, the runtime exports `action` while a TypeScript mapper reading the
+original file sees `button`. Generate declarations from the transformed input
+or preserve public keys before relying on editor types. The same provider must
+cover transformed dependencies. A matching opaque hook on a dependency stops
+that graph before publishing a pair.
+
+CSS-only changes update the ordinary asset. A token or value change also
+updates the JavaScript module. Shape changes propagate through importers to
+their acceptance boundaries. Consumers that copy class strings into the DOM
+must re-render when they accept an update. A failed rebuild retains the last
+published pair with `decision.current` set to false. Editing or recreating a
+watched dependency retries the affected consumers. Creating a higher-priority
+Omena configuration file or removing the selected file also re-evaluates
+affected entries.
 
 Each cached build summary reports the input's provenance without introducing a
 second source-identity hash:
@@ -88,23 +133,10 @@ matching disk source, and a non-identity mapped segment names that same source.
 Foreign-source and identity-only maps remain `virtual-only`; Vite's synthesized
 identity fallback is not presented as proof of an upstream transform.
 
-Changing the default from strict disk matching to transform-input analysis is a
-user-visible behavior change intended for the next pre-1.0 minor release. The
-transform-input default applies to the build lane; `serve` + `devRuntime`
-analyzes the disk file because its Omena-owned virtual module resolves before
-Vite's transform chain. The repository fixture pins that limit so build and
-serve cannot be presented as equivalent. Set `devRuntime: false` only when the
-downstream Vite CSS pipeline, rather than Omena's dev runtime, should own serve.
-
-This repository change does not publish a package; publication remains part of
-the normal release train. The input-unit census below loads the examples config
-through Vite's resolved plugin list, executes the pre-Omena transform chain for
-every tracked examples and real-project-corpus style input, and compares the
-observed input with disk bytes. All 29 included `.module.scss` inputs are
-rewritten with an identity-bearing map and newly admitted; the three remaining
-CSS/Less inputs are outside the configured include. A separate unit fixture
-pins the `virtual-only` behavior, but it is not counted as a tracked corpus
-input.
+The following census measures pre-transform inputs using the resolved example
+configuration. It does not count browser results. The example shares the same
+source-marker transform with its explicit provider. The separate browser
+gate checks the actual provider, module bindings and applied styles.
 
 <!-- omena-vite-virtual-source-admission-census:start -->
 
@@ -117,7 +149,7 @@ input.
   "semverIntent": "next-pre-1.0-minor",
   "laneScope": {
     "build": "resolved Vite pre-transform chain",
-    "serveDevRuntime": "disk file"
+    "serveDevRuntime": "explicit styleInput provider or source"
   },
   "rows": [
     {

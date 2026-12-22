@@ -1,118 +1,20 @@
-//! Node N-API bindings exposing Omena's in-process `oxc-project/tsrs` TypeScript 7.1
-//! type-fact oracle directly to `@omena/eslint-plugin`, `@omena/vite-plugin`,
-//! `@omena/postcss-plugin`, and Node verification tooling.
+//! Companion Node-API bindings for the isolated in-process TypeScript oracle.
 
 use std::sync::Mutex;
 
-use napi::{Error as NapiError, Result as NapiResult};
+use napi::Error as NapiError;
 use napi_derive::napi;
-use omena_tsgo_client::{
-    SourceTypeFactOracleV0, TsgoNeverCancelledTokenV0, TsgoSpanTypeFactRequestV0,
-    TsgoSpanTypeFactTargetV0, TsgoTypeFactRequestV0, TsgoTypeFactTargetV0,
-    TypeFactDocumentOverlayV0,
-};
-use omena_tsrs_inproc::TsrsInProcessTypeFactOracleV0;
-use serde::{Deserialize, Serialize};
+use omena_tsgo_client::SourceTypeFactOracleV0;
+use omena_tsrs_inproc::{TsrsInProcessTypeFactOracleV0, collect_with_oracle};
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct NapiCollectTypeFactsInputV0 {
-    workspace_root: String,
-    config_path: String,
-    #[serde(default)]
-    targets: Vec<NapiPositionTargetV0>,
-    #[serde(default)]
-    span_targets: Vec<NapiSpanTargetV0>,
-    #[serde(default)]
-    overlays: Vec<TypeFactDocumentOverlayV0>,
-    #[serde(default)]
-    snapshot_revision: u64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct NapiPositionTargetV0 {
-    file_path: String,
-    expression_id: String,
-    position: u32,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct NapiSpanTargetV0 {
-    file_path: String,
-    expression_id: String,
-    start_position: u32,
-    end_position: u32,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct NapiCollectTypeFactsOutputV0 {
-    provider_id: &'static str,
-    engine_fingerprint: String,
-    type_fact_entries: Vec<omena_tsgo_client::TsgoTypeFactResultEntryV0>,
-    span_type_fact_entries: Vec<omena_tsgo_client::TsgoSpanTypeFactResultEntryV0>,
-}
-
-fn collect_with_oracle(
-    oracle: &mut TsrsInProcessTypeFactOracleV0,
-    input_json: &str,
-) -> Result<String, String> {
-    let input: NapiCollectTypeFactsInputV0 =
-        serde_json::from_str(input_json).map_err(|err| format!("invalid input JSON: {err}"))?;
-    if !input.overlays.is_empty() || input.snapshot_revision > 0 {
-        oracle.sync_overlay_documents(input.snapshot_revision, input.overlays.as_slice());
-    }
-    let request = TsgoTypeFactRequestV0 {
-        workspace_root: input.workspace_root.clone(),
-        config_path: input.config_path.clone(),
-        targets: input
-            .targets
-            .into_iter()
-            .map(|target| TsgoTypeFactTargetV0 {
-                file_path: target.file_path,
-                expression_id: target.expression_id,
-                position: target.position,
-            })
-            .collect(),
-    };
-    let span_request = TsgoSpanTypeFactRequestV0::new(
-        input.workspace_root,
-        input.config_path,
-        input
-            .span_targets
-            .into_iter()
-            .map(|target| {
-                TsgoSpanTypeFactTargetV0::new(
-                    target.file_path,
-                    target.expression_id,
-                    target.start_position,
-                    target.end_position,
-                )
-            })
-            .collect(),
-    );
-    let collected = oracle
-        .collect_type_facts_batch(&request, &span_request, &TsgoNeverCancelledTokenV0)
-        .map_err(|err| format!("tsrs in-process type-fact collection failed: {err:?}"))?;
-    let output = NapiCollectTypeFactsOutputV0 {
-        provider_id: oracle.provider_id(),
-        engine_fingerprint: oracle.engine_fingerprint().to_string(),
-        type_fact_entries: collected.type_fact_entries,
-        span_type_fact_entries: collected.span_type_fact_entries,
-    };
-    serde_json::to_string(&output).map_err(|err| format!("failed to serialize output JSON: {err}"))
-}
-
-/// One-shot in-process `tsrs` TypeScript 7.1 type-fact collection for Node plugins.
+/// Collect a single self-contained batch.
 #[napi]
-pub fn collect_type_facts_in_process_json(input_json: String) -> NapiResult<String> {
+pub fn collect_type_facts_in_process_json(input_json: String) -> napi::Result<String> {
     let mut oracle = TsrsInProcessTypeFactOracleV0::new();
     collect_with_oracle(&mut oracle, input_json.as_str()).map_err(NapiError::from_reason)
 }
 
-/// Long-lived stateful in-process `tsrs` session for warm ESLint / Vite / PostCSS plugin runs.
+/// Resident in-process `tsrs` session with independent project readers.
 #[napi]
 pub struct OmenaTsrsInProcSessionV0 {
     oracle: Mutex<TsrsInProcessTypeFactOracleV0>,
@@ -128,7 +30,34 @@ impl OmenaTsrsInProcSessionV0 {
     }
 
     #[napi]
-    pub fn provider_id(&self) -> NapiResult<String> {
+    pub fn close_workspace(&self, workspace_root: String) -> napi::Result<u32> {
+        let mut oracle = self
+            .oracle
+            .lock()
+            .map_err(|_| NapiError::from_reason("tsrs session lock poisoned"))?;
+        Ok(oracle.close_workspace(&workspace_root) as u32)
+    }
+
+    #[napi]
+    pub fn release_overlay_owner(&self, owner: String, revision: f64) -> napi::Result<()> {
+        let mut oracle = self
+            .oracle
+            .lock()
+            .map_err(|_| NapiError::from_reason("tsrs session lock poisoned"))?;
+        if !revision.is_finite()
+            || revision <= 0.0
+            || revision.fract() != 0.0
+            || revision > 9_007_199_254_740_991.0
+        {
+            return Err(NapiError::from_reason("Invalid overlay owner revision."));
+        }
+        oracle
+            .release_overlay_owner(&owner, revision as u64)
+            .map_err(NapiError::from_reason)
+    }
+
+    #[napi]
+    pub fn provider_id(&self) -> napi::Result<String> {
         let guard = self
             .oracle
             .lock()
@@ -137,7 +66,7 @@ impl OmenaTsrsInProcSessionV0 {
     }
 
     #[napi]
-    pub fn engine_fingerprint(&self) -> NapiResult<String> {
+    pub fn engine_fingerprint(&self) -> napi::Result<String> {
         let guard = self
             .oracle
             .lock()
@@ -146,7 +75,7 @@ impl OmenaTsrsInProcSessionV0 {
     }
 
     #[napi]
-    pub fn collect_type_facts_json(&self, input_json: String) -> NapiResult<String> {
+    pub fn collect_type_facts_json(&self, input_json: String) -> napi::Result<String> {
         let mut guard = self
             .oracle
             .lock()
@@ -205,3 +134,5 @@ mod tests {
         Ok(())
     }
 }
+#[cfg(test)]
+mod mapper_tests;

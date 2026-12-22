@@ -2,10 +2,10 @@
 # Source selections: rust/crates/omena-transform-target/data/compat-feature-selections.json.
 schema_version = "0"
 product = "omena-transform-target.pass-feature-bindings"
-refreshed_at = "2026-12-04"
+refreshed_at = "2026-12-21"
 caniuse_resolver_workspace_dependency = "browserslist"
 caniuse_resolver_cargo_package = "oxc-browserslist"
-caniuse_resolver_cargo_version = "5.0.1"
+caniuse_resolver_cargo_version = "5.0.2"
 
 [[binding]]
 pass_id = "light-dark-lowering"

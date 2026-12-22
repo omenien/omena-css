@@ -392,7 +392,7 @@ fn decode_hex_omena_fixture_file(source: &str) -> Result<String, String> {
         return Err("hex-encoded fixture file source must have even length".to_string());
     }
     let mut bytes = Vec::with_capacity(encoded.len() / 2);
-    for pair in encoded.as_bytes().chunks_exact(2) {
+    for pair in encoded.as_bytes().as_chunks::<2>().0 {
         let high = hex_nibble(pair[0]).ok_or_else(|| {
             "hex-encoded fixture file source must contain only hex digits".to_string()
         })?;

@@ -6,8 +6,8 @@ use omena_parser::{
 };
 #[cfg(test)]
 use omena_query_transform_runner::{
-    BundleResolutionAuthorityV0, link_omena_transform_bundle_modules, link_resolved_bundle,
-    materialize_omena_transform_bundle_linked_stylesheet,
+    BundleResolutionAuthorityV0, TransformBundleModuleInputV0, link_omena_transform_bundle_modules,
+    link_resolved_bundle, materialize_omena_transform_bundle_linked_stylesheet,
 };
 use omena_query_transform_runner::{
     CssModuleTokenOwnershipCensusV0, TransformClassNameRewriteV0,
@@ -17,22 +17,19 @@ use omena_query_transform_runner::{
 #[allow(deprecated)]
 use omena_query_transform_runner::{
     EmissionOrderingPolicyV0, InstanceReachabilityDerivationV0, LinkedEmissionArtifactV0,
-    LinkedEmissionModuleRegionV0, LinkedEmissionOrderEntryRegionV0, LinkedEmissionSegmentPlanV0,
-    LinkedEmissionSegmentRefusalReasonV0, LinkedEmissionSegmentV0,
-    LinkedStylesheetWithEmissionItemsV0, TransformBundleDependencyResolutionV0,
-    TransformBundleEdgeKind, TransformBundleEmissionAdmissionV0,
-    TransformBundleEmissionItemProjectionV0, TransformBundleInstanceReachabilityInputV0,
-    TransformBundleLinkErrorV0, TransformBundleLinkOptionsV0, TransformBundleLinkerProjectionV0,
-    TransformBundleModuleInputV0, TransformBundleParsedModuleInputV0,
-    TransformBundleReachabilityAnalysisV0, TransformBundleReachabilityUnanalyzedCauseV0,
-    TransformBundleResolvedDependencyV0, TransformBundleSemanticReachabilityInputV0,
-    TransformBundleTransformedModuleV0, TransformModuleQualifiedExecutionErrorV0,
-    bundle_edge_is_module_dependency, classify_transform_reachability_precision,
+    LinkedEmissionSegmentV0, LinkedStylesheetWithEmissionItemsV0,
+    TransformBundleDependencyResolutionV0, TransformBundleEdgeKind,
+    TransformBundleEmissionAdmissionV0, TransformBundleEmissionItemProjectionV0,
+    TransformBundleInstanceReachabilityInputV0, TransformBundleLinkErrorV0,
+    TransformBundleLinkOptionsV0, TransformBundleLinkerProjectionV0,
+    TransformBundleParsedModuleInputV0, TransformBundleReachabilityAnalysisV0,
+    TransformBundleReachabilityUnanalyzedCauseV0, TransformBundleResolvedDependencyV0,
+    TransformBundleSemanticReachabilityInputV0, TransformBundleTransformedModuleV0,
+    TransformModuleQualifiedExecutionErrorV0, bundle_edge_is_module_dependency,
+    classify_transform_reachability_precision,
     evaluate_omena_transform_bundle_projection_emission_admission_with_resolved_dependencies_and_options,
     execute_transform_passes_on_module_with_dialect_context_policy_and_closed_world_bundle_and_retained_class_names,
     link_omena_transform_bundle_projection_with_resolved_dependencies_and_options,
-    materialize_linked_emission_segments_for_bundle_v0,
-    materialize_omena_transform_bundle_linked_stylesheet_with_emission_items,
     normalize_omena_transform_bundle_path,
     project_omena_transform_bundle_linker_and_emission_items_from_parsed_modules_with_instance_reachability,
     project_omena_transform_bundle_linker_inputs_from_parsed_modules,
@@ -49,10 +46,14 @@ use super::parser_facade::{
 #[cfg(test)]
 mod carrier_hygiene_assertions;
 mod context;
+mod module_build;
+mod usage_evidence;
+pub(crate) use module_build::{build_resident_module,verify_projected_tokens};
 mod css_modules;
 mod token_integrity;
 pub(super) use css_modules::{
     derive_class_name_rewrites_for_module_instance, module_instance_key_relative_to_root,
+    style_path_is_css_module_path,
 };
 mod design_tokens;
 mod imports;
@@ -140,6 +141,8 @@ pub(super) fn derive_static_scss_module_configurable_variable_names_for_resoluti
         available_style_paths,
         source_by_path,
         TransformResolutionContext {
+            selected: None,
+            preprocessed_css_paths: &[],
             package_manifests,
             bundler_path_mappings,
             tsconfig_path_mappings,
@@ -177,7 +180,7 @@ pub fn summarize_omena_query_transform_plan_from_source_with_context(
     print_options: OmenaQueryTransformPrintOptionsV0,
     context: &TransformExecutionContextV0,
 ) -> OmenaQueryTransformPlanSummaryV0 {
-    let dialect = omena_parser_dialect_for_style_path(style_path);
+    let dialect = context_dialect(style_path, context);
     let bundle = summarize_omena_transform_bundle_from_source(style_path, style_source, dialect);
     let target = plan_target_transforms(target_label, target_support, target_options);
     let mut execution_context = merge_target_options_transform_context(context, target_options);
@@ -221,7 +224,7 @@ pub fn summarize_omena_query_transform_plan_from_target_query_with_context(
     print_options: OmenaQueryTransformPrintOptionsV0,
     context: &TransformExecutionContextV0,
 ) -> OmenaQueryTransformPlanSummaryV0 {
-    let dialect = omena_parser_dialect_for_style_path(style_path);
+    let dialect = context_dialect(style_path, context);
     let bundle = summarize_omena_transform_bundle_from_source(style_path, style_source, dialect);
     let target_query_plan = plan_target_transforms_from_query(target_query, target_options);
     let vendor_prefix_policy = target_query_plan.vendor_prefix_policy;
@@ -391,6 +394,7 @@ pub fn run_omena_query_bundle_with_token_ownership_census_and_options(
         &[],
         None,
         None,
+        None,
     )?;
     Ok(OmenaQueryBundleTokenOwnershipResultV0::new(
         run.bundle_result,
@@ -408,6 +412,7 @@ pub fn run_omena_query_bundle_with_execution_scope_evidence_and_options(
         external_sifs,
         options,
         &[],
+        None,
         None,
         None,
     )?;
@@ -431,6 +436,7 @@ pub fn run_omena_query_bundle_with_module_css_module_contexts_and_options(
         options,
         module_css_module_contexts,
         Some(workspace_root),
+        None,
         None,
     )?;
     Ok(OmenaQueryBundleExecutionScopeResultV0 {
@@ -502,6 +508,7 @@ pub fn run_omena_query_bundle_with_module_reachability_and_execution_scope_evide
         &[],
         None,
         Some((module_reachability, &attribution_report)),
+        None,
     )?;
     Ok(OmenaQueryBundleExecutionScopeResultV0 {
         bundle_result: run.bundle_result,
@@ -527,6 +534,7 @@ fn run_omena_query_bundle_with_optional_module_reachability(
         &OmenaQueryEngineInputModuleReachabilityV0,
         &OmenaQueryModuleReachabilityAttributionReportV0,
     )>,
+    resident: Option<module_build::ModuleInputs<'_>>,
 ) -> Result<OmenaQueryBundleExecutionRunV0, String> {
     let OmenaQueryBundlePlanInputV0 {
         target_style_path,
@@ -539,24 +547,67 @@ fn run_omena_query_bundle_with_optional_module_reachability(
         bundle_entry_style_paths,
     } = input;
     let mut asset_rewrites: Vec<TransformBundleAssetUrlRewriteSummaryV0> = initial_asset_rewrites;
-    let Some(target_source) = find_target_style_source(target_style_path, style_sources) else {
+    validate_build_input_stages(style_sources, context, requested_pass_ids)?;
+    let Some(target_index) = style_sources
+        .iter()
+        .position(|source| source.style_path == target_style_path)
+    else {
         return Err(format!(
             "target style path {target_style_path:?} was not found in workspace style sources"
         ));
     };
-    let supplied_context = context;
+    let supplied_context = &context.clone().without_usage_authority();
+    let module_reachability = module_reachability.filter(|(usage, _)| {
+        context.closed_style_world != Some(false)
+            && staged_inputs(context).is_empty()
+            && usage.covers_bundle(style_sources)
+    });
     let attributed_context = module_reachability.map(|(reachability, _)| {
         merge_transform_context(supplied_context.clone(), reachability.context())
     });
     let base_context = attributed_context.as_ref().unwrap_or(supplied_context);
-    let workspace_context = merge_workspace_transform_context_with_fact_entries(
-        target_style_path,
-        style_sources,
+    let staged = staged_inputs(base_context);
+    let owned_documents;
+    let documents = if let Some(inputs) = &resident {
+        inputs.documents
+    } else {
+        owned_documents = style_sources
+            .iter()
+            .map(|source| {
+                let path = &source.style_path;
+                std::sync::Arc::new(ResidentStyleV0::new(
+                    path,
+                    &source.style_source,
+                    input_dialect(path, staged),
+                ))
+            })
+            .collect::<Vec<_>>();
+        owned_documents.as_slice()
+    };
+    let style_fact_entries = documents
+        .iter()
+        .map(|doc| doc.entry().clone())
+        .collect::<Vec<_>>();
+    let resolution_context = TransformResolutionContext::from_resolution_inputs(resolution_inputs)
+        .with_inputs(staged)
+        .with_selected(resident.as_ref().and_then(|inputs| inputs.selected));
+    let workspace = context::TransformWorkspace::new(&style_fact_entries, resolution_context)
+        .with_documents(documents)
+        .with_module_values(resident.as_ref().map(|inputs| inputs.values));
+    // A module-bearing bundle has one semantic executor. A legacy caller
+    // can request the old report, never a different transform or token table.
+    let module_bundle = resident.is_some()
+        || style_sources
+            .iter()
+            .any(|s| css_modules::style_path_is_css_module_path(&s.style_path));
+    let compatibility =
+        options.bundle_emission_path == OmenaQueryBundleEmissionPathV0::ImportInlineLegacy;
+    let context = merge_transform_context(
+        workspace
+            .derive_for_emission(target_style_path, !compatibility || module_bundle)
+            .context,
         base_context,
-        TransformResolutionContext::from_resolution_inputs(resolution_inputs),
     );
-    let context = workspace_context.context;
-    let style_fact_entries = workspace_context.style_fact_entries;
     let reachability_context = if module_reachability.is_some() {
         supplied_context
     } else {
@@ -564,42 +615,42 @@ fn run_omena_query_bundle_with_optional_module_reachability(
     };
     let attribution_report = module_reachability.map(|(_, report)| report);
     let effective_pass_ids = consumer_build_pass_set(requested_pass_ids).effective;
-    let legacy_summary =
-        (options.bundle_emission_path == OmenaQueryBundleEmissionPathV0::ImportInlineLegacy)
-            .then(|| {
-                execute_omena_query_consumer_build_style_sources_with_context_resolution_inputs_and_options(
-                    target_style_path,
-                    style_sources,
-                    requested_pass_ids,
-                    &context,
-                    resolution_inputs,
-                    options,
-                )
-            })
-            .transpose()?;
-    let mut bundle = summarize_omena_transform_bundle_from_source(
+    let mut bundle = omena_query_transform_runner::summarize_omena_transform_bundle_from_document(
         target_style_path,
-        target_source,
-        omena_parser_dialect_for_style_path(target_style_path),
+        &documents[target_index].document,
     );
+    let parsed_modules = style_sources
+        .iter()
+        .zip(documents)
+        .map(|(source, document)| {
+            TransformBundleParsedModuleInputV0::from_document(
+                &source.style_path,
+                &document.document,
+            )
+        })
+        .collect::<Vec<_>>();
     if style_sources.len() > 1 {
-        populate_workspace_bundle_edges_for_admission_witness(&mut bundle, style_sources);
+        populate_workspace_bundle_edges_for_admission_witness(&mut bundle, &parsed_modules);
     }
+    let provisional =
+        project_omena_transform_bundle_linker_inputs_from_parsed_modules(&parsed_modules, &[]);
     let source_map_sources = if source_map_sources.is_empty() {
         style_sources
     } else {
         source_map_sources
     };
-    let code_split_outputs = summarize_omena_query_bundle_code_split_workspace_plan(
+    let code_split_outputs = split_plan_from_projection(
         target_style_path,
         bundle_entry_style_paths,
         style_sources,
-        resolution_inputs,
+        resolution_context,
+        &parsed_modules,
+        &provisional,
     )?
     .outputs;
     let link_options = TransformBundleLinkOptionsV0::default()
         .with_emission_ordering_policy(EmissionOrderingPolicyV0::ImportOrderPreserving);
-    let (legacy_open_decision, linked_result) = link_closed_world_stylesheet_for_style_sources(
+    let (legacy_open_decision, linked_result) = link_parsed_stylesheet(
         ClosedWorldStylesheetRequestV0 {
             target_style_path,
             style_sources,
@@ -611,7 +662,10 @@ fn run_omena_query_bundle_with_optional_module_reachability(
             external_sifs,
             source_set_closed: true,
         },
+        resolution_context,
         link_options,
+        parsed_modules,
+        provisional,
     )
     .into_parts();
     let closed_world_outcome = closed_world_outcome_from_link_result(
@@ -625,91 +679,66 @@ fn run_omena_query_bundle_with_optional_module_reachability(
     };
     validate_omena_query_closed_world_decision_parity(&closed_world_decision_parity)?;
 
+    let emission_path = options.bundle_emission_path;
+    let use_linked = !compatibility
+        || resident.is_some()
+        || linked_result.as_ref().is_ok_and(|linked| {
+            linked
+                .linked_stylesheet
+                .module_instances
+                .iter()
+                .any(|instance| {
+                    css_modules::style_path_is_css_module_path(instance.module().as_str())
+                })
+        });
     let (
         execution,
         linked_materialization,
-        emission_path,
         mut execution_scope,
         linked_module_executions,
         linked_segment_plan,
-    ) = match options.bundle_emission_path {
-        OmenaQueryBundleEmissionPathV0::LinkedOrder => match linked_result.as_ref() {
-            Ok(linked) => {
-                let linked_execution = execute_linked_bundle_modules_with_ownership_reference(
-                    linked,
-                    target_style_path,
-                    style_sources,
-                    style_fact_entries.as_slice(),
-                    &effective_pass_ids,
-                    base_context,
-                    module_css_module_contexts,
-                    module_identity_root,
-                    resolution_inputs,
-                    asset_rewrites.as_slice(),
-                    options,
-                )?;
-                asset_rewrites.extend_from_slice(&linked_execution.asset_rewrites);
-                let execution_scope = summarize_linked_bundle_execution_scope(&linked_execution)?;
-                (
-                    linked_execution.execution,
-                    Some(linked_execution.materialization),
-                    OmenaQueryBundleEmissionPathV0::LinkedOrder,
-                    Some(execution_scope),
-                    Some(linked_execution.module_executions),
-                    linked_execution.segment_plan,
-                )
-            }
-            Err(error) => return Err(format!("linked bundle emission failed: {error:?}")),
-        },
-        OmenaQueryBundleEmissionPathV0::ImportInlineLegacy => match linked_result.as_ref() {
-            Ok(linked)
-                if linked
-                    .linked_stylesheet
-                    .module_instances
-                    .iter()
-                    .any(|instance| {
-                        css_modules::style_path_is_css_module_path(instance.module().as_str())
-                    }) =>
-            {
-                let linked_execution = execute_linked_bundle_modules_with_ownership_reference(
-                    linked,
-                    target_style_path,
-                    style_sources,
-                    style_fact_entries.as_slice(),
-                    &effective_pass_ids,
-                    base_context,
-                    module_css_module_contexts,
-                    module_identity_root,
-                    resolution_inputs,
-                    asset_rewrites.as_slice(),
-                    options,
-                )?;
-                asset_rewrites.extend_from_slice(&linked_execution.asset_rewrites);
-                (
-                    linked_execution.execution,
-                    None,
-                    OmenaQueryBundleEmissionPathV0::ImportInlineLegacy,
-                    None,
-                    Some(linked_execution.module_executions),
-                    None,
-                )
-            }
-            Ok(_) | Err(_) => {
-                let Some(summary) = legacy_summary else {
-                    return Err(
-                        "legacy bundle emission requires a consumer build summary".to_string()
-                    );
-                };
-                (
-                    summary.execution,
-                    None,
-                    OmenaQueryBundleEmissionPathV0::ImportInlineLegacy,
-                    None,
-                    None,
-                    None,
-                )
-            }
-        },
+    ) = if use_linked {
+        let linked = linked_result
+            .as_ref()
+            .map_err(|error| format!("linked bundle emission failed: {error:?}"))?;
+        let linked_options = OmenaQueryConsumerBuildOptionsV0 {
+            bundle_emission_path: OmenaQueryBundleEmissionPathV0::LinkedOrder,
+            verification_profile: options.verification_profile,
+        };
+        let run = execute_linked_bundle_modules_with_ownership_reference(
+            linked,
+            target_style_path,
+            &workspace,
+            &effective_pass_ids,
+            base_context,
+            module_css_module_contexts,
+            module_identity_root,
+            asset_rewrites.as_slice(),
+            &linked_options,
+        )?;
+        asset_rewrites.extend_from_slice(&run.asset_rewrites);
+        let scope = (!compatibility)
+            .then(|| summarize_linked_bundle_execution_scope(&run))
+            .transpose()?;
+        (
+            run.execution,
+            Some(run.materialization),
+            scope,
+            Some(run.module_executions),
+            run.segment_plan,
+        )
+    } else {
+        // Plain, non-module imports retain the explicit legacy inliner.
+        let summary = execute_with_workspace(
+            target_style_path,
+            style_sources,
+            requested_pass_ids,
+            &context,
+            resolution_inputs,
+            options,
+            Some(&workspace),
+        )?;
+        (summary.execution, None, None, None, None)
     };
     let source_map_v3 = if let (Some(materialization), Some(module_executions)) = (
         linked_materialization.as_ref(),
@@ -721,22 +750,36 @@ fn run_omena_query_bundle_with_optional_module_reachability(
             &execution,
             materialization,
             module_executions,
-            linked_segment_plan.as_ref(),
+            linked_segment_plan.as_deref(),
         )?;
         if let Some(scope) = execution_scope.as_mut() {
             scope.source_map_dispositions = dispositions;
         }
         source_map
     } else {
-        summarize_omena_query_consumer_build_source_map_v3_with_resolution_inputs(
+        build_source_map_for_inputs(
             target_style_path,
             source_map_sources,
             &execution,
             resolution_inputs,
+            staged_inputs(&context),
         )
     };
 
-    let css_module_token_ownership_census = match linked_result.as_ref() {
+    let candidate = token_integrity::emitted_selectors(&execution.output_css);
+    let ownership=linked_module_executions.as_deref().filter(|_|module_bundle).map(|modules| token_integrity::TokenOwners::linked(modules,|key|workspace.documents.get(key.module().as_str()).copied()));
+    if let Some(inputs)=&resident{
+        let modules = linked_module_executions.as_deref().ok_or("Missing linked execution")?;
+        let owners=ownership.as_ref().ok_or("Missing linked ownership")?.as_ref().map_err(Clone::clone)?;
+        let mut removals=BTreeSet::new();
+        for item in modules{
+            let path=item.module_instance.module().as_str();
+            let doc=workspace.documents.get(path).ok_or_else(||format!("Unattested module {path}"))?;
+            module_build::verify_step(path,doc,&item.execution,&mut removals)?;
+        }
+        module_build::verify_candidate(inputs.module,&candidate,&removals,None,owners)?;
+    }
+    let mut css_module_token_ownership_census = match linked_result.as_ref() {
         Ok(linked) => token_integrity::summarize_css_module_token_ownership(
             target_style_path,
             style_fact_entries.as_slice(),
@@ -744,8 +787,12 @@ fn run_omena_query_bundle_with_optional_module_reachability(
             &context,
             linked_module_executions.as_deref(),
             module_identity_root,
-            emission_path,
-            execution.output_css.as_str(),
+            if use_linked {
+                OmenaQueryBundleEmissionPathV0::LinkedOrder
+            } else {
+                emission_path
+            },
+            &candidate.names,
         )
         .unwrap_or_else(|error| {
             token_integrity::unavailable_css_module_token_ownership_census(emission_path, error)
@@ -757,6 +804,22 @@ fn run_omena_query_bundle_with_optional_module_reachability(
             ),
         ),
     };
+    if let (Some(owners),Some(artifact))=(ownership,linked_materialization.as_ref()){
+        token_integrity::TokenOwners::attest_census(owners,&mut css_module_token_ownership_census,&candidate,artifact);
+    }
+    if resident.is_some()
+        && (!css_module_token_ownership_census
+            .module_token_collisions
+            .is_empty()
+            || !css_module_token_ownership_census
+                .interface_mismatches
+                .is_empty()
+            || !css_module_token_ownership_census
+                .unavailable_reasons
+                .is_empty())
+    {
+        return Err("CSS Modules emitted token ownership could not be established".into());
+    }
     if options.verification_profile == OmenaQueryBuildVerificationProfileV0::Strict {
         token_integrity::validate_css_module_token_integrity(&css_module_token_ownership_census)?;
     }
@@ -795,16 +858,11 @@ fn run_omena_query_bundle_with_optional_module_reachability(
 
 fn populate_workspace_bundle_edges_for_admission_witness(
     bundle: &mut TransformBundleSourceSummaryV0,
-    style_sources: &[OmenaQueryStyleSourceInputV0],
+    modules: &[TransformBundleParsedModuleInputV0],
 ) {
     let mut edges = Vec::new();
-    for source in style_sources {
-        let summary = summarize_omena_transform_bundle_from_source(
-            source.style_path.as_str(),
-            source.style_source.as_str(),
-            omena_parser_dialect_for_style_path(source.style_path.as_str()),
-        );
-        for edge in summary.bundle_edges {
+    for module in modules {
+        for edge in module.bundle_edges() {
             if !edges.contains(&edge) {
                 edges.push(edge);
             }
@@ -876,6 +934,12 @@ pub fn run_omena_query_bundle_with_execution_scope_for_style_sources_with_contex
     bundle_entry_style_paths: &[String],
     options: &OmenaQueryConsumerBuildOptionsV0,
 ) -> Result<OmenaQueryBundleExecutionScopeResultV0, String> {
+    if let Some(root) = context.bundle_workspace_root.as_deref() {
+        return run_omena_query_bundle_with_module_css_module_contexts_for_style_sources_with_context_and_options(
+            root, target_style_path, style_sources, requested_pass_ids, context,
+            package_manifests, bundle_entry_style_paths, &[], options,
+        );
+    }
     let resolution_inputs = resolution_inputs_for_transform_style_sources(
         target_style_path,
         style_sources,
@@ -1011,37 +1075,55 @@ pub fn summarize_omena_query_consumer_check_style_source(
     style_source: &str,
 ) -> OmenaQueryConsumerCheckSummaryV0 {
     let dialect = omena_parser_dialect_for_style_path(style_path);
-    let parse_result = parse_omena_query_omena_parser_style_source(style_source, dialect);
-    let runtime_index =
-        omena_semantic::summarize_style_runtime_index_facts_from_source(style_path, style_source);
-    let (class_selector_count, custom_property_count, keyframe_count, index_ready_surface) =
-        if let Some(runtime_index) = runtime_index {
-            (
-                runtime_index.class_selector_names.len(),
-                runtime_index.custom_property_names.len(),
-                runtime_index.keyframe_names.len(),
-                "semanticRuntimeIndexFacts",
-            )
-        } else {
-            let style_facts = summarize_omena_query_omena_parser_style_facts(style_source, dialect);
-            (
-                style_facts.class_selector_names.len(),
-                style_facts.custom_property_names.len(),
-                style_facts.keyframe_names.len(),
-                "parserFactSummary",
-            )
-        };
+    let parsed = parse_omena_query_omena_parser_style_source(style_source, dialect);
+    let facts = summarize_omena_query_omena_parser_style_facts_from_facts(
+        omena_parser::facts_from_cst(style_source, &parsed),
+        dialect,
+    );
+    let index = semantic_runtime_index_from_query_style_facts(style_path, &facts);
+    consumer_check_from_facts(
+        style_path,
+        dialect,
+        parsed.token_count(),
+        parsed.errors().len(),
+        &facts,
+        index.as_ref(),
+    )
+}
 
+pub(super) fn consumer_check_from_facts(
+    style_path: &str,
+    dialect: OmenaParserStyleDialect,
+    token_count: usize,
+    parser_error_count: usize,
+    facts: &OmenaQueryOmenaParserStyleFactsV0,
+    index: Option<&omena_semantic::StyleRuntimeIndexFactsV0>,
+) -> OmenaQueryConsumerCheckSummaryV0 {
+    let (classes, properties, keyframes, index_ready_surface) = if let Some(index) = index {
+        (
+            index.class_selector_names.len(),
+            index.custom_property_names.len(),
+            index.keyframe_names.len(),
+            "semanticRuntimeIndexFacts",
+        )
+    } else {
+        (
+            facts.class_selector_names.len(),
+            facts.custom_property_names.len(),
+            facts.keyframe_names.len(),
+            "parserFactSummary",
+        )
+    };
     OmenaQueryConsumerCheckSummaryV0 {
         schema_version: "0",
         product: "omena-query.consumer-check-style-source",
         style_path: style_path.to_string(),
         dialect: omena_parser_style_dialect_label(dialect),
-        token_count: parse_result.token_count(),
-        parser_error_count: parse_result.errors().len(),
-        class_selector_count,
-        custom_property_count,
-        keyframe_count,
+        token_count,
+        parser_error_count,
+        class_selector_count: classes,
+        custom_property_count: properties,
+        keyframe_count: keyframes,
         ready_surfaces: vec![
             "consumerCheckFacade",
             index_ready_surface,
@@ -1086,16 +1168,13 @@ pub fn execute_omena_query_consumer_build_style_source_with_context_and_options(
     context: &TransformExecutionContextV0,
     options: &OmenaQueryConsumerBuildOptionsV0,
 ) -> OmenaQueryConsumerBuildSummaryV0 {
-    let explicit_reachability_precision =
-        closed_reachability_class_value(context.reachable_class_names.iter().cloned())
-            .map(|value| analysis_precision_from_class_value(&value));
     execute_omena_query_consumer_build_style_source_with_context_and_reachability_precision(
         style_path,
         style_source,
         requested_pass_ids,
-        context,
-        explicit_reachability_precision.as_slice(),
-        explicit_reachability_precision.is_some(),
+        &context.clone().without_usage_authority(),
+        &[],
+        false,
         options,
     )
 }
@@ -1220,7 +1299,7 @@ fn execute_omena_query_consumer_build_style_source_with_open_world_context(
         schema_version: "0",
         product: "omena-query.consumer-build-style-source",
         style_path: style_path.to_string(),
-        dialect: omena_parser_style_dialect_label(omena_parser_dialect_for_style_path(style_path)),
+        dialect: omena_parser_style_dialect_label(context_dialect(style_path, context)),
         requested_pass_ids: pass_set.requested.clone(),
         effective_pass_ids: pass_set.effective.clone(),
         target_query: None,
@@ -1244,13 +1323,12 @@ fn execute_omena_query_consumer_build_style_source_with_context_and_closed_world
     reachability_precision: FactPrecision,
     options: &OmenaQueryConsumerBuildOptionsV0,
 ) -> OmenaQueryConsumerBuildSummaryV0 {
-    let context = merge_single_source_transform_context(style_path, style_source, context);
     let execution_summary =
         execute_omena_query_transform_passes_from_source_with_context_and_closed_world_bundle(
             style_path,
             style_source,
             &pass_set.effective,
-            &context,
+            context,
             closed_world_bundle,
             reachability_precision,
             &execution_policy_for_build_options(options),
@@ -1260,7 +1338,7 @@ fn execute_omena_query_consumer_build_style_source_with_context_and_closed_world
         schema_version: "0",
         product: "omena-query.consumer-build-style-source",
         style_path: style_path.to_string(),
-        dialect: omena_parser_style_dialect_label(omena_parser_dialect_for_style_path(style_path)),
+        dialect: omena_parser_style_dialect_label(context_dialect(style_path, context)),
         requested_pass_ids: pass_set.requested.clone(),
         effective_pass_ids: pass_set.effective.clone(),
         target_query: None,
@@ -1298,14 +1376,13 @@ fn execute_omena_query_consumer_build_style_module_with_context_and_closed_world
     execution_inputs: ModuleQualifiedExecutionInputsV0<'_>,
     options: &OmenaQueryConsumerBuildOptionsV0,
 ) -> Result<OmenaQueryConsumerBuildSummaryV0, String> {
-    let context = merge_single_source_transform_context(style_path, style_source, context);
     let execution_policy = execution_policy_for_build_options(options);
     let execution_summary =
         execute_omena_query_transform_passes_from_module_with_context_and_closed_world_bundle(
             style_path,
             style_source,
             &pass_set.effective,
-            &context,
+            context,
             execution_inputs,
             &execution_policy,
         )
@@ -1315,7 +1392,7 @@ fn execute_omena_query_consumer_build_style_module_with_context_and_closed_world
         schema_version: "0",
         product: "omena-query.consumer-build-style-source",
         style_path: style_path.to_string(),
-        dialect: omena_parser_style_dialect_label(omena_parser_dialect_for_style_path(style_path)),
+        dialect: omena_parser_style_dialect_label(context_dialect(style_path, context)),
         requested_pass_ids: pass_set.requested.clone(),
         effective_pass_ids: pass_set.effective.clone(),
         target_query: None,
@@ -1349,14 +1426,36 @@ pub fn execute_omena_query_consumer_build_style_source_with_engine_input_context
         style_path,
         closed_world_requested,
     );
+    let usage = &context_derivation.module_reachability;
+    let verified = usage.covers_style(style_path, style_source);
+    // A rejected heuristic remains useful as the diagnostic ceiling. No
+    // precision strong enough for mutation can survive a mismatched input.
+    let precision = &context_derivation.reachability_precisions;
+    let below_floor = precision.iter().any(|p| {
+        matches!(
+            omena_query_core::fact_precision_from_precision_axes(p),
+            FactPrecision::Heuristic | FactPrecision::Unknown
+        )
+    });
+    let fallback;
+    let context = if verified || below_floor {
+        usage.context()
+    } else {
+        fallback = usage.context().clone().without_usage_authority();
+        &fallback
+    };
     let mut summary =
         execute_omena_query_consumer_build_style_source_with_context_and_reachability_precision(
             style_path,
             style_source,
             requested_pass_ids,
-            context_derivation.module_reachability.context(),
-            context_derivation.reachability_precisions.as_slice(),
-            context_derivation.closed_set_enumeration_candidate,
+            context,
+            if verified || below_floor {
+                precision.as_slice()
+            } else {
+                &[]
+            },
+            verified && context_derivation.closed_set_enumeration_candidate,
             &OmenaQueryConsumerBuildOptionsV0::default(),
         );
     summary
@@ -1542,17 +1641,45 @@ pub fn execute_omena_query_consumer_build_style_sources_with_context_resolution_
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     options: &OmenaQueryConsumerBuildOptionsV0,
 ) -> Result<OmenaQueryConsumerBuildSummaryV0, String> {
+    execute_with_workspace(
+        target_style_path,
+        style_sources,
+        requested_pass_ids,
+        &context.clone().without_usage_authority(),
+        resolution_inputs,
+        options,
+        None,
+    )
+}
+
+fn execute_with_workspace(
+    target_style_path: &str,
+    style_sources: &[OmenaQueryStyleSourceInputV0],
+    requested_pass_ids: &[String],
+    context: &TransformExecutionContextV0,
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    options: &OmenaQueryConsumerBuildOptionsV0,
+    workspace: Option<&context::TransformWorkspace<'_>>,
+) -> Result<OmenaQueryConsumerBuildSummaryV0, String> {
+    validate_build_input_stages(style_sources, context, requested_pass_ids)?;
     let Some(target_source) = find_target_style_source(target_style_path, style_sources) else {
         return Err(format!(
             "target style path {target_style_path:?} was not found in workspace style sources"
         ));
     };
-    let context = merge_workspace_transform_context(
-        target_style_path,
-        style_sources,
-        context,
-        TransformResolutionContext::from_resolution_inputs(resolution_inputs),
-    );
+    let merged;
+    let context = if let Some(workspace) = workspace {
+        merged = merge_transform_context(workspace.derive(target_style_path).context, context);
+        &merged
+    } else {
+        merged = merge_workspace_transform_context(
+            target_style_path,
+            style_sources,
+            context,
+            TransformResolutionContext::from_resolution_inputs(resolution_inputs),
+        );
+        &merged
+    };
     let pass_set = consumer_build_pass_set(requested_pass_ids);
     let closed_world_outcome =
         pass_ids_require_closed_world_bundle(&pass_set.effective).then(|| {
@@ -1560,8 +1687,8 @@ pub fn execute_omena_query_consumer_build_style_sources_with_context_resolution_
                 target_style_path,
                 style_sources,
                 requested_pass_ids: &pass_set.effective,
-                context: &context,
-                reachability_context: &context,
+                context,
+                reachability_context: context,
                 attribution_report: None,
                 resolution_inputs,
                 external_sifs: &[],
@@ -1576,9 +1703,9 @@ pub fn execute_omena_query_consumer_build_style_sources_with_context_resolution_
             target_style_path,
             target_source,
             &pass_set,
-            &context,
+            context,
             closed_world_bundle,
-            closed_world_bundle_reachability_precision(&context, closed_world_bundle),
+            closed_world_bundle_reachability_precision(context, closed_world_bundle),
             options,
         )
     } else {
@@ -1586,7 +1713,7 @@ pub fn execute_omena_query_consumer_build_style_sources_with_context_resolution_
             target_style_path,
             target_source,
             &pass_set,
-            &context,
+            context,
             options,
         )
     };
@@ -1825,23 +1952,46 @@ pub fn execute_omena_query_consumer_build_style_sources_for_target_query_with_co
     context: &TransformExecutionContextV0,
     inputs: OmenaQueryTargetConsumerBuildInputsV0<'_>,
 ) -> Result<OmenaQueryConsumerBuildSummaryV0, String> {
+    execute_target_with_workspace(
+        target_style_path,
+        style_sources,
+        target_query,
+        &context.clone().without_usage_authority(),
+        inputs,
+        None,
+    )
+}
+
+fn execute_target_with_workspace(
+    target_style_path: &str,
+    style_sources: &[OmenaQueryStyleSourceInputV0],
+    target_query: &str,
+    context: &TransformExecutionContextV0,
+    inputs: OmenaQueryTargetConsumerBuildInputsV0<'_>,
+    workspace: Option<&context::TransformWorkspace<'_>>,
+) -> Result<OmenaQueryConsumerBuildSummaryV0, String> {
     let OmenaQueryTargetConsumerBuildInputsV0 {
         target_options,
         additional_pass_ids,
         resolution_inputs,
         build_options,
     } = inputs;
+    validate_build_input_stages(style_sources, context, additional_pass_ids)?;
     let Some(target_source) = find_target_style_source(target_style_path, style_sources) else {
         return Err(format!(
             "target style path {target_style_path:?} was not found in workspace style sources"
         ));
     };
-    let context = merge_workspace_transform_context(
-        target_style_path,
-        style_sources,
-        context,
-        TransformResolutionContext::from_resolution_inputs(resolution_inputs),
-    );
+    let context = if let Some(workspace) = workspace {
+        merge_transform_context(workspace.derive(target_style_path).context, context)
+    } else {
+        merge_workspace_transform_context(
+            target_style_path,
+            style_sources,
+            context,
+            TransformResolutionContext::from_resolution_inputs(resolution_inputs),
+        )
+    };
     let plan = summarize_omena_query_transform_plan_from_target_query_with_context(
         target_style_path,
         target_source,
@@ -1865,14 +2015,18 @@ pub fn execute_omena_query_consumer_build_style_sources_for_target_query_with_co
         .target_query
         .as_ref()
         .map(|target_query| supports_target_capability_from_feature_support(target_query.support));
-    let execution_summary = execute_omena_query_consumer_build_style_sources_with_context_resolution_inputs_and_options(
-            target_style_path,
-            style_sources,
-            &requested_pass_ids,
-            &execution_context,
-            resolution_inputs,
-            build_options,
-        )?;
+    if workspace.is_some() {
+        module_build::check_plan(&requested_pass_ids)?;
+    }
+    let execution_summary = execute_with_workspace(
+        target_style_path,
+        style_sources,
+        &requested_pass_ids,
+        &execution_context,
+        resolution_inputs,
+        build_options,
+        workspace,
+    )?;
     let ready_surfaces = extend_ready_surfaces(
         execution_summary.ready_surfaces.clone(),
         [
@@ -1945,6 +2099,14 @@ pub fn execute_omena_query_consumer_build_style_sources_for_target_query_with_op
     )
 }
 
+fn consumer_input_dialect(summary: &OmenaQueryConsumerBuildSummaryV0) -> OmenaParserStyleDialect {
+    if summary.dialect == "css" {
+        OmenaParserStyleDialect::Css
+    } else {
+        omena_parser_dialect_for_style_path(&summary.style_path)
+    }
+}
+
 pub fn attach_omena_query_consumer_build_bundle_summary(
     summary: &mut OmenaQueryConsumerBuildSummaryV0,
     style_source: &str,
@@ -1952,7 +2114,7 @@ pub fn attach_omena_query_consumer_build_bundle_summary(
     let bundle = summarize_omena_transform_bundle_from_source(
         &summary.style_path,
         style_source,
-        omena_parser_dialect_for_style_path(&summary.style_path),
+        consumer_input_dialect(summary),
     );
     summary.bundle = Some(bundle);
     if !summary.ready_surfaces.contains(&"bundleAssetUrlResolution") {
@@ -1974,12 +2136,36 @@ pub fn summarize_omena_query_bundle_code_split_workspace_plan(
     style_sources: &[OmenaQueryStyleSourceInputV0],
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
 ) -> Result<OmenaQueryBundleCodeSplitWorkspacePlanV0, String> {
+    let modules = style_sources_to_transform_bundle_modules(style_sources, &[]);
+    let projection =
+        project_omena_transform_bundle_linker_inputs_from_parsed_modules(&modules, &[]);
+    split_plan_from_projection(
+        primary_entry_style_path,
+        bundle_entry_style_paths,
+        style_sources,
+        TransformResolutionContext::from_resolution_inputs(resolution_inputs),
+        &modules,
+        &projection,
+    )
+}
+
+fn split_plan_from_projection(
+    primary_entry_style_path: &str,
+    bundle_entry_style_paths: &[String],
+    style_sources: &[OmenaQueryStyleSourceInputV0],
+    resolution_context: TransformResolutionContext<'_>,
+    modules: &[TransformBundleParsedModuleInputV0],
+    projection: &TransformBundleLinkerProjectionV0,
+) -> Result<OmenaQueryBundleCodeSplitWorkspacePlanV0, String> {
     let available_style_paths = style_sources
         .iter()
         .map(|source| source.style_path.as_str())
         .collect::<BTreeSet<_>>();
-    let dependency_specifiers_by_path =
-        collect_omena_query_bundle_code_split_dependency_specifiers(style_sources);
+    let dependency_specifiers_by_path = collect_omena_query_bundle_code_split_dependency_specifiers(
+        style_sources,
+        modules,
+        projection,
+    );
     let mut entry_style_paths = vec![primary_entry_style_path.to_string()];
     for configured_entry in bundle_entry_style_paths {
         if configured_entry != primary_entry_style_path
@@ -2001,7 +2187,7 @@ pub fn summarize_omena_query_bundle_code_split_workspace_plan(
         entry_style_paths.as_slice(),
         &dependency_specifiers_by_path,
         &available_style_paths,
-        resolution_inputs,
+        resolution_context,
     );
 
     let mut outputs = Vec::new();
@@ -2047,14 +2233,12 @@ pub fn summarize_omena_query_bundle_code_split_workspace_plan(
     })
 }
 
-fn collect_omena_query_bundle_code_split_dependency_specifiers(
-    style_sources: &[OmenaQueryStyleSourceInputV0],
-) -> BTreeMap<&str, Vec<String>> {
-    let modules = style_sources_to_transform_bundle_modules(style_sources);
-    let projection =
-        project_omena_transform_bundle_linker_inputs_from_parsed_modules(&modules, &[]);
-    let projection_path_by_source_path =
-        projection_path_by_source_path(modules.as_slice(), style_sources);
+fn collect_omena_query_bundle_code_split_dependency_specifiers<'a>(
+    style_sources: &'a [OmenaQueryStyleSourceInputV0],
+    modules: &[TransformBundleParsedModuleInputV0],
+    projection: &TransformBundleLinkerProjectionV0,
+) -> BTreeMap<&'a str, Vec<String>> {
+    let projection_path_by_source_path = projection_path_by_source_path(modules, style_sources);
     let dependency_specifiers_by_projection_path = projection
         .inputs()
         .iter()
@@ -2088,9 +2272,8 @@ fn collect_omena_query_bundle_code_split_entry_reachability(
     entry_style_paths: &[String],
     dependency_specifiers_by_path: &BTreeMap<&str, Vec<String>>,
     available_style_paths: &BTreeSet<&str>,
-    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    resolution_context: TransformResolutionContext<'_>,
 ) -> BTreeMap<String, BTreeSet<String>> {
-    let resolution_context = TransformResolutionContext::from_resolution_inputs(resolution_inputs);
     let mut reachability = BTreeMap::<String, BTreeSet<String>>::new();
 
     for entry_style_path in entry_style_paths {
@@ -2178,11 +2361,29 @@ pub fn attach_omena_query_consumer_build_source_map_v3_with_sources_and_resoluti
     style_sources: &[OmenaQueryStyleSourceInputV0],
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
 ) {
-    let source_map = summarize_omena_query_consumer_build_source_map_v3_with_resolution_inputs(
+    let stage_path = summary.style_path.clone();
+    let staged = if summary.dialect == "css"
+        && omena_parser_dialect_for_style_path(&summary.style_path) != OmenaParserStyleDialect::Css
+    {
+        std::slice::from_ref(&stage_path)
+    } else {
+        &[]
+    };
+    attach_source_map_for_inputs(summary, style_sources, resolution_inputs, staged);
+}
+
+fn attach_source_map_for_inputs(
+    summary: &mut OmenaQueryConsumerBuildSummaryV0,
+    style_sources: &[OmenaQueryStyleSourceInputV0],
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    staged: &[String],
+) {
+    let source_map = build_source_map_for_inputs(
         &summary.style_path,
         style_sources,
         &summary.execution,
         resolution_inputs,
+        staged,
     );
     summary.source_map_v3 = Some(source_map);
     if !summary.ready_surfaces.contains(&"sourceMapV3Serializer") {
@@ -2222,12 +2423,22 @@ pub fn summarize_omena_query_consumer_build_source_map_v3_with_resolution_inputs
     execution: &TransformExecutionSummaryV0,
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
 ) -> OmenaQueryTransformSourceMapV3V0 {
+    build_source_map_for_inputs(style_path, style_sources, execution, resolution_inputs, &[])
+}
+
+fn build_source_map_for_inputs(
+    style_path: &str,
+    style_sources: &[OmenaQueryStyleSourceInputV0],
+    execution: &TransformExecutionSummaryV0,
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    staged: &[String],
+) -> OmenaQueryTransformSourceMapV3V0 {
     let source_by_path = style_sources
         .iter()
         .map(|source| (source.style_path.as_str(), source.style_source.as_str()))
         .collect::<BTreeMap<_, _>>();
     let style_source = source_by_path.get(style_path).copied().unwrap_or_default();
-    let dialect = omena_parser_dialect_for_style_path(style_path);
+    let dialect = input_dialect(style_path, staged);
     let artifact = print_transform_execution_artifact_with_dialect_and_source(
         style_path,
         style_source,
@@ -2248,7 +2459,7 @@ pub fn summarize_omena_query_consumer_build_source_map_v3_with_resolution_inputs
         execution,
         &source_by_path,
         &available_style_paths,
-        TransformResolutionContext::from_resolution_inputs(resolution_inputs),
+        TransformResolutionContext::from_resolution_inputs(resolution_inputs).with_inputs(staged),
     ));
     let source_contents = style_sources
         .iter()
@@ -2269,7 +2480,7 @@ fn summarize_omena_query_linked_bundle_source_map_v3(
     execution: &TransformExecutionSummaryV0,
     materialization: &LinkedEmissionArtifactV0,
     module_executions: &[LinkedModuleExecutionV0],
-    segment_plan: Option<&LinkedEmissionSegmentPlanV0>,
+    segment_plan: Option<&[LinkedEmissionSegmentV0]>,
 ) -> Result<
     (
         OmenaQueryTransformSourceMapV3V0,
@@ -2320,7 +2531,7 @@ fn linked_bundle_source_map_segments(
     generated_css: &str,
     materialization: &LinkedEmissionArtifactV0,
     module_executions: &[LinkedModuleExecutionV0],
-    segment_plan: Option<&LinkedEmissionSegmentPlanV0>,
+    segment_plan: Option<&[LinkedEmissionSegmentV0]>,
 ) -> Result<
     (
         Vec<TransformSourceMapSegmentV0>,
@@ -2338,10 +2549,9 @@ fn linked_bundle_source_map_segments(
         .collect::<BTreeMap<_, _>>();
     let mut segments = Vec::new();
     let mut dispositions = Vec::new();
-    let active_plan = segment_plan.filter(|plan| {
-        (plan.has_non_default_wrappers() || plan.has_interleaved_or_repeated_occurrences())
-            && plan.segments.len() == materialization.module_regions.len()
-    });
+    if segment_plan.is_some_and(|plan| plan.len() > materialization.module_regions.len()) {
+        return Err("linked source map has fewer regions than emission steps".to_owned());
+    }
     let print_cst_anchor_segments = |source_path: &str, slice: &str, label: String| {
         print_omena_query_transform_source_with_pretty_options(
             source_path,
@@ -2357,8 +2567,7 @@ fn linked_bundle_source_map_segments(
         )
         .source_map_segments
     };
-    for region_index in 0..materialization.module_regions.len() {
-        let region = &materialization.module_regions[region_index];
+    for (region_index, region) in materialization.module_regions.iter().enumerate() {
         let source_path = region.module_instance.module().as_str();
         let source = source_by_path.get(source_path).copied().ok_or_else(|| {
             format!("linked source-map module {source_path:?} has no source document")
@@ -2383,11 +2592,29 @@ fn linked_bundle_source_map_segments(
             ));
         }
 
-        if let Some(plan) = active_plan
-            && let Some(plan_segment) =
-                <[LinkedEmissionSegmentV0]>::get(plan.segments.as_slice(), region_index)
-        {
+        if let Some(plan) = segment_plan {
+            let Some(plan_segment) = plan.get(region_index) else {
+                // Empty modules retain a terminal zero-length region. They
+                // must not invalidate otherwise exact segment coordinates.
+                if region.generated_start != region.generated_end {
+                    return Err(format!("missing linked segment for {source_path}"));
+                }
+                continue;
+            };
+            if plan_segment.module_instance != region.module_instance
+                || plan_segment.generated_start != region.generated_start
+                || plan_segment.generated_end != region.generated_end
+            {
+                return Err(format!(
+                    "linked segment does not match the materialized region for {source_path}"
+                ));
+            }
             let (body_start, body_end) = plan_segment.body_generated_range();
+            if body_start == body_end {
+                // Synthetic layer boundaries are output, never an invented
+                // location at offset zero in the target stylesheet.
+                continue;
+            }
             let clamped_body_start = body_start
                 .max(region.generated_start)
                 .min(region.generated_end);
@@ -2397,68 +2624,64 @@ fn linked_bundle_source_map_segments(
                 .source_range_end
                 .max(raw_orig_start)
                 .min(source.len());
-            let raw_orig_slice = &source[raw_orig_start..raw_orig_end];
+            let raw_orig_slice = source
+                .get(raw_orig_start..raw_orig_end)
+                .ok_or_else(|| format!("Invalid original linked segment for {source_path}"))?;
             let leading_ws = raw_orig_slice.len() - raw_orig_slice.trim_start().len();
             let trimmed_orig_slice = raw_orig_slice.trim();
             let orig_start = (raw_orig_start + leading_ws).min(raw_orig_end);
-            let orig_end = (orig_start + trimmed_orig_slice.len()).min(raw_orig_end);
-            let body_css = &generated_css[clamped_body_start..clamped_body_end];
+            let body_css = generated_css
+                .get(clamped_body_start..clamped_body_end)
+                .ok_or_else(|| format!("Invalid generated linked segment for {source_path}"))?;
 
             let segment_start = segments.len();
-            let (seg_entries, granularity, fallback_reason) = if !trimmed_orig_slice.is_empty()
-                && trimmed_orig_slice == body_css
-            {
-                let raw_segments = print_cst_anchor_segments(
-                    source_path,
-                    trimmed_orig_slice,
-                    format!("linked-segment-source-map:{source_path}:{region_index}"),
-                );
-                let mut shifted = Vec::with_capacity(raw_segments.len());
-                for mut seg in raw_segments {
-                    seg.original_start += orig_start;
-                    seg.original_end += orig_start;
-                    seg.original_start_point =
-                        transform_source_map_point(source, seg.original_start);
-                    seg.original_end_point = transform_source_map_point(source, seg.original_end);
-                    seg.generated_start += clamped_body_start;
-                    seg.generated_end += clamped_body_start;
-                    seg.generated_start_point =
-                        transform_source_map_point(generated_css, seg.generated_start);
-                    seg.generated_end_point =
-                        transform_source_map_point(generated_css, seg.generated_end);
-                    seg.pass_id = "linked-order-emission";
-                    shifted.push(seg);
-                }
+            // Coordinates for a transformed slice must not be copied from
+            // its pre-transform print. Project a CST anchor only when the
+            // original and emitted token streams supply both endpoints.
+            let aligned =
+                aligned_segment_anchors(source_path, trimmed_orig_slice, body_css, || {
+                    print_cst_anchor_segments(
+                        source_path,
+                        trimmed_orig_slice,
+                        format!("linked-segment-source-map:{source_path}:{region_index}"),
+                    )
+                });
+            let (mut seg_entries, granularity, fallback_reason) = if let Some(entries) = aligned {
                 (
-                    shifted,
+                    entries,
                     OmenaQueryLinkedSourceMapGranularityV0::CstAnchors,
                     None,
                 )
             } else {
-                let seg = TransformSourceMapSegmentV0 {
-                    source_path: source_path.to_string(),
-                    original_start: orig_start,
-                    original_end: orig_end,
-                    original_start_point: transform_source_map_point(source, orig_start),
-                    original_end_point: transform_source_map_point(source, orig_end),
-                    generated_start: clamped_body_start,
-                    generated_end: clamped_body_end,
-                    generated_start_point: transform_source_map_point(
-                        generated_css,
-                        clamped_body_start,
-                    ),
-                    generated_end_point: transform_source_map_point(
-                        generated_css,
-                        clamped_body_end,
-                    ),
-                    pass_id: "linked-order-emission",
-                };
+                let (seg, reason) =
+                    linked_whole_module_fallback_segment(source_path, trimmed_orig_slice, body_css);
+                validate_linked_source_map_original_segment(
+                    source_path,
+                    trimmed_orig_slice,
+                    body_css,
+                    &seg,
+                    OmenaQueryLinkedSourceMapGranularityV0::WholeModuleFallback,
+                    Some(reason),
+                )?;
                 (
                     vec![seg],
                     OmenaQueryLinkedSourceMapGranularityV0::WholeModuleFallback,
-                    Some(LINKED_FALLBACK_EXACT_TOKEN_REASON),
+                    Some(reason),
                 )
             };
+            for seg in &mut seg_entries {
+                seg.original_start += orig_start;
+                seg.original_end += orig_start;
+                seg.generated_start += clamped_body_start;
+                seg.generated_end += clamped_body_start;
+                seg.original_start_point = transform_source_map_point(source, seg.original_start);
+                seg.original_end_point = transform_source_map_point(source, seg.original_end);
+                seg.generated_start_point =
+                    transform_source_map_point(generated_css, seg.generated_start);
+                seg.generated_end_point =
+                    transform_source_map_point(generated_css, seg.generated_end);
+                seg.pass_id = "linked-order-emission";
+            }
             segments.extend(seg_entries);
             dispositions.push(OmenaQueryLinkedSourceMapDispositionV0 {
                 module_instance: region.module_instance.clone(),
@@ -2554,6 +2777,57 @@ enum LinkedFallbackSourceTokenRangeV0 {
     NoMatch,
     Unique { start: usize, end: usize },
     Ambiguous,
+}
+
+fn aligned_segment_anchors(
+    path: &str,
+    source: &str,
+    generated: &str,
+    anchors: impl FnOnce() -> Vec<TransformSourceMapSegmentV0>,
+) -> Option<Vec<TransformSourceMapSegmentV0>> {
+    if source.is_empty() || generated.is_empty() {
+        return None;
+    }
+    if source == generated {
+        let mut entries = anchors();
+        for segment in &mut entries {
+            segment.generated_start = segment.original_start;
+            segment.generated_end = segment.original_end;
+        }
+        return (!entries.is_empty()).then_some(entries);
+    }
+    let dialect = omena_parser_dialect_for_style_path(path);
+    let original = lex_omena_query_omena_parser_style_source(source, dialect);
+    let output = lex_omena_query_omena_parser_style_source(generated, dialect);
+    if !original.errors().is_empty() || !output.errors().is_empty() {
+        return None;
+    }
+    let left = canonical_linked_fallback_tokens(original.tokens());
+    let right = canonical_linked_fallback_tokens(output.tokens());
+    if left.len() != right.len() || left.is_empty() {
+        return None;
+    }
+    let mut starts = BTreeMap::new();
+    let mut ends = BTreeMap::new();
+    for (a, b) in left.into_iter().zip(right) {
+        if a.kind != b.kind || a.text != b.text {
+            return None;
+        }
+        starts.insert(transform_token_start(a), transform_token_start(b));
+        ends.insert(transform_token_end(a), transform_token_end(b));
+    }
+    let mut entries = anchors();
+    entries.retain_mut(|seg| {
+        let (Some(&start), Some(&end)) =
+            (starts.get(&seg.original_start), ends.get(&seg.original_end))
+        else {
+            return false;
+        };
+        seg.generated_start = start;
+        seg.generated_end = end;
+        start < end
+    });
+    (!entries.is_empty()).then_some(entries)
 }
 
 fn linked_whole_module_fallback_segment(
@@ -2816,6 +3090,10 @@ fn import_inline_source_map_segments(
     available_style_paths: &BTreeSet<&str>,
     resolution_context: TransformResolutionContext<'_>,
 ) -> Vec<TransformSourceMapSegmentV0> {
+    // A single input has no other source to attribute an import to.
+    if source_by_path.len() < 2 && execution.css_import_inlines.is_empty() {
+        return Vec::new();
+    }
     let mut segments = Vec::new();
     let mut seen_segments = BTreeSet::new();
     extend_import_graph_source_map_segments(
@@ -2881,7 +3159,8 @@ fn extend_import_graph_source_map_segments(
         .iter()
         .map(|(style_path, style_source)| (*style_path, *style_source))
         .collect::<Vec<_>>();
-    let style_fact_entries = collect_omena_query_style_fact_entries(style_sources.as_slice());
+    let style_fact_entries =
+        collect_style_facts_for_inputs(&style_sources, resolution_context.preprocessed_css_paths);
     let entries_by_path = style_fact_entries
         .iter()
         .map(|entry| (entry.style_path.as_str(), entry))
@@ -3123,16 +3402,45 @@ fn push_unique_import_origin_segment(
     });
 }
 
-fn derive_single_source_transform_context(
-    style_path: &str,
-    style_source: &str,
-) -> TransformExecutionContextV0 {
-    summarize_omena_query_transform_context_from_sources(
-        style_path,
-        [(style_path, style_source)],
-        &[],
-    )
-    .context
+fn validate_build_input_stages(
+    sources: &[OmenaQueryStyleSourceInputV0],
+    context: &TransformExecutionContextV0,
+    passes: &[String],
+) -> Result<(), String> {
+    let staged = staged_inputs(context);
+    validate_preprocessed_inputs(sources, staged)?;
+    if staged.is_empty() {
+        return Ok(());
+    }
+    for (pass, dialects) in [
+        (
+            "scss-module-evaluate",
+            &[OmenaParserStyleDialect::Scss, OmenaParserStyleDialect::Sass][..],
+        ),
+        ("less-module-evaluate", &[OmenaParserStyleDialect::Less][..]),
+    ] {
+        if passes.iter().any(|p| p == pass)
+            && !sources
+                .iter()
+                .any(|s| dialects.contains(&input_dialect(&s.style_path, staged)))
+        {
+            return Err(format!(
+                "Preprocessed CSS cannot be evaluated again with {pass}."
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn staged_inputs(context: &TransformExecutionContextV0) -> &[String] {
+    context
+        .preprocessed_css_paths
+        .as_deref()
+        .unwrap_or_default()
+}
+
+fn context_dialect(path: &str, context: &TransformExecutionContextV0) -> OmenaParserStyleDialect {
+    input_dialect(path, staged_inputs(context))
 }
 
 fn resolution_inputs_for_transform_style_sources(
@@ -3216,7 +3524,15 @@ fn merge_single_source_transform_context(
     context: &TransformExecutionContextV0,
 ) -> TransformExecutionContextV0 {
     merge_transform_context(
-        derive_single_source_transform_context(style_path, style_source),
+        summarize_omena_query_transform_context_from_sources_with_resolution_context(
+            style_path,
+            [(style_path, style_source)],
+            TransformResolutionContext::from_resolution_inputs(
+                &OmenaQueryStyleResolutionInputsV0::default(),
+            )
+            .with_inputs(staged_inputs(context)),
+        )
+        .context,
         context,
     )
 }
@@ -3234,37 +3550,10 @@ fn merge_workspace_transform_context(
     let derived = summarize_omena_query_transform_context_from_sources_with_resolution_context(
         target_style_path,
         style_refs,
-        resolution_context,
+        resolution_context.with_inputs(staged_inputs(context)),
     )
     .context;
     merge_transform_context(derived, context)
-}
-
-struct MergedWorkspaceTransformContextV0 {
-    context: TransformExecutionContextV0,
-    style_fact_entries: Vec<OmenaQueryStyleFactEntry>,
-}
-
-fn merge_workspace_transform_context_with_fact_entries(
-    target_style_path: &str,
-    style_sources: &[OmenaQueryStyleSourceInputV0],
-    context: &TransformExecutionContextV0,
-    resolution_context: TransformResolutionContext<'_>,
-) -> MergedWorkspaceTransformContextV0 {
-    let style_refs = style_sources
-        .iter()
-        .map(|source| (source.style_path.as_str(), source.style_source.as_str()))
-        .collect::<Vec<_>>();
-    let derived =
-        context::derive_omena_query_transform_context_from_sources_with_resolution_context(
-            target_style_path,
-            style_refs,
-            resolution_context,
-        );
-    MergedWorkspaceTransformContextV0 {
-        context: merge_transform_context(derived.summary.context, context),
-        style_fact_entries: derived.style_fact_entries,
-    }
 }
 
 pub fn list_omena_query_transform_pass_summaries() -> Vec<OmenaQueryTransformPassSummaryV0> {
@@ -3284,6 +3573,20 @@ pub fn list_omena_query_transform_pass_summaries() -> Vec<OmenaQueryTransformPas
 }
 
 pub fn execute_omena_query_transform_passes_from_source_with_context(
+    style_path: &str,
+    style_source: &str,
+    requested_pass_ids: &[String],
+    context: &TransformExecutionContextV0,
+) -> OmenaQueryTransformExecuteSummaryV0 {
+    execute_transform_passes_for_analyzed_context(
+        style_path,
+        style_source,
+        requested_pass_ids,
+        &context.clone().without_usage_authority(),
+    )
+}
+
+fn execute_transform_passes_for_analyzed_context(
     style_path: &str,
     style_source: &str,
     requested_pass_ids: &[String],
@@ -3336,7 +3639,7 @@ fn execute_omena_query_transform_passes_from_source_with_open_world_context(
     );
     let expected_decision_count = admitted_passes.len();
 
-    let dialect = omena_parser_dialect_for_style_path(style_path);
+    let dialect = context_dialect(style_path, context);
     let mut execution = execute_transform_passes_on_source_with_dialect_context_and_policy(
         style_source,
         dialect,
@@ -3382,7 +3685,7 @@ fn execute_omena_query_transform_passes_from_source_with_context_and_closed_worl
         strict_query_preflight(requested_pass_ids, requested_passes, execution_policy, true);
     let expected_decision_count = admitted_passes.len();
 
-    let dialect = omena_parser_dialect_for_style_path(style_path);
+    let dialect = context_dialect(style_path, context);
     let mut execution = execute_transform_passes_on_source_with_dialect_context_closed_world_bundle_precision_and_policy(
             style_source,
             dialect,
@@ -3427,7 +3730,7 @@ fn execute_omena_query_transform_passes_from_module_with_context_and_closed_worl
         strict_query_preflight(requested_pass_ids, requested_passes, execution_policy, true);
     let expected_decision_count = admitted_passes.len();
 
-    let dialect = omena_parser_dialect_for_style_path(style_path);
+    let dialect = context_dialect(style_path, context);
     let mut execution = if let Some(token_ownership_census) =
         execution_inputs.token_ownership_census
     {
@@ -3931,6 +4234,24 @@ fn link_closed_world_stylesheet_for_style_sources(
     request: ClosedWorldStylesheetRequestV0<'_>,
     link_options: TransformBundleLinkOptionsV0,
 ) -> TransformBundleEmissionAdmissionV0 {
+    let modules = style_sources_to_transform_bundle_modules(
+        request.style_sources,
+        staged_inputs(request.context),
+    );
+    let projection =
+        project_omena_transform_bundle_linker_inputs_from_parsed_modules(&modules, &[]);
+    let resolution = TransformResolutionContext::from_resolution_inputs(request.resolution_inputs)
+        .with_inputs(staged_inputs(request.context));
+    link_parsed_stylesheet(request, resolution, link_options, modules, projection)
+}
+
+fn link_parsed_stylesheet(
+    request: ClosedWorldStylesheetRequestV0<'_>,
+    resolution: TransformResolutionContext<'_>,
+    link_options: TransformBundleLinkOptionsV0,
+    modules: Vec<TransformBundleParsedModuleInputV0>,
+    projection: TransformBundleLinkerProjectionV0,
+) -> TransformBundleEmissionAdmissionV0 {
     let reachability_inputs = if requested_pass_ids_include_tree_shake(request.requested_pass_ids) {
         request
             .style_sources
@@ -3946,11 +4267,13 @@ fn link_closed_world_stylesheet_for_style_sources(
     } else {
         Vec::new()
     };
-    let prepared = prepare_transform_bundle_linker_projection(
+    let prepared = configure_linker_projection(
         &[request.target_style_path],
         request.style_sources,
         reachability_inputs.as_slice(),
-        TransformResolutionContext::from_resolution_inputs(request.resolution_inputs),
+        resolution,
+        modules,
+        projection,
     );
     let module_metadata = style_sources_to_closed_world_metadata(
         &prepared.projection,
@@ -4085,9 +4408,31 @@ fn prepare_transform_bundle_linker_projection(
     reachability_inputs: &[TransformBundleSemanticReachabilityInputV0],
     resolution_context: TransformResolutionContext<'_>,
 ) -> PreparedTransformBundleLinkerProjectionV0 {
-    let mut modules = style_sources_to_transform_bundle_modules(style_sources);
+    let modules = style_sources_to_transform_bundle_modules(
+        style_sources,
+        resolution_context.preprocessed_css_paths,
+    );
     let provisional_projection =
         project_omena_transform_bundle_linker_inputs_from_parsed_modules(&modules, &[]);
+    configure_linker_projection(
+        entrypoint_paths,
+        style_sources,
+        reachability_inputs,
+        resolution_context,
+        modules,
+        provisional_projection,
+    )
+}
+
+#[allow(deprecated)]
+fn configure_linker_projection(
+    entrypoint_paths: &[&str],
+    style_sources: &[OmenaQueryStyleSourceInputV0],
+    reachability_inputs: &[TransformBundleSemanticReachabilityInputV0],
+    resolution_context: TransformResolutionContext<'_>,
+    mut modules: Vec<TransformBundleParsedModuleInputV0>,
+    provisional_projection: TransformBundleLinkerProjectionV0,
+) -> PreparedTransformBundleLinkerProjectionV0 {
     let (templates, mut configurations_by_source_path) =
         resolve_transform_bundle_projection_dependency_templates(
             &provisional_projection,
@@ -4191,11 +4536,18 @@ fn resolve_transform_bundle_projection_dependency_templates(
         .iter()
         .map(|input| (input.source_path.clone(), BTreeSet::new()))
         .collect::<BTreeMap<_, _>>();
-    let policy_step_keys = summarize_omena_query_style_resolution_policy_v0()
-        .steps
-        .into_iter()
-        .map(|step| step.key)
-        .collect::<Vec<_>>();
+    let policy_step_keys = if resolution_context
+        .selected
+        .is_some_and(|table| table.host_selected)
+    {
+        vec!["hostSelected"]
+    } else {
+        summarize_omena_query_style_resolution_policy_v0()
+            .steps
+            .into_iter()
+            .map(|step| step.key)
+            .collect::<Vec<_>>()
+    };
     let mut templates = Vec::new();
     for input in projection.inputs() {
         let source = source_by_projection_path
@@ -4409,131 +4761,13 @@ fn execute_linked_bundle_modules(
         });
     }
 
-    let mut materialized =
-        materialize_omena_transform_bundle_linked_stylesheet_with_emission_items(
-            linked,
-            &transformed_modules,
-        )
-        .map_err(|error| format!("linked bundle materialization failed: {error:?}"))?;
-
-    let bundle_source_modules = module_inputs
+    let docs = module_inputs
         .iter()
-        .map(|module_input| {
-            let path = module_input.module_instance.module().as_str();
-            let dialect = if path.ends_with(".sass") {
-                omena_parser::StyleDialect::Sass
-            } else if path.ends_with(".scss") {
-                omena_parser::StyleDialect::Scss
-            } else if path.ends_with(".less") {
-                omena_parser::StyleDialect::Less
-            } else {
-                omena_parser::StyleDialect::Css
-            };
-            TransformBundleModuleInputV0 {
-                source_path: path.to_string(),
-                source: module_input.style_source.clone(),
-                dialect,
-                configuration_hash: module_input.module_instance.configuration().clone(),
-            }
-        })
-        .collect::<Vec<_>>();
-    let segment_plan = match materialize_linked_emission_segments_for_bundle_v0(
-        target_instance,
-        &bundle_source_modules,
-        &transformed_modules,
-    ) {
-        Ok(plan) => {
-            if plan.has_non_default_wrappers() || plan.has_interleaved_or_repeated_occurrences() {
-                let LinkedEmissionArtifactV0 {
-                    schema_version,
-                    product,
-                    emitted_module_count: _,
-                    global_order_entry_count,
-                    output_css: _,
-                    module_regions: prior_module_regions,
-                    order_entry_regions: prior_order_regions,
-                } = materialized;
-                let mut first_order_by_instance = BTreeMap::new();
-                for region in &prior_module_regions {
-                    first_order_by_instance.insert(
-                        region.module_instance.clone(),
-                        region.first_global_order_index,
-                    );
-                }
-                let mut first_span_by_instance = BTreeMap::new();
-                let mut segment_module_regions = Vec::with_capacity(plan.segments.len());
-                for segment in &plan.segments {
-                    if !first_span_by_instance.contains_key(&segment.module_instance) {
-                        first_span_by_instance.insert(
-                            segment.module_instance.clone(),
-                            (segment.generated_start, segment.generated_end),
-                        );
-                    }
-                    segment_module_regions.push(LinkedEmissionModuleRegionV0 {
-                        first_global_order_index: BTreeMap::get(
-                            &first_order_by_instance,
-                            &segment.module_instance,
-                        )
-                        .copied()
-                        .flatten(),
-                        module_instance: segment.module_instance.clone(),
-                        generated_start: segment.generated_start,
-                        generated_end: segment.generated_end,
-                    });
-                }
-                let output_end = plan.output_css.len();
-                for prior_region in &prior_module_regions {
-                    if !first_span_by_instance.contains_key(&prior_region.module_instance) {
-                        first_span_by_instance.insert(
-                            prior_region.module_instance.clone(),
-                            (output_end, output_end),
-                        );
-                        segment_module_regions.push(LinkedEmissionModuleRegionV0 {
-                            first_global_order_index: prior_region.first_global_order_index,
-                            module_instance: prior_region.module_instance.clone(),
-                            generated_start: output_end,
-                            generated_end: output_end,
-                        });
-                    }
-                }
-                let mut segment_order_regions = Vec::with_capacity(prior_order_regions.len());
-                for entry in prior_order_regions {
-                    let (generated_start, generated_end) =
-                        BTreeMap::get(&first_span_by_instance, &entry.module_instance)
-                            .copied()
-                            .unwrap_or((0, 0));
-                    segment_order_regions.push(LinkedEmissionOrderEntryRegionV0 {
-                        global_order_index: entry.global_order_index,
-                        module_instance: entry.module_instance,
-                        generated_start,
-                        generated_end,
-                    });
-                }
-                materialized = LinkedEmissionArtifactV0 {
-                    schema_version,
-                    product,
-                    emitted_module_count: segment_module_regions.len(),
-                    global_order_entry_count,
-                    output_css: plan.output_css.clone(),
-                    module_regions: segment_module_regions,
-                    order_entry_regions: segment_order_regions,
-                };
-            }
-            Some(plan)
-        }
-        Err(
-            reason @ (LinkedEmissionSegmentRefusalReasonV0::AnonymousLayerReopen
-            | LinkedEmissionSegmentRefusalReasonV0::NamespaceSensitiveRule),
-        ) => {
-            return Err(format!(
-                "linked bundle segment materialization refused fail-closed: {reason:?}"
-            ));
-        }
-        Err(
-            LinkedEmissionSegmentRefusalReasonV0::MissingEntrypoint
-            | LinkedEmissionSegmentRefusalReasonV0::UnresolvedOccurrenceCycle,
-        ) => None,
-    };
+        .map(|input| (input.module_instance.clone(), input.document.as_ref()))
+        .collect::<BTreeMap<_, _>>();
+    let (materialized, segment_plan) = linked
+        .materialize_ordered(target_instance, &docs, &transformed_modules)
+        .map_err(|error| format!("linked bundle materialization failed: {error:?}"))?;
     let Some(entry_execution) = module_executions
         .iter()
         .find(|module| &module.module_instance == target_instance)
@@ -4560,19 +4794,17 @@ fn execute_linked_bundle_modules(
 fn execute_linked_bundle_modules_with_ownership_reference(
     linked: &LinkedStylesheetWithEmissionItemsV0,
     target_style_path: &str,
-    style_sources: &[OmenaQueryStyleSourceInputV0],
-    style_fact_entries: &[OmenaQueryStyleFactEntry],
+    workspace: &context::TransformWorkspace<'_>,
     effective_pass_ids: &[String],
     base_context: &TransformExecutionContextV0,
     module_css_module_contexts: &[TransformModuleCssModuleContextV0],
     module_identity_root: Option<&str>,
-    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     pre_rewritten_asset_sources: &[TransformBundleAssetUrlRewriteSummaryV0],
     options: &OmenaQueryConsumerBuildOptionsV0,
 ) -> Result<LinkedBundleExecutionV0, String> {
     let linked_stylesheet = &linked.linked_stylesheet;
     let pass_set = consumer_build_pass_set(effective_pass_ids);
-    let resolution_context = TransformResolutionContext::from_resolution_inputs(resolution_inputs);
+    let style_fact_entries = workspace.entries;
     let normalized_module_css_module_contexts = module_css_module_contexts
         .iter()
         .map(|context| {
@@ -4591,24 +4823,32 @@ fn execute_linked_bundle_modules_with_ownership_reference(
     let mut asset_rewrites = Vec::new();
     for module_instance in &linked_stylesheet.module_instances {
         let style_path = module_instance.module().as_str();
-        let Some(style_source) = find_target_style_source(style_path, style_sources) else {
+        let Some(module_fact_entry) = workspace.by_path.get(style_path).copied() else {
             return Err(format!(
                 "linked module {style_path:?} was not found in workspace style sources"
             ));
         };
-        let mut module_context = merge_workspace_transform_context(
-            style_path,
-            style_sources,
+        let style_source = module_fact_entry.style_source.as_str();
+        let mut module_context = merge_transform_context(
+            workspace.derive_for_emission(style_path, true).context,
             base_context,
-            resolution_context,
         );
+        if let Some(values) = workspace.paired {
+            if let Some(reason) = values.failures.get(style_path) {
+                return Err(reason.clone());
+            }
+            // Never inherit an identically named import from the entry point.
+            module_context.css_module_value_resolutions = values.replacements(style_path, true);
+        }
+        if !css_modules::style_path_is_css_module_path(style_path) {
+            module_context.emit_module_css = None;
+        }
         let token_module_instance = module_identity_root.map_or_else(
             || Ok(module_instance.clone()),
             |root| css_modules::module_instance_key_relative_to_root(module_instance, root),
         )?;
-        let module_fact_entry = collect_omena_query_style_fact_entry(style_path, style_source);
         module_context.class_name_rewrites = derive_class_name_rewrites_for_module_instance(
-            &module_fact_entry,
+            module_fact_entry,
             &token_module_instance,
         );
         let derived_module_context =
@@ -4626,6 +4866,7 @@ fn execute_linked_bundle_modules_with_ownership_reference(
             module_context.class_name_rewrites = selected.class_name_rewrites.clone();
             module_context.css_module_composes_resolutions = selected.composes_resolutions.clone();
         }
+        context::normalize_execution_tables(&mut module_context);
         for inline in &mut module_context.import_inlines {
             inline.replacement_css.clear();
         }
@@ -4636,13 +4877,44 @@ fn execute_linked_bundle_modules_with_ownership_reference(
         let execution_source = if source_was_pre_rewritten {
             style_source.to_string()
         } else {
-            let rewrite =
-                rewrite_omena_transform_bundle_asset_urls_in_source(style_path, style_source);
+            let rewrite = if let Some(document) = workspace.documents.get(style_path) {
+                omena_query_transform_runner::rewrite_bundle_asset_urls_from_document(
+                    style_path,
+                    document,
+                    base_context
+                        .bundle_workspace_root
+                        .as_ref()
+                        .map(|_| target_style_path),
+                )
+            } else if base_context.bundle_workspace_root.is_some() {
+                omena_query_transform_runner::rebase_bundle_asset_urls_to_entry(
+                    style_path,
+                    style_source,
+                    target_style_path,
+                )
+            } else {
+                rewrite_omena_transform_bundle_asset_urls_in_source(style_path, style_source)
+            };
             let output_css = rewrite.output_css.clone();
             asset_rewrites.push(rewrite);
             output_css
         };
+        let document = workspace
+            .documents
+            .get(style_path)
+            .copied()
+            .map(LinkedDocument::Borrowed)
+            .unwrap_or_else(|| {
+                let dialect=input_dialect(style_path,staged_inputs(base_context));
+                let document=if css_modules::style_path_is_css_module_path(style_path){
+                    omena_parser::ParsedStyleDocumentV0::for_css_module(style_source,dialect)
+                }else{
+                    omena_parser::ParsedStyleDocumentV0::new(style_source,dialect)
+                };
+                LinkedDocument::Owned(Box::new(document))
+            });
         module_inputs.push(LinkedModuleExecutionInputV0 {
+            document,
             module_instance,
             ownership_module_instance: token_module_instance,
             style_source: execution_source,
@@ -4678,8 +4950,8 @@ fn execute_linked_bundle_modules_with_ownership_reference(
             None,
             options,
         )?;
-        Some(
-            token_integrity::summarize_css_module_token_ownership(
+        let candidate=token_integrity::emitted_selectors(&reference_execution.execution.output_css);
+        let mut census=token_integrity::summarize_css_module_token_ownership(
                 target_style_path,
                 style_fact_entries,
                 linked,
@@ -4687,15 +4959,19 @@ fn execute_linked_bundle_modules_with_ownership_reference(
                 Some(reference_execution.module_executions.as_slice()),
                 module_identity_root,
                 options.bundle_emission_path,
-                reference_execution.execution.output_css.as_str(),
+                &candidate.names,
             )
             .unwrap_or_else(|error| {
                 token_integrity::unavailable_css_module_token_ownership_census(
                     options.bundle_emission_path,
                     error,
                 )
-            }),
-        )
+            });
+        if reference_execution.module_executions.iter().any(|module|css_modules::style_path_is_css_module_path(module.module_instance.module().as_str())){
+            let by_instance=module_inputs.iter().map(|m|(m.module_instance,m.document.as_ref())).collect::<BTreeMap<_,_>>();
+            token_integrity::TokenOwners::attest_census(token_integrity::TokenOwners::linked(&reference_execution.module_executions,|module|by_instance.get(module).copied()),&mut census,&candidate,&reference_execution.materialization);
+        }
+        Some(census)
     } else {
         None
     };
@@ -4743,7 +5019,21 @@ struct LinkedModuleExecutionV0 {
     class_name_rewrites: Vec<TransformClassNameRewriteV0>,
 }
 
+enum LinkedDocument<'a> {
+    Borrowed(&'a omena_parser::ParsedStyleDocumentV0),
+    Owned(Box<omena_parser::ParsedStyleDocumentV0>),
+}
+impl AsRef<omena_parser::ParsedStyleDocumentV0> for LinkedDocument<'_> {
+    fn as_ref(&self) -> &omena_parser::ParsedStyleDocumentV0 {
+        match self {
+            Self::Borrowed(doc) => doc,
+            Self::Owned(doc) => doc,
+        }
+    }
+}
+
 struct LinkedModuleExecutionInputV0<'a> {
+    document: LinkedDocument<'a>,
     module_instance: &'a omena_parser::ModuleInstanceKeyV0,
     ownership_module_instance: omena_parser::ModuleInstanceKeyV0,
     style_source: String,
@@ -4820,7 +5110,7 @@ struct LinkedBundleExecutionV0 {
     entry_module_instance: omena_parser::ModuleInstanceKeyV0,
     module_executions: Vec<LinkedModuleExecutionV0>,
     materialization: LinkedEmissionArtifactV0,
-    segment_plan: Option<LinkedEmissionSegmentPlanV0>,
+    segment_plan: Option<Vec<LinkedEmissionSegmentV0>>,
     asset_rewrites: Vec<TransformBundleAssetUrlRewriteSummaryV0>,
 }
 
@@ -4877,37 +5167,22 @@ fn summarize_bundle_execution(linked: &LinkedBundleExecutionV0) -> BundleExecuti
 fn summarize_linked_bundle_execution_scope(
     linked: &LinkedBundleExecutionV0,
 ) -> Result<OmenaQueryBundleExecutionScopeEvidenceV0, String> {
-    let segmented_active = linked.segment_plan.as_ref().is_some_and(|plan| {
-        plan.has_non_default_wrappers() || plan.has_interleaved_or_repeated_occurrences()
-    });
+    let segmented_active = linked.segment_plan.is_some();
+    let mut by_module = BTreeMap::new();
+    for region in &linked.materialization.module_regions {
+        let (_, total) = by_module
+            .entry(&region.module_instance)
+            .or_insert((region, 0usize));
+        *total += region.generated_end.saturating_sub(region.generated_start);
+    }
     let mut module_executions = Vec::with_capacity(linked.module_executions.len());
     for module in &linked.module_executions {
-        let region = linked
-            .materialization
-            .module_regions
-            .iter()
-            .find(|region| region.module_instance == module.module_instance)
-            .ok_or_else(|| {
-                format!(
-                    "linked execution evidence has no materialized region for {:?}",
-                    module.module_instance
-                )
-            })?;
-        let generated_len = if segmented_active {
-            linked
-                .materialization
-                .module_regions
-                .iter()
-                .filter(|candidate| candidate.module_instance == module.module_instance)
-                .map(|candidate| {
-                    candidate
-                        .generated_end
-                        .saturating_sub(candidate.generated_start)
-                })
-                .sum::<usize>()
-        } else {
-            region.generated_end.saturating_sub(region.generated_start)
-        };
+        let &(region, generated_len) = by_module.get(&module.module_instance).ok_or_else(|| {
+            format!(
+                "linked execution evidence has no materialized region for {:?}",
+                module.module_instance
+            )
+        })?;
         if !segmented_active && generated_len != module.execution.output_byte_len {
             return Err(format!(
                 "linked execution evidence byte mismatch for {:?}: execution={}, materialized={generated_len}",
@@ -5171,7 +5446,8 @@ fn build_closed_world_outcome_for_single_style_source_context(
         &[style_path],
         sources,
         reachability_inputs,
-        TransformResolutionContext::from_resolution_inputs(&resolution_inputs),
+        TransformResolutionContext::from_resolution_inputs(&resolution_inputs)
+            .with_inputs(staged_inputs(context)),
     );
     let module_metadata =
         style_sources_to_closed_world_metadata(&prepared.projection, context, &[], false);
@@ -5209,24 +5485,14 @@ fn build_closed_world_outcome_for_single_style_source_context(
 
 fn style_sources_to_transform_bundle_modules(
     style_sources: &[OmenaQueryStyleSourceInputV0],
+    staged: &[String],
 ) -> Vec<TransformBundleParsedModuleInputV0> {
     style_sources
         .iter()
         .map(|source| {
-            let dialect = omena_parser_dialect_for_style_path(source.style_path.as_str());
-            let parsed =
-                parse_omena_query_omena_parser_style_source(source.style_source.as_str(), dialect);
-            TransformBundleParsedModuleInputV0::new(
-                source.style_path.as_str(),
-                dialect,
-                omena_parser::facts_from_cst(source.style_source.as_str(), &parsed),
-            )
-            .with_emission_selectors(
-                omena_parser::collect_emission_selector_facts_from_cst(
-                    source.style_source.as_str(),
-                    &parsed,
-                ),
-            )
+            let dialect = input_dialect(&source.style_path, staged);
+            let document = omena_parser::ParsedStyleDocumentV0::new(&source.style_source, dialect);
+            TransformBundleParsedModuleInputV0::from_document(&source.style_path, &document)
         })
         .collect()
 }
@@ -5507,6 +5773,9 @@ fn transform_pass_kind_from_id(pass_id: &str) -> Option<TransformPassKind> {
 #[cfg(test)]
 mod linked_source_map_tests {
     use super::*;
+    use omena_query_transform_runner::{
+        LinkedEmissionModuleRegionV0, LinkedEmissionOrderEntryRegionV0,
+    };
 
     #[test]
     fn equal_injected_tokens_activate_cross_module_retention_guard() -> Result<(), String> {
@@ -5561,12 +5830,24 @@ mod linked_source_map_tests {
         let inputs = vec![
             LinkedModuleExecutionInputV0 {
                 module_instance: &entry,
+                document: LinkedDocument::Owned(Box::new(
+                    omena_parser::ParsedStyleDocumentV0::new(
+                        ".entry { color: red; }",
+                        omena_parser::StyleDialect::Css,
+                    ),
+                )),
                 ownership_module_instance: entry.clone(),
                 style_source: ".entry { color: red; }".to_string(),
                 context: entry_context,
             },
             LinkedModuleExecutionInputV0 {
                 module_instance: &dependency,
+                document: LinkedDocument::Owned(Box::new(
+                    omena_parser::ParsedStyleDocumentV0::new(
+                        ".live { color: blue; } .shared { color: green; }",
+                        omena_parser::StyleDialect::Css,
+                    ),
+                )),
                 ownership_module_instance: dependency.clone(),
                 style_source: ".live { color: blue; } .shared { color: green; }".to_string(),
                 context: dependency_context,
@@ -5721,13 +6002,15 @@ mod linked_source_map_tests {
         let execution = execute_linked_bundle_modules_with_ownership_reference(
             &linked,
             "src/app.module.css",
-            &style_sources,
-            &style_fact_entries,
+            &context::TransformWorkspace::new(
+                &style_fact_entries,
+                TransformResolutionContext::from_resolution_inputs(&resolution_inputs)
+                    .with_inputs(staged_inputs(&context)),
+            ),
             &pass_ids,
             &context,
             &[],
             None,
-            &resolution_inputs,
             &[],
             &OmenaQueryConsumerBuildOptionsV0 {
                 bundle_emission_path: OmenaQueryBundleEmissionPathV0::LinkedOrder,
@@ -6037,13 +6320,15 @@ mod linked_source_map_tests {
         let execution = execute_linked_bundle_modules_with_ownership_reference(
             &linked,
             "src/app.module.css",
-            &style_sources,
-            &style_fact_entries,
+            &context::TransformWorkspace::new(
+                &style_fact_entries,
+                TransformResolutionContext::from_resolution_inputs(&resolution_inputs)
+                    .with_inputs(staged_inputs(&context)),
+            ),
             &pass_ids,
             &context,
             &[],
             None,
-            &resolution_inputs,
             &[],
             &OmenaQueryConsumerBuildOptionsV0 {
                 bundle_emission_path: OmenaQueryBundleEmissionPathV0::LinkedOrder,
@@ -6117,13 +6402,15 @@ mod linked_source_map_tests {
         let mut execution = execute_linked_bundle_modules_with_ownership_reference(
             &linked,
             "src/app.css",
-            &style_sources,
-            &style_fact_entries,
+            &context::TransformWorkspace::new(
+                &style_fact_entries,
+                TransformResolutionContext::from_resolution_inputs(&resolution_inputs)
+                    .with_inputs(staged_inputs(&context)),
+            ),
             &pass_ids,
             &context,
             &[],
             None,
-            &resolution_inputs,
             &[],
             &OmenaQueryConsumerBuildOptionsV0 {
                 bundle_emission_path: OmenaQueryBundleEmissionPathV0::LinkedOrder,
@@ -7471,8 +7758,8 @@ mod closed_set_precision_tests {
         )?;
         let css = run.bundle_result.artifact.output_css.as_str();
         let a1 = css
-            .find("@layer alpha, beta;")
-            .ok_or_else(|| format!("expected @layer order statement in {css}"))?;
+            .find("@layer alpha,beta;")
+            .ok_or_else(|| format!("expected transformed @layer order statement in {css}"))?;
         let b1 = css
             .find(".b1")
             .ok_or_else(|| format!("expected .b1 in {css}"))?;
@@ -7588,5 +7875,39 @@ mod closed_set_precision_tests {
             "expected inherited @media screen in: {nested_css}"
         );
         Ok(())
+    }
+}
+
+/// Test-only pass oracles for an explicitly enumerated synthetic world.
+/// Kept separate from every product request decoder and build facade.
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod synthetic_usage_fixture {
+    use super::*;
+    pub fn transform(
+        path: &str,
+        text: &str,
+        ids: &[String],
+        roots: &TransformExecutionContextV0,
+    ) -> OmenaQueryTransformExecuteSummaryV0 {
+        execute_transform_passes_for_analyzed_context(path, text, ids, roots)
+    }
+    pub fn build(
+        path: &str,
+        sources: &[OmenaQueryStyleSourceInputV0],
+        ids: &[String],
+        roots: &TransformExecutionContextV0,
+        manifests: &[OmenaQueryStylePackageManifestV0],
+    ) -> Result<OmenaQueryConsumerBuildSummaryV0, String> {
+        let resolution = resolution_inputs_for_transform_style_sources(path, sources, manifests);
+        execute_with_workspace(
+            path,
+            sources,
+            ids,
+            roots,
+            &resolution,
+            &OmenaQueryConsumerBuildOptionsV0::default(),
+            None,
+        )
     }
 }

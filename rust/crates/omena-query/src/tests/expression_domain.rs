@@ -409,21 +409,21 @@ fn builds_semantic_reachability_transform_context_from_expression_projection() {
 fn engine_input_transform_context_consumes_style_sources_for_workspace_context() {
     let source = r#"@import "./tokens.css" supports(display: grid); .button { composes: base; color: var(--brand); } .base { color: blue; }"#;
     let input = EngineInputV2 {
-        version: "2".to_string(),
+        workspace: None, version: "2".to_string(),
         sources: Vec::new(),
         styles: vec![
             StyleAnalysisInputV2 {
                 file_path: "/tmp/Button.module.css".to_string(),
                 source: Some(source.to_string()),
                 document: StyleDocumentV2 {
-                    selectors: vec![style_selector("button"), style_selector("base")],
+                    file_path:None, selectors: vec![style_selector("button"), style_selector("base")],
                 },
             },
             StyleAnalysisInputV2 {
                 file_path: "/tmp/tokens.css".to_string(),
                 source: Some(":root { --brand: red; }".to_string()),
                 document: StyleDocumentV2 {
-                    selectors: Vec::new(),
+                    file_path:None, selectors: Vec::new(),
                 },
             },
         ],

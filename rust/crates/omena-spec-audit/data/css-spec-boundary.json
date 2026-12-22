@@ -8,7 +8,7 @@
     "forwardSections": ["2.3", "2.4"]
   },
   "browserSpecsPolicy": {
-    "package": "browser-specs",
+    "package": "web-specs",
     "acceptedStanding": ["good"],
     "forwardSeriesComposition": ["delta", "fork"],
     "unacceptedStandingReason": "spec-standing-not-good"
@@ -58,7 +58,7 @@
       "id": "csswg-modules",
       "origin": "https://drafts.csswg.org",
       "pathPrefix": "/",
-      "strategy": "browser-specs"
+      "strategy": "web-specs"
     },
     {
       "id": "houdini-modules",

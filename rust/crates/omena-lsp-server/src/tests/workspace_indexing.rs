@@ -1073,6 +1073,18 @@ fn background_source_index_uses_persisted_source_syntax_sidecar() -> TestResult 
         "unsupportedExpressionShape",
     ];
     let cached_index = SourceSyntaxIndex {
+        module_accesses: vec![],
+        module_reads: omena_query::analyze_omena_query_source_document(
+            &source_uri,
+            source_text,
+            Some("typescriptreact"),
+            Some(&workspace_uri),
+            &resolution_inputs,
+        )
+        .0
+        .syntax
+        .source_syntax_index
+        .module_reads,
         schema_version: "0",
         product: "omena-bridge.source-syntax-index",
         imported_style_bindings: vec![ImportedStyleBinding {
@@ -3931,6 +3943,18 @@ fn indexed_source_diagnostics_use_persisted_source_syntax_without_provider_candi
     let resolution_inputs =
         load_lsp_workspace_style_resolution_inputs(Some(workspace_uri.as_str()), &[]);
     let cached_index = SourceSyntaxIndex {
+        module_accesses: vec![],
+        module_reads: omena_query::analyze_omena_query_source_document(
+            &source_uri,
+            source_text,
+            Some("typescriptreact"),
+            Some(&workspace_uri),
+            &resolution_inputs,
+        )
+        .0
+        .syntax
+        .source_syntax_index
+        .module_reads,
         schema_version: "0",
         product: "omena-bridge.source-syntax-index",
         imported_style_bindings: vec![ImportedStyleBinding {
@@ -4105,6 +4129,18 @@ fn persisted_source_syntax_sidecar_feeds_unused_selector_diagnostics_without_rep
     let resolution_inputs =
         load_lsp_workspace_style_resolution_inputs(Some(workspace_uri.as_str()), &[]);
     let cached_index = SourceSyntaxIndex {
+        module_accesses: vec![],
+        module_reads: omena_query::analyze_omena_query_source_document(
+            &source_uri,
+            source_text,
+            Some("typescriptreact"),
+            Some(&workspace_uri),
+            &resolution_inputs,
+        )
+        .0
+        .syntax
+        .source_syntax_index
+        .module_reads,
         schema_version: "0",
         product: "omena-bridge.source-syntax-index",
         imported_style_bindings: vec![ImportedStyleBinding {
@@ -5890,4 +5926,124 @@ fn partial_workspace_index_refuses_false_unused_selector_until_complete() {
         "expected only .ghost unused: {complete_unused:?}"
     );
     assert!(complete_unused[0].contains(".ghost"));
+}
+
+#[test]
+fn module_namespace_uses_the_remote_key_for_editor_references_and_rename() -> TestResult {
+    let root =
+        std::env::temp_dir().join(format!("omena-lsp-module-namespace-{}", std::process::id()));
+    std::fs::create_dir_all(&root)?;
+    let uri = format!("file://{}", root.display());
+    let style = format!("{uri}/button.module.css");
+    let source = format!("{uri}/app.ts");
+    let text = r#"import * as m from "./button.module.css";
+import {button as b, classExports as s} from "./button.module.css";
+console.log(b,m.default.button,m.classExports.button,m.valueExports.brand,s.button);"#;
+    std::fs::write(
+        root.join("button.module.css"),
+        ".button{color:red}:export{brand:blue}",
+    )?;
+    std::fs::write(root.join("app.ts"), text)?;
+    let mut state = LspShellState::default();
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":uri,"name":"module"}]}}),
+    );
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+    );
+    let query = |state: &mut LspShellState,
+                 id: i32,
+                 method: &str,
+                 target: &str,
+                 line: i32,
+                 character: i32| {
+        handle_lsp_message(state,json!({"jsonrpc":"2.0","id":id,"method":method,"params":{"textDocument":{"uri":target},"position":{"line":line,"character":character},"context":{"includeDeclaration":false},"newName":"action"}})).unwrap_or(Value::Null)
+    };
+    let refs = query(&mut state, 2, "textDocument/references", &style, 0, 2);
+    let definition = query(&mut state, 3, "textDocument/definition", &source, 2, 25);
+    let rename = query(&mut state, 4, "textDocument/rename", &style, 0, 2);
+    std::fs::remove_dir_all(&root)?;
+    assert_eq!(refs["result"].as_array().map(Vec::len), Some(5), "{refs}");
+    assert!(
+        definition["result"]
+            .to_string()
+            .contains("button.module.css"),
+        "{definition}"
+    );
+    let edits = rename["result"]["changes"]
+        .as_object()
+        .and_then(|changes| {
+            changes
+                .iter()
+                .find(|(key, _)| file_uri_equivalent(key, &source))
+        })
+        .and_then(|(_, changes)| changes.as_array());
+    assert_eq!(edits.map(Vec::len), Some(4), "{rename}");
+    for edit in edits.into_iter().flatten() {
+        let start = &edit["range"]["start"];
+        assert_ne!(
+            (start["line"].as_u64(), start["character"].as_u64()),
+            (Some(2), Some(12))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn class_table_access_rename_preserves_js_bindings() -> TestResult {
+    let root =
+        std::env::temp_dir().join(format!("omena-lsp-module-access-{}", std::process::id()));
+    std::fs::create_dir_all(&root)?;
+    let uri = format!("file://{}", root.display());
+    let style = format!("{uri}/button.module.css");
+    let source = format!("{uri}/app.ts");
+    let text = r#"import s from "./button.module.css";
+const {button} = s;
+const alias = s;
+const key = "button" as const;
+console.log(button, alias.button, s[key]);"#;
+    std::fs::write(
+        root.join("button.module.css"),
+        ".button{color:red}:export{brand:blue}",
+    )?;
+    std::fs::write(root.join("app.ts"), text)?;
+    let mut state = LspShellState::default();
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":uri,"name":"module"}]}}),
+    );
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+    );
+    let query = |state: &mut LspShellState,
+                 id: i32,
+                 method: &str,
+                 target: &str,
+                 line: i32,
+                 character: i32| {
+        handle_lsp_message(state,json!({"jsonrpc":"2.0","id":id,"method":method,"params":{"textDocument":{"uri":target},"position":{"line":line,"character":character},"context":{"includeDeclaration":false},"newName":"action"}})).unwrap_or(Value::Null)
+    };
+    let refs = query(&mut state,2,"textDocument/references",&style,0,2);
+    let definition = query(&mut state,3,"textDocument/definition",&source,4,13);
+    let rename=query(&mut state,4,"textDocument/rename",&style,0,2);
+    std::fs::remove_dir_all(&root)?;
+    assert_eq!(refs["result"].as_array().map(Vec::len),Some(4),"{refs}");
+    assert!(definition["result"].to_string().contains("button.module.css"),"{definition}");
+    let changes=rename["result"]["changes"].as_object().and_then(|c|c.iter().find(|(uri,_)|file_uri_equivalent(uri,&source))).and_then(|(_,list)|list.as_array()).ok_or_else(||format!("missing edits {rename}"))?;
+    assert_eq!(changes.len(),3,"{rename}");
+    let mut lines=text.lines().map(str::to_string).collect::<Vec<_>>();
+    for e in changes.iter().rev(){
+        let start=&e["range"]["start"];
+        let line=start["line"].as_u64().ok_or("line")? as usize;
+        let offset=start["character"].as_u64().ok_or("offset")? as usize;
+        let end=e["range"]["end"]["character"].as_u64().ok_or("end")? as usize;
+        lines[line].replace_range(offset..end,e["newText"].as_str().ok_or("text")?);
+    }
+    assert_eq!(lines[1],"const {action: button} = s;");
+    assert_eq!(lines[3],r#"const key = "button" as const;"#);
+    assert_eq!(lines[4],r#"console.log(button, alias.action, s["action"]);"#);
+    Ok(())
 }

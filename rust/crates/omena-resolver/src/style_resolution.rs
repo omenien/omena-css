@@ -44,7 +44,7 @@ thread_local! {
 
 struct StyleIdentityCanonicalizeCache {
     version: u64,
-    paths: BTreeMap<PathBuf, (Option<String>, String)>,
+    paths: BTreeMap<PathBuf, Option<String>>,
 }
 
 struct StyleIdentityReadLinkCache {
@@ -252,7 +252,6 @@ pub fn summarize_omena_resolver_style_module_resolution_with_confirmation_inputs
     load_path_roots: &[&str],
     confirmation_options: OmenaResolverStyleModuleConfirmationOptionsV0<'_>,
 ) -> OmenaResolverStyleModuleResolutionV0 {
-    let routing_source = normalize_omena_resolver_style_module_source_for_routing(source);
     let candidates = collect_omena_resolver_style_module_source_candidates_with_load_path_roots(
         from_style_path,
         source,
@@ -268,6 +267,78 @@ pub fn summarize_omena_resolver_style_module_resolution_with_confirmation_inputs
         confirmation_options,
     );
     let resolved_style_path = confirmation.resolved_style_path;
+    describe_style_resolution(
+        from_style_path,
+        source,
+        bundler_path_mappings,
+        tsconfig_path_mappings,
+        load_path_roots,
+        candidates,
+        resolved_style_path,
+    )
+}
+
+fn first_exact_style_candidate(
+    candidates: &[String],
+    contains: impl Fn(&str) -> bool,
+) -> Option<String> {
+    candidates
+        .iter()
+        .find(|candidate| contains(candidate))
+        .cloned()
+}
+
+/// Resolve against a resident source map without rebuilding a borrowed key set
+/// or probing identities on exact hits. The fallback is required to cover the
+/// same immutable paths. Both routes use the ordinary resolver's precedence.
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_omena_resolver_style_module_from_snapshot<'a>(
+    from_style_path: &str,
+    source: &str,
+    sources: &'a BTreeMap<String, String>,
+    package_manifests: &[OmenaResolverStylePackageManifestV0],
+    bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
+    tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
+    load_roots: impl FnOnce() -> Vec<&'a str>,
+    confirm_identity: impl FnOnce(&[String]) -> Option<String>,
+) -> OmenaResolverStyleModuleResolutionV0 {
+    let routing_source = normalize_omena_resolver_style_module_source_for_routing(source);
+    let roots = if is_load_path_shaped_style_specifier(routing_source) {
+        load_roots()
+    } else {
+        Vec::new()
+    };
+    let candidates = collect_omena_resolver_style_module_source_candidates_with_load_path_roots(
+        from_style_path,
+        source,
+        package_manifests,
+        bundler_path_mappings,
+        tsconfig_path_mappings,
+        &roots,
+    );
+    let resolved = first_exact_style_candidate(&candidates, |path| sources.contains_key(path))
+        .or_else(|| confirm_identity(&candidates));
+    describe_style_resolution(
+        from_style_path,
+        source,
+        bundler_path_mappings,
+        tsconfig_path_mappings,
+        &roots,
+        candidates,
+        resolved,
+    )
+}
+
+fn describe_style_resolution(
+    from_style_path: &str,
+    source: &str,
+    bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
+    tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
+    load_path_roots: &[&str],
+    candidates: Vec<String>,
+    resolved_style_path: Option<String>,
+) -> OmenaResolverStyleModuleResolutionV0 {
+    let routing_source = normalize_omena_resolver_style_module_source_for_routing(source);
     let resolution_kind = if let Some(resolved_style_path) = resolved_style_path.as_deref() {
         if source != routing_source {
             "tildeStyleModule"
@@ -715,12 +786,9 @@ fn is_external_style_module_source(source: &str) -> bool {
 
 pub fn canonicalize_omena_resolver_style_identity_path(path: &str) -> String {
     let path = PathBuf::from(style_identity_path_input(path));
-    if let Some((_, identity)) = style_identity_canonicalize_cache_get(path.as_path()) {
-        return identity;
-    }
-    let _ = canonicalize_omena_resolver_style_identity_existing_path(path.as_path());
-    style_identity_canonicalize_cache_get(path.as_path())
-        .map(|(_, identity)| identity)
+    // A concurrent invalidation must not turn a successful lookup into
+    // a lexical fallback by evicting the result before a second cache read.
+    canonicalize_omena_resolver_style_identity_existing_path(&path)
         .unwrap_or_else(|| normalize_style_path(path))
 }
 
@@ -746,16 +814,18 @@ fn style_identity_path_input(path: &str) -> &str {
 pub(super) fn canonicalize_omena_resolver_style_identity_existing_path(
     path: &Path,
 ) -> Option<String> {
-    if let Some((cached, _)) = style_identity_canonicalize_cache_get(path) {
+    if let Some(cached) = style_identity_canonicalize_cache_get(path) {
         return cached;
     }
 
+    let observed = omena_resolver_style_identity_generation();
     let canonical = fs_canonicalize_omena_resolver_style_identity_path(path)
         .ok()
         .map(normalize_style_path);
-    style_identity_canonicalize_cache_insert(path.to_path_buf(), canonical.clone());
+    style_identity_canonicalize_cache_insert(observed, path.to_path_buf(), canonical.clone());
     if let Some(canonical_path) = canonical.as_ref() {
         style_identity_canonicalize_cache_insert(
+            observed,
             PathBuf::from(canonical_path),
             Some(canonical_path.clone()),
         );
@@ -763,7 +833,7 @@ pub(super) fn canonicalize_omena_resolver_style_identity_existing_path(
     canonical
 }
 
-fn style_identity_canonicalize_cache_get(path: &Path) -> Option<(Option<String>, String)> {
+fn style_identity_canonicalize_cache_get(path: &Path) -> Option<Option<String>> {
     STYLE_IDENTITY_CANONICALIZE_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         sync_style_identity_canonicalize_cache_version(&mut cache);
@@ -771,15 +841,18 @@ fn style_identity_canonicalize_cache_get(path: &Path) -> Option<(Option<String>,
     })
 }
 
-fn style_identity_canonicalize_cache_insert(path: PathBuf, canonical: Option<String>) {
+fn style_identity_canonicalize_cache_insert(
+    observed: u64,
+    path: PathBuf,
+    canonical: Option<String>,
+) {
     STYLE_IDENTITY_CANONICALIZE_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         sync_style_identity_canonicalize_cache_version(&mut cache);
-        let identity = canonical
-            .as_ref()
-            .cloned()
-            .unwrap_or_else(|| normalize_style_path(path.clone()));
-        cache.paths.insert(path, (canonical, identity));
+        // Never label an old filesystem observation with a newer generation.
+        if cache.version == observed {
+            cache.paths.insert(path, canonical);
+        }
     });
 }
 
@@ -804,8 +877,9 @@ fn read_link_omena_resolver_style_identity_path(path: &Path) -> Option<PathBuf> 
         return cached;
     }
 
+    let observed = omena_resolver_style_identity_generation();
     let target = fs_read_link_omena_resolver_style_identity_path(path).ok();
-    style_identity_read_link_cache_insert(path.to_path_buf(), target.clone());
+    style_identity_read_link_cache_insert(observed, path.to_path_buf(), target.clone());
     target
 }
 
@@ -817,11 +891,13 @@ fn style_identity_read_link_cache_get(path: &Path) -> Option<Option<PathBuf>> {
     })
 }
 
-fn style_identity_read_link_cache_insert(path: PathBuf, target: Option<PathBuf>) {
+fn style_identity_read_link_cache_insert(observed: u64, path: PathBuf, target: Option<PathBuf>) {
     STYLE_IDENTITY_READ_LINK_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         sync_style_identity_read_link_cache_version(&mut cache);
-        cache.links.insert(path, target);
+        if cache.version == observed {
+            cache.links.insert(path, target);
+        }
     });
 }
 
@@ -971,21 +1047,75 @@ pub fn build_omena_resolver_style_module_confirmation_identity_index(
     }
 }
 
+/// Resolve an ordered source request against one document set. An editor
+/// overlay shadows its own disk file, not higher-priority resolution paths.
+/// Receivers of frozen inputs never consult their local filesystem here.
+#[derive(Debug, Default)]
+pub struct SourceStyleViewV0 {
+    present: BTreeSet<String>,
+    frozen: bool,
+}
+impl SourceStyleViewV0 {
+    pub fn live<'a>(paths: impl IntoIterator<Item = &'a str>) -> Self {
+        Self {
+            present: paths.into_iter().map(Self::path).collect(),
+            frozen: false,
+        }
+    }
+
+    pub fn frozen<'a>(
+        paths: impl IntoIterator<Item = &'a str>,
+        disk: &[OmenaResolverStyleModuleDiskCandidateIdentityV0],
+    ) -> Self {
+        let mut view = Self::live(paths);
+        view.frozen = true;
+        view.present
+            .extend(disk.iter().map(|entry| Self::path(&entry.style_path)));
+        view
+    }
+
+    fn path(value: &str) -> String {
+        normalize_style_path(
+            crate::file_uri::file_uri_to_path(value).unwrap_or_else(|| PathBuf::from(value)),
+        )
+    }
+
+    pub fn first_present(&self, candidates: &[String]) -> Option<usize> {
+        candidates.iter().position(|path| {
+            if self.present.contains(path) {
+                return true;
+            }
+            if self.frozen || !is_omena_resolver_indexable_style_module_path(path) {
+                return false;
+            }
+            Path::new(path).is_file()
+                || (!self.present.is_empty()
+                    && self
+                        .present
+                        .contains(&canonicalize_omena_resolver_style_identity_path(path)))
+        })
+    }
+
+    pub fn is_frozen(&self) -> bool {
+        self.frozen
+    }
+}
+
 pub fn confirm_omena_resolver_style_module_candidate_with_options(
     candidates: &[String],
     available_style_paths: &BTreeSet<&str>,
     disk_style_path_identities: &[OmenaResolverStyleModuleDiskCandidateIdentityV0],
     options: OmenaResolverStyleModuleConfirmationOptionsV0<'_>,
 ) -> OmenaResolverStyleModuleCandidateConfirmationV0 {
-    for candidate in candidates {
-        if available_style_paths.contains(candidate.as_str()) {
-            return OmenaResolverStyleModuleCandidateConfirmationV0 {
-                resolved_style_path: Some(candidate.clone()),
-                confirmation_kind: "inGraphExact",
-                disk_candidate_count: disk_style_path_identities.len(),
-                candidate_count: candidates.len(),
-            };
-        }
+    if let Some(candidate) =
+        first_exact_style_candidate(candidates, |path| available_style_paths.contains(path))
+    {
+        return OmenaResolverStyleModuleCandidateConfirmationV0 {
+            resolved_style_path: Some(candidate),
+            confirmation_kind: "inGraphExact",
+            disk_candidate_count: disk_style_path_identities.len(),
+            candidate_count: candidates.len(),
+        };
     }
 
     let owned_identity_index = options.identity_index.is_none().then(|| {
@@ -1222,5 +1352,24 @@ fn decode_hex_byte(byte: u8) -> Option<u8> {
         b'a'..=b'f' => Some(byte - b'a' + 10),
         b'A'..=b'F' => Some(byte - b'A' + 10),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod identity_publication_tests {
+    use super::*;
+
+    #[test]
+    fn delayed_observations_cannot_warm_a_different_generation() {
+        let key = PathBuf::from("/fixture/late.module.css");
+        // Model the completion of two filesystem calls started under a
+        // different generation without mutating other tests' shared epoch.
+        let obsolete = omena_resolver_style_identity_generation().wrapping_sub(1);
+        for value in [None, Some("/fixture/old.module.css".to_owned())] {
+            style_identity_canonicalize_cache_insert(obsolete, key.clone(), value.clone());
+            style_identity_read_link_cache_insert(obsolete, key.clone(), value.map(PathBuf::from));
+            assert!(style_identity_canonicalize_cache_get(&key).is_none());
+            assert!(style_identity_read_link_cache_get(&key).is_none());
+        }
     }
 }

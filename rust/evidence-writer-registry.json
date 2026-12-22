@@ -1434,6 +1434,7 @@
         "rust/Cargo.toml",
         "scripts/check-rust-publish-train-closure.ts",
         "scripts/crate-registry-state.ts",
+        "scripts/lib/rust-api-tools.ts",
         "scripts/lib/rust-semver-intent.ts"
       ],
       "inputScannerPaths": [],
@@ -2926,6 +2927,7 @@
         "rust/Cargo.toml",
         "rust/crates/omena-query/src/tests.rs",
         "scripts/fixtures/rust-wildcard-reexports.rs",
+        "scripts/lib/rust-api-tools.ts",
         "scripts/lib/rust-semver-intent.ts"
       ],
       "inputScannerPaths": ["scripts/check-rust-omena-query-public-surface.ts"],
@@ -2981,6 +2983,7 @@
         "scripts/check-rust-publish-train-closure.ts",
         "scripts/crate-registry-state.ts",
         "scripts/fixtures/rust-wildcard-reexports.rs",
+        "scripts/lib/rust-api-tools.ts",
         "scripts/lib/rust-semver-intent.ts"
       ],
       "inputScannerPaths": ["scripts/check-rust-omena-query-public-surface.ts"],
@@ -3057,6 +3060,7 @@
         "rust/Cargo.toml",
         "rust/crates/omena-query/src/tests.rs",
         "scripts/fixtures/rust-wildcard-reexports.rs",
+        "scripts/lib/rust-api-tools.ts",
         "scripts/lib/rust-semver-intent.ts"
       ],
       "inputScannerPaths": ["scripts/check-rust-omena-query-public-surface.ts"],
@@ -3105,6 +3109,7 @@
         "rust/Cargo.toml",
         "scripts/check-rust-publish-train-closure.ts",
         "scripts/crate-registry-state.ts",
+        "scripts/lib/rust-api-tools.ts",
         "scripts/lib/rust-semver-intent.ts"
       ],
       "inputScannerPaths": [],

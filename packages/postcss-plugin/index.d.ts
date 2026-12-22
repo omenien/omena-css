@@ -3,6 +3,8 @@ import type { PluginCreator } from "postcss";
 export interface OmenaPostcssPluginOptions {
   readonly name?: string;
   readonly from?: string;
+  /** Use "css" when a preceding plugin compiled the source language to CSS. */
+  readonly inputStage?: "source" | "css";
   readonly include?: RegExp | string | readonly (RegExp | string)[] | ((id: string) => boolean);
   readonly passes?: readonly string[];
   readonly minify?: boolean;

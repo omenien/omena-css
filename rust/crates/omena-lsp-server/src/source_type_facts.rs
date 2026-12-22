@@ -131,12 +131,16 @@ pub(crate) fn refresh_source_type_fact_candidates_for_document(
     if crate::protocol::is_style_document_uri(document.uri.as_str()) {
         return;
     }
+    if let Some(current) = state.document_mut(uri) {
+        current.type_fact_project = None;
+    }
     let type_fact_targets = document.source_syntax_index.type_fact_targets.clone();
     let span_type_fact_targets = span_source_type_fact_targets(&document);
     if type_fact_targets.is_empty() && span_type_fact_targets.is_empty() {
         return;
     }
-    let Some((request, span_request)) = tsgo_type_fact_requests_for_document(
+    let Some((request, span_request)) = type_requests_for_inputs(
+        state.custom_type_fact_oracle.as_ref().map(|_| &*state),
         &document,
         type_fact_targets.as_slice(),
         span_type_fact_targets.as_slice(),
@@ -151,6 +155,56 @@ pub(crate) fn refresh_source_type_fact_candidates_for_document(
         );
         return;
     };
+    // A custom provider owns the snapshot, filesystem reads and mapper
+    // policy. A hit in the external tsgo cache cannot attest that state.
+    if let Some(custom_oracle) = state.custom_type_fact_oracle.clone() {
+        if let Some(current) = state.document_mut(uri) {
+            current.type_fact_project = Some(TypeFactProject {
+                root: request.workspace_root.clone(),
+                config: request.config_path.clone(),
+            });
+        }
+        let mut overlays = Vec::new();
+        for doc in std::collections::BTreeMap::values(&state.documents) {
+            if state.has_open_document_uri(&doc.uri)
+                && let Some(path) = crate::protocol::file_uri_to_path(doc.uri.as_str())
+            {
+                overlays.push(omena_tsgo_client::TypeFactDocumentOverlayV0 {
+                    file_path: path.to_string_lossy().to_string(),
+                    content: doc.text.clone(),
+                });
+            }
+        }
+        let oracle_result = custom_oracle
+            .collect_batch(
+                state.current_source_type_fact_oracle_generation(),
+                overlays.as_slice(),
+                &request,
+                &span_request,
+            )
+            .map(|res| (res.type_fact_entries, res.span_type_fact_entries))
+            .ok();
+        let Some((entries, span_entries)) = oracle_result else {
+            apply_tsgo_provider_unavailable_with_cached_legacy(
+                state,
+                uri,
+                type_fact_targets.as_slice(),
+                span_type_fact_targets.as_slice(),
+                None,
+                TSGO_PROVIDER_REQUEST_FAILED,
+            );
+            return;
+        };
+        apply_source_type_fact_results_to_document_with_span(
+            state,
+            uri,
+            entries.as_slice(),
+            span_entries.as_slice(),
+            span_type_fact_targets.as_slice(),
+        );
+        return;
+    }
+
     let cache_context = source_type_fact_cache_context(state, &document, &request);
     record_source_type_fact_closure_incomplete(state, &cache_context.closure_incomplete_reasons);
     let cache_key = source_type_fact_cache_key(
@@ -198,58 +252,6 @@ pub(crate) fn refresh_source_type_fact_candidates_for_document(
             uri,
             entries.as_slice(),
             cached_span_entries.as_slice(),
-            span_type_fact_targets.as_slice(),
-        );
-        return;
-    }
-
-    if let Some(custom_oracle) = state.custom_type_fact_oracle.clone() {
-        let mut overlays = Vec::new();
-        for doc in std::collections::BTreeMap::values(&state.documents) {
-            if let Some(path) = crate::protocol::file_uri_to_path(doc.uri.as_str()) {
-                overlays.push(omena_tsgo_client::TypeFactDocumentOverlayV0 {
-                    file_path: path.to_string_lossy().to_string(),
-                    content: doc.text.clone(),
-                });
-            }
-        }
-        let oracle_result = custom_oracle
-            .collect_batch(
-                state.current_source_type_fact_oracle_generation(),
-                overlays.as_slice(),
-                &request,
-                &span_request,
-            )
-            .map(|res| (res.type_fact_entries, res.span_type_fact_entries))
-            .ok();
-        let Some((entries, span_entries)) = oracle_result else {
-            apply_tsgo_provider_unavailable_with_cached_legacy(
-                state,
-                uri,
-                type_fact_targets.as_slice(),
-                span_type_fact_targets.as_slice(),
-                cached_entries.as_deref(),
-                TSGO_PROVIDER_REQUEST_FAILED,
-            );
-            return;
-        };
-        if let Some(cache_key) = cache_key {
-            cache_source_type_fact_results(
-                state,
-                &document,
-                cache_key.as_str(),
-                entries.as_slice(),
-                span_targets_digest
-                    .as_deref()
-                    .map(|digest| (digest, span_entries.as_slice())),
-                &cache_context,
-            );
-        }
-        apply_source_type_fact_results_to_document_with_span(
-            state,
-            uri,
-            entries.as_slice(),
-            span_entries.as_slice(),
             span_type_fact_targets.as_slice(),
         );
         return;
@@ -691,19 +693,24 @@ fn source_type_fact_module_specifiers_are_indexed(
         .filter(|document| !crate::protocol::is_style_document_uri(document.uri.as_str()))
         .filter(|document| workspace_folder_compatible(workspace_folder_uri, document))
         .all(|document| {
-            if !document.source_module_specifier_index_complete {
+            if !document.source_module_specifier_index_complete() {
                 return false;
             }
             let Some(document_path) = file_uri_to_path(document.uri.as_str()) else {
                 return false;
             };
-            document.source_module_specifiers.iter().all(|specifier| {
-                source_type_fact_module_specifier_is_indexed(
-                    document_path.as_path(),
-                    specifier.as_str(),
-                    &indexed_paths,
-                )
-            })
+            document
+                .source_syntax_index
+                .module_reads
+                .iter()
+                .flat_map(|reads| &reads.specifiers)
+                .all(|specifier| {
+                    source_type_fact_module_specifier_is_indexed(
+                        document_path.as_path(),
+                        specifier.as_str(),
+                        &indexed_paths,
+                    )
+                })
         })
 }
 
@@ -915,18 +922,120 @@ fn span_type_fact_template_affixes(
     ))
 }
 
+#[cfg(test)]
 fn tsgo_type_fact_requests_for_document(
+    document: &LspTextDocumentState,
+    targets: &[SourceTypeFactTarget],
+    spans: &[SourceTypeFactTarget],
+) -> Option<(TsgoTypeFactRequestV0, TsgoSpanTypeFactRequestV0)> {
+    type_requests_for_inputs(None, document, targets, spans)
+}
+
+fn type_project(
+    state: Option<&LspShellState>,
+    document: &LspTextDocumentState,
+) -> Option<(PathBuf, PathBuf)> {
+    let file = file_uri_to_path(&document.uri)?;
+    let root = document
+        .workspace_folder_uri
+        .as_deref()
+        .and_then(file_uri_to_path)
+        .or_else(|| file.parent().map(Path::to_path_buf))?;
+    let start = if state.is_some() {
+        file.parent().unwrap_or(&root)
+    } else {
+        root.as_path()
+    };
+    let config = find_tsconfig_for_workspace(start, state)?;
+    Some((root, config))
+}
+
+/// Identity used for the last attempted type request, including failures.
+/// Changes to the nearest-config search are checked per source, not per
+/// project. Two siblings in the same project can diverge on the next edit.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct TypeFactProject {
+    root: String,
+    config: String,
+}
+
+fn may_change_project(source: &str, project: Option<&TypeFactProject>, path: &Path) -> bool {
+    let Some(name) = path.file_name() else {
+        return false;
+    };
+    if name != "tsconfig.json" && name != "jsconfig.json" {
+        return false;
+    }
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    if !file_uri_to_path(source).is_some_and(|file| file.starts_with(parent)) {
+        return false;
+    }
+    let Some(current) = project.map(|p| Path::new(&p.config)) else {
+        return true;
+    };
+    current.parent().is_none_or(|dir| {
+        parent.starts_with(dir) && (parent != dir || current == path || name == "tsconfig.json")
+    })
+}
+
+/// Refresh type-dependent consumers without rebuilding unchanged lexical
+/// indexes. The oracle's last project reads include transitive imports and
+/// failed candidates, even when they were outside the source's workspace.
+pub(crate) fn refresh_type_readers(
+    state: &mut LspShellState,
+    changed: &str,
+    already: &std::collections::BTreeSet<String>,
+) {
+    let Some(oracle) = state.custom_type_fact_oracle.as_ref() else {
+        return;
+    };
+    let Some(changed_path) = file_uri_to_path(changed) else {
+        return;
+    };
+    let mut affected = std::collections::BTreeMap::new();
+    let mut readers = Vec::new();
+    for doc in state.documents.values() {
+        if doc.uri == changed
+            || already.contains(&doc.uri)
+            || !state.has_open_document_uri(&doc.uri)
+            || crate::protocol::is_style_document_uri(&doc.uri)
+            || (doc.source_syntax_index.type_fact_targets.is_empty()
+                && doc.source_type_fact_lexical_attempts.is_empty())
+        {
+            continue;
+        }
+        if may_change_project(&doc.uri, doc.type_fact_project.as_ref(), &changed_path) {
+            readers.push(doc.uri.clone());
+            continue;
+        }
+        let Some(project) = doc.type_fact_project.as_ref() else {
+            continue;
+        };
+        if *affected.entry(project).or_insert_with(|| {
+            oracle.may_have_read(
+                &project.root,
+                &project.config,
+                &changed_path.to_string_lossy(),
+            )
+        }) {
+            readers.push(doc.uri.clone());
+        }
+    }
+    for uri in readers {
+        refresh_source_type_fact_candidates_for_document(state, &uri);
+    }
+}
+
+fn type_requests_for_inputs(
+    state: Option<&LspShellState>,
     document: &LspTextDocumentState,
     type_fact_targets: &[SourceTypeFactTarget],
     span_type_fact_targets: &[SourceTypeFactTarget],
 ) -> Option<(TsgoTypeFactRequestV0, TsgoSpanTypeFactRequestV0)> {
     let file_path = file_uri_to_path(document.uri.as_str())?;
-    let workspace_root = document
-        .workspace_folder_uri
-        .as_deref()
-        .and_then(file_uri_to_path)
-        .or_else(|| file_path.parent().map(Path::to_path_buf))?;
-    let config_path = find_tsconfig_for_workspace(workspace_root.as_path())?;
+    let (workspace_root, config_path) = type_project(state, document)?;
     let file_path = file_path.to_string_lossy().to_string();
     let targets = type_fact_targets
         .iter()
@@ -1826,12 +1935,18 @@ fn source_selector_reference(
     }
 }
 
-fn find_tsconfig_for_workspace(workspace_root: &Path) -> Option<PathBuf> {
+fn find_tsconfig_for_workspace(
+    workspace_root: &Path,
+    state: Option<&LspShellState>,
+) -> Option<PathBuf> {
     let mut current = Some(workspace_root);
     while let Some(dir) = current {
         for file_name in ["tsconfig.json", "jsconfig.json"] {
             let candidate = dir.join(file_name);
-            if candidate.exists() {
+            if state.is_some_and(|s| {
+                s.has_open_document_uri(&crate::protocol::path_to_file_uri(&candidate))
+            }) || candidate.is_file()
+            {
                 return Some(candidate);
             }
         }

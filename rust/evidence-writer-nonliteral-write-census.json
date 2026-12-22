@@ -3,7 +3,7 @@
   "generatedBy": "pnpm omena-check evidence-writers --write",
   "scope": {
     "pathspecs": ["scripts/**", "packages/check-orchestrator/src/**"],
-    "scannedScriptCount": 468,
+    "scannedScriptCount": 470,
     "registryWriterScriptCount": 70,
     "declaredWriterScriptCount": 26,
     "broadWriterScriptCountWithNonLiteralSites": 114,
@@ -749,7 +749,7 @@
     {
       "fingerprint": "b5587232bbb2ddcd43a7c1ecaa2f3f37f683c8fec4fee0e5ea742690c0a00d84",
       "writerScript": "scripts/check-rust-omena-bundler-public-surface.ts",
-      "line": 57,
+      "line": 48,
       "writeApi": "writeFileSync",
       "writeExpression": "snapshotPath",
       "disposition": "declared-writer-sweep"
@@ -1933,7 +1933,7 @@
     {
       "fingerprint": "b6f1ba09f2ca0b6caba55e5737937f1db85c9b30a37fa5093bc2af3b63c5c96f",
       "writerScript": "scripts/check-rust-omena-query-public-surface.ts",
-      "line": 69,
+      "line": 60,
       "writeApi": "writeFileSync",
       "writeExpression": "snapshotPath",
       "disposition": "declared-writer-sweep"
@@ -1941,7 +1941,7 @@
     {
       "fingerprint": "6f5db86c44439e6699e25381c90729106548c5c0f4ad923a3b57bacffeccc178",
       "writerScript": "scripts/check-rust-omena-query-public-surface.ts",
-      "line": 93,
+      "line": 84,
       "writeApi": "writeFileSync",
       "writeExpression": "wildcardBaselinePath",
       "disposition": "declared-writer-sweep"
@@ -1957,7 +1957,7 @@
     {
       "fingerprint": "3c663b5d0c6f6c78afe6b168fe95c77057c6f704fd2fa49a0425fa987abf203b",
       "writerScript": "scripts/check-rust-omena-reactive-public-surface.ts",
-      "line": 44,
+      "line": 35,
       "writeApi": "writeFileSync",
       "writeExpression": "writeTarget",
       "disposition": "declared-writer-sweep"
