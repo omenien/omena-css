@@ -32,7 +32,7 @@ jobs:
       - uses: ./.github/actions/setup-rust-pinned
         with:
           targets: wasm32-unknown-unknown
-      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # immutable revision; upstream v1 is a moving tag
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # immutable revision; upstream v1 is a moving tag
         with:
           toolchain: nightly
       - uses: ./.github/actions/cache-rust
