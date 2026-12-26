@@ -2,6 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::model::TransformCascadeEnvironmentDeclarationV0;
+#[cfg(test)]
+use omena_cascade::parse_simple_selector_signature;
 use omena_cascade::{
     CascadeDeclaration, CascadeLevel, CascadeValue, CascadeWinnerAxisV0, ElementSignature,
     FirstWitnessManagerConfigV0, FirstWitnessManagerV0, GuardedCascadeCandidateV0,
@@ -9,19 +12,18 @@ use omena_cascade::{
     GuardedCascadeWinnerAuthorityErrorV0, GuardedCascadeWinnerAuthorityV0,
     GuardedCascadeWinnerFunctionEqualityDecisionV0, GuardedCascadeWinnerFunctionEqualityRefusalV0,
     GuardedCascadeWinnerPlaneAnswerV0, LayerOrdinal, LayerRank, OpenWorldTieEvidence,
-    SelectorMatchVerdict, SpecificityExactnessV0, at_rule_nesting_dfs_paths_v0,
+    PreparedSelectorV0, SelectorMatchVerdict, SpecificityExactnessV0, at_rule_nesting_dfs_paths_v0,
     at_rule_nesting_order_for_fragment_v0, build_guarded_cascade_winner_v0,
     cascade_driven_levels_v0, cascade_driven_winner_axes_v0, cascade_level_for_origin,
     cascade_property_for_key, compare_guarded_cascade_winner_functions_v0,
     evaluate_guarded_cascade_winner_v0, guarded_cascade_winner_is_total_v0, normalized_layer_rank,
-    parse_simple_selector_signature, reconcile_guarded_cascade_winner_planes_v0,
-    selector_match_witness,
+    reconcile_guarded_cascade_winner_planes_v0,
 };
 use omena_parser::{StyleDialect, css_keyword};
 use omena_semantic::{
     LayerBindingResolutionV0, layer_ordinal_for_byte_span, summarize_style_layer_order_from_source,
 };
-use omena_syntax::ident::AuthoredPropertyTextV0;
+use omena_syntax::ident::{AuthoredPropertyTextV0, CanonicalClassKeyV0, CanonicalPropertyKeyV0};
 use omena_transform_cst::{
     ObservationKindV0, PassAssumptionKindV0, PassObservationSurfaceV0, TransformIrV0,
     TransformPassKind, pass_observation_contract,
@@ -86,6 +88,100 @@ pub(crate) struct TransformWinnerEqualityContextV0<'a> {
     pub(crate) cascade_environment: Option<&'a TransformCascadeEnvironmentV0>,
 }
 
+// One selector parse per spelling and one canonical property key per declaration.
+// Keep ordinals: bucketing must never change source order or collapse duplicates.
+type SelectorTable<'a> = BTreeMap<&'a str, PreparedSelectorV0>;
+type CandidateView<'a, T> = (&'a T, &'a PreparedSelectorV0);
+struct WinnerCandidates<'a, T> {
+    rows: Vec<CandidateView<'a, T>>,
+    properties: BTreeMap<CanonicalPropertyKeyV0, PropertyCandidates>,
+}
+#[derive(Default)]
+struct PropertyCandidates {
+    all: Vec<usize>,
+    general: Vec<usize>,
+    by_class: BTreeMap<CanonicalClassKeyV0, Vec<usize>>,
+}
+impl<'a, T> WinnerCandidates<'a, T> {
+    fn new(
+        declarations: &'a [T],
+        selectors: &'a SelectorTable<'_>,
+        fields: fn(&T) -> (&AuthoredPropertyTextV0, &str),
+    ) -> Self {
+        let mut index = Self {
+            rows: Vec::with_capacity(declarations.len()),
+            properties: BTreeMap::new(),
+        };
+        for (ordinal, declaration) in declarations.iter().enumerate() {
+            let (property, selector) = fields(declaration);
+            let plan = &selectors[selector];
+            index.rows.push((declaration, plan));
+            let bucket = index
+                .properties
+                .entry(property.to_property_name().canonical_key())
+                .or_default();
+            bucket.all.push(ordinal);
+            if let Some(required) = plan.required_class_for_exact_match() {
+                bucket
+                    .by_class
+                    .entry(required.clone())
+                    .or_default()
+                    .push(ordinal);
+            } else {
+                bucket.general.push(ordinal);
+            }
+        }
+        index
+    }
+    fn for_pair(
+        &self,
+        pair: &TransformWinnerEqualityAffectedPairV0,
+    ) -> impl Iterator<Item = CandidateView<'a, T>> {
+        let property = pair.property.to_property_name().canonical_key();
+        let mut indices = Vec::new();
+        if let Some(bucket) = self.properties.get(&property) {
+            if pair.element_signature.classes_are_exact {
+                indices.extend_from_slice(&bucket.general);
+                for class in &pair.element_signature.classes {
+                    if let Some(matches) = bucket.by_class.get(class) {
+                        indices.extend_from_slice(matches);
+                    }
+                }
+                indices.sort_unstable();
+            } else {
+                indices.extend_from_slice(&bucket.all);
+            }
+        }
+        indices.into_iter().map(|i| self.rows[i])
+    }
+}
+struct WinnerEnvironment<'a> {
+    stylesheet_source_order_base: u32,
+    declarations: WinnerCandidates<'a, TransformCascadeEnvironmentDeclarationV0>,
+}
+impl<'a> WinnerEnvironment<'a> {
+    fn new(
+        environment: &'a TransformCascadeEnvironmentV0,
+        selectors: &'a SelectorTable<'_>,
+    ) -> Self {
+        Self {
+            stylesheet_source_order_base: environment.stylesheet_source_order_base,
+            declarations: WinnerCandidates::new(&environment.declarations, selectors, |d| {
+                (&d.property, &d.selector)
+            }),
+        }
+    }
+}
+fn prepare_selectors<'a>(sources: impl Iterator<Item = &'a str>) -> SelectorTable<'a> {
+    let mut selectors = SelectorTable::new();
+    for source in sources {
+        selectors
+            .entry(source)
+            .or_insert_with(|| PreparedSelectorV0::new(source));
+    }
+    selectors
+}
+
 pub(crate) fn evaluate_transform_winner_equality(
     pass: TransformPassKind,
     input_ir: &TransformIrV0,
@@ -96,28 +192,50 @@ pub(crate) fn evaluate_transform_winner_equality(
 ) -> TransformWinnerEqualityEvaluationV0 {
     let input_candidates = semantic_cascade_candidates(input_ir, context.input_scope);
     let output_candidates = semantic_cascade_candidates(output_ir, context.output_scope);
+    let selectors = prepare_selectors(
+        input_candidates
+            .iter()
+            .chain(&output_candidates)
+            .map(|c| c.selector.as_str())
+            .chain(
+                context
+                    .cascade_environment
+                    .into_iter()
+                    .flat_map(|env| env.declarations.iter().map(|d| d.selector.as_str())),
+            ),
+    );
+    let input_edits = MutationRanges::new(
+        mutation_spans
+            .iter()
+            .map(|span| (span.source_span_start, span.source_span_end)),
+    );
+    let output_edits = MutationRanges::new(
+        mutation_spans
+            .iter()
+            .map(|span| (span.generated_span_start, span.generated_span_end)),
+    );
     let mut pairs = BTreeMap::new();
     let mut pair_derivation_failed = false;
 
     for candidate in input_candidates
         .iter()
-        .filter(|candidate| overlaps_input_mutation(candidate, mutation_spans))
-        .chain(
-            output_candidates
-                .iter()
-                .filter(|candidate| overlaps_output_mutation(candidate, mutation_spans)),
-        )
+        .filter(|candidate| {
+            input_edits.overlaps(candidate.source_span_start, candidate.source_span_end)
+        })
+        .chain(output_candidates.iter().filter(|candidate| {
+            output_edits.overlaps(candidate.source_span_start, candidate.source_span_end)
+        }))
     {
-        let Some(signature) = parse_simple_selector_signature(candidate.selector.as_str()) else {
+        let Some(signature) = selectors[candidate.selector.as_str()].simple_signature() else {
             pair_derivation_failed = true;
             continue;
         };
         let element_signature = ElementSignature {
-            tag: signature.required_tag,
-            id: signature.required_id,
-            classes: signature.required_classes,
-            attributes: signature.required_attributes,
-            pseudo_states: signature.required_pseudo_states,
+            tag: signature.required_tag.clone(),
+            id: signature.required_id.clone(),
+            classes: signature.required_classes.clone(),
+            attributes: signature.required_attributes.clone(),
+            pseudo_states: signature.required_pseudo_states.clone(),
             classes_are_exact: true,
             attributes_are_exact: true,
             pseudo_states_are_exact: true,
@@ -154,6 +272,15 @@ pub(crate) fn evaluate_transform_winner_equality(
         .collect::<BTreeSet<_>>();
     let mut obligations = Vec::new();
 
+    let input_candidates = WinnerCandidates::new(&input_candidates, &selectors, |c| {
+        (&c.property, &c.selector)
+    });
+    let output_candidates = WinnerCandidates::new(&output_candidates, &selectors, |c| {
+        (&c.property, &c.selector)
+    });
+    let environment = context
+        .cascade_environment
+        .map(|env| WinnerEnvironment::new(env, &selectors));
     for pair in pairs.into_values() {
         let mut reasons = Vec::new();
         if context.cascade_environment.is_none() {
@@ -170,29 +297,29 @@ pub(crate) fn evaluate_transform_winner_equality(
         }
         let input = winner_for_pair(
             &pair,
-            input_candidates.as_slice(),
+            &input_candidates,
             &input_layers,
             &driven_levels,
             &mut reasons,
-            context.cascade_environment,
+            environment.as_ref(),
         );
         let output = winner_for_pair(
             &pair,
-            output_candidates.as_slice(),
+            &output_candidates,
             &output_layers,
             &driven_levels,
             &mut reasons,
-            context.cascade_environment,
+            environment.as_ref(),
         );
         let guarded_evaluation =
             if input.conditional_context_open || output.conditional_context_open {
                 guarded_winner_function_equality_for_pair(
                     &pair,
-                    input_candidates.as_slice(),
-                    output_candidates.as_slice(),
+                    &input_candidates,
+                    &output_candidates,
                     &input_layers,
                     &output_layers,
-                    context.cascade_environment,
+                    environment.as_ref(),
                 )
             } else {
                 None
@@ -442,11 +569,11 @@ pub fn compare_transform_winner_equality_for_conformance_v0(
 
 fn winner_for_pair(
     pair: &TransformWinnerEqualityAffectedPairV0,
-    candidates: &[SemanticCascadeCandidateV0],
+    candidates: &WinnerCandidates<'_, SemanticCascadeCandidateV0>,
     layer_index: &omena_semantic::StyleLayerIndexV0,
     driven_levels: &BTreeSet<CascadeLevel>,
     reasons: &mut Vec<TransformWinnerEqualityAbsenceV0>,
-    cascade_environment: Option<&TransformCascadeEnvironmentV0>,
+    cascade_environment: Option<&WinnerEnvironment<'_>>,
 ) -> WinnerForPairV0 {
     let mut declarations = Vec::new();
     let mut matched_ordinal = 0usize;
@@ -457,13 +584,8 @@ fn winner_for_pair(
     let stylesheet_source_order_base = cascade_environment
         .map(|environment| environment.stylesheet_source_order_base)
         .unwrap_or_default();
-    for candidate in candidates.iter().filter(|candidate| {
-        candidate
-            .property
-            .to_property_name()
-            .same_as(&pair_property)
-    }) {
-        let witness = selector_match_witness(candidate.selector.as_str(), &pair.element_signature);
+    for (candidate, selector) in candidates.for_pair(pair) {
+        let witness = selector.match_witness(&pair.element_signature);
         match witness.verdict {
             SelectorMatchVerdict::No => continue,
             SelectorMatchVerdict::Maybe
@@ -501,7 +623,7 @@ fn winner_for_pair(
             });
         }
         let layer_rank = layer_rank_for_candidate(candidate, layer_index, reasons);
-        let Some(signature) = parse_simple_selector_signature(candidate.selector.as_str()) else {
+        let Some(signature) = selector.simple_signature() else {
             reasons.push(TransformWinnerEqualityAbsenceV0 {
                 axis: TransformWinnerEqualityAxisV0::Specificity,
                 reason: TransformWinnerEqualityAbsenceReasonV0::WinnerNotDefinite,
@@ -531,14 +653,8 @@ fn winner_for_pair(
     }
 
     if let Some(environment) = cascade_environment {
-        for declaration in environment.declarations.iter().filter(|declaration| {
-            declaration
-                .property
-                .to_property_name()
-                .same_as(&pair_property)
-        }) {
-            let witness =
-                selector_match_witness(declaration.selector.as_str(), &pair.element_signature);
+        for (declaration, selector) in environment.declarations.for_pair(pair) {
+            let witness = selector.match_witness(&pair.element_signature);
             match witness.verdict {
                 SelectorMatchVerdict::No => continue,
                 SelectorMatchVerdict::Maybe
@@ -565,8 +681,7 @@ fn winner_for_pair(
                     },
                 });
             }
-            let Some(signature) = parse_simple_selector_signature(declaration.selector.as_str())
-            else {
+            let Some(signature) = selector.simple_signature() else {
                 reasons.push(TransformWinnerEqualityAbsenceV0 {
                     axis: TransformWinnerEqualityAxisV0::Specificity,
                     reason: TransformWinnerEqualityAbsenceReasonV0::WinnerNotDefinite,
@@ -634,11 +749,11 @@ fn winner_for_pair(
 
 fn guarded_winner_function_equality_for_pair(
     pair: &TransformWinnerEqualityAffectedPairV0,
-    input_candidates: &[SemanticCascadeCandidateV0],
-    output_candidates: &[SemanticCascadeCandidateV0],
+    input_candidates: &WinnerCandidates<'_, SemanticCascadeCandidateV0>,
+    output_candidates: &WinnerCandidates<'_, SemanticCascadeCandidateV0>,
     input_layers: &omena_semantic::StyleLayerIndexV0,
     output_layers: &omena_semantic::StyleLayerIndexV0,
-    cascade_environment: Option<&TransformCascadeEnvironmentV0>,
+    cascade_environment: Option<&WinnerEnvironment<'_>>,
 ) -> Option<GuardedWinnerFunctionEvaluationV0> {
     let element_signature = format!("{:?}", pair.element_signature);
     let stylesheet_source_order_base = cascade_environment
@@ -774,27 +889,21 @@ fn guarded_plane_answer(winner: Option<u32>) -> GuardedCascadeWinnerPlaneAnswerV
 
 fn guarded_candidate_seeds_for_pair(
     pair: &TransformWinnerEqualityAffectedPairV0,
-    candidates: &[SemanticCascadeCandidateV0],
+    candidates: &WinnerCandidates<'_, SemanticCascadeCandidateV0>,
     layer_index: &omena_semantic::StyleLayerIndexV0,
     element_signature: &str,
     stylesheet_source_order_base: u32,
 ) -> Option<Vec<GuardedCandidateSeedV0>> {
     let mut prepared = Vec::new();
     let mut matched_ordinal = 0usize;
-    let pair_property = pair.property.to_property_name();
-    for candidate in candidates.iter().filter(|candidate| {
-        candidate
-            .property
-            .to_property_name()
-            .same_as(&pair_property)
-    }) {
-        let witness = selector_match_witness(candidate.selector.as_str(), &pair.element_signature);
+    for (candidate, selector) in candidates.for_pair(pair) {
+        let witness = selector.match_witness(&pair.element_signature);
         match witness.verdict {
             SelectorMatchVerdict::No => continue,
             SelectorMatchVerdict::Maybe => return None,
             SelectorMatchVerdict::Yes => {}
         }
-        let signature = parse_simple_selector_signature(candidate.selector.as_str())?;
+        let signature = selector.simple_signature()?;
         if signature.specificity_exactness != SpecificityExactnessV0::Exact {
             return None;
         }
@@ -870,25 +979,18 @@ fn guarded_candidate_seeds_for_pair(
 
 fn guarded_environment_candidate_seeds_for_pair(
     pair: &TransformWinnerEqualityAffectedPairV0,
-    environment: &TransformCascadeEnvironmentV0,
+    environment: &WinnerEnvironment<'_>,
     element_signature: &str,
 ) -> Option<Vec<GuardedCandidateSeedV0>> {
     let mut seeds = Vec::new();
-    let pair_property = pair.property.to_property_name();
-    for declaration in environment.declarations.iter().filter(|declaration| {
-        declaration
-            .property
-            .to_property_name()
-            .same_as(&pair_property)
-    }) {
-        let witness =
-            selector_match_witness(declaration.selector.as_str(), &pair.element_signature);
+    for (declaration, selector) in environment.declarations.for_pair(pair) {
+        let witness = selector.match_witness(&pair.element_signature);
         match witness.verdict {
             SelectorMatchVerdict::No => continue,
             SelectorMatchVerdict::Maybe => return None,
             SelectorMatchVerdict::Yes => {}
         }
-        let signature = parse_simple_selector_signature(declaration.selector.as_str())?;
+        let signature = selector.simple_signature()?;
         if signature.specificity_exactness != SpecificityExactnessV0::Exact
             || declaration.scope_proximity.unwrap_or(0) != 0
         {
@@ -1143,41 +1245,24 @@ fn pair_identity(pair: &TransformWinnerEqualityAffectedPairV0) -> String {
     format!("{:?}|{property_key:?}", pair.element_signature)
 }
 
-fn overlaps_input_mutation(
-    candidate: &SemanticCascadeCandidateV0,
-    spans: &[TransformProvenanceMutationSpanV0],
-) -> bool {
-    spans.iter().any(|span| {
-        ranges_overlap(
-            candidate.source_span_start,
-            candidate.source_span_end,
-            span.source_span_start,
-            span.source_span_end,
-        )
-    })
-}
-
-fn overlaps_output_mutation(
-    candidate: &SemanticCascadeCandidateV0,
-    spans: &[TransformProvenanceMutationSpanV0],
-) -> bool {
-    spans.iter().any(|span| {
-        ranges_overlap(
-            candidate.source_span_start,
-            candidate.source_span_end,
-            span.generated_span_start,
-            span.generated_span_end,
-        )
-    })
-}
-
-fn ranges_overlap(
-    left_start: usize,
-    left_end: usize,
-    right_start: usize,
-    right_end: usize,
-) -> bool {
-    left_start < right_end && right_start < left_end
+/// For each start, keep the furthest end so a containing edit is never
+/// hidden by a nested edit. Strict bounds also admit insertions inside a span.
+struct MutationRanges(Vec<(usize, usize)>);
+impl MutationRanges {
+    fn new(ranges: impl Iterator<Item = (usize, usize)>) -> Self {
+        let mut sorted = ranges.collect::<Vec<_>>();
+        sorted.sort_unstable();
+        let mut furthest = 0;
+        for (_, end) in &mut sorted {
+            furthest = furthest.max(*end);
+            *end = furthest;
+        }
+        Self(sorted)
+    }
+    fn overlaps(&self, start: usize, end: usize) -> bool {
+        let count = self.0.partition_point(|(edit_start, _)| *edit_start < end);
+        count != 0 && start < self.0[count - 1].1
+    }
 }
 
 fn conditional_context_is_open(context: &str) -> bool {
@@ -1215,6 +1300,20 @@ mod tests {
     }
 
     #[test]
+    fn indexed_overlaps_preserve_nested_edits_and_insertions() {
+        let edits = [(5, 5), (2, 7), (3, 4), (4, 4), (9, 9), (10, 11)];
+        let ranges = MutationRanges::new(edits.into_iter());
+        for start in 0..=12 {
+            for end in start..=12 {
+                assert_eq!(
+                    ranges.overlaps(start, end),
+                    edits.iter().any(|&(a, b)| start < b && a < end)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn candidate_selection_keeps_custom_property_identity_case_sensitive() {
         let pair = TransformWinnerEqualityAffectedPairV0 {
             element_signature: ElementSignature::concrete(None::<String>, None::<String>, ["a"]),
@@ -1231,9 +1330,10 @@ mod tests {
         });
         let layer_index = summarize_style_layer_order_from_source("", StyleDialect::Css);
 
+        let selectors = prepare_selectors(candidates.iter().map(|c| c.selector.as_str()));
         let seeds = guarded_candidate_seeds_for_pair(
             &pair,
-            &candidates,
+            &WinnerCandidates::new(&candidates, &selectors, |c| (&c.property, &c.selector)),
             &layer_index,
             "custom-property-case",
             0,
@@ -1698,13 +1798,14 @@ mod tests {
         let environment = TransformCascadeEnvironmentV0::default();
         let mut reasons = Vec::new();
 
+        let selectors = prepare_selectors(candidates.iter().map(|c| c.selector.as_str()));
         let winner = winner_for_pair(
             &pair,
-            candidates.as_slice(),
+            &WinnerCandidates::new(&candidates, &selectors, |c| (&c.property, &c.selector)),
             &layer_index,
             &driven_levels,
             &mut reasons,
-            Some(&environment),
+            Some(&WinnerEnvironment::new(&environment, &selectors)),
         );
 
         assert!(winner.witness.is_none());

@@ -283,21 +283,132 @@ fn push_selector_component(selector: &str, start: usize, end: usize, components:
 }
 
 pub fn selector_match_witness(selector: &str, element: &ElementSignature) -> SelectorMatchWitness {
-    let branches = split_selector_list(selector);
-    if branches.is_empty() {
-        return SelectorMatchWitness::unsupported(selector);
+    PreparedSelectorV0::new(selector).match_witness(element)
+}
+
+/// Parsed selector evidence reusable across elements in a single cascade comparison.
+/// A selector list is not a single compound, even when one branch is unsupported.
+#[derive(Debug)]
+pub struct PreparedSelectorV0 {
+    source: String,
+    branches: Vec<PreparedBranch>,
+    simple: bool,
+}
+
+#[derive(Debug)]
+struct PreparedBranch {
+    source: String,
+    signature: Option<SelectorSignature>,
+    lossy: bool,
+}
+
+impl PreparedBranch {
+    fn new(source: String, signature: Option<SelectorSignature>) -> Self {
+        let lossy = signature
+            .as_ref()
+            .is_some_and(selector_signature_has_lossy_co_match_constraints);
+        Self {
+            source,
+            signature,
+            lossy,
+        }
+    }
+}
+
+impl PreparedSelectorV0 {
+    pub fn new(selector: &str) -> Self {
+        // A single unescaped class is already a complete identifier. Escapes,
+        // comments, punctuation and all other compounds stay with the CSS lexer.
+        let source = selector.trim_ascii();
+        let simple = if let Some(class) = source
+            .strip_prefix('.')
+            .filter(|name| omena_syntax::ident::is_safe_css_identifier(name))
+        {
+            Some(SelectorSignature {
+                selector: source.to_owned(),
+                required_tag: None,
+                required_id: None,
+                required_classes: BTreeSet::from([ClassNameV0::new(class).canonical_key()]),
+                required_attributes: BTreeSet::new(),
+                required_pseudo_states: BTreeSet::new(),
+                functional_pseudo_constraints: Vec::new(),
+                specificity: Specificity {
+                    classes: 1,
+                    ..Specificity::ZERO
+                },
+                specificity_exactness: SpecificityExactnessV0::Exact,
+            })
+        } else {
+            parse_simple_selector_signature(source)
+        };
+        let is_simple = simple.is_some();
+        let branches = if is_simple {
+            vec![PreparedBranch::new(
+                selector.trim_ascii().to_owned(),
+                simple,
+            )]
+        } else {
+            split_selector_list(selector)
+                .into_iter()
+                .map(|branch| {
+                    let signature = parse_simple_selector_signature(&branch);
+                    PreparedBranch::new(branch, signature)
+                })
+                .collect()
+        };
+        Self {
+            source: selector.to_owned(),
+            branches,
+            simple: is_simple,
+        }
     }
 
-    let mut witnesses = branches
-        .iter()
-        .map(|branch| selector_match_branch_witness(branch, element))
-        .collect::<Vec<_>>();
+    pub fn simple_signature(&self) -> Option<&SelectorSignature> {
+        if self.simple {
+            self.branches[0].signature.as_ref()
+        } else {
+            None
+        }
+    }
 
+    /// Only an exact element lacking this class can be excluded before matching.
+    /// Lossy selectors may still contribute a Maybe even if a class is absent.
+    pub fn required_class_for_exact_match(
+        &self,
+    ) -> Option<&omena_syntax::ident::CanonicalClassKeyV0> {
+        let signature = self.simple_signature()?;
+        if self.branches[0].lossy {
+            return None;
+        }
+        signature.required_classes.first()
+    }
+
+    pub fn match_witness(&self, element: &ElementSignature) -> SelectorMatchWitness {
+        let selector = self.source.as_str();
+        let branches = &self.branches;
+        if let [branch] = branches.as_slice() {
+            let mut witness = selector_match_branch_witness(branch, element);
+            witness.selector.clone_from(&self.source);
+            return witness;
+        }
+        let witnesses = branches
+            .iter()
+            .map(|branch| selector_match_branch_witness(branch, element))
+            .collect::<Vec<_>>();
+        select_branch_witness(selector, witnesses)
+    }
+}
+
+fn select_branch_witness(
+    selector: &str,
+    mut witnesses: Vec<SelectorMatchWitness>,
+) -> SelectorMatchWitness {
+    let branch_count = witnesses.len();
     let yes = strongest_by_verdict(&witnesses, SelectorMatchVerdict::Yes);
     if let Some(index) = yes {
         let mut witness = witnesses.remove(index);
         witness.selector = selector.to_string();
-        if branches.len() > 1 {
+        if branch_count > 1 {
             witness.reason = SelectorMatchReason::SelectorList;
             witness.unsupported_branches = witnesses
                 .into_iter()
@@ -311,7 +422,7 @@ pub fn selector_match_witness(selector: &str, element: &ElementSignature) -> Sel
     if let Some(index) = maybe {
         let mut witness = witnesses.remove(index);
         witness.selector = selector.to_string();
-        if branches.len() > 1 {
+        if branch_count > 1 {
             witness.reason = SelectorMatchReason::SelectorList;
             witness.unsupported_branches = witnesses
                 .into_iter()
@@ -326,7 +437,7 @@ pub fn selector_match_witness(selector: &str, element: &ElementSignature) -> Sel
         .max_by(|left, right| left.specificity.cmp(&right.specificity))
         .unwrap_or_else(|| SelectorMatchWitness::unsupported(selector));
     witness.selector = selector.to_string();
-    if branches.len() > 1 {
+    if branch_count > 1 {
         witness.reason = SelectorMatchReason::SelectorList;
     }
     witness
@@ -392,10 +503,11 @@ fn selector_signature_has_lossy_co_match_constraints(signature: &SelectorSignatu
 }
 
 fn selector_match_branch_witness(
-    selector: &str,
+    branch: &PreparedBranch,
     element: &ElementSignature,
 ) -> SelectorMatchWitness {
-    let Some(signature) = parse_simple_selector_signature(selector) else {
+    let selector = branch.source.as_str();
+    let Some(signature) = &branch.signature else {
         return SelectorMatchWitness::unsupported(selector);
     };
 
@@ -505,7 +617,7 @@ fn selector_match_branch_witness(
             .insert(required_pseudo_state.clone());
     }
 
-    if selector_signature_has_lossy_co_match_constraints(&signature) {
+    if branch.lossy {
         witness.verdict = SelectorMatchVerdict::Maybe;
         witness.reason = SelectorMatchReason::UnsupportedSelector;
         witness.unsupported_branches.push(selector.to_string());
@@ -846,6 +958,69 @@ fn selector_has_attribute_value_or_modifier(selector: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prepared_matching_agrees_with_the_lexed_branches() {
+        let mut open = ElementSignature::concrete(None::<String>, None::<String>, ["a"]);
+        let closed = open.clone();
+        open.classes_are_exact = false;
+        for selector in [
+            ".a",
+            ".a.a",
+            ".a.b",
+            " .-a1 ",
+            ".--",
+            "._",
+            ".-9",
+            ".--x",
+            ".9x",
+            ".한글",
+            ".🚀",
+            ".a/*x*/",
+            ".b:hover",
+            r".\61 ",
+            r".a\,b",
+            ".b:has(.a)",
+            ".b::before",
+            ".b:where(.a)",
+            ".b[attr=v]",
+            ".b,.a",
+            ".a,.a:hover",
+            ".b,",
+            ".a)",
+            "[",
+            "",
+            "*",
+        ] {
+            let plan = PreparedSelectorV0::new(selector);
+            assert_eq!(
+                plan.simple_signature(),
+                parse_simple_selector_signature(selector).as_ref(),
+                "{selector}"
+            );
+            for element in [&open, &closed] {
+                let witnesses = split_selector_list(selector)
+                    .into_iter()
+                    .map(|source| {
+                        let signature = parse_simple_selector_signature(&source);
+                        selector_match_branch_witness(
+                            &PreparedBranch::new(source, signature),
+                            element,
+                        )
+                    })
+                    .collect();
+                let expected = select_branch_witness(selector, witnesses);
+                assert_eq!(plan.match_witness(element), expected, "{selector}");
+                if element.classes_are_exact
+                    && plan
+                        .required_class_for_exact_match()
+                        .is_some_and(|key| !element.classes.contains(key))
+                {
+                    assert_eq!(expected.verdict, SelectorMatchVerdict::No, "{selector}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn forgiving_list_arguments_need_complete_specificity() {

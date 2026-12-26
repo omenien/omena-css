@@ -10,7 +10,6 @@ use omena_syntax::ident::AuthoredPropertyTextV0;
 use omena_transform_cst::TransformIrV0;
 
 use crate::domains::{
-    calc::reduce_css_calc_with_lexer,
     cascade_flatten::{
         flatten_css_layers_with_ir_transaction_on_ir, flatten_css_scopes_with_ir_transaction_on_ir,
     },
@@ -501,10 +500,6 @@ pub fn parse_static_css_cascade_value(value: &str) -> Option<CascadeValue> {
         "unset" => Some(CascadeValue::Unset),
         value => parse_static_custom_property_env_value(value),
     }
-}
-
-pub(crate) fn reduce_css_calc(source: &str, dialect: StyleDialect) -> (String, usize) {
-    reduce_css_calc_with_lexer(source, dialect)
 }
 
 pub(crate) fn normalize_css_whitespace(source: &str, dialect: StyleDialect) -> (String, usize) {

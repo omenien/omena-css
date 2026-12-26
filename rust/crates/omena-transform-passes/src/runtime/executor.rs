@@ -85,7 +85,7 @@ use crate::registry::{
     lower_css_color_function, lower_css_color_mix, lower_css_light_dark,
     lower_css_logical_to_physical, lower_css_oklab_oklch, lower_relative_color,
     merge_adjacent_same_block_css_selectors_in_ir, merge_adjacent_same_selector_css_rules_in_ir,
-    normalize_css_string_quotes, normalize_css_units, normalize_css_whitespace, reduce_css_calc,
+    normalize_css_string_quotes, normalize_css_units, normalize_css_whitespace,
     remove_empty_css_rules_in_ir, remove_stale_css_vendor_prefixes,
     resolve_css_module_composes_in_ir, resolve_static_css_modules_values,
     rewrite_css_module_class_names_in_ir, route_design_token_values_in_ir, strip_css_comments,
@@ -1798,7 +1798,10 @@ fn run_static_var_substitution_text_local(
 fn run_calc_reduction_text_local(
     input: TransformTextLocalPassInputV0<'_>,
 ) -> TransformTextLocalPassOutputV0<'_> {
-    input.rewrite_text_local(|source, dialect, _context| reduce_css_calc(source, dialect))
+    let mut folds = crate::domains::calc::CalcFolds::default();
+    input.rewrite_text_local(|source, dialect, _| {
+        crate::domains::calc::reduce_css_calc_with_lexer(source, dialect, &mut folds)
+    })
 }
 
 fn dispatch_module_evaluation_pass(

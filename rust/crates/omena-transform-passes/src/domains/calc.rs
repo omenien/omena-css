@@ -192,9 +192,6 @@ fn fold_declaration(
     value: &str,
 ) -> Option<String> {
     let property = key.as_str();
-    if !value.contains('(') || value.len() > 65536 {
-        return None;
-    }
     let container = match property {
         "transform" => Some(NumericSlot::Transform),
         "filter" => Some(NumericSlot::Filter),
@@ -259,7 +256,21 @@ fn fold_declaration(
         .then_some(replacement)
 }
 
-pub(crate) fn reduce_css_calc_with_lexer(source: &str, dialect: StyleDialect) -> (String, usize) {
+/// Retain one decision for a property/value pair across all IR windows.
+/// Range and provenance belong to each occurrence, including duplicate declarations.
+#[derive(Default)]
+pub(crate) struct CalcFolds(
+    std::collections::BTreeMap<
+        omena_syntax::ident::CanonicalStandardPropertyNameV0,
+        std::collections::BTreeMap<String, Option<String>>,
+    >,
+);
+
+pub(crate) fn reduce_css_calc_with_lexer(
+    source: &str,
+    dialect: StyleDialect,
+    folds: &mut CalcFolds,
+) -> (String, usize) {
     let lexed = lex(source, dialect);
     let tokens = lexed.tokens();
     let mut replacements = Vec::new();
@@ -276,12 +287,55 @@ pub(crate) fn reduce_css_calc_with_lexer(source: &str, dialect: StyleDialect) ->
             };
             // A numeric fold owns only the component value. Never feed a
             // re-rendered declaration back into the numeric or property domain.
-            if source.get(decl.value_range.clone()) == Some(decl.value.as_str())
-                && let Some(value) = fold_declaration(key, &decl.value)
+            let Some(source_value) = source.get(decl.value_range.clone()) else {
+                continue;
+            };
+            if source_value != decl.value
+                || !source_value.contains('(')
+                || source_value.len() > 65536
             {
-                replacements.push((decl.value_range.start, decl.value_range.end, value));
+                continue;
+            }
+            let values = folds.0.entry(key.clone()).or_default();
+            let result = if let Some(cached) = values.get(source_value) {
+                cached
+            } else {
+                let decision = fold_declaration(key, &decl.value);
+                values.entry(decl.value).or_insert(decision)
+            };
+            if let Some(value) = result {
+                replacements.push((decl.value_range.start, decl.value_range.end, value.clone()));
             }
         }
     }
     replace_source_ranges(source, &replacements)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_windows_share_only_property_specific_folds() {
+        let mut folds = CalcFolds::default();
+        for (selector, property, expected) in [
+            ("a", "margin", "-1px"),
+            ("b", "padding", "calc(1px - 2px)"),
+            ("c", "margin", "-1px"),
+        ] {
+            let source = format!(".{selector}{{{property}:calc(1px - 2px)}}");
+            let (result, count) =
+                reduce_css_calc_with_lexer(&source, StyleDialect::Css, &mut folds);
+            assert_eq!(result, format!(".{selector}{{{property}:{expected}}}"));
+            assert_eq!(count, usize::from(property == "margin"));
+        }
+        assert_eq!(
+            folds
+                .0
+                .values()
+                .map(std::collections::BTreeMap::len)
+                .sum::<usize>(),
+            2
+        );
+    }
 }
