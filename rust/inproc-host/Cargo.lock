@@ -1016,6 +1016,7 @@ dependencies = [
  "omena-cascade",
  "omena-cross-file-summary",
  "omena-parser",
+ "omena-resolver",
  "omena-syntax",
  "omena-transform-cst",
  "omena-transform-passes",
@@ -1163,6 +1164,7 @@ dependencies = [
  "salsa",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -1271,8 +1273,10 @@ name = "omena-resolver"
 version = "0.5.0"
 dependencies = [
  "omena-engine-input-producers",
+ "omena-parser",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -1381,6 +1385,7 @@ dependencies = [
  "omena-evidence-graph",
  "omena-incremental",
  "omena-parser",
+ "omena-resolver",
  "omena-scss-eval",
  "omena-semantic",
  "omena-syntax",
