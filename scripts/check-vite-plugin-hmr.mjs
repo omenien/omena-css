@@ -110,6 +110,71 @@ async function checkHostResolution(root, engine, createPlugin) {
 
 // Native module evaluation and the Vite hooks, with controlled promise
 // boundaries. A fresh workspace is the oracle for every repaired pair.
+async function checkMapperRevisions(root, engine, createPlugin) {
+  const a = path.join(root, "typed.module.css");
+  const b = path.join(root, "palette-types.module.css");
+  const entry = '.button{composes:action from "./palette-types.module.css"}';
+  const initial = ".old{color:red}";
+  fs.writeFileSync(a, entry);
+  fs.writeFileSync(b, initial);
+  let calls = 0;
+  const plugin = (strict) => {
+    const p = createPlugin({
+      cwd: root,
+      engine,
+      configFile: false,
+      requireMapperParity: strict,
+      styleInput({ id, code }) {
+        calls++;
+        return { code: id === b ? code.replace(".old", ".action") : code, dependencies: [] };
+      },
+    });
+    p.configResolved({ root, command: "serve" });
+    return p;
+  };
+  const summary = async (p) =>
+    JSON.parse(
+      (await p.load(await p.resolveId(VIRTUAL_MODULE_ID))).slice("export default ".length, -2),
+    );
+  const loose = plugin(false);
+  await loose.load(await loose.resolveId(a));
+  const first = (await summary(loose))[0].decision.mapperSurface;
+  assert.equal(first.status, "sameSource");
+  assert.equal(first.graphCompatible, false);
+  assert.equal(first.dependencies[0].status, "differentBindings");
+  assert.equal(calls, 2);
+  loose.closeBundle();
+  const p = plugin(true);
+  try {
+    await assert.rejects(
+      async () => p.load(await p.resolveId(a)),
+      /mapper parity.*palette-types.*differentBindings/su,
+    );
+    assert.equal(calls, 4);
+    assert.deepEqual(await summary(p), []);
+    await assert.rejects(() => p.transform(".other{}", b), /mapper parity.*differentBindings/su);
+    assert.deepEqual(await summary(p), []);
+    fs.writeFileSync(b, ".action{color:red}");
+    await p.load(await p.resolveId(a));
+    assert.equal((await summary(p))[0].decision.mapperSurface.graphCompatible, true);
+    const live = ".ready{color:blue}";
+    const graph = { getModuleById: () => null, invalidateModule() {} };
+    await p.handleHotUpdate({
+      file: a,
+      read: async () => live,
+      modules: [],
+      server: { moduleGraph: graph },
+    });
+    const current = (await summary(p))[0].decision.mapperSurface;
+    assert.equal(current.source, "overlay");
+    assert.equal(current.status, "sameSource");
+    assert.equal(current.sourceDigest, null);
+    assert.equal(current.graphCompatible, true);
+  } finally {
+    p.closeBundle();
+  }
+}
+
 async function checkOpaqueReads(root, engine, createPlugin) {
   const [a, b, d, e] = ["opaque-a", "opaque-b", "opaque-d", "opaque-e"].map((key) =>
     path.join(root, key + ".module.css"),
@@ -1146,6 +1211,7 @@ export async function runModuleConsumerGate(root) {
       "sub/chosen.module.css",
       '.base {composes: support from "./support.module.css"; background-image:url("./icon.svg"); padding-left:49px}',
     );
+    await checkMapperRevisions(root, installed("@omena/napi"), omenaCss);
     await checkHostResolution(root, installed("@omena/napi"), omenaCss);
     await checkPendingReads(root, installed("@omena/napi"), omenaCss);
     await checkOpaqueReads(root, installed("@omena/napi"), omenaCss);

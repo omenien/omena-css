@@ -107,7 +107,7 @@ has no map back to disk. Non-module transform hooks can consume virtual inputs
 directly and skip them in strict mode.
 
 For Omena-owned runtime requests, `decision.mapperSurface` compares the
-observed on-disk `.module.css` declaration with the runtime module's public
+observed `.module.css` declaration (disk or current Vite overlay) with the runtime module's public
 bindings. The comparison reuses the engine's declaration text, namespaces,
 canonical names and named-export decisions. `sameSource` means the input bytes
 match. When a provider changes bytes, `sameBindings` accepts a matching public
@@ -117,7 +117,12 @@ surface and marks coordinates unverified. `differentBindings` lists
 The result is `unsupported` for a non-CSS language or unavailable declaration.
 
 Set `requireMapperParity: true` to reject incompatible or unsupported
-Omena-owned runtime modules before publication. Host-owned modules and resource
+Omena-owned runtime modules before publication. An unchanged entry may
+compose an export introduced by a provider. The check therefore also compares
+the local declarations before and after each transformed CSS Module dependency,
+without rerunning its provider. `graphCompatible` includes these checks and
+`dependencies` identifies changed inputs. The direct transform hook compares
+caller-supplied module code with disk when both are available. Host-owned modules and resource
 imports remain under their own contracts. This check cannot see unsaved editor
 text or authorize edits through a transformed source map. The older
 `decision.mapperInput` still reports `sameSource` or `unverified` for input

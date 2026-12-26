@@ -543,6 +543,10 @@ function createPlugin(options, owner) {
 
       const upstreamMap =
         diskSource !== code ? usableUpstreamSourceMap(this, fileId, diskSource) : null;
+      // Stage even the direct legacy hook until the declaration decision
+      // is available. A superseded async comparison cannot replace a newer edit.
+      let candidate;
+      let generation;
       const output = await rebuildViteSource(
         fileId,
         code,
@@ -550,7 +554,37 @@ function createPlugin(options, owner) {
         upstreamMap,
         effectiveOptions,
         state,
+        {
+          isCurrent: () => true,
+          stage(value) {
+            candidate = value;
+            generation = state.generations.get(fileId);
+          },
+          staged: () => candidate,
+        },
       );
+      if (!candidate) throw new Error(`[omena-css] Superseded input ${fileId}.`);
+      if (fileId.endsWith(".module.css") || effectiveOptions.requireMapperParity) {
+        const surface = await compareMapperSurface(
+          fileId,
+          diskSource,
+          code,
+          candidate,
+          effectiveOptions,
+          state,
+        );
+        enforceMapperSurface(fileId, surface, effectiveOptions);
+        candidate.decision = {
+          owner: "omena",
+          current: true,
+          stage: "transform",
+          mapperSurface: surface,
+          mapperInput: surface.status === "sameSource" ? "sameSource" : "unverified",
+        };
+      }
+      if (state.generations.get(fileId) !== generation)
+        throw new Error(`[omena-css] Superseded input ${fileId}.`);
+      state.cache.set(fileId, candidate);
       watch(this, fileId, state.cache.get(fileId)?.dependencyPaths ?? []);
       reportBundlerHostDiagnostics(this, output, pluginName);
       if (output.code === code) return null;
@@ -884,8 +918,8 @@ async function buildRuntimeInput(
     }
     if (options.styleInput || stage === "preprocessed")
       inputStages.push({ id, dependencies, map, original, stage, mapped });
-    observed.set(id, result);
-    return result;
+    observed.set(id, { ...result, before: code, original, shared });
+    return observed.get(id);
   }
   async function prepare(id, code, original, addWatchFile, reported) {
     if (
@@ -1045,25 +1079,40 @@ async function buildRuntimeInput(
   // mapper with the runtime projection *before* this publication is visible.
   const mapperSurface = await compareMapperSurface(
     fileId,
-    disk,
+    source,
     target.code,
     entry,
     options,
     state,
+    source !== disk,
   );
-  if (!isCurrent()) throw new Error(`[omena-css] Superseded input ${fileId}.`);
-  if (options.requireMapperParity && !mapperSurface.compatible) {
-    throw new Error(
-      `[omena-css] Cannot establish TypeScript mapper parity for ${fileId} (${mapperSurface.status}).`,
+  const dependencies = [];
+  for (const [id, input] of observed) {
+    if (id === fileId || !id.endsWith(".module.css") || input.before === input.code) continue;
+    // An unchanged entry may compose a key that exists only in the provider
+    // output. Check each changed dependency once per edit, without replaying it.
+    input.shared.surface ??= compareMapperSurface(
+      id,
+      input.before,
+      input.code,
+      null,
+      options,
+      state,
+      input.original !== input.before,
     );
+    dependencies.push({ filePath: id, ...(await input.shared.surface) });
   }
+  if (dependencies.length) mapperSurface.dependencies = dependencies;
+  if (!isCurrent()) throw new Error(`[omena-css] Superseded input ${fileId}.`);
+  enforceMapperSurface(fileId, mapperSurface, options);
   entry.decision = {
     owner: "omena",
     current: true,
     readScope: attempted.opaque ? "allEvents" : "dependencies",
     stage: target.stage,
     surface: "typedNamespaces",
-    mapperInput: mapperSurface.status === "sameSource" ? "sameSource" : "unverified",
+    mapperInput:
+      mapperSurface.status === "sameSource" && source === disk ? "sameSource" : "unverified",
     mapperSurface,
   };
   if (inputStages.length && entry.output.map && !entry.output.composedInputMap) {
@@ -1073,14 +1122,32 @@ async function buildRuntimeInput(
   return entry;
 }
 
-async function compareMapperSurface(fileId, disk, target, entry, options, state) {
-  const provenance = entry.sourceProvenance;
+function enforceMapperSurface(id, surface, options) {
+  const failed = surface.dependencies?.find((item) => !item.compatible);
+  surface.graphCompatible = surface.compatible && !failed;
+  if (options.requireMapperParity && !surface.graphCompatible) {
+    throw new Error(
+      `[omena-css] Cannot establish TypeScript mapper parity for ${failed?.filePath ?? id} (${failed?.status ?? surface.status}).`,
+    );
+  }
+}
+
+async function compareMapperSurface(
+  fileId,
+  source,
+  target,
+  entry,
+  options,
+  state,
+  overlay = false,
+) {
+  const provenance = entry?.sourceProvenance;
   const revision = {
-    sourceDigest: provenance?.diskDigest ?? null,
+    source: overlay ? "overlay" : "disk",
+    sourceDigest: overlay ? null : (provenance?.diskDigest ?? null),
     runtimeDigest: provenance?.inputDigest ?? null,
   };
-  const runtime = entry.output.moduleInterface;
-  const bindings = runtime?.moduleProjection?.bindings;
+  const runtime = entry?.output.moduleInterface;
   const unavailable = (reason) => ({
     ...revision,
     status: "unsupported",
@@ -1089,23 +1156,25 @@ async function compareMapperSurface(fileId, disk, target, entry, options, state)
     reason,
   });
   if (!fileId.endsWith(".module.css")) return unavailable("unsupportedLanguage");
-  if (!bindings || !runtime.typescriptDeclaration) return unavailable("missingProjection");
-  if (typeof disk !== "string") return unavailable("missingOriginal");
-  // These are the same engine's binding decisions. The adapter never
-  // decides which spellings, values or reserved names can be exported.
-  if (disk === target) {
+  if (entry && (!runtime?.moduleProjection?.bindings || !runtime.typescriptDeclaration))
+    return unavailable("missingProjection");
+  if (typeof source !== "string") return unavailable("missingOriginal");
+  const same = target === source;
+  if (same && !options.requireMapperParity) {
     return { ...revision, status: "sameSource", compatible: true, coordinates: "source" };
   }
-  let original;
+  const local = (styleSource) =>
+    resolveOmenaModuleDeclaration(state, { stylePath: fileId, styleSource }, options);
+  let original, projected;
   try {
-    original = await resolveOmenaModuleDeclaration(
-      state,
-      { stylePath: fileId, styleSource: disk },
-      options,
-    );
+    original = await local(source);
+    projected = runtime
+      ? { text: runtime.typescriptDeclaration, bindings: runtime.moduleProjection.bindings }
+      : await local(target);
   } catch {
     return unavailable("missingLocalDeclaration");
   }
+  const bindings = projected.bindings;
   const shape = (table) =>
     table.map(({ kind, name, canonicalName, namedExport, namedRejection }) => [
       kind,
@@ -1115,7 +1184,7 @@ async function compareMapperSurface(fileId, disk, target, entry, options, state)
       namedRejection,
     ]);
   const compatible =
-    original.text === runtime.typescriptDeclaration &&
+    original.text === projected.text &&
     isDeepStrictEqual(shape(original.bindings), shape(bindings));
   const difference = (left, right) => {
     const seen = new Set(right.map(({ kind, name }) => JSON.stringify([kind, name])));
@@ -1125,9 +1194,9 @@ async function compareMapperSurface(fileId, disk, target, entry, options, state)
   };
   return {
     ...revision,
-    status: compatible ? "sameBindings" : "differentBindings",
+    status: compatible ? (same ? "sameSource" : "sameBindings") : "differentBindings",
     compatible,
-    coordinates: "unverified",
+    coordinates: compatible && same ? "source" : "unverified",
     ...(!compatible && {
       missingAtRuntime: difference(original.bindings, bindings),
       addedAtRuntime: difference(bindings, original.bindings),

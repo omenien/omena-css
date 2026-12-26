@@ -33,7 +33,7 @@ export interface OmenaVitePluginOptions {
   /** Opt in to matching host types. Stylesheets require a browser with constructable stylesheets. */
   readonly importAttributes?: readonly ("css" | "text" | "bytes")[];
   /** Require Omena-owned runtime modules to agree with the local TypeScript
-   * mapper declaration for the observed on-disk .module.css text. This does
+   * mapper declaration for the observed .module.css text (disk or current overlay). This does
    * not authorize source edits or compare unsaved editor revisions. */
   readonly requireMapperParity?: boolean;
   /** Complete input provider for a cooperating pre-transform chain. The provider
