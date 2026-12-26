@@ -42,6 +42,22 @@ is available through `valueExports` and through an unambiguous named export.
 A cycle, missing value, unresolved composition or invalid emitted stylesheet
 prevents publishing the affected pair.
 
+### Pruning CSS for one client entry
+
+Use `omenaCss({ treeShake: true, closedStyleWorld: true })` only when the
+client program accounts for every consumer. Leave `closedStyleWorld` unset
+when separate server builds, HTML, other apps or code using generated token
+strings can refer to the same CSS.
+
+The native path supports a single absolute JS or MJS build input, a directly
+imported sibling `.module.css` and statically resolved class reads. The engine
+checks the actual input bytes and Vite verifies the module graph before
+extraction and again at build completion. If the graph changes too late to
+restore the full stylesheet, the build fails. Dev, HTML, watch, multi-entry,
+plugin-transformed, ambiguous and dynamic inputs keep all rules. Named exports
+and types remain available. The class proof does not authorize pruning values,
+keyframes or custom properties.
+
 To opt into additional views of the same local module in a browser project,
 use `omenaCss({ importAttributes: ["css", "text", "bytes"] })`. Select only the
 views the project needs. For example,

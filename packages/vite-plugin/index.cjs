@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { isDeepStrictEqual } = require("node:util");
+const { createEntryUsage } = require("./entry-usage.cjs");
 const { createResourceViews } = require("./resource-views.cjs");
 const { SourceMapConsumer } = require("source-map-js");
 const {
@@ -49,6 +50,8 @@ function createPlugin(options, owner) {
   const unpublished = new Map();
   let publication = 0;
   const configured = new Set();
+  const entryUsage = createEntryUsage();
+  let otherPlugin = false;
   const requests = new Map();
   const assets = new Map();
   const assetsById = new Map();
@@ -78,11 +81,11 @@ function createPlugin(options, owner) {
   // A resolver can hide probes (aliases, package conditions, redirects).
   // Such readers depend on every delivered event until a successful build
   // certifies a narrower set. Do not retire a failed attempt's scope early.
-  const opaqueConsumers=new Set()
-  const commitScope=(file,entry)=>{
-    if(entry.decision?.readScope==="allEvents")opaqueConsumers.add(file)
-    else opaqueConsumers.delete(file)
-  }
+  const opaqueConsumers = new Set();
+  const commitScope = (file, entry) => {
+    if (entry.decision?.readScope === "allEvents") opaqueConsumers.add(file);
+    else opaqueConsumers.delete(file);
+  };
   const consumers = new Map();
   const reads = new Map();
   const assetsByFile = new Map();
@@ -95,7 +98,10 @@ function createPlugin(options, owner) {
     const paths = new Set([file]);
     const changed = new Map();
     const job = {
-      file, changed, paths, opaque:false,
+      file,
+      changed,
+      paths,
+      opaque: false,
       valid: () => inFlight.get(file) === job,
       add(id) {
         if (!job.valid() || paths.has(id)) return;
@@ -157,7 +163,7 @@ function createPlugin(options, owner) {
       };
     // Only a complete publication can retire a read. A second failure
     // might stop before even reaching a dependency found on the first.
-    if(job.opaque)opaqueConsumers.add(job.file)
+    if (job.opaque) opaqueConsumers.add(job.file);
     for (const id of job.paths) subscribe(context, job.file, id);
   };
   const prepareAsset = (context, file, entry) => {
@@ -234,12 +240,15 @@ function createPlugin(options, owner) {
     },
     async config(config) {
       configured.clear();
+      otherPlugin = false;
       const remember = async (list) => {
         for (const item of list) {
           const candidate = await item;
           if (Array.isArray(candidate)) await remember(candidate);
-          else if (candidate && candidate !== plugin && (candidate.load || candidate.transform))
-            configured.add(candidate);
+          else if (candidate && candidate !== plugin) {
+            otherPlugin = true;
+            if (candidate.load || candidate.transform) configured.add(candidate);
+          }
         }
       };
       await remember(config.plugins ?? []);
@@ -289,7 +298,17 @@ function createPlugin(options, owner) {
             (other.enforce === "pre" && (other.transform || other.load)) ||
             other.transform?.order === "pre"),
       );
+      entryUsage.configure(config, otherPlugin || state.hostPolicy);
       state.preprocess = config.dev?.sourcemap ? vitePreprocessor(config) : undefined;
+    },
+    buildStart: {
+      order: "post",
+      handler(input) {
+        entryUsage.start(this, input);
+      },
+    },
+    buildEnd(error) {
+      if (!error) entryUsage.finish(this);
     },
     configureServer(server) {
       state.server = server;
@@ -338,6 +357,7 @@ function createPlugin(options, owner) {
         return null;
       }
       const runtimeId = toDevRuntimeId(fileId);
+      entryUsage.resolve(id, importer, resolveOptions, fileId, runtimeId);
       requests.set(runtimeId, fileId);
       return runtimeId;
     },
@@ -349,9 +369,29 @@ function createPlugin(options, owner) {
         );
         return `export default ${JSON.stringify(summaries)};\n`;
       }
-      const asset = assetsById.get(id);
+      let asset = assetsById.get(id);
       if (asset) {
         if (fs.existsSync(id)) throw new Error(`[omena-css] CSS asset path collision at ${id}.`);
+        if (!entryUsage.check(this, asset)) {
+          const output = await asset.entry.restore();
+          const full = prepareAsset(this, asset.fileId, {
+            ...asset.entry,
+            output,
+            summary: output.summary,
+            entryRead: undefined,
+            cssRead: undefined,
+            restore: undefined,
+          });
+          if (
+            full.code !== asset.code ||
+            output.summary.execution?.semanticRemovals?.length ||
+            assetsById.get(id) !== asset
+          ) {
+            throw new Error("[omena-css] Cannot safely restore the matching CSS Module pair.");
+          }
+          publish(full);
+          asset = full;
+        }
         watchInput(this, asset.fileId);
         return { code: asset.output.code, map: asset.output.map };
       }
@@ -370,13 +410,14 @@ function createPlugin(options, owner) {
         return { code: visible.code, map: null };
       }
       const job = reserve(this, fileId);
-      const initial = { events:new Map(), overlays:new Map() };
+      const initial = { events: new Map(), overlays: new Map() };
       try {
         for (;;) {
           const edit = readEdit(initial);
           const effectiveOptions = await resolveEffectiveOptions(options, state);
           const disk = await edit.readDisk(fileId);
           const inputContext = {
+            entryRead: entryUsage.observe(this, fileId, effectiveOptions),
             environment: this.environment,
             resolve: this.resolve?.bind(this),
             addWatchFile: (file) => watchInput(this, file),
@@ -384,8 +425,17 @@ function createPlugin(options, owner) {
           };
           let entry;
           try {
-            entry = await buildRuntimeInput(fileId, edit.source(fileId, disk), disk,
-              effectiveOptions, state, inputContext, job.valid, edit, job);
+            entry = await buildRuntimeInput(
+              fileId,
+              edit.source(fileId, disk),
+              disk,
+              effectiveOptions,
+              state,
+              inputContext,
+              job.valid,
+              edit,
+              job,
+            );
           } catch (error) {
             if (job.valid() && job.retryInto(initial.events)) continue;
             throw error;
@@ -398,7 +448,7 @@ function createPlugin(options, owner) {
             previous?.output === entry.output ? previous.decision.publishedRevision : ++publication;
           watch(this, fileId, entry.dependencyPaths);
           if (!job.valid()) throw new Error(`[omena-css] Superseded request for ${fileId}.`);
-          commitScope(fileId,entry)
+          commitScope(fileId, entry);
           publish(next);
           return { code: next.code, map: null };
         }
@@ -410,6 +460,7 @@ function createPlugin(options, owner) {
       }
     },
     closeBundle() {
+      entryUsage.reset();
       resources.close();
       for (const table of [
         pendingEdits,
@@ -515,8 +566,8 @@ function createPlugin(options, owner) {
     },
     async handleHotUpdate(ctx) {
       const changedPath = normalizeFilePath(ctx.file);
-      const event = editEvent(ctx,changedPath);
-      for (const job of inFlight.values()) job.changed.set(changedPath,event);
+      const event = editEvent(ctx, changedPath);
+      for (const job of inFlight.values()) job.changed.set(changedPath, event);
       if (hostRequests.has(changedPath)) {
         hostRequests.set(changedPath, hostDecision());
         hostInputs.delete(changedPath);
@@ -532,7 +583,9 @@ function createPlugin(options, owner) {
         warn: this.warn?.bind(this),
       };
       const resourceModules = resources.modules(changedPath, graph);
-      const targets = [...new Set([...(consumers.get(changedPath) ?? []),...opaqueConsumers])].toSorted();
+      const targets = [
+        ...new Set([...(consumers.get(changedPath) ?? []), ...opaqueConsumers]),
+      ].toSorted();
       // Vite must receive unowned CSS, query and non-module HMR events.
       if (!targets.length && state.command === "serve") {
         if (resourceModules.length)
@@ -557,55 +610,56 @@ function createPlugin(options, owner) {
           for (const [id, priorEvent] of prior.events ?? []) group.events.set(id, priorEvent);
         }
       }
-      group.events.set(changedPath,event);
+      group.events.set(changedPath, event);
       const work = Array.from(group.files, (file) => {
         pendingEdits.set(file, group);
-        return reserve(context,file, group);
+        return reserve(context, file, group);
       });
       const current = () =>
         work.every((job) => job.valid() && pendingEdits.get(job.file) === group);
       let active;
       try {
         for (;;) {
-        const edit=readEdit(group)
-        const effectiveOptions=await resolveEffectiveOptions(options,state)
-        if(!current())return []
-        const complete = await Promise.allSettled(
-          work.map(async (attempted) => {
-            const {file}=attempted;
-            const disk = await edit.readDisk(file);
-            if (!current()) return null;
-            const source = edit.source(file, disk);
-            const previousOutput = assetsByFile.get(file)?.output ?? state.cache.get(file)?.output;
-            const entry = await buildRuntimeInput(
-              file,
-              source,
-              disk,
-              effectiveOptions,
-              state,
-              context,
-              current,
-              edit,
-              attempted,
-            );
-            if (!current()) return null;
-            const asset =
-              shouldUseDevRuntime(effectiveOptions, state) && assetsByFile.has(file)
-                ? prepareAsset(context, file, entry)
-                : null;
-            return { file, previousOutput, output: entry.output, entry, asset };
-          }),
-        );
-        if (!current()) return [];
-        // Compare the full read set, including config, provider dependencies
-        // and negative resolution probes discovered after an asynchronous read.
-        let stale=false;
-        for(const job of work) if(job.retryInto(group.events)) stale=true;
-        if(stale) continue;
-        const failedJob = complete.find((job) => job.status === "rejected");
-        if (failedJob) throw failedJob.reason;
-        active = complete.map((job) => job.value);
-        break;
+          const edit = readEdit(group);
+          const effectiveOptions = await resolveEffectiveOptions(options, state);
+          if (!current()) return [];
+          const complete = await Promise.allSettled(
+            work.map(async (attempted) => {
+              const { file } = attempted;
+              const disk = await edit.readDisk(file);
+              if (!current()) return null;
+              const source = edit.source(file, disk);
+              const previousOutput =
+                assetsByFile.get(file)?.output ?? state.cache.get(file)?.output;
+              const entry = await buildRuntimeInput(
+                file,
+                source,
+                disk,
+                effectiveOptions,
+                state,
+                context,
+                current,
+                edit,
+                attempted,
+              );
+              if (!current()) return null;
+              const asset =
+                shouldUseDevRuntime(effectiveOptions, state) && assetsByFile.has(file)
+                  ? prepareAsset(context, file, entry)
+                  : null;
+              return { file, previousOutput, output: entry.output, entry, asset };
+            }),
+          );
+          if (!current()) return [];
+          // Compare the full read set, including config, provider dependencies
+          // and negative resolution probes discovered after an asynchronous read.
+          let stale = false;
+          for (const job of work) if (job.retryInto(group.events)) stale = true;
+          if (stale) continue;
+          const failedJob = complete.find((job) => job.status === "rejected");
+          if (failedJob) throw failedJob.reason;
+          active = complete.map((job) => job.value);
+          break;
         }
         for (const job of active) watch(context, job.file, job.entry.dependencyPaths);
         if (!current()) return [];
@@ -632,7 +686,7 @@ function createPlugin(options, owner) {
       const publishedRevision = ++publication;
       for (const job of active) {
         unpublished.delete(job.file);
-        commitScope(job.file,job.entry)
+        commitScope(job.file, job.entry);
         job.entry.decision.publishedRevision = publishedRevision;
         if (job.asset) publish(job.asset);
         else state.cache.set(job.file, job.entry);
@@ -726,41 +780,47 @@ function vitePreprocessor(config) {
 // inherits this promise, never re-reads an expired event.
 function editEvent(ctx, id) {
   let observation;
-  return () => observation ??= (async () => {
-    if (typeof ctx.read !== "function" || ctx.type === "delete" || !fs.existsSync(id)) return;
-    const [disk, code] = await Promise.all([
-      fs.promises.readFile(id, "utf8"), Promise.resolve().then(() => ctx.read()),
-    ]);
-    if (code != null && code !== disk) return {disk,code};
-  })();
+  return () =>
+    (observation ??= (async () => {
+      if (typeof ctx.read !== "function" || ctx.type === "delete" || !fs.existsSync(id)) return;
+      const [disk, code] = await Promise.all([
+        fs.promises.readFile(id, "utf8"),
+        Promise.resolve().then(() => ctx.read()),
+      ]);
+      if (code != null && code !== disk) return { disk, code };
+    })());
 }
 
 // A broad invalidation is not permission to read the changed file. Only
 // consume event bytes if the newly selected input actually requests them.
 // Each cohort still observes at most one disk/event pair per path.
-function readEdit({events,overlays}) {
-  const diskReads=new Map()
+function readEdit({ events, overlays }) {
+  const diskReads = new Map();
   return {
-    inputs:new Map(),
+    inputs: new Map(),
     readDisk(id) {
-      if(!diskReads.has(id))diskReads.set(id,(async()=>{
-        const read=events.get(id)
-        if(read){
-          overlays.delete(id)
-          const overlay=await read()
-          if(overlay)overlays.set(id,overlay)
-        }
-        return fs.promises.readFile(id,"utf8")
-      })())
-      return diskReads.get(id)
+      if (!diskReads.has(id))
+        diskReads.set(
+          id,
+          (async () => {
+            const read = events.get(id);
+            if (read) {
+              overlays.delete(id);
+              const overlay = await read();
+              if (overlay) overlays.set(id, overlay);
+            }
+            return fs.promises.readFile(id, "utf8");
+          })(),
+        );
+      return diskReads.get(id);
     },
-    source(id,disk) {
-      const overlay=overlays.get(id)
-      if(overlay?.disk===disk)return overlay.code
-      overlays.delete(id)
-      return disk
+    source(id, disk) {
+      const overlay = overlays.get(id);
+      if (overlay?.disk === disk) return overlay.code;
+      overlays.delete(id);
+      return disk;
     },
-  }
+  };
 }
 
 async function buildRuntimeInput(
@@ -774,7 +834,7 @@ async function buildRuntimeInput(
   edit,
   attempted,
 ) {
-  attempted.opaque=false
+  attempted.opaque = false;
   const inputStages = [];
   const extraReads = new Set();
   const observed = new Map();
@@ -787,31 +847,34 @@ async function buildRuntimeInput(
       throw new Error(`[omena-css] Conflicting revisions of ${id} in the same edit.`);
     }
     if (!shared) {
-      shared={code,original,reported:new Set(),subscribers:new Set([attempted])}
-      edit.inputs?.set(id,shared)
-      let accepting=true
-      const addWatchFile=(file)=>{
-        if(!accepting)throw new Error("[omena-css] Expired styleInput registration.")
-        if(typeof file!=="string" || !path.isAbsolute(file))throw new Error("[omena-css] Expected an absolute styleInput dependency.")
-        const dep=normalizeFilePath(file)
-        if(shared.reported.has(dep))return
-        shared.reported.add(dep)
-        for(const job of shared.subscribers)job.add(dep)
-        if(isCurrent())context.addWatchFile?.(dep)
-      }
-      shared.prepared=prepare(id,code,original,addWatchFile,shared.reported).finally(()=>{accepting=false})
-    }else{
-      shared.subscribers.add(attempted)
-      for(const dep of shared.reported)attempted.add(dep)
+      shared = { code, original, reported: new Set(), subscribers: new Set([attempted]) };
+      edit.inputs?.set(id, shared);
+      let accepting = true;
+      const addWatchFile = (file) => {
+        if (!accepting) throw new Error("[omena-css] Expired styleInput registration.");
+        if (typeof file !== "string" || !path.isAbsolute(file))
+          throw new Error("[omena-css] Expected an absolute styleInput dependency.");
+        const dep = normalizeFilePath(file);
+        if (shared.reported.has(dep)) return;
+        shared.reported.add(dep);
+        for (const job of shared.subscribers) job.add(dep);
+        if (isCurrent()) context.addWatchFile?.(dep);
+      };
+      shared.prepared = prepare(id, code, original, addWatchFile, shared.reported).finally(() => {
+        accepting = false;
+      });
+    } else {
+      shared.subscribers.add(attempted);
+      for (const dep of shared.reported) attempted.add(dep);
     }
-    let result
-    try{
-      result=await shared.prepared
-    }catch(error){
+    let result;
+    try {
+      result = await shared.prepared;
+    } catch (error) {
       // It may have read further inputs before throwing. A failed reply
       // cannot close the read set, even when some paths were registered.
-      attempted.opaque=true
-      throw error
+      attempted.opaque = true;
+      throw error;
     }
     if (!isCurrent()) throw new Error(`[omena-css] Superseded input ${id}.`);
     const { dependencies, map, stage, mapped } = result;
@@ -824,7 +887,7 @@ async function buildRuntimeInput(
     observed.set(id, result);
     return result;
   }
-  async function prepare(id, code, original,addWatchFile,reported) {
+  async function prepare(id, code, original, addWatchFile, reported) {
     if (
       !options.styleInput &&
       state.otherInputs?.some(
@@ -836,7 +899,7 @@ async function buildRuntimeInput(
       );
     }
     let input = options.styleInput
-      ? await options.styleInput({ id, code, command: state.command,addWatchFile })
+      ? await options.styleInput({ id, code, command: state.command, addWatchFile })
       : { code, dependencies: [], stage: "source" };
     if (
       !input ||
@@ -879,7 +942,9 @@ async function buildRuntimeInput(
         dependencies: [...input.dependencies, ...compiled.dependencies],
       };
     }
-    const dependencies = [...new Set([...reported,...input.dependencies.map(normalizeFilePath)])].toSorted();
+    const dependencies = [
+      ...new Set([...reported, ...input.dependencies.map(normalizeFilePath)]),
+    ].toSorted();
     return { code: input.code, map, stage, dependencies, mapped: supplied || Boolean(map) };
   }
   const target = await capture(fileId, source, disk);
@@ -888,22 +953,22 @@ async function buildRuntimeInput(
       ? normalizeFilePath(path.resolve(path.dirname(from), specifier))
       : null;
     if (candidate) attempted.add(candidate);
-    const hostResolution=typeof context.resolve==="function"
-    let resolved
-    if(hostResolution){
-      try{
-        resolved=await context.resolve(specifier,from,{skipSelf:true})
-      }catch(error){
-        attempted.opaque=true
-        throw error
+    const hostResolution = typeof context.resolve === "function";
+    let resolved;
+    if (hostResolution) {
+      try {
+        resolved = await context.resolve(specifier, from, { skipSelf: true });
+      } catch (error) {
+        attempted.opaque = true;
+        throw error;
       }
-    }else if(candidate){
-      resolved={id:candidate}
+    } else if (candidate) {
+      resolved = { id: candidate };
     }
-    const reads=resolved?.meta?.omena?.resolutionReads
+    const reads = resolved?.meta?.omena?.resolutionReads;
     // Only the exact local fallback has a closed probe set by construction.
-    const completeReads=hostResolution? reads?.complete===true : Boolean(candidate)
-    if(!completeReads || !resolved?.id)attempted.opaque=true
+    const completeReads = hostResolution ? reads?.complete === true : Boolean(candidate);
+    if (!completeReads || !resolved?.id) attempted.opaque = true;
     if (
       !resolved?.id ||
       resolved.external ||
@@ -957,11 +1022,18 @@ async function buildRuntimeInput(
   };
   await rebuildViteSource(fileId, target.code, disk, target.map, options, state, {
     readDependency,
+    entryRead: context.entryRead,
     environment: context.environment?.name ?? "client",
     conditions: context.environment?.config?.resolve?.conditions ?? state.conditions ?? [],
     inputStages,
     isCurrent,
-    edit: {...edit, readDisk(id) {attempted.add(normalizeFilePath(id));return edit.readDisk(id);}},
+    edit: {
+      ...edit,
+      readDisk(id) {
+        attempted.add(normalizeFilePath(id));
+        return edit.readDisk(id);
+      },
+    },
     capture,
     stage,
     staged: () => entry,
@@ -972,7 +1044,7 @@ async function buildRuntimeInput(
   entry.decision = {
     owner: "omena",
     current: true,
-    readScope:attempted.opaque?"allEvents":"dependencies",
+    readScope: attempted.opaque ? "allEvents" : "dependencies",
     stage: target.stage,
     surface: "typedNamespaces",
     // The external mapper receives the file's text, never a Vite plugin's private result.

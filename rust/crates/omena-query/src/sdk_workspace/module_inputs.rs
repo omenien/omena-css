@@ -46,6 +46,30 @@ impl ModuleTargets {
 }
 
 impl HostResolutions {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn is_isolated_client(&self, style: &str) -> bool {
+        self.environment == "client"
+            && self.entry == style
+            && self.decisions.is_empty()
+            && self.staged.is_empty()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn scope_digest(&self) -> Result<String, OmenaError> {
+        use sha2::{Digest, Sha256};
+        let bytes = serde_json::to_vec(&(
+            "isolated-entry-v1",
+            &self.environment,
+            &self.conditions,
+            &self.entry,
+        ))
+        .map_err(serialize_error)?;
+        Ok(
+            crate::OmenaWorkspaceInputCommitmentV0::from_sha256(Sha256::digest(bytes).into())
+                .as_str()
+                .to_owned(),
+        )
+    }
+
     fn validate(&mut self, workspace: &OmenaSdkWorkspaceV0) -> Result<(), OmenaError> {
         let sources = &workspace.snapshot.style_sources;
         let root = std::path::Path::new(workspace.module_root());

@@ -204,7 +204,18 @@ model OmenaSdkModuleBuildInputV0 {
   targetOptions?: Omena.EngineNapi.EngineNapiTargetTransformOptionsV0;
 }
 
+/** Native-only, per-build comparison to the selected disk entry. The text
+ * supplied here can veto the read, never assert coverage or issue a binding. */
+model OmenaBundlerHostEntryQueryV0 {
+  entry: OmenaBundlerHostSourceRequestInputV0;
+  request: OmenaSdkQueryRequestV0;
+}
+
 model OmenaSdkModuleUsageDecisionV0 {
+  /** Requested tree shaking passes for which this scope supplies no evidence. */
+  preservedPassIds?: string[];
+  /** Native entry proof covers only this independently built program. */
+  entryPath?: string;
   reason: string;
   sourceCount: safeint;
   retainedClasses: string[];
@@ -800,6 +811,7 @@ model OmenaBundlerHostPackageContractV0 {
 }
 
 model OmenaSdkWorkflowSurfaceV0 {
+  entryQuery: OmenaBundlerHostEntryQueryV0;
   moduleInputs: OmenaBundlerHostModuleInputsV0;
   planRequest: OmenaBundlerHostPlanRequestV0;
   sourceRequestInput: OmenaBundlerHostSourceRequestInputV0;

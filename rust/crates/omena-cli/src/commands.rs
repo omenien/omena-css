@@ -86,9 +86,12 @@ pub(crate) enum Command {
         /// Browserslist query or named target profile composed before minification.
         #[arg(long)]
         target_query: Option<String>,
-        /// Transform context containing closed-world reachability evidence.
+        /// Transform controls. Symbol hints alone cannot authorize deletion.
         #[arg(long)]
         context_json: Option<PathBuf>,
+        /// Complete EngineInputV2 for the closed-world profile and current stylesheet.
+        #[arg(long, conflicts_with_all=["context_json","target_query"])]
+        engine_input_json: Option<PathBuf>,
         /// Write the resulting CSS to a file instead of stdout.
         #[arg(short, long)]
         output: Option<PathBuf>,

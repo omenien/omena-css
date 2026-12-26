@@ -511,6 +511,21 @@ pub fn observe_isolated_module_reads(
                 return Err("unverifiedConsumer");
             }
             let semantic = checked.semantic;
+            // A host may substitute a free value after the source was read.
+            // Only an unbound receiver of a direct .className write is a sink.
+            let scoping = semantic.scoping();
+            for id in scoping.root_unresolved_references_ids().flatten() {
+                let reference = scoping.get_reference(id);
+                let mut parents = semantic.nodes().ancestor_kinds(reference.node_id());
+                let Some(AstKind::StaticMemberExpression(member)) = parents.next() else {
+                    return Err("unverifiedConsumer");
+                };
+                if member.property.name != "className"
+                    || !matches!(parents.next(), Some(AstKind::AssignmentExpression(a)) if a.left.span()==member.span)
+                {
+                    return Err("unverifiedConsumer");
+                }
+            }
             let symbols = import_local_symbol_ids_by_name(program);
             let mut expected = 0usize;
             for (b, _) in &bindings {

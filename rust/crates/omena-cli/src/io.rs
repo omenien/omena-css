@@ -102,18 +102,37 @@ pub(crate) fn read_context_json(
 }
 
 pub(crate) fn read_engine_input_json(path: &Path) -> Result<OmenaQueryEngineInputV2, String> {
+    read_bound_engine_input(path).map(|(input, _)| input)
+}
+
+pub(crate) fn read_bound_engine_input(
+    path: &Path,
+) -> Result<
+    (
+        OmenaQueryEngineInputV2,
+        crate::workspace_edit_transaction::ExpectedContentDigestV0,
+    ),
+    String,
+> {
     let json = fs::read_to_string(path).map_err(|error| {
         format!(
             "failed to read engine input JSON {}: {error}",
             path_string(path)
         )
     })?;
-    serde_json::from_str(&json).map_err(|error| {
+    let input = serde_json::from_str(&json).map_err(|error| {
         format!(
             "failed to parse engine input JSON {}: {error}",
             path_string(path)
         )
-    })
+    })?;
+    Ok((
+        input,
+        crate::workspace_edit_transaction::ExpectedContentDigestV0::from_bytes(
+            path,
+            json.as_bytes(),
+        ),
+    ))
 }
 
 pub(crate) fn read_source_diagnostic_candidates_json(

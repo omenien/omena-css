@@ -48,7 +48,7 @@ mod carrier_hygiene_assertions;
 mod context;
 mod module_build;
 mod usage_evidence;
-pub(crate) use module_build::{build_resident_module,verify_projected_tokens};
+pub(crate) use module_build::{build_resident_module, verify_projected_tokens};
 mod css_modules;
 mod token_integrity;
 pub(super) use css_modules::{
@@ -556,12 +556,13 @@ fn run_omena_query_bundle_with_optional_module_reachability(
             "target style path {target_style_path:?} was not found in workspace style sources"
         ));
     };
-    let supplied_context = &context.clone().without_usage_authority();
-    let module_reachability = module_reachability.filter(|(usage, _)| {
-        context.closed_style_world != Some(false)
-            && staged_inputs(context).is_empty()
-            && usage.covers_bundle(style_sources)
-    });
+    let mut supplied_context = context.clone().without_usage_authority();
+    let module_reachability =
+        module_reachability.filter(|(usage, _)| usage.admits_transform(style_sources, context));
+    if let Some((usage, _)) = module_reachability {
+        usage.protect_public_names(&mut supplied_context);
+    }
+    let supplied_context = &supplied_context;
     let attributed_context = module_reachability.map(|(reachability, _)| {
         merge_transform_context(supplied_context.clone(), reachability.context())
     });
@@ -767,17 +768,30 @@ fn run_omena_query_bundle_with_optional_module_reachability(
     };
 
     let candidate = token_integrity::emitted_selectors(&execution.output_css);
-    let ownership=linked_module_executions.as_deref().filter(|_|module_bundle).map(|modules| token_integrity::TokenOwners::linked(modules,|key|workspace.documents.get(key.module().as_str()).copied()));
-    if let Some(inputs)=&resident{
-        let modules = linked_module_executions.as_deref().ok_or("Missing linked execution")?;
-        let owners=ownership.as_ref().ok_or("Missing linked ownership")?.as_ref().map_err(Clone::clone)?;
-        let mut removals=BTreeSet::new();
-        for item in modules{
-            let path=item.module_instance.module().as_str();
-            let doc=workspace.documents.get(path).ok_or_else(||format!("Unattested module {path}"))?;
-            module_build::verify_step(path,doc,&item.execution,&mut removals)?;
+    let ownership = linked_module_executions.as_deref().map(|modules| {
+        token_integrity::TokenOwners::linked(modules, |key| {
+            workspace.documents.get(key.module().as_str()).copied()
+        })
+    });
+    if let Some(inputs) = &resident {
+        let modules = linked_module_executions
+            .as_deref()
+            .ok_or("Missing linked execution")?;
+        let owners = ownership
+            .as_ref()
+            .ok_or("Missing linked ownership")?
+            .as_ref()
+            .map_err(Clone::clone)?;
+        let mut removals = BTreeSet::new();
+        for item in modules {
+            let path = item.module_instance.module().as_str();
+            let doc = workspace
+                .documents
+                .get(path)
+                .ok_or_else(|| format!("Unattested module {path}"))?;
+            module_build::verify_step(path, doc, &item.execution, &mut removals)?;
         }
-        module_build::verify_candidate(inputs.module,&candidate,&removals,None,owners)?;
+        module_build::verify_candidate(inputs.module, &candidate, &removals, None, owners)?;
     }
     let mut css_module_token_ownership_census = match linked_result.as_ref() {
         Ok(linked) => token_integrity::summarize_css_module_token_ownership(
@@ -804,8 +818,13 @@ fn run_omena_query_bundle_with_optional_module_reachability(
             ),
         ),
     };
-    if let (Some(owners),Some(artifact))=(ownership,linked_materialization.as_ref()){
-        token_integrity::TokenOwners::attest_census(owners,&mut css_module_token_ownership_census,&candidate,artifact);
+    if let (Some(owners), Some(artifact)) = (ownership, linked_materialization.as_ref()) {
+        token_integrity::TokenOwners::attest_census(
+            owners,
+            &mut css_module_token_ownership_census,
+            &candidate,
+            artifact,
+        );
     }
     if resident.is_some()
         && (!css_module_token_ownership_census
@@ -1234,6 +1253,54 @@ struct ConsumerBuildPassSetV0 {
     effective: Vec<String>,
 }
 
+impl OmenaQueryBundleEmissionPathV0 {
+    /// Only the plain legacy inliner expects URLs resolved in advance.
+    /// Every module bundle is emitted through the linked executor.
+    pub fn requires_pre_rebased_urls(self, sources: &[OmenaQueryStyleSourceInputV0]) -> bool {
+        #[allow(deprecated)]
+        let compatibility = self == Self::ImportInlineLegacy;
+        compatibility
+            && !sources
+                .iter()
+                .any(|source| css_modules::style_path_is_css_module_path(&source.style_path))
+    }
+}
+
+impl OmenaQueryBundleArtifactV0 {
+    /// Project the already executed entry into the compatibility report.
+    /// No second resolution or transform can contribute to this result.
+    pub fn consumer_summary(
+        &self,
+        pass_ids: &[String],
+        context: &TransformExecutionContextV0,
+    ) -> OmenaQueryConsumerBuildSummaryV0 {
+        let pass_set = consumer_build_pass_set(pass_ids);
+        let (_, unknown_pass_ids) = requested_transform_passes_from_ids(&pass_set.effective);
+        OmenaQueryConsumerBuildSummaryV0 {
+            schema_version: "0",
+            product: "omena-query.consumer-build-style-source",
+            style_path: self.style_path.clone(),
+            dialect: omena_parser_style_dialect_label(context_dialect(&self.style_path, context)),
+            requested_pass_ids: pass_set.requested,
+            effective_pass_ids: pass_set.effective,
+            target_query: None,
+            unknown_pass_ids,
+            semantic_removal_count: self.execution.semantic_removals.len(),
+            execution: self.execution.clone(),
+            bundle: Some(self.bundle.clone()),
+            bundle_emission_path: Some(self.emission_path),
+            source_map_v3: None,
+            open_world_snapshot: None,
+            ready_surfaces: vec![
+                "transformBundlePlan",
+                "transformExecutionRuntime",
+                "transformPassOutcomeContract",
+                "bundleOperationFacade",
+            ],
+        }
+    }
+}
+
 fn consumer_build_pass_set(requested_pass_ids: &[String]) -> ConsumerBuildPassSetV0 {
     ConsumerBuildPassSetV0 {
         requested: requested_pass_ids.to_vec(),
@@ -1414,6 +1481,59 @@ fn execute_omena_query_consumer_build_style_module_with_context_and_closed_world
     })
 }
 
+impl OmenaQueryEngineInputModuleReachabilityV0 {
+    fn admits_transform(
+        &self,
+        sources: &[OmenaQueryStyleSourceInputV0],
+        context: &TransformExecutionContextV0,
+    ) -> bool {
+        self.covers_bundle(sources)
+            && context.closed_style_world != Some(false)
+            && staged_inputs(context).is_empty()
+            && context.class_name_rewrites.is_empty()
+            && context.import_inlines.is_empty()
+            && context.css_module_composes_resolutions.is_empty()
+            && context.css_module_value_resolutions.is_empty()
+            && context.scss_module_evaluation.is_none()
+            && context.less_module_evaluation.is_none()
+    }
+
+    /// Global CSS has no separate JS object per stylesheet. All declarations
+    /// of a global name are live if it is read anywhere in the program.
+    fn protect_public_names(&self, context: &mut TransformExecutionContextV0) {
+        if let Some(admitted) = self.admitted() {
+            context
+                .reachable_value_names
+                .extend(admitted.public_values.iter().cloned());
+            context
+                .reachable_class_names
+                .extend(admitted.shared_classes.iter().cloned());
+        }
+    }
+
+    /// Select only this module's roots, including reverse composition uses.
+    /// Correlating a previously flattened context with a different split
+    /// would give names in the entry authority over unrelated siblings.
+    pub fn execute_style(
+        &self,
+        target: &str,
+        sources: &[OmenaQueryStyleSourceInputV0],
+        passes: &[String],
+        context: &TransformExecutionContextV0,
+        resolution: &OmenaQueryStyleResolutionInputsV0,
+        options: &OmenaQueryConsumerBuildOptionsV0,
+    ) -> Result<OmenaQueryConsumerBuildSummaryV0, String> {
+        let mut local = context.clone().without_usage_authority();
+        if self.admits_transform(sources, context)
+            && find_target_style_source(target, sources).is_some()
+        {
+            local.reachable_class_names = self.module_attribution(target).class_names().to_vec();
+            self.protect_public_names(&mut local);
+        }
+        execute_with_workspace(target, sources, passes, &local, resolution, options, None)
+    }
+}
+
 pub fn execute_omena_query_consumer_build_style_source_with_engine_input_context(
     style_path: &str,
     style_source: &str,
@@ -1421,6 +1541,38 @@ pub fn execute_omena_query_consumer_build_style_source_with_engine_input_context
     input: &EngineInputV2,
     closed_world_requested: bool,
 ) -> OmenaQueryConsumerBuildSummaryV0 {
+    build_from_engine_input(
+        style_path,
+        style_source,
+        requested_pass_ids,
+        input,
+        closed_world_requested,
+    )
+    .0
+}
+
+impl OmenaQueryConsumerBuildSummaryV0 {
+    /// Strict writers must have a checked source and closed execution. An
+    /// advisory summary or one of its presentation strings cannot grant this.
+    pub fn from_closed_engine_input(
+        style_path: &str,
+        style_source: &str,
+        requested_pass_ids: &[String],
+        input: &EngineInputV2,
+    ) -> Option<Self> {
+        let (summary, verified) =
+            build_from_engine_input(style_path, style_source, requested_pass_ids, input, true);
+        (verified && summary.open_world_snapshot.is_none()).then_some(summary)
+    }
+}
+
+fn build_from_engine_input(
+    style_path: &str,
+    style_source: &str,
+    requested_pass_ids: &[String],
+    input: &EngineInputV2,
+    closed_world_requested: bool,
+) -> (OmenaQueryConsumerBuildSummaryV0, bool) {
     let context_derivation = derive_omena_query_transform_context_from_engine_input(
         input,
         style_path,
@@ -1437,19 +1589,18 @@ pub fn execute_omena_query_consumer_build_style_source_with_engine_input_context
             FactPrecision::Heuristic | FactPrecision::Unknown
         )
     });
-    let fallback;
-    let context = if verified || below_floor {
-        usage.context()
-    } else {
-        fallback = usage.context().clone().without_usage_authority();
-        &fallback
-    };
+    let mut context = usage.context().clone();
+    if verified {
+        usage.protect_public_names(&mut context);
+    } else if !below_floor {
+        context = context.without_usage_authority();
+    }
     let mut summary =
         execute_omena_query_consumer_build_style_source_with_context_and_reachability_precision(
             style_path,
             style_source,
             requested_pass_ids,
-            context,
+            &context,
             if verified || below_floor {
                 precision.as_slice()
             } else {
@@ -1464,7 +1615,7 @@ pub fn execute_omena_query_consumer_build_style_source_with_engine_input_context
     summary
         .ready_surfaces
         .push("expressionDomainSelectorProjection");
-    summary
+    (summary, verified)
 }
 
 fn closed_world_bound_reachability_precision(
@@ -4905,11 +5056,11 @@ fn execute_linked_bundle_modules_with_ownership_reference(
             .copied()
             .map(LinkedDocument::Borrowed)
             .unwrap_or_else(|| {
-                let dialect=input_dialect(style_path,staged_inputs(base_context));
-                let document=if css_modules::style_path_is_css_module_path(style_path){
-                    omena_parser::ParsedStyleDocumentV0::for_css_module(style_source,dialect)
-                }else{
-                    omena_parser::ParsedStyleDocumentV0::new(style_source,dialect)
+                let dialect = input_dialect(style_path, staged_inputs(base_context));
+                let document = if css_modules::style_path_is_css_module_path(style_path) {
+                    omena_parser::ParsedStyleDocumentV0::for_css_module(style_source, dialect)
+                } else {
+                    omena_parser::ParsedStyleDocumentV0::new(style_source, dialect)
                 };
                 LinkedDocument::Owned(Box::new(document))
             });
@@ -4950,26 +5101,40 @@ fn execute_linked_bundle_modules_with_ownership_reference(
             None,
             options,
         )?;
-        let candidate=token_integrity::emitted_selectors(&reference_execution.execution.output_css);
-        let mut census=token_integrity::summarize_css_module_token_ownership(
-                target_style_path,
-                style_fact_entries,
-                linked,
-                base_context,
-                Some(reference_execution.module_executions.as_slice()),
-                module_identity_root,
+        let candidate =
+            token_integrity::emitted_selectors(&reference_execution.execution.output_css);
+        let mut census = token_integrity::summarize_css_module_token_ownership(
+            target_style_path,
+            style_fact_entries,
+            linked,
+            base_context,
+            Some(reference_execution.module_executions.as_slice()),
+            module_identity_root,
+            options.bundle_emission_path,
+            &candidate.names,
+        )
+        .unwrap_or_else(|error| {
+            token_integrity::unavailable_css_module_token_ownership_census(
                 options.bundle_emission_path,
-                &candidate.names,
+                error,
             )
-            .unwrap_or_else(|error| {
-                token_integrity::unavailable_css_module_token_ownership_census(
-                    options.bundle_emission_path,
-                    error,
-                )
-            });
-        if reference_execution.module_executions.iter().any(|module|css_modules::style_path_is_css_module_path(module.module_instance.module().as_str())){
-            let by_instance=module_inputs.iter().map(|m|(m.module_instance,m.document.as_ref())).collect::<BTreeMap<_,_>>();
-            token_integrity::TokenOwners::attest_census(token_integrity::TokenOwners::linked(&reference_execution.module_executions,|module|by_instance.get(module).copied()),&mut census,&candidate,&reference_execution.materialization);
+        });
+        // A linked plain stylesheet still has real, global class sites. It
+        // must go through the same region check as a mixed module bundle.
+        {
+            let by_instance = module_inputs
+                .iter()
+                .map(|m| (m.module_instance, m.document.as_ref()))
+                .collect::<BTreeMap<_, _>>();
+            token_integrity::TokenOwners::attest_census(
+                token_integrity::TokenOwners::linked(
+                    &reference_execution.module_executions,
+                    |module| by_instance.get(module).copied(),
+                ),
+                &mut census,
+                &candidate,
+                &reference_execution.materialization,
+            );
         }
         Some(census)
     } else {

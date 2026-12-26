@@ -481,6 +481,10 @@ fn selector_names(
 pub struct CssSelectorBranchV0 {
     pub range: std::ops::Range<usize>,
     pub owners: Vec<CssClassSiteV0>,
+    /// All local occurrences that would disappear with this branch. Includes
+    /// secondary compound/descendant selectors and conditional references.
+    /// Only owners can establish that the branch cannot match.
+    pub local_sites: Vec<CssClassSiteV0>,
 }
 
 #[derive(Default)]
@@ -525,79 +529,114 @@ pub fn css_selector_branches(
         }
         let range =
             usize::from(tokens[start].range.start())..usize::from(tokens[end - 1].range.end());
-        let owners = positive_owners(&tokens,start,end)?;
-        branches.push(CssSelectorBranchV0 { range, owners });
+        branches.push(selector_branch(&tokens, start, end, range)?);
     }
     Some(branches)
 }
 
-
-fn positive_owners(tokens:&[Token<'_>],start:usize,end:usize) -> Option<Vec<CssClassSiteV0>> {
-        let mut active = Alternatives {
-            positive: true,
-            ..Default::default()
-        };
-        let mut parents = Vec::new();
-        let mut supported = true;
-        let balanced = visit_module_selector(tokens, start, end, true, |event| match event {
-            ModuleSelectorSite::Enter { open, scope } => {
-                let positive = scope
-                    || (open >= start + 2
-                        && tokens[open - 2].kind == SyntaxKind::Colon
-                        && tokens[open - 1].kind == SyntaxKind::Ident
-                        && (tokens[open - 1].text.eq_ignore_ascii_case("is")
-                            || tokens[open - 1].text.eq_ignore_ascii_case("where")));
-                parents.push(std::mem::replace(
-                    &mut active,
-                    Alternatives {
-                        positive,
-                        ..Default::default()
-                    },
-                ));
-            }
-            ModuleSelectorSite::Leave => {
-                if let Some(parent) = parents.pop() {
-                    let child = std::mem::replace(&mut active, parent);
-                    if active.required.is_empty() {
-                        active.required = child.finish();
-                    }
-                } else {
-                    supported = false
-                }
-            }
-            ModuleSelectorSite::Separator => active.finish_branch(),
-            ModuleSelectorSite::Class(i, _) if active.required.is_empty() => {
-                active.required.push(CssClassSiteV0 {
-                    range: tokens[i].range,
-                    global: false,
-                    definition: true,
-                });
-            }
-            ModuleSelectorSite::Opaque => supported = false,
-            _ => (),
-        });
-        if !balanced || !parents.is_empty() {
-            return None;
+fn selector_branch(
+    tokens: &[Token<'_>],
+    start: usize,
+    end: usize,
+    range: std::ops::Range<usize>,
+) -> Option<CssSelectorBranchV0> {
+    let mut local_sites = Vec::new();
+    let mut active = Alternatives {
+        positive: true,
+        ..Default::default()
+    };
+    let mut parents = Vec::new();
+    let mut supported = true;
+    let balanced = visit_module_selector(tokens, start, end, true, |event| match event {
+        ModuleSelectorSite::Enter { open, scope } => {
+            let positive = scope
+                || (open >= start + 2
+                    && tokens[open - 2].kind == SyntaxKind::Colon
+                    && tokens[open - 1].kind == SyntaxKind::Ident
+                    && (tokens[open - 1].text.eq_ignore_ascii_case("is")
+                        || tokens[open - 1].text.eq_ignore_ascii_case("where")));
+            parents.push(std::mem::replace(
+                &mut active,
+                Alternatives {
+                    positive,
+                    ..Default::default()
+                },
+            ));
         }
-        let owners = if supported { active.finish() } else { vec![] };
-    Some(owners)
+        ModuleSelectorSite::Leave => {
+            if let Some(parent) = parents.pop() {
+                let child = std::mem::replace(&mut active, parent);
+                if active.required.is_empty() {
+                    active.required = child.finish();
+                }
+            } else {
+                supported = false
+            }
+        }
+        ModuleSelectorSite::Separator => active.finish_branch(),
+        ModuleSelectorSite::Class(i, _) => {
+            let site = CssClassSiteV0 {
+                range: tokens[i].range,
+                global: false,
+                definition: true,
+            };
+            local_sites.push(site);
+            if active.required.is_empty() {
+                active.required.push(site)
+            }
+        }
+        ModuleSelectorSite::Opaque => supported = false,
+        _ => (),
+    });
+    if !balanced || !parents.is_empty() {
+        return None;
+    }
+    let owners = if supported { active.finish() } else { vec![] };
+    Some(CssSelectorBranchV0 {
+        range,
+        owners,
+        local_sites,
+    })
 }
 
 /// Every selector in a comma list needs a binding. Keep established
 /// descendant/suffix ownership, falling back to positive alternatives for
 /// functional selectors. A partial list must not become a complete edge.
-pub(super) fn composition_owners(tokens:&[Token<'_>],start:usize,end:usize,parents:&[SelectorBranch])->Vec<SelectorBranch>{
-    let mut branches=Vec::new();
-    for (first,last) in split_selector_groups(tokens,start,end){
-        let direct=resolve_selector_group(tokens,first,last,parents);
-        if !direct.is_empty(){
+pub(super) fn composition_owners(
+    tokens: &[Token<'_>],
+    start: usize,
+    end: usize,
+    parents: &[SelectorBranch],
+) -> Vec<SelectorBranch> {
+    let mut branches = Vec::new();
+    for (first, last) in split_selector_groups(tokens, start, end) {
+        let direct = resolve_selector_group(tokens, first, last, parents);
+        if !direct.is_empty() {
             branches.extend(direct);
-            continue
+            continue;
         }
-        let Some(owners)=positive_owners(tokens,first,last).filter(|o|!o.is_empty()) else {return vec![]};
+        if first == last {
+            return vec![];
+        }
+        let range =
+            usize::from(tokens[first].range.start())..usize::from(tokens[last - 1].range.end());
+        let Some(owners) = selector_branch(tokens, first, last, range)
+            .map(|branch| branch.owners)
+            .filter(|o| !o.is_empty())
+        else {
+            return vec![];
+        };
         for site in owners {
-            let Ok(i)=tokens[first..last].binary_search_by_key(&site.range.start(),|t|t.range.start()) else {return vec![]};
-            branches.push(SelectorBranch{name:tokens[first+i].text.to_string(),range:site.range,bare_suffix_base:false});
+            let Ok(i) =
+                tokens[first..last].binary_search_by_key(&site.range.start(), |t| t.range.start())
+            else {
+                return vec![];
+            };
+            branches.push(SelectorBranch {
+                name: tokens[first + i].text.to_string(),
+                range: site.range,
+                bare_suffix_base: false,
+            });
         }
     }
     branches
@@ -778,19 +817,31 @@ fn collect_local_function_id_selector_facts_from_header(
 
 /// Resolve the owner set for a selector in isolation. Nested suffixes
 /// requiring parent context deliberately do not create a binding here.
-pub fn css_module_composition_owners(selector:&str,dialect:crate::StyleDialect)->Option<Vec<String>>{
-    let (tokens,errors)=crate::tokenize(selector,&crate::BuiltinDialectExtension::new(dialect));
-    if !errors.is_empty() || tokens.is_empty(){return None}
-    let owners=composition_owners(&tokens,0,tokens.len(),&[]);
-    (!owners.is_empty()).then(||owners.into_iter().map(|o|o.name).collect())
+pub fn css_module_composition_owners(
+    selector: &str,
+    dialect: crate::StyleDialect,
+) -> Option<Vec<String>> {
+    let (tokens, errors) = crate::tokenize(selector, &crate::BuiltinDialectExtension::new(dialect));
+    if !errors.is_empty() || tokens.is_empty() {
+        return None;
+    }
+    let owners = composition_owners(&tokens, 0, tokens.len(), &[]);
+    (!owners.is_empty()).then(|| owners.into_iter().map(|o| o.name).collect())
 }
 
 /// A bare scope block marker, allowing CSS trivia around the tokens.
-pub fn css_module_scope_header(selector:&str,dialect:crate::StyleDialect)->Option<&'static str>{
-    if !selector.contains(':'){return None}
-    let (tokens,errors)=crate::tokenize(selector,&crate::BuiltinDialectExtension::new(dialect));
-    if !errors.is_empty(){return None}
-    css_module_block_scope_marker_in_header(&tokens,0,tokens.len())
+pub fn css_module_scope_header(
+    selector: &str,
+    dialect: crate::StyleDialect,
+) -> Option<&'static str> {
+    if !selector.contains(':') {
+        return None;
+    }
+    let (tokens, errors) = crate::tokenize(selector, &crate::BuiltinDialectExtension::new(dialect));
+    if !errors.is_empty() {
+        return None;
+    }
+    css_module_block_scope_marker_in_header(&tokens, 0, tokens.len())
 }
 
 pub(crate) fn css_module_block_scope_marker_in_header(

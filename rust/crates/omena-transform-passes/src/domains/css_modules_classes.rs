@@ -21,13 +21,14 @@ use crate::helpers::{
     blocks::at_rule_prelude_end_index,
     collections::push_unique_string,
     declarations::collect_simple_declarations_in_block,
+    dialect_from_ir_label,
     identifiers::{css_identifier_names_match, css_identifier_text_is_plain},
     ir_transaction::{
         TransformIrReplacementKindV0, TransformIrSourceReplacementErrorV0,
         TransformIrSourceReplacementV0, delete_ir_nodes_in_ir, replace_ir_node_spans_in_ir,
     },
     rules::{SimpleRuleSlice, collect_declaration_ordinary_rule_slices},
-    selectors::css_class_selector_name_end, dialect_from_ir_label,
+    selectors::css_class_selector_name_end,
     source_rewrite::{remove_source_ranges, replace_source_ranges},
     tokens::{matching_right_brace_index, token_end, token_start},
     values::matching_function_end,
@@ -114,7 +115,7 @@ fn collect_tree_shake_css_class_rule_replacements(
         };
         removals.push(TransformSemanticRemovalCandidate {
             symbol_kind: "class",
-            name: plan.unreachable_owner_class_names.join(","),
+            name: plan.removed_local_class_names.join(","),
             source_span_start: rule.start,
             source_span_end: rule.end,
             reason: "selector owner classes were absent from the closed-style-world reachable class set",
@@ -172,7 +173,7 @@ fn collect_tree_shake_css_class_rule_replacements_from_ir(
         };
         removals.push(TransformSemanticRemovalCandidate {
             symbol_kind: "class",
-            name: plan.unreachable_owner_class_names.join(","),
+            name: plan.removed_local_class_names.join(","),
             source_span_start: rule.start,
             source_span_end: rule.end,
             reason: "selector owner classes were absent from the closed-style-world reachable class set",
@@ -213,11 +214,13 @@ fn css_module_scope_block_from_ir(
     node: &IrNodeV0,
 ) -> Option<CssModuleScopeBlock> {
     let selector = style_rule_selector_from_ir(ir, node)?;
-    let kind=match omena_parser::css_module_scope_header(&selector,dialect_from_ir_label(ir.dialect)?)? {
-        "local"=>CssModuleScopeBlockKind::Local,
-        "global"=>CssModuleScopeBlockKind::Global,
-        _=>return None,
-    };
+    let kind =
+        match omena_parser::css_module_scope_header(&selector, dialect_from_ir_label(ir.dialect)?)?
+        {
+            "local" => CssModuleScopeBlockKind::Local,
+            "global" => CssModuleScopeBlockKind::Global,
+            _ => return None,
+        };
     let (body_start, body_end) = style_rule_body_bounds_from_ir(ir.source_text(), node)?;
     Some(CssModuleScopeBlock {
         start: node.source_span_start,
@@ -483,7 +486,9 @@ fn collect_resolved_css_module_composes_replacements(
         {
             continue;
         }
-        let Some(class_names) = omena_parser::css_module_composition_owners(&rule.selector,dialect) else {
+        let Some(class_names) =
+            omena_parser::css_module_composition_owners(&rule.selector, dialect)
+        else {
             continue;
         };
         if !class_names
@@ -531,7 +536,9 @@ fn collect_resolved_css_module_composes_replacements_from_ir(
         {
             continue;
         }
-        let Some(class_names) = dialect_from_ir_label(ir.dialect).and_then(|dialect|omena_parser::css_module_composition_owners(&rule.selector,dialect)) else {
+        let Some(class_names) = dialect_from_ir_label(ir.dialect).and_then(|dialect| {
+            omena_parser::css_module_composition_owners(&rule.selector, dialect)
+        }) else {
             continue;
         };
         if !class_names
@@ -1414,7 +1421,9 @@ fn collect_local_css_module_composes_edges(
         {
             continue;
         }
-        let Some(owner_class_names) = omena_parser::css_module_composition_owners(&rule.selector,dialect) else {
+        let Some(owner_class_names) =
+            omena_parser::css_module_composition_owners(&rule.selector, dialect)
+        else {
             continue;
         };
         let Some(block_start_index) = tokens.iter().position(|token| {
@@ -1466,7 +1475,9 @@ fn collect_local_css_module_composes_edges_from_ir(
         {
             continue;
         }
-        let Some(owner_class_names) = dialect_from_ir_label(ir.dialect).and_then(|dialect|omena_parser::css_module_composition_owners(&rule.selector,dialect)) else {
+        let Some(owner_class_names) = dialect_from_ir_label(ir.dialect).and_then(|dialect| {
+            omena_parser::css_module_composition_owners(&rule.selector, dialect)
+        }) else {
             continue;
         };
         for declaration in collect_simple_declarations_from_ir(ir, rule) {

@@ -119,6 +119,20 @@ impl OmenaNapiWorkspaceV0 {
                 .map_err(native_error)?,
         )
     }
+    #[napi(js_name = "queryEntryModuleJson")]
+    pub fn query_entry_module_json(&self, request_json: String) -> napi::Result<String> {
+        let request = parse_json::<omena_query::OmenaBundlerHostEntryQueryV0>(
+            request_json.as_str(),
+            "entry module request",
+        )?;
+        to_json(
+            &self
+                .inner
+                .execute_entry_query(request)
+                .map_err(native_error)?,
+        )
+    }
+
     #[napi(js_name = "queryJson")]
     pub fn query_json(&self, request_json: String) -> napi::Result<String> {
         let request = parse_json::<OmenaSdkQueryRequestV0>(request_json.as_str(), "query request")?;

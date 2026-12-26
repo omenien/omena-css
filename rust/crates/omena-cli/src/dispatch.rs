@@ -136,6 +136,7 @@ pub(crate) fn run_with_exit(cli: Cli) -> Result<(), CliExit> {
             backend,
             target_query,
             context_json,
+            engine_input_json,
             output,
             json,
         } => minify_source(
@@ -144,6 +145,7 @@ pub(crate) fn run_with_exit(cli: Cli) -> Result<(), CliExit> {
             backend,
             target_query,
             context_json,
+            engine_input_json,
             output,
             json,
         ),

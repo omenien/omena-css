@@ -29,6 +29,8 @@ use crate::workspace_engine::{
     fnv64_source_content, next_snapshot_nonce,
 };
 
+#[cfg(not(target_arch = "wasm32"))]
+mod entry_query;
 mod module_inputs;
 use module_inputs::HostResolutions;
 pub(crate) use module_inputs::ModuleTargets;
@@ -707,6 +709,14 @@ impl OmenaSdkWorkspaceV0 {
             ));
         }
         let input = query_input(request.input.as_ref())?;
+        self.execute_parsed_query(request, input)
+    }
+
+    fn execute_parsed_query(
+        &self,
+        request: OmenaSdkQueryRequestV0,
+        input: OmenaSdkStyleQueryInputV0,
+    ) -> Result<OmenaSdkQueryResponseV0, OmenaError> {
         let (style_path, style_source) = self.style_source(input.style_path.as_str())?;
         let payload = match request.query_kind.as_str() {
             "cssModule" | "cssModuleBuild" => {
@@ -742,7 +752,8 @@ impl OmenaSdkWorkspaceV0 {
                     style_path.into(),
                     manifests.clone(),
                     Some(view.clone()),
-                    input.preprocessed_css_paths.clone(),input.build.is_some(),
+                    input.preprocessed_css_paths.clone(),
+                    input.build.is_some(),
                 )?;
                 if let Some(build) = input.build {
                     if view!=crate::sdk_workflow_contract_idl_generated::OmenaBundlerHostViewV0::Runtime || (self.snapshot.bound_snapshot.is_some() && build.usage_binding.is_none()){
@@ -1004,8 +1015,15 @@ impl OmenaSdkWorkspaceV0 {
         style_path: String,
         package_manifests: Vec<OmenaQueryStylePackageManifestV0>,
     ) -> Result<OmenaBundlerHostResolveModuleResponseV0, OmenaError> {
-        self.module_projection(snapshot_id, style_path, package_manifests, None, None,false)
-            .map(|read| read.response)
+        self.module_projection(
+            snapshot_id,
+            style_path,
+            package_manifests,
+            None,
+            None,
+            false,
+        )
+        .map(|read| read.response)
     }
 
     fn module_projection(
@@ -1015,7 +1033,7 @@ impl OmenaSdkWorkspaceV0 {
         package_manifests: Vec<OmenaQueryStylePackageManifestV0>,
         view: Option<crate::sdk_workflow_contract_idl_generated::OmenaBundlerHostViewV0>,
         preprocessed_css_paths: Option<Vec<String>>,
-        paired:bool,
+        paired: bool,
     ) -> Result<ModuleRead<'_>, OmenaError> {
         self.ensure_snapshot(snapshot_id, "bundler resolve")?;
         if let Some(host) = self.host_resolutions()
@@ -1148,7 +1166,8 @@ impl OmenaSdkWorkspaceV0 {
         let (style_path, style_source) = self.style_source(request.style_path.as_str())?;
         let position = parser_position(request.position.line, request.position.character)?;
         let empty_input = EngineInputV2 {
-            workspace: None, version: "2".to_string(),
+            workspace: None,
+            version: "2".to_string(),
             sources: Vec::new(),
             styles: Vec::new(),
             type_facts: Vec::new(),

@@ -3686,7 +3686,14 @@ fn assign_rendered_subtree_spans_from_parent_text(
 }
 
 fn sorted_child_nodes(ir: &TransformIrV0, node: &IrNodeV0) -> Vec<IrNodeIdV0> {
+    // A pending deletion still consumes its old span when printing. After
+    // materialization its id stays in the arena for provenance, but its
+    // tombstone no longer has a position in the next edit's source.
     let mut children = node.children.clone();
+    children.retain(|id| {
+        let child = &ir.nodes[id.index()];
+        !child.deleted || child.dirty
+    });
     children.sort_by_key(|child_id| {
         let child = &ir.nodes[child_id.index()];
         (child.source_span_start, child.global_order)

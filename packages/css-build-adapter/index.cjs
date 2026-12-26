@@ -86,6 +86,17 @@ async function rebuildAndCache(filePath, source, options, state, identityContext
   ) {
     const entry = {
       inputs: snapshot.cacheable ? snapshot.inputs : undefined,
+      // A host can lose closure between loading the facade and extracting
+      // its asset. Reuse the exact prepared inputs without invoking any
+      // resolver, provider or transform plugin a second time.
+      ...(prepared.entryRead && output.summary.execution?.semanticRemovals?.length
+        ? {
+            entryRead: prepared.entryRead,
+            cssRead: prepared.source,
+            restore: () =>
+              executePreparedOmenaBuild({ ...prepared, entryRead: undefined }, options, state),
+          }
+        : {}),
       engine: options.engine,
       buildSnapshotDigest: snapshot.cacheable ? snapshot.identity.digest : null,
       buildSnapshotIdentity: snapshot.cacheable ? snapshot.identity : null,
@@ -174,6 +185,7 @@ async function prepareOmenaBuild(filePath, source, options, state, host = {}, ge
     sources,
     packageManifests,
     ...plan,
+    entryRead: host.entryRead,
     preprocessedCssPaths,
     generation,
   };
@@ -302,6 +314,9 @@ async function executePreparedOmenaBuild(prepared, options, state) {
 }
 
 async function resolveBuildSnapshotIdentity(prepared, options, state, identityContext = {}) {
+  // Destructive builds consume a live native owner. Never let a cache hit
+  // stand in for a fresh entry read (even after an identical edit/undo).
+  if (prepared.entryRead) return { cacheable: false, reason: "liveEntryRead" };
   const configSnapshot = options[BUILD_CONFIG_SNAPSHOT] ?? directConfigSnapshot(options);
   if (!configSnapshot.cacheable) {
     return { cacheable: false, reason: configSnapshot.reason };
@@ -391,6 +406,7 @@ function preparedDependencyPaths(prepared, options) {
     ...new Set(
       [
         ...prepared.sources.map(({ stylePath }) => stylePath),
+        ...(prepared.entryRead ? [prepared.entryRead.sourcePath] : []),
         ...(prepared.moduleInputs?.decisions.flatMap((d) => [
           ...d.watchPaths,
           ...d.missingCandidates,
@@ -551,6 +567,7 @@ async function resolveCssModuleInterface(prepared, options, state) {
         }
       : {}),
     ...(prepared.moduleInputs ? { moduleInputs: prepared.moduleInputs } : {}),
+    ...(paired && prepared.entryRead ? { entryRead: prepared.entryRead } : {}),
     ...(capabilities.capabilities.includes("moduleProjection") ? { view: "runtime" } : {}),
     ...(preprocessedCssPaths.length ? { preprocessedCssPaths } : {}),
     snapshotId: { value: generation },
@@ -1300,6 +1317,7 @@ function residentViews(binding, json) {
       preprocessedCssPaths,
       build,
       moduleInputs,
+      entryRead,
     }) {
       if (selected && !moduleInputs) release();
       open(workspaceRoot);
@@ -1328,7 +1346,7 @@ function residentViews(binding, json) {
       ) {
         throw new Error("[omena-css] Invalid module workspace revision.");
       }
-      const result = call("query", {
+      const request = {
         snapshotId: { value: revision },
         queryKind: build ? "cssModuleBuild" : "cssModule",
         input: {
@@ -1337,7 +1355,15 @@ function residentViews(binding, json) {
           ...(build ? { build } : {}),
           ...(preprocessedCssPaths?.length ? { preprocessedCssPaths } : {}),
         },
-      });
+      };
+      const result =
+        build &&
+        moduleInputs &&
+        entryRead &&
+        json &&
+        typeof workspace.queryEntryModuleJson === "function"
+          ? call("queryEntryModule", { entry: entryRead, request })
+          : call("query", request);
       const response = build ? result.payload?.moduleInterface : result.payload;
       if (
         result.partition !== "public" ||

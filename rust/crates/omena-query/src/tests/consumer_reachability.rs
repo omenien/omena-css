@@ -2007,3 +2007,34 @@ fn selector_sites_never_let_comments_or_globals_prove_deletion() {
         }
     }
 }
+
+#[test]
+fn closed_engine_input_protects_icss_exports_and_checks_the_exact_bytes() -> Result<(), String> {
+    let path = "/workspace/Button.module.css";
+    let style = ".used{color:red}.dead{color:blue}:export{brand:indigo}";
+    let input = module_reachability_input(
+        &[("root", path, "used")],
+        &[(path, style, &["used", "dead"])],
+    );
+    let ids = [
+        "tree-shake-class".to_string(),
+        "tree-shake-value".to_string(),
+    ];
+    let summary = crate::OmenaQueryConsumerBuildSummaryV0::from_closed_engine_input(
+        path, style, &ids, &input,
+    )
+    .ok_or("current module must admit the closed-world pass")?;
+    assert!(summary.execution.output_css.contains("brand:indigo"));
+    assert!(!summary.execution.output_css.contains(".dead"));
+    assert!(summary.execution.output_css.contains(".used"));
+    assert!(
+        crate::OmenaQueryConsumerBuildSummaryV0::from_closed_engine_input(
+            path,
+            &format!("{style} "),
+            &ids,
+            &input
+        )
+        .is_none()
+    );
+    Ok(())
+}

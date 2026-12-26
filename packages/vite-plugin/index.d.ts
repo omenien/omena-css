@@ -6,10 +6,16 @@ export interface OmenaVitePluginOptions {
   readonly include?: RegExp | string | readonly (RegExp | string)[] | ((id: string) => boolean);
   readonly passes?: readonly string[];
   readonly minify?: boolean;
+  /** Request pruning. A verified consumer and style graph is required. */
   readonly treeShake?: boolean;
   readonly bundle?: boolean;
   /** @deprecated Legacy import-inline emission is scheduled for removal before 1.0. */
   readonly legacyEmission?: boolean;
+  /**
+   * Assert that this client entry has no out-of-graph consumers (including
+   * separate SSR builds and hand-written class tokens). Defaults to false
+   * for entry pruning. The native engine must still prove the actual reads.
+   */
   readonly closedStyleWorld?: boolean;
   readonly sourceMap?: boolean;
   /** Require transform input to match an existing disk file. Defaults to false. */

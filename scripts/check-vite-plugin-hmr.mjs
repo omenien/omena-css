@@ -110,270 +110,565 @@ async function checkHostResolution(root, engine, createPlugin) {
 
 // Native module evaluation and the Vite hooks, with controlled promise
 // boundaries. A fresh workspace is the oracle for every repaired pair.
-async function checkOpaqueReads(root,engine,createPlugin){
- const [a,b,d,e] = ['opaque-a','opaque-b','opaque-d','opaque-e'].map(key=>path.join(root,key+'.module.css'))
- const rows=[]
- for(const kind of ['alias','race','relative','no-meta','failure','declared','precise','initial']){
-  const token='@value tone: ', red=token+'red;', blue=token+'blue;',entry='.a{color:green}'
-  const provider=['failure','declared'].includes(kind)
-  const gated=['initial','race'].includes(kind)
-  const body=provider ? '.a{color:var(--provided)}' : '@value tone from "'+(kind==='relative'?'./opaque-b.module.css':'select')+'"; .a{color:tone}'
-  fs.writeFileSync(a,kind==='race'||provider?entry:body)
-  fs.writeFileSync(b,red);fs.writeFileSync(d,provider?'bad':red);fs.writeFileSync(e,'')
-  let selected=b,count=0,hold=gated
-  const captured=Promise.withResolvers(),resume=Promise.withResolvers()
-  const context={resolve:async()=>{
-    count++
-    const id=selected
-    if(hold){hold=false;captured.resolve();await resume.promise}
-    const complete=kind==='precise'
-    return {id,...(kind==='no-meta'?{}:{meta:{omena:{resolutionReads:{dependencies:complete?[d]:[],missingCandidates:[],complete}}}})}
-  }}
-  const deps=[]
-  const options={cwd:root,engine,configFile:false,...(provider?{styleInput({code,addWatchFile}){
-    if(!code.includes('var(--provided)'))return {code,dependencies:[]}
-    if(kind==='declared')addWatchFile(d)
-    const color=fs.readFileSync(d,'utf8')
-    if(color==='bad')throw Error('provider rejected its new input')
-    return {code:code.replace('var(--provided)',color),dependencies:kind==='declared'?[]:[d]}
-  }}:{})}
-  const graph=new Map(),invalid=[]
-  const server={moduleGraph:{getModuleById:id=>graph.get(id),invalidateModule:m=>invalid.push(m.id)}}
-  async function start(){
-    const p=createPlugin(options)
-    p.configResolved({root,command:'serve'})
-    const owner=await p.resolveId(a)
-    const load=async()=>{
-      const js=await p.load.call({...context,addWatchFile:file=>deps.push(file)},owner)
-      const spec=js.code.match(/virtual:omena-css\/asset\/[\w-]+/u)[0]
-      const asset=(await p.resolveId(spec,owner)).id
-      graph.set(asset,{id:asset})
-      const sid=await p.resolveId(VIRTUAL_MODULE_ID)
-      return async()=>{
-        const row=JSON.parse((await p.load(sid)).slice('export default '.length,-2)).find(r=>r.filePath===a)
-        const {current,publishedRevision,readScope}=row.decision
-        const {code}=await p.load(asset)
-        return {css:code,current,publishedRevision,readScope}
-      }
+async function checkOpaqueReads(root, engine, createPlugin) {
+  const [a, b, d, e] = ["opaque-a", "opaque-b", "opaque-d", "opaque-e"].map((key) =>
+    path.join(root, key + ".module.css"),
+  );
+  const rows = [];
+  for (const kind of [
+    "alias",
+    "race",
+    "relative",
+    "no-meta",
+    "failure",
+    "declared",
+    "precise",
+    "initial",
+  ]) {
+    const token = "@value tone: ",
+      red = token + "red;",
+      blue = token + "blue;",
+      entry = ".a{color:green}";
+    const provider = ["failure", "declared"].includes(kind);
+    const gated = ["initial", "race"].includes(kind);
+    const body = provider
+      ? ".a{color:var(--provided)}"
+      : '@value tone from "' +
+        (kind === "relative" ? "./opaque-b.module.css" : "select") +
+        '"; .a{color:tone}';
+    fs.writeFileSync(a, kind === "race" || provider ? entry : body);
+    fs.writeFileSync(b, red);
+    fs.writeFileSync(d, provider ? "bad" : red);
+    fs.writeFileSync(e, "");
+    let selected = b,
+      count = 0,
+      hold = gated;
+    const captured = Promise.withResolvers(),
+      resume = Promise.withResolvers();
+    const context = {
+      resolve: async () => {
+        count++;
+        const id = selected;
+        if (hold) {
+          hold = false;
+          captured.resolve();
+          await resume.promise;
+        }
+        const complete = kind === "precise";
+        return {
+          id,
+          ...(kind === "no-meta"
+            ? {}
+            : {
+                meta: {
+                  omena: {
+                    resolutionReads: {
+                      dependencies: complete ? [d] : [],
+                      missingCandidates: [],
+                      complete,
+                    },
+                  },
+                },
+              }),
+        };
+      },
+    };
+    const deps = [];
+    const options = {
+      cwd: root,
+      engine,
+      configFile: false,
+      ...(provider
+        ? {
+            styleInput({ code, addWatchFile }) {
+              if (!code.includes("var(--provided)")) return { code, dependencies: [] };
+              if (kind === "declared") addWatchFile(d);
+              const color = fs.readFileSync(d, "utf8");
+              if (color === "bad") throw Error("provider rejected its new input");
+              return {
+                code: code.replace("var(--provided)", color),
+                dependencies: kind === "declared" ? [] : [d],
+              };
+            },
+          }
+        : {}),
+    };
+    const graph = new Map(),
+      invalid = [];
+    const server = {
+      moduleGraph: {
+        getModuleById: (id) => graph.get(id),
+        invalidateModule: (m) => invalid.push(m.id),
+      },
+    };
+    async function start() {
+      const p = createPlugin(options);
+      p.configResolved({ root, command: "serve" });
+      const owner = await p.resolveId(a);
+      const load = async () => {
+        const js = await p.load.call(
+          { ...context, addWatchFile: (file) => deps.push(file) },
+          owner,
+        );
+        const spec = js.code.match(/virtual:omena-css\/asset\/[\w-]+/u)[0];
+        const asset = (await p.resolveId(spec, owner)).id;
+        graph.set(asset, { id: asset });
+        const sid = await p.resolveId(VIRTUAL_MODULE_ID);
+        return async () => {
+          const row = JSON.parse((await p.load(sid)).slice("export default ".length, -2)).find(
+            (r) => r.filePath === a,
+          );
+          const { current, publishedRevision, readScope } = row.decision;
+          const { code } = await p.load(asset);
+          return { css: code, current, publishedRevision, readScope };
+        };
+      };
+      const hot = (file, read) =>
+        p.handleHotUpdate.call(
+          { ...context, addWatchFile: (file) => deps.push(file) },
+          { file, server, modules: [], read },
+        );
+      return { p, load, hot };
     }
-    const hot=(file,read)=>p.handleHotUpdate.call({...context,addWatchFile:file=>deps.push(file)},{file,server,modules:[],read})
-    return {p,load,hot}
+    const { p, load, hot } = await start();
+    try {
+      let read, before, pending, error, unrelated;
+      if (kind === "initial") {
+        pending = load();
+      } else {
+        read = await load();
+        before = await read();
+        if (kind === "race" || provider) {
+          fs.writeFileSync(a, body);
+          if (provider) {
+            try {
+              await hot(a);
+            } catch (e) {
+              error = e.message;
+            }
+            before = await read();
+          } else pending = hot(a);
+        }
+      }
+      if (gated)
+        await Promise.race([
+          captured.promise,
+          pending.then(() => {
+            throw Error("no suspended resolve");
+          }),
+        ]);
+      if (kind === "precise") {
+        const n = count;
+        await hot(e, () => {
+          throw Error("unrelated event read");
+        });
+        unrelated = count - n;
+      }
+      fs.writeFileSync(d, provider ? "blue" : blue);
+      selected = d;
+      await hot(d);
+      resume.resolve();
+      if (kind === "initial") read = await pending;
+      else await pending;
+      const after = await read();
+      const cold = await start();
+      let fresh;
+      try {
+        fresh = await (await cold.load())();
+      } finally {
+        await cold.p.closeBundle();
+      }
+      const ok =
+        after.css === fresh.css &&
+        /blue|#00f/u.test(after.css) &&
+        after.current &&
+        (!provider || (before.current === false && error === "provider rejected its new input")) &&
+        (kind !== "declared" || deps.includes(d)) &&
+        (kind !== "precise" || unrelated === 0);
+      rows.push({ kind, before, error, after, fresh, unrelated, invalidated: invalid.length, ok });
+    } finally {
+      resume.resolve();
+      await p.closeBundle();
+    }
   }
-  const {p,load,hot}=await start()
-  try{
-    let read,before,pending,error,unrelated
-    if(kind==='initial'){pending=load()}else{
-      read=await load()
-      before=await read()
-      if(kind==='race'||provider){
-        fs.writeFileSync(a,body)
-        if(provider){
-          try{await hot(a)}catch(e){error=e.message}
-          before=await read()
-        }else pending=hot(a)
-      }
-    }
-    if(gated)await Promise.race([captured.promise,pending.then(()=>{throw Error('no suspended resolve')})])
-    if(kind==='precise'){
-      const n=count
-      await hot(e,()=>{throw Error('unrelated event read')})
-      unrelated=count-n
-    }
-    fs.writeFileSync(d,provider?'blue':blue)
-    selected=d
-    await hot(d)
-    resume.resolve()
-    if(kind==='initial')read=await pending
-    else await pending
-    const after=await read()
-    const cold=await start()
-    let fresh
-    try{fresh=await(await cold.load())()}finally{await cold.p.closeBundle()}
-    const ok=after.css===fresh.css && /blue|#00f/u.test(after.css) && after.current && (!provider||(before.current===false&&error==='provider rejected its new input')) && (kind!=='declared'||deps.includes(d)) && (kind!=='precise'||unrelated===0)
-    rows.push({kind,before,error,after,fresh,unrelated,invalidated:invalid.length,ok})
-  }finally{resume.resolve();await p.closeBundle()}
- }
- assert.deepEqual(rows.filter(row=>!row.ok),[])
+  assert.deepEqual(
+    rows.filter((row) => !row.ok),
+    [],
+  );
 }
 
-async function checkPendingReads(root,engine,createPlugin) {
- for(const kind of ["new","overlay","retry","late-provider"]){
- const [a,b,d]=['read-a','read-b','read-d'].map(n=>path.join(root,n+'.module.css'))
- const program=(n,key='tone')=>'@value '+key+' from "./read-d.module.css"; .'+n+'{color:'+key+'}'
- const initial='.a{color:green}'
- fs.writeFileSync(a,initial)
- fs.writeFileSync(b,program('b'))
- fs.writeFileSync(d,'@value tone: red;')
- let hold=false,fail=false
- const waiting=Promise.withResolvers(),resume=Promise.withResolvers()
- const options={cwd:root,engine,configFile:false,async styleInput({id,code}){
-    if(fail&&id===a)throw new Error("second failure")
-    if(hold && id===(kind==='late-provider'?a:d)){
-      hold=false
-      const old = fs.readFileSync(d, "utf8")
-      waiting.resolve()
-      await resume.promise
-      // The provider only reveals the file it read on return.
-      if(kind==='late-provider')return {code:program("a").replace('@value tone from "./read-d.module.css";',old),dependencies:[d]}
-    }
-    return {code,dependencies:[]}
- }}
- const graph=new Map(),invalidated=[]
- const server={moduleGraph:{getModuleById:id=>graph.get(id),invalidateModule:mod=>invalidated.push(mod.id)}}
- async function load(){
-    const p=createPlugin(options);p.configResolved({root,command:'serve'})
-    const assets=[]
-    for(const file of [a,b]){
-      const id=await p.resolveId(file)
-      const js=await p.load(id)
-      const spec=(js.code??js).match(/virtual:omena-css\/asset\/[\w-]+/u)[0]
-      const asset=(await p.resolveId(spec,id)).id
-      assets.push(asset)
-      for(const m of [asset,id])graph.set(m,{id:m})
-    }
-    const summary=await p.resolveId(VIRTUAL_MODULE_ID)
-    const read=async()=>{
-      const table=JSON.parse((await p.load(summary)).slice('export default '.length,-2))
-      return Promise.all(assets.map(async(id,i)=>{
-        const css=await p.load(id)
-        const {current,publishedRevision}=table.find(row=>row.filePath===[a,b][i]).decision
-        return {css:css.code,current,publishedRevision}
-      }))
-    }
-    return {p,read,assets}
- }
- const {p,read,assets}=await load()
- const hot=async(file,code)=>p.handleHotUpdate({file,modules:[],server,read:code==null?undefined:async()=>code})
- try{
-   const before=await read(),errors=[]
-   const changed=program('a',kind==='retry'?'newKey':'tone')
-   if(kind!=='overlay')fs.writeFileSync(a,changed)
-   let pending
-   if(kind==='retry'){
-      for (fail of [false,true]){
-       try{await hot(a)}catch(e){errors.push(e.message.slice(0,97))}
+async function checkPendingReads(root, engine, createPlugin) {
+  for (const kind of ["new", "overlay", "retry", "late-provider"]) {
+    const [a, b, d] = ["read-a", "read-b", "read-d"].map((n) => path.join(root, n + ".module.css"));
+    const program = (n, key = "tone") =>
+      "@value " + key + ' from "./read-d.module.css"; .' + n + "{color:" + key + "}";
+    const initial = ".a{color:green}";
+    fs.writeFileSync(a, initial);
+    fs.writeFileSync(b, program("b"));
+    fs.writeFileSync(d, "@value tone: red;");
+    let hold = false,
+      fail = false;
+    const waiting = Promise.withResolvers(),
+      resume = Promise.withResolvers();
+    const options = {
+      cwd: root,
+      engine,
+      configFile: false,
+      async styleInput({ id, code }) {
+        if (fail && id === a) throw new Error("second failure");
+        if (hold && id === (kind === "late-provider" ? a : d)) {
+          hold = false;
+          const old = fs.readFileSync(d, "utf8");
+          waiting.resolve();
+          await resume.promise;
+          // The provider only reveals the file it read on return.
+          if (kind === "late-provider")
+            return {
+              code: program("a").replace('@value tone from "./read-d.module.css";', old),
+              dependencies: [d],
+            };
+        }
+        return { code, dependencies: [] };
+      },
+    };
+    const graph = new Map(),
+      invalidated = [];
+    const server = {
+      moduleGraph: {
+        getModuleById: (id) => graph.get(id),
+        invalidateModule: (mod) => invalidated.push(mod.id),
+      },
+    };
+    async function load() {
+      const p = createPlugin(options);
+      p.configResolved({ root, command: "serve" });
+      const assets = [];
+      for (const file of [a, b]) {
+        const id = await p.resolveId(file);
+        const js = await p.load(id);
+        const spec = (js.code ?? js).match(/virtual:omena-css\/asset\/[\w-]+/u)[0];
+        const asset = (await p.resolveId(spec, id)).id;
+        assets.push(asset);
+        for (const m of [asset, id]) graph.set(m, { id: m });
       }
-      fail=false
-   }else{
-     hold=true
-     pending=hot(a,kind==='overlay'?changed:undefined)
-     await Promise.race([waiting.promise,pending.then(()=>{throw new Error("no held read")})])
-   }
-   const staged=await read()
-   assert.deepEqual(staged.map(row=>row.css),before.map(row=>row.css))
-   if(kind==='retry'){
-    assert.equal(errors.length,2)
-    assert.equal(staged[0].current,false)
-   }
-   const latest='@value tone: blue;'+(kind==='retry'?'@value newKey: blue;':'')
-   fs.writeFileSync(d,latest)
-   const edits=await hot(d)
-   resume.resolve()
-   const late=await pending
-   const repaired=await read()
-   const touched=assets.map(id=>edits?.some(m=>m.id===id) && invalidated.includes(id))
-   fs.writeFileSync(a,changed)
-   const fresh=await load()
-   try{
-     const cold=await fresh.read()
-     assert.deepEqual(repaired.map(row=>row.css),cold.map(row=>row.css),kind)
-     assert.ok(repaired.every(row=>row.current))
-     if(kind!=="late-provider")assert.equal(repaired[0].publishedRevision,repaired[1].publishedRevision)
-     else assert.ok(repaired[0].publishedRevision>repaired[1].publishedRevision)
-     if(kind!=="late-provider")assert.deepEqual(touched,[true,true])
-     if(kind==="new"||kind==="overlay")assert.deepEqual(late,[])
-     fs.writeFileSync(a,initial)
-     await hot(a)
-     const independent=await read()
-     fs.writeFileSync(d,'@value tone: purple;')
-     await hot(d)
-     const cleaned=(await read())[0].publishedRevision===independent[0].publishedRevision
-     assert.ok(cleaned,kind)
-   }finally{await fresh.p.closeBundle()}
- }finally{resume.resolve();await p.closeBundle()}
- }
+      const summary = await p.resolveId(VIRTUAL_MODULE_ID);
+      const read = async () => {
+        const table = JSON.parse((await p.load(summary)).slice("export default ".length, -2));
+        return Promise.all(
+          assets.map(async (id, i) => {
+            const css = await p.load(id);
+            const { current, publishedRevision } = table.find(
+              (row) => row.filePath === [a, b][i],
+            ).decision;
+            return { css: css.code, current, publishedRevision };
+          }),
+        );
+      };
+      return { p, read, assets };
+    }
+    const { p, read, assets } = await load();
+    const hot = async (file, code) =>
+      p.handleHotUpdate({
+        file,
+        modules: [],
+        server,
+        read: code == null ? undefined : async () => code,
+      });
+    try {
+      const before = await read(),
+        errors = [];
+      const changed = program("a", kind === "retry" ? "newKey" : "tone");
+      if (kind !== "overlay") fs.writeFileSync(a, changed);
+      let pending;
+      if (kind === "retry") {
+        for (fail of [false, true]) {
+          try {
+            await hot(a);
+          } catch (e) {
+            errors.push(e.message.slice(0, 97));
+          }
+        }
+        fail = false;
+      } else {
+        hold = true;
+        pending = hot(a, kind === "overlay" ? changed : undefined);
+        await Promise.race([
+          waiting.promise,
+          pending.then(() => {
+            throw new Error("no held read");
+          }),
+        ]);
+      }
+      const staged = await read();
+      assert.deepEqual(
+        staged.map((row) => row.css),
+        before.map((row) => row.css),
+      );
+      if (kind === "retry") {
+        assert.equal(errors.length, 2);
+        assert.equal(staged[0].current, false);
+      }
+      const latest = "@value tone: blue;" + (kind === "retry" ? "@value newKey: blue;" : "");
+      fs.writeFileSync(d, latest);
+      const edits = await hot(d);
+      resume.resolve();
+      const late = await pending;
+      const repaired = await read();
+      const touched = assets.map(
+        (id) => edits?.some((m) => m.id === id) && invalidated.includes(id),
+      );
+      fs.writeFileSync(a, changed);
+      const fresh = await load();
+      try {
+        const cold = await fresh.read();
+        assert.deepEqual(
+          repaired.map((row) => row.css),
+          cold.map((row) => row.css),
+          kind,
+        );
+        assert.ok(repaired.every((row) => row.current));
+        if (kind !== "late-provider")
+          assert.equal(repaired[0].publishedRevision, repaired[1].publishedRevision);
+        else assert.ok(repaired[0].publishedRevision > repaired[1].publishedRevision);
+        if (kind !== "late-provider") assert.deepEqual(touched, [true, true]);
+        if (kind === "new" || kind === "overlay") assert.deepEqual(late, []);
+        fs.writeFileSync(a, initial);
+        await hot(a);
+        const independent = await read();
+        fs.writeFileSync(d, "@value tone: purple;");
+        await hot(d);
+        const cleaned = (await read())[0].publishedRevision === independent[0].publishedRevision;
+        assert.ok(cleaned, kind);
+      } finally {
+        await fresh.p.closeBundle();
+      }
+    } finally {
+      resume.resolve();
+      await p.closeBundle();
+    }
+  }
 }
 
 function checkEngineUsage(engine) {
-const A='/workspace/A/Button.module.css',B='/workspace/B/Button.module.css'
-const cssA='.button{color:red}.hero{color:blue}.unused{color:black}',cssB='.icon{color:green}.extra{color:gray}'
-const range={start:{line:0,character:0},end:{line:0,character:1}}
-const style=(filePath,source,keys)=>({filePath,source,document:{selectors:keys.map(name=>({name,viewKind:'canonical',canonicalName:name,nestedSafety:'safe',range}))}})
-function sample(){
- const input={version:'2',workspace:{root:'/workspace',classnameTransform:'asIs',settingsKey:'current'},styles:[style(A,cssA,['button','hero','unused']),style(B,cssB,['icon','extra'])],sources:[],typeFacts:[]}
- for(const [i,[id,scssModulePath,className]] of [['expr-1',A,'hero'],['expr-2',A,'button'],['expr-1',B,'icon']].entries()){
-    const filePath='/workspace/r'+i+'.tsx'
-    input.sources.push({filePath,document:{classExpressions:[{id,kind:'styleAccess',scssModulePath,className,accessPath:[className],range}]}})
-    input.typeFacts.push({filePath,expressionId:id,facts:{kind:'exact',values:[className]}})
- }
- return input
-}
-function unique(x){x.typeFacts[2].expressionId=x.sources[2].document.classExpressions[0].id='expr-3'}
-for(const [key,edit,admitted] of [
- ["scoped",()=>{},true],["reverse",x=>x.sources.reverse(),true],["rename",unique,true],
- ["missing",x=>x.styles[0].document.selectors.splice(1,1)],
- ["orphan",x=>{x.typeFacts[0].expressionId="orphan";x.typeFacts[0].facts.values=["button"]}],
- ["contradiction",x=>{x.typeFacts[0].facts.values=["button"]}],
- ["foreign",()=>{}],
-]){
- const input=sample()
- edit(input)
- const target=key==="foreign"?"/other"+A:A
- const {execution}=JSON.parse(engine.buildStyleSourceWithEngineInputContextJson(cssA,target,["tree-shake-class"],JSON.stringify(input),true))
- assert.equal(execution.outputCss,admitted?".button{color:red}.hero{color:blue}":cssA,key)
-}
+  const A = "/workspace/A/Button.module.css",
+    B = "/workspace/B/Button.module.css";
+  const cssA = ".button{color:red}.hero{color:blue}.unused{color:black}",
+    cssB = ".icon{color:green}.extra{color:gray}";
+  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+  const style = (filePath, source, keys) => ({
+    filePath,
+    source,
+    document: {
+      selectors: keys.map((name) => ({
+        name,
+        viewKind: "canonical",
+        canonicalName: name,
+        nestedSafety: "safe",
+        range,
+      })),
+    },
+  });
+  function sample() {
+    const input = {
+      version: "2",
+      workspace: { root: "/workspace", classnameTransform: "asIs", settingsKey: "current" },
+      styles: [style(A, cssA, ["button", "hero", "unused"]), style(B, cssB, ["icon", "extra"])],
+      sources: [],
+      typeFacts: [],
+    };
+    for (const [i, [id, scssModulePath, className]] of [
+      ["expr-1", A, "hero"],
+      ["expr-2", A, "button"],
+      ["expr-1", B, "icon"],
+    ].entries()) {
+      const filePath = "/workspace/r" + i + ".tsx";
+      input.sources.push({
+        filePath,
+        document: {
+          classExpressions: [
+            { id, kind: "styleAccess", scssModulePath, className, accessPath: [className], range },
+          ],
+        },
+      });
+      input.typeFacts.push({
+        filePath,
+        expressionId: id,
+        facts: { kind: "exact", values: [className] },
+      });
+    }
+    return input;
+  }
+  function unique(x) {
+    x.typeFacts[2].expressionId = x.sources[2].document.classExpressions[0].id = "expr-3";
+  }
+  for (const [key, edit, admitted] of [
+    ["scoped", () => {}, true],
+    ["reverse", (x) => x.sources.reverse(), true],
+    ["rename", unique, true],
+    ["missing", (x) => x.styles[0].document.selectors.splice(1, 1)],
+    [
+      "orphan",
+      (x) => {
+        x.typeFacts[0].expressionId = "orphan";
+        x.typeFacts[0].facts.values = ["button"];
+      },
+    ],
+    [
+      "contradiction",
+      (x) => {
+        x.typeFacts[0].facts.values = ["button"];
+      },
+    ],
+    ["foreign", () => {}],
+  ]) {
+    const input = sample();
+    edit(input);
+    const target = key === "foreign" ? "/other" + A : A;
+    const { execution } = JSON.parse(
+      engine.buildStyleSourceWithEngineInputContextJson(
+        cssA,
+        target,
+        ["tree-shake-class"],
+        JSON.stringify(input),
+        true,
+      ),
+    );
+    assert.equal(execution.outputCss, admitted ? ".button{color:red}.hero{color:blue}" : cssA, key);
+  }
 }
 
-async function checkCompositionUsage(root,engine,createPlugin){
-  const pathOf=name=>path.join(root, name+".module.css")
-  const A=pathOf("Button"),B=pathOf("Panel"),C=pathOf("Bridge")
-  const range={start:{line:0,character:0},end:{line:0,character:1}}
-  const style=(filePath,source,keys)=>({filePath,source,document:{selectors:keys.map(name=>({name,viewKind:"canonical",canonicalName:name,nestedSafety:"safe",range}))}})
-  const button=".button{color:red}",hero=".hero{color:blue}",unused=".unused{color:black}"
-  for(const [selector,transitive] of [[".icon",false],[".icon",true],[":is(.icon)",false],[":where(.extra,.icon)",true]]){
-    const from=transitive?'bridge from "./Bridge.module.css"':'hero from "./Button.module.css"'
-    const styles=[style(A,button+hero+unused,["button","hero","unused"]),style(B,selector+"{composes:"+from+";color:green}.extra{color:purple}",["icon","extra"])]
-    if(transitive)styles.push(style(C,'.bridge{composes:hero from "./Button.module.css";color:pink}',["bridge"]))
-    const input={version:"2",workspace:{root,classnameTransform:"asIs",settingsKey:"current"},styles,sources:[],typeFacts:[]}
-    const consumers=[]
-    for(const [scssModulePath,className] of [[A,"button"],[B,"icon"]]){
-        const filePath=path.join(root,className+".tsx"),id="expr-1"
-        input.sources.push({filePath,document:{classExpressions:[{id,kind:"styleAccess",scssModulePath,className,accessPath:[className],range}]}})
-        input.typeFacts.push({filePath,expressionId:id,facts:{kind:"exact",values:[className]}})
-        consumers.push({sourcePath:filePath,sourceSource:`import s from "./${path.basename(scssModulePath)}"; element.className=s.${className};`})
+async function checkCompositionUsage(root, engine, createPlugin) {
+  const pathOf = (name) => path.join(root, name + ".module.css");
+  const A = pathOf("Button"),
+    B = pathOf("Panel"),
+    C = pathOf("Bridge");
+  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+  const style = (filePath, source, keys) => ({
+    filePath,
+    source,
+    document: {
+      selectors: keys.map((name) => ({
+        name,
+        viewKind: "canonical",
+        canonicalName: name,
+        nestedSafety: "safe",
+        range,
+      })),
+    },
+  });
+  const button = ".button{color:red}",
+    hero = ".hero{color:blue}",
+    unused = ".unused{color:black}";
+  for (const [selector, transitive] of [
+    [".icon", false],
+    [".icon", true],
+    [":is(.icon)", false],
+    [":where(.extra,.icon)", true],
+  ]) {
+    const from = transitive
+      ? 'bridge from "./Bridge.module.css"'
+      : 'hero from "./Button.module.css"';
+    const styles = [
+      style(A, button + hero + unused, ["button", "hero", "unused"]),
+      style(B, selector + "{composes:" + from + ";color:green}.extra{color:purple}", [
+        "icon",
+        "extra",
+      ]),
+    ];
+    if (transitive)
+      styles.push(
+        style(C, '.bridge{composes:hero from "./Button.module.css";color:pink}', ["bridge"]),
+      );
+    const input = {
+      version: "2",
+      workspace: { root, classnameTransform: "asIs", settingsKey: "current" },
+      styles,
+      sources: [],
+      typeFacts: [],
+    };
+    const consumers = [];
+    for (const [scssModulePath, className] of [
+      [A, "button"],
+      [B, "icon"],
+    ]) {
+      const filePath = path.join(root, className + ".tsx"),
+        id = "expr-1";
+      input.sources.push({
+        filePath,
+        document: {
+          classExpressions: [
+            { id, kind: "styleAccess", scssModulePath, className, accessPath: [className], range },
+          ],
+        },
+      });
+      input.typeFacts.push({
+        filePath,
+        expressionId: id,
+        facts: { kind: "exact", values: [className] },
+      });
+      consumers.push({
+        sourcePath: filePath,
+        sourceSource: `import s from "./${path.basename(scssModulePath)}"; element.className=s.${className};`,
+      });
     }
-    const {execution}=JSON.parse(engine.buildStyleSourceWithEngineInputContextJson(styles[0].source,A,["tree-shake-class"],JSON.stringify(input),true))
-    assert.equal(execution.outputCss,button+hero,selector)
-    assert.deepEqual(execution.semanticRemovals.map(r=>[r.name,r.certainty]),[["unused","high"]])
-    const rows=styles.map(({filePath:stylePath,source:styleSource})=>({stylePath,styleSource}))
-    const {diagnostics}=JSON.parse(engine.readWorkspaceStyleDiagnosticsJson(A,JSON.stringify(rows),JSON.stringify(consumers),"[]"))
-    const warnings=diagnostics.filter(d=>d.code==="unusedSelector")
-    assert.equal(warnings.length,1)
-    assert.match(warnings[0].message,/\.unused/u)
-    for(const {stylePath,styleSource} of rows)fs.writeFileSync(stylePath,styleSource)
-    const plugin=createPlugin({cwd:root,configFile:false,engine})
-    plugin.configResolved({root,command:"serve"})
+    const { execution } = JSON.parse(
+      engine.buildStyleSourceWithEngineInputContextJson(
+        styles[0].source,
+        A,
+        ["tree-shake-class"],
+        JSON.stringify(input),
+        true,
+      ),
+    );
+    assert.equal(execution.outputCss, button + hero, selector);
+    assert.deepEqual(
+      execution.semanticRemovals.map((r) => [r.name, r.certainty]),
+      [["unused", "high"]],
+    );
+    const rows = styles.map(({ filePath: stylePath, source: styleSource }) => ({
+      stylePath,
+      styleSource,
+    }));
+    const { diagnostics } = JSON.parse(
+      engine.readWorkspaceStyleDiagnosticsJson(
+        A,
+        JSON.stringify(rows),
+        JSON.stringify(consumers),
+        "[]",
+      ),
+    );
+    const warnings = diagnostics.filter((d) => d.code === "unusedSelector");
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0].message, /\.unused/u);
+    for (const { stylePath, styleSource } of rows) fs.writeFileSync(stylePath, styleSource);
+    const plugin = createPlugin({ cwd: root, configFile: false, engine });
+    plugin.configResolved({ root, command: "serve" });
     // Execute the actual JS facade. Resolve its one CSS side effect through
     // the plugin separately because node's data URL loader cannot load CSS.
-    const read=async file=>{
-        const owner=await plugin.resolveId(file)
-        const {code}=await plugin.load.call({},owner)
-        const [sideEffect,...js]=code.split("\n")
-        const spec=JSON.parse(sideEffect.slice("import ".length,-1))
-        const {id}=await plugin.resolveId(spec,owner)
-        const css=(await plugin.load.call({},id)).code
-        const bindings=await import("data:text/javascript;base64,"+Buffer.from(js.join("\n")).toString("base64"))
-        assert.equal(bindings.default,bindings.classExports)
-        return {css,bindings}
+    const read = async (file) => {
+      const owner = await plugin.resolveId(file);
+      const { code } = await plugin.load.call({}, owner);
+      const [sideEffect, ...js] = code.split("\n");
+      const spec = JSON.parse(sideEffect.slice("import ".length, -1));
+      const { id } = await plugin.resolveId(spec, owner);
+      const css = (await plugin.load.call({}, id)).code;
+      const bindings = await import(
+        "data:text/javascript;base64," + Buffer.from(js.join("\n")).toString("base64")
+      );
+      assert.equal(bindings.default, bindings.classExports);
+      return { css, bindings };
+    };
+    try {
+      const provider = await read(A),
+        consumer = await read(B);
+      const tokens = consumer.bindings.icon.split(" ");
+      assert.equal(tokens.at(-1), provider.bindings.hero);
+      assert.equal(tokens.length, transitive ? 3 : 2);
+      assert.ok(provider.css.includes("." + provider.bindings.hero));
+      assert.ok(consumer.css.includes("." + tokens[0]));
+    } finally {
+      await plugin.closeBundle();
     }
-    try{
-        const provider=await read(A),consumer=await read(B)
-        const tokens=consumer.bindings.icon.split(" ")
-        assert.equal(tokens.at(-1),provider.bindings.hero)
-        assert.equal(tokens.length,transitive?3:2)
-        assert.ok(provider.css.includes("."+provider.bindings.hero))
-        assert.ok(consumer.css.includes("."+tokens[0]))
-    }finally{await plugin.closeBundle()}
   }
 }
 
@@ -416,6 +711,228 @@ async function checkDeletionAuthority(root, installed) {
   }
 }
 
+// Exercise Vite's actual graph and CSS extraction. No hooks are patched.
+// Probe observes only the native boundary and can simulate concurrent edits.
+export async function checkEntryUsage(root, build, createPlugin, engine, page) {
+  const dir = fs.mkdtempSync(path.join(root, "single-entry-"));
+  const input = path.join(dir, "entry.js");
+  const file = path.join(dir, "button.module.css");
+  const css = ".button{color:red}.other{color:blue}";
+  const program = 'import s from "./button.module.css";element.className=s.button;';
+  const cases = [
+    { name: "single", removed: "other" },
+    { name: "edit", source: program.replace("s.button", "s.other"), removed: "button" },
+    { name: "undo", removed: "other", options: { passes: ["tree-shake-class"], treeShake: false } },
+    {
+      name: "aliased",
+      source: 'import {button as b,other} from "./button.module.css";element.className=b;',
+      removed: "other",
+    },
+    {
+      name: "namespace",
+      source: 'import * as m from "./button.module.css";element.className=m.default.button;',
+      removed: "other",
+    },
+    {
+      name: "hintOnly",
+      options: { closedStyleWorld: false, context: { reachableClassNames: ["button"] } },
+    },
+    { name: "open", options: { context: { closedStyleWorld: false } } },
+    { name: "html", html: true },
+    { name: "multiple", multiple: true },
+    { name: "dynamic", source: program + 'import("./extra.js")' },
+    { name: "computed", source: program + "element.className=s[unknownKey];" },
+    { name: "escape", source: program + "export const table=s;" },
+    { name: "aliasEscape", source: program + "const table=s;export const alias=table;" },
+    { name: "host", host: true },
+    { name: "define", define: { feature: "true" } },
+    { name: "staleComparison", stale: true },
+    { name: "preExtraction", mutate: true },
+    {
+      name: "compound",
+      css: ".button{color:red}.other:not(.child){color:blue}",
+      removed: ["child", "other"],
+      keys: ["button", "child", "other"],
+    },
+    {
+      name: "shared",
+      css: ".button{color:red}.other .child,.button .child{color:blue}",
+      removed: ["other"],
+      keys: ["button", "child", "other"],
+      mixed: true,
+    },
+    {
+      name: "mixed",
+      css: ".button{color:red}.other,.button{color:blue}",
+      removed: ["other"],
+      mixed: true,
+    },
+    {
+      name: "overlap",
+      css: ".button{color:red}.other,.button{color:blue}.other .button{padding:3px}",
+      removed: [],
+      mixed: true,
+    },
+    {
+      name: "values",
+      css: css + ":export{brand:indigo}:root{--extra:gold}@keyframes idle{to{opacity:0}}",
+      removed: "other",
+      values: true,
+    },
+    { name: "import", css: '@import "/shared.css";' + css },
+    { name: "hiddenConfig", config: ".config/postcss.config.cjs" },
+    { name: "unknownConfig", config: "postcss.config.cjs" },
+  ];
+  try {
+    fs.writeFileSync(
+      path.join(dir, "index.html"),
+      '<script type="module" src="./entry.js"></script>',
+    );
+    fs.mkdirSync(path.join(dir, ".config"));
+    fs.writeFileSync(path.join(dir, "shared.css"), "p{margin:0}");
+    fs.writeFileSync(path.join(dir, "extra.js"), program.replace("s.button", "s.other"));
+    for (const row of cases) {
+      let proof;
+      let full = 0;
+      class Probe extends engine.Workspace {
+        queryEntryModuleJson(text) {
+          const msg = JSON.parse(text);
+          if (row.stale) msg.entry.source += " ";
+          const raw = super.queryEntryModuleJson(JSON.stringify(msg));
+          proof = JSON.parse(raw).payload;
+          if (row.mutate) fs.writeFileSync(input, program.replace("s.button", "s.other"));
+          return raw;
+        }
+        queryJson(text) {
+          if (JSON.parse(text).queryKind === "cssModuleBuild") full++;
+          return super.queryJson(text);
+        }
+      }
+      fs.writeFileSync(input, row.source ?? program);
+      fs.writeFileSync(file, row.css ?? css);
+      if (row.config) fs.writeFileSync(path.join(dir, row.config), "module.exports={plugins:[]}");
+      const plugin = createPlugin({
+        cwd: dir,
+        configFile: false,
+        treeShake: true,
+        closedStyleWorld: true,
+        engine: { ...engine, Workspace: Probe },
+        ...row.options,
+      });
+      const result = await build({
+        root: dir,
+        envDir: false,
+        configFile: false,
+        logLevel: "silent",
+        plugins: [
+          plugin,
+          ...(row.host
+            ? [
+                {
+                  name: "other",
+                  renderChunk() {
+                    return null;
+                  },
+                },
+              ]
+            : []),
+        ],
+        define: row.define,
+        build: {
+          write: false,
+          minify: false,
+          rolldownOptions: row.html
+            ? {}
+            : {
+                input: row.multiple ? [input, path.join(dir, "extra.js")] : input,
+              },
+        },
+      });
+      const out = result.output
+        .filter((o) => o.fileName.endsWith(".css"))
+        .map((o) => o.source)
+        .join("");
+      assert.equal(out.includes("red"), row.removed !== "button", row.name + " " + out);
+      assert.equal(
+        out.includes("blue"),
+        !row.removed || !!row.mixed || row.removed === "button",
+        row.name + " " + out,
+      );
+      if (row.config) {
+        assert.equal(proof, undefined);
+        fs.unlinkSync(path.join(dir, row.config));
+      }
+      if (row.name === "import") assert.equal(proof.usage.reason, "unverifiedStyleClosure");
+      if (row.values) {
+        assert.equal(proof.moduleInterface.valueExports.brand, "indigo");
+        assert.match(out, /--extra/);
+        assert.match(out, /@keyframes/);
+      }
+      if (row.mixed) {
+        const live = proof.moduleInterface.classExports.button;
+        assert.equal(
+          out.split(live).length - 1,
+          row.name === "overlap" ? 3 : 2,
+          row.name + " " + out,
+        );
+        assert.equal(proof.summary.execution.semanticRemovals.length, 1);
+      }
+      if (row.stale) assert.equal(proof.usage.binding, undefined);
+      if (row.mutate) {
+        assert.deepEqual(proof.usage.removedClasses, ["other"]);
+        assert.equal(full, 1);
+      }
+      if (!row.removed) continue;
+      assert.equal(proof.usage.reason, "verifiedBindingReads", row.name);
+      assert.equal(proof.usage.sourceCount, 1);
+      assert.equal(proof.usage.entryPath, input);
+      assert.deepEqual(proof.usage.removedClasses, [row.removed].flat());
+      assert.deepEqual(
+        Object.keys(proof.moduleInterface.classExports),
+        row.keys ?? ["button", "other"],
+      );
+      if (row.name !== "undo") {
+        assert.deepEqual(proof.usage.preservedPassIds.toSorted(), [
+          "tree-shake-custom-property",
+          "tree-shake-keyframes",
+          "tree-shake-value",
+        ]);
+      }
+      if (page && ["single", "edit", "undo"].includes(row.name)) {
+        const script = result.output.find((o) => o.isEntry).code;
+        const html =
+          '<div id="element"></div><style>' +
+          out +
+          '</style><script type="module">' +
+          script +
+          "</script>";
+        const observed = await evaluate(
+          page,
+          `new Promise(resolve=>{
+          const box=document.createElement("iframe");
+          box.onload=()=>{const win=box.contentWindow,e=win.document.getElementById("element");
+            resolve([e.className,win.getComputedStyle(e).color]);box.remove()};
+          box.srcdoc=${JSON.stringify(html)}; document.body.appendChild(box);
+        })`,
+        );
+        const red = row.removed === "other";
+        assert.deepEqual(observed, [
+          proof.moduleInterface.classExports[red ? "button" : "other"],
+          red ? "rgb(255, 0, 0)" : "rgb(0, 0, 255)",
+        ]);
+      }
+    }
+    console.log(
+      "[omena] Vite entry usage: " +
+        cases.length +
+        " cases" +
+        (page ? ", Chrome red/blue/undo" : ""),
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function checkPairedEmission(root, installed) {
   const { createOmenaBuildState, runOmenaBuild } = installed("@omena/css-build-adapter");
   const engine = installed("@omena/napi");
@@ -443,21 +960,44 @@ async function checkPairedEmission(root, installed) {
     const clean = await run(legacy, source, { context: rewrite("one", "two") });
     assert.equal(clean.code, ".one{color:red}.two{color:blue}");
     assert.deepEqual(clean.classExports, { a: "one", b: "two" });
-    const base=".a{color:red}",escaped=base+String.raw`.\61 {color:blue}`
-    const tokens=(await run(legacy,escaped)).classExports
-    assert.notEqual(tokens.a,tokens["\\61 "])
-    const local=(await run(legacy,base)).classExports.a
-    const collision={context:{classNameRewrites:["a","\\61 "].map(originalName=>({originalName,rewrittenName:"same"}))}}
-    for(const bundle of [false,true]){
-      await assert.rejects(run(legacy,escaped,{bundle,...collision}),/query\.invalid-module-build/u)
-      await assert.rejects(run(legacy,base+`:global(.${local}){color:blue}`,{bundle}),/query\.invalid-module-build/u)
-      await assert.rejects(run(legacy,base+`:global(.same){color:blue}`,{bundle,context:{classNameRewrites:collision.context.classNameRewrites.slice(0,1)}}),/query\.invalid-module-build/u)
+    const base = ".a{color:red}",
+      escaped = base + String.raw`.\61 {color:blue}`;
+    const tokens = (await run(legacy, escaped)).classExports;
+    assert.notEqual(tokens.a, tokens["\\61 "]);
+    const local = (await run(legacy, base)).classExports.a;
+    const collision = {
+      context: {
+        classNameRewrites: ["a", "\\61 "].map((originalName) => ({
+          originalName,
+          rewrittenName: "same",
+        })),
+      },
+    };
+    for (const bundle of [false, true]) {
+      await assert.rejects(
+        run(legacy, escaped, { bundle, ...collision }),
+        /query\.invalid-module-build/u,
+      );
+      await assert.rejects(
+        run(legacy, base + `:global(.${local}){color:blue}`, { bundle }),
+        /query\.invalid-module-build/u,
+      );
+      await assert.rejects(
+        run(legacy, base + `:global(.same){color:blue}`, {
+          bundle,
+          context: { classNameRewrites: collision.context.classNameRewrites.slice(0, 1) },
+        }),
+        /query\.invalid-module-build/u,
+      );
     }
-    const sibling=path.join(root,"plain.css")
-    fs.writeFileSync(sibling,`.${local}{color:blue}`)
-    const options={bundle:true,sources:[sibling]}
-    assert.equal((await run(legacy,base,options)).classExports.a,local)
-    await assert.rejects(run(legacy,'@import "./plain.css";'+base,options),/query\.invalid-module-build/u)
+    const sibling = path.join(root, "plain.css");
+    fs.writeFileSync(sibling, `.${local}{color:blue}`);
+    const options = { bundle: true, sources: [sibling] };
+    assert.equal((await run(legacy, base, options)).classExports.a, local);
+    await assert.rejects(
+      run(legacy, '@import "./plain.css";' + base, options),
+      /query\.invalid-module-build/u,
+    );
     const clash = await run(
       legacy,
       ".a{color:red}.classExports{color:blue}:export{a:red;brand:blue}",
@@ -608,9 +1148,10 @@ export async function runModuleConsumerGate(root) {
     );
     await checkHostResolution(root, installed("@omena/napi"), omenaCss);
     await checkPendingReads(root, installed("@omena/napi"), omenaCss);
-    await checkOpaqueReads(root,installed("@omena/napi"),omenaCss);
+    await checkOpaqueReads(root, installed("@omena/napi"), omenaCss);
     await checkCompositionUsage(root, installed("@omena/napi"), omenaCss);
     await checkDeletionAuthority(root, installed);
+    await checkEntryUsage(root, build, omenaCss, installed("@omena/napi"), page);
     await checkPairedEmission(root, installed);
     write("sub/paint.css", '#target{padding-left:27px;background-image:url("./icon.svg")}');
     write("sub/control.css", "#target{padding-left:6px}");
@@ -1729,49 +2270,72 @@ async function runResourceHmrGate() {
   }
 }
 
-async function runOpaqueResolutionGate(){
- const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),"omena-opaque-")))
- let server,page,chrome
- const write=(id,text)=>fs.writeFileSync(path.join(root,id),text)
- const source="entry.module.css",later="late.module.css"
- try{
-    write("index.html",'<i id="item"></i><script type="module" src="/main.js"></script>')
-    write("main.js",[
-      'import s from "./entry.module.css"; const node=document.querySelector("#item");node.className=s.item;',
-      'window.__readOmenaViteState=()=>({origin:performance.timeOrigin,color:getComputedStyle(node).color,connected:!!window.connected});',
-      'if(import.meta.hot){import.meta.hot.on("test:ready",()=>window.connected=true);import.meta.hot.accept("./entry.module.css",m=>node.className=m.default.item);import.meta.hot.send("test:hello");}',
-    ].join("\n"))
-    write(source,'@value tone from "select";.item{color:tone}')
-    write("first.module.css","@value tone:red;")
-    write(later,"@value tone:green;")
-    const plugin=omenaCss({cwd:root,configFile:false})
+async function runOpaqueResolutionGate() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omena-opaque-")));
+  let server, page, chrome;
+  const write = (id, text) => fs.writeFileSync(path.join(root, id), text);
+  const source = "entry.module.css",
+    later = "late.module.css";
+  try {
+    write("index.html", '<i id="item"></i><script type="module" src="/main.js"></script>');
+    write(
+      "main.js",
+      [
+        'import s from "./entry.module.css"; const node=document.querySelector("#item");node.className=s.item;',
+        "window.__readOmenaViteState=()=>({origin:performance.timeOrigin,color:getComputedStyle(node).color,connected:!!window.connected});",
+        'if(import.meta.hot){import.meta.hot.on("test:ready",()=>window.connected=true);import.meta.hot.accept("./entry.module.css",m=>node.className=m.default.item);import.meta.hot.send("test:hello");}',
+      ].join("\n"),
+    );
+    write(source, '@value tone from "select";.item{color:tone}');
+    write("first.module.css", "@value tone:red;");
+    write(later, "@value tone:green;");
+    const plugin = omenaCss({ cwd: root, configFile: false });
     // Vite receives neither a watch path nor a negative candidate for
     // 'late'. The resolver deliberately withholds its precedence probe.
-    const target=path.join(root,later)
-    const resolver={name:"fixture:opaque",enforce:"pre",resolveId(id){
-      if(id!=="select")return null
-      const pick=fs.existsSync(target)&&fs.readFileSync(target,"utf8").includes("blue")
-      return {id:pick?target:path.join(root,"first.module.css"),meta:{omena:{resolutionReads:{complete:false}}}}
-    }}
-    server=await createServer({root,configFile:false,envDir:false,plugins:[resolver,plugin],server:{host:"127.0.0.1",port:0},logLevel:"silent"})
-    server.ws.on("test:hello",(_,client)=>client.send("test:ready",{}))
-    await server.listen()
-    chrome=await launchChrome(findChromeBinary(),root)
-    page=await openCdpPage(chrome.debugPort)
-    await navigateCdpPage(page,server.resolvedUrls.local[0])
-    const observe=color=>waitForPageState(page,s=>s?.connected && s.color===color)
-    const red=await observe("rgb(255, 0, 0)")
-    write(later,"@value tone:blue;")
-    assert.equal((await observe("rgb(0, 0, 255)")).origin,red.origin)
-    write(later,"@value tone:green;")
-    assert.deepEqual(await observe("rgb(255, 0, 0)"),red)
-    process.stdout.write("Opaque Vite resolution passed, first to late and back, computed colors changed without reload\n")
- }finally{
-    page?.close()
-    if(chrome){await stopChrome(chrome.process);fs.rmSync(chrome.userDataDir,{recursive:true,force:true})}
-    await server?.close()
-    fs.rmSync(root,{recursive:true,force:true})
- }
+    const target = path.join(root, later);
+    const resolver = {
+      name: "fixture:opaque",
+      enforce: "pre",
+      resolveId(id) {
+        if (id !== "select") return null;
+        const pick = fs.existsSync(target) && fs.readFileSync(target, "utf8").includes("blue");
+        return {
+          id: pick ? target : path.join(root, "first.module.css"),
+          meta: { omena: { resolutionReads: { complete: false } } },
+        };
+      },
+    };
+    server = await createServer({
+      root,
+      configFile: false,
+      envDir: false,
+      plugins: [resolver, plugin],
+      server: { host: "127.0.0.1", port: 0 },
+      logLevel: "silent",
+    });
+    server.ws.on("test:hello", (_, client) => client.send("test:ready", {}));
+    await server.listen();
+    chrome = await launchChrome(findChromeBinary(), root);
+    page = await openCdpPage(chrome.debugPort);
+    await navigateCdpPage(page, server.resolvedUrls.local[0]);
+    const observe = (color) => waitForPageState(page, (s) => s?.connected && s.color === color);
+    const red = await observe("rgb(255, 0, 0)");
+    write(later, "@value tone:blue;");
+    assert.equal((await observe("rgb(0, 0, 255)")).origin, red.origin);
+    write(later, "@value tone:green;");
+    assert.deepEqual(await observe("rgb(255, 0, 0)"), red);
+    process.stdout.write(
+      "Opaque Vite resolution passed, first to late and back, computed colors changed without reload\n",
+    );
+  } finally {
+    page?.close();
+    if (chrome) {
+      await stopChrome(chrome.process);
+      fs.rmSync(chrome.userDataDir, { recursive: true, force: true });
+    }
+    await server?.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 }
 
 async function runAtomicRepairGate() {

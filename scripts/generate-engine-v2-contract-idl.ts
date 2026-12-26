@@ -1603,6 +1603,10 @@ pub struct OmenaSdkSnapshotResponseV0 {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OmenaSdkModuleUsageDecisionV0 {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preserved_pass_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_path: Option<String>,
     pub reason: String,
     pub source_count: u64,
     pub retained_classes: Vec<String>,
@@ -1631,6 +1635,13 @@ pub struct OmenaSdkModuleBuildInputV0 {
     pub context: Option<crate::OmenaQueryTransformExecutionContextV0>,
     pub target_query: Option<String>,
     pub target_options: Option<crate::OmenaQueryTargetTransformOptionsV0>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OmenaBundlerHostEntryQueryV0 {
+    pub entry: OmenaBundlerHostSourceRequestInputV0,
+    pub request: OmenaSdkQueryRequestV0,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

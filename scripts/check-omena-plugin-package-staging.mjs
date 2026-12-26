@@ -48,7 +48,7 @@ const PACKAGES = [
   },
   {
     name: "@omena/vite-plugin",
-    requiredFiles: ["resource-views.cjs"],
+    requiredFiles: ["resource-views.cjs", "entry-usage.cjs"],
     dir: "vite-plugin",
     exports: ["omenaCss"],
   },

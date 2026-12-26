@@ -11,7 +11,7 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SelectorListClassTreeShakePlan {
     pub(crate) reachable_selector: Option<String>,
-    pub(crate) unreachable_owner_class_names: Vec<String>,
+    pub(crate) removed_local_class_names: Vec<String>,
 }
 
 pub(crate) fn selector_list_class_tree_shake_plan(
@@ -23,8 +23,12 @@ pub(crate) fn selector_list_class_tree_shake_plan(
     let mut owner_class_names = Vec::new();
     let mut reachable_branches = Vec::new();
     for branch in branches {
+        // A positive necessary class gates deletion. Every local site
+        // contributes to the emitted surface, even in :not() or :has().
+        // Do not erase an observed binding as a side effect of deleting a
+        // different owner. Report all and only sites of removed branches.
         let mut names = branch
-            .owners
+            .local_sites
             .iter()
             .map(|site| &selector[usize::from(site.range.start())..usize::from(site.range.end())]);
         if branch.owners.is_empty()
@@ -45,7 +49,7 @@ pub(crate) fn selector_list_class_tree_shake_plan(
 
     Some(SelectorListClassTreeShakePlan {
         reachable_selector: (!reachable_branches.is_empty()).then(|| reachable_branches.join(", ")),
-        unreachable_owner_class_names: owner_class_names,
+        removed_local_class_names: owner_class_names,
     })
 }
 

@@ -427,3 +427,33 @@ fn execution_runtime_expands_local_composes_during_class_tree_shaking() {
             .any(|removal| removal.pass_id == "tree-shake-class" && removal.name == "dead")
     );
 }
+
+#[test]
+fn branch_pruning_leaves_live_ir_targets_for_hashing() -> Result<(), String> {
+    for selector in [".unused,.button", ".button,.unused", ".one,.button,.two"] {
+        let source = format!(".button{{color:red}}{selector}{{color:blue}}");
+        let mut ir = omena_transform_cst::lower_transform_ir_from_source(
+            &source,
+            StyleDialect::Css,
+            "omena-transform-passes.test.pruned",
+        );
+        crate::registry::tree_shake_css_class_rules_in_ir(
+            &mut ir,
+            StyleDialect::Css,
+            &["button".into()],
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        crate::registry::rewrite_css_module_class_names_in_ir(
+            &mut ir,
+            StyleDialect::Css,
+            &[crate::TransformClassNameRewriteV0 {
+                original_name: "button".into(),
+                rewritten_name: "_button".into(),
+            }],
+            true,
+        )
+        .map_err(|e| format!("{selector}: {e:?}"))?;
+        assert_eq!(ir.source_text(), "._button{color:red}._button{color:blue}");
+    }
+    Ok(())
+}

@@ -48,14 +48,29 @@ pub(super) fn verify_step(
         }
     }
     for removed in &execution.semantic_removals {
+        if matches!(
+            transform_pass_kind_from_id(removed.pass_id),
+            Some(
+                TransformPassKind::TreeShakeKeyframes
+                    | TransformPassKind::TreeShakeValue
+                    | TransformPassKind::TreeShakeCustomProperty
+            )
+        ) {
+            return Err(format!(
+                "Class usage cannot authorize {} in {path}",
+                removed.pass_id
+            ));
+        }
         if removed.symbol_kind == "class"
             && removed.pass_id == TransformPassKind::TreeShakeClass.id()
         {
             // The pass reports one comma-joined list per selector range.
             // Destructive admission excludes escaped or ambiguous keys.
-            for raw in removed.name.split(','){
-                if raw.is_empty() || raw.contains('\\') {return Err("Ambiguous removed selector spelling".into())}
-                removals.insert((path.to_string(),canonical_class_key(raw)));
+            for raw in removed.name.split(',') {
+                if raw.is_empty() || raw.contains('\\') {
+                    return Err("Ambiguous removed selector spelling".into());
+                }
+                removals.insert((path.to_string(), canonical_class_key(raw)));
             }
         }
     }
@@ -73,10 +88,14 @@ pub(super) fn verify_candidate(
         if path != &module.module_id
             || !usage.is_some_and(|decision| {
                 decision.binding.is_some()
-                    && decision
-                        .removed_classes
+                    && !decision
+                        .retained_classes
                         .iter()
                         .any(|name| canonical_class_key(name) == *removed)
+                    && module
+                        .class_exports
+                        .keys()
+                        .any(|key| canonical_class_key(key) == *removed)
             })
         {
             return Err(format!("Unverified selector removal in {path}"));
@@ -126,33 +145,58 @@ pub(super) fn verify_candidate(
 /// token claims against the source modules actually referenced. A paired
 /// build validates after applying its requested rewrite policy instead.
 pub(crate) fn verify_projected_tokens(
-    target:&str,
-    emissions:&[crate::sdk_workflow_contract_idl_generated::OmenaBundlerHostClassEmissionV0],
-    sources:&[OmenaQueryStyleSourceInputV0],
-    staged:&[String],
-    root:&str,
-    workspace:Option<&crate::OmenaSdkWorkspaceV0>
-)->Result<(),String>{
-    let mut paths=BTreeSet::from([target]);
+    target: &str,
+    emissions: &[crate::sdk_workflow_contract_idl_generated::OmenaBundlerHostClassEmissionV0],
+    sources: &[OmenaQueryStyleSourceInputV0],
+    staged: &[String],
+    root: &str,
+    workspace: Option<&crate::OmenaSdkWorkspaceV0>,
+) -> Result<(), String> {
+    let mut paths = BTreeSet::from([target]);
     for item in emissions {
-        paths.extend(item.composed.iter().map(|t|t.module_id.as_str()))
+        paths.extend(item.composed.iter().map(|t| t.module_id.as_str()))
     }
-    let mut bindings=Vec::new();
-    for input in sources.iter().filter(|s|paths.contains(s.style_path.as_str())){
-        let path=&input.style_path;
-        let document=workspace.map_or_else(||std::sync::Arc::new(ResidentStyleV0::new(path,&input.style_source,input_dialect(path,staged))),|w|w.document_for_input(path,&input.style_source,staged));
-        let id=omena_parser::ModuleIdV0::try_new(path).map_err(|_|format!("Invalid module identifier {path}"))?;
-        let instance=css_modules::module_instance_key_relative_to_root(&omena_parser::ModuleInstanceKeyV0::unconfigured(id),root)?;
-        let rewrites=derive_class_name_rewrites_for_module_instance(document.entry(),&instance);
-        bindings.push((path,document,rewrites));
+    let mut bindings = Vec::new();
+    for input in sources
+        .iter()
+        .filter(|s| paths.contains(s.style_path.as_str()))
+    {
+        let path = &input.style_path;
+        let document = workspace.map_or_else(
+            || {
+                std::sync::Arc::new(ResidentStyleV0::new(
+                    path,
+                    &input.style_source,
+                    input_dialect(path, staged),
+                ))
+            },
+            |w| w.document_for_input(path, &input.style_source, staged),
+        );
+        let id = omena_parser::ModuleIdV0::try_new(path)
+            .map_err(|_| format!("Invalid module identifier {path}"))?;
+        let instance = css_modules::module_instance_key_relative_to_root(
+            &omena_parser::ModuleInstanceKeyV0::unconfigured(id),
+            root,
+        )?;
+        let rewrites = derive_class_name_rewrites_for_module_instance(document.entry(), &instance);
+        bindings.push((path, document, rewrites));
     }
-    let mut owners=token_integrity::TokenOwners::default();
-    for (path,doc,rewrites) in &bindings {
-        owners.record(token_integrity::Origin::single(path),&doc.document,rewrites)?;
+    let mut owners = token_integrity::TokenOwners::default();
+    for (path, doc, rewrites) in &bindings {
+        owners.record(
+            token_integrity::Origin::single(path),
+            &doc.document,
+            rewrites,
+        )?;
     }
     for item in emissions {
-        for t in std::iter::once(&item.local).chain(&item.composed){
-            owners.verify_reference(&t.token,&t.module_id,&t.class_name,t.global==Some(true))?;
+        for t in std::iter::once(&item.local).chain(&item.composed) {
+            owners.verify_reference(
+                &t.token,
+                &t.module_id,
+                &t.class_name,
+                t.global == Some(true),
+            )?;
         }
     }
     Ok(())
@@ -312,6 +356,8 @@ pub(crate) fn build_resident_module(
     context.preprocessed_css_paths = staged;
     let mut usage = requested_pass_ids_include_tree_shake(&build.pass_ids).then(|| {
         let mut decision = Usage {
+            entry_path: None,
+            preserved_pass_ids: vec![],
             reason: String::new(),
             source_count: 0,
             retained_classes: module.class_exports.keys().cloned().collect(),
@@ -351,9 +397,17 @@ pub(crate) fn build_resident_module(
     }
     let resolution = workspace.resolution_inputs();
     let mut ids = build.pass_ids;
-    if usage.as_ref().is_some_and(|u| u.binding.is_none()) {
-        // Do not let the linked CSS graph substitute for source coverage.
-        ids.retain(|id| !requested_pass_ids_include_tree_shake(std::slice::from_ref(id)));
+    if let Some(decision) = usage.as_mut() {
+        // A class read neither proves keyframe/ICSS/custom-property coverage
+        // nor grants the linked graph permission to invent such coverage.
+        ids.retain(|id| {
+            let supported = !requested_pass_ids_include_tree_shake(std::slice::from_ref(id))
+                || (decision.binding.is_some() && id == TransformPassKind::TreeShakeClass.id());
+            if !supported {
+                decision.preserved_pass_ids.push(id.clone());
+            }
+            supported
+        });
     }
     // A direct SDK caller may skip the local discovery view. The engine owns
     // the required passes in either case, independently of the caller.
@@ -505,6 +559,7 @@ pub(crate) fn build_resident_module(
             &context.class_name_rewrites,
         )?;
         verify_step(target, doc, &output.execution, &mut removals)?;
+        let candidate = token_integrity::emitted_selectors(&output.execution.output_css);
         if let Some(verified) = usage.as_mut().filter(|u| u.binding.is_some()) {
             verified.removed_classes = module
                 .class_exports
@@ -512,19 +567,15 @@ pub(crate) fn build_resident_module(
                 .filter(|name| {
                     !verified.retained_classes.contains(name)
                         && removals.contains(&(target.to_string(), canonical_class_key(name)))
+                        && !candidate
+                            .names
+                            .contains_key(&canonical_class_key(&module.class_exports[*name]))
                 })
                 .cloned()
                 .collect();
         }
-        let candidate=token_integrity::emitted_selectors(&output.execution.output_css);
-        owners.verify_output(&candidate,token_integrity::OutputRegions::Single(target))?;
-        verify_candidate(
-            &module,
-            &candidate,
-            &removals,
-            usage.as_ref(),
-            &owners,
-        )?;
+        owners.verify_output(&candidate, token_integrity::OutputRegions::Single(target))?;
+        verify_candidate(&module, &candidate, &removals, usage.as_ref(), &owners)?;
         attach_source_map_for_inputs(&mut output, sources, resolution, staged_inputs(&context));
         serde_json::to_value(output)
     }
@@ -570,10 +621,9 @@ fn checked_usage(
         || !context.class_name_rewrites.is_empty()
         || !staged_inputs(context).is_empty()
         || !module.composes_edges.is_empty()
-        || ids.iter().any(|id| {
-            requested_pass_ids_include_tree_shake(std::slice::from_ref(id))
-                && id != TransformPassKind::TreeShakeClass.id()
-        })
+        || !ids
+            .iter()
+            .any(|id| id == TransformPassKind::TreeShakeClass.id())
     {
         return Err("unsupportedUsageScope");
     }
@@ -586,6 +636,7 @@ fn checked_usage(
         .requests
         .as_ref()
         .is_some_and(|r| !r.is_empty())
+        || !facts.sass_module_edges.is_empty()
         || !facts.css_module_composes_edges.is_empty()
         || source.style_source.contains(":global")
         || !surface.iter().eq(module.class_exports.keys())
@@ -635,6 +686,11 @@ fn checked_usage(
         return Err("noObservedClassRoot");
     }
     Ok(Usage {
+        entry_path: match readers {
+            [reader] if workspace.host_resolutions().is_some() => Some(reader.source_path.clone()),
+            _ => None,
+        },
+        preserved_pass_ids: vec![],
         binding: Some(binding.clone()),
         reason: "verifiedBindingReads".into(),
         source_count: readers.len() as u64,

@@ -17,7 +17,7 @@ use serde::Serialize;
 use crate::{
     commands::{MinifyBackend, MinifyProfile},
     config::find_omena_config_for_path,
-    io::{read_context_json, read_source},
+    io::{read_bound_engine_input, read_context_json, read_source},
     minify_backend::{MinifyDelegationReportV0, run_hybrid_lightning_lowering},
     output::{CliOutputMetadataV0, print_json},
     paths::path_string,
@@ -72,12 +72,14 @@ struct MinifyReportV0 {
     decisions: Vec<OmenaQueryTransformDecisionV0>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn minify_source(
     input: Option<PathBuf>,
     cli_profile: Option<MinifyProfile>,
     backend: Option<MinifyBackend>,
     target_query: Option<String>,
     context_json: Option<PathBuf>,
+    engine_input_json: Option<PathBuf>,
     output: Option<PathBuf>,
     json: bool,
 ) -> Result<(), String> {
@@ -108,19 +110,36 @@ pub(crate) fn minify_source(
     let context = read_context_json(context_json.as_deref())?.without_usage_authority();
     let target_query = target_query.as_deref().or(configured_target_query);
     let admission_requirements = OmenaQueryBuildAdmissionRequirementsV0::strict();
-    let closed_world_outcome = (profile == MinifyProfile::ClosedWorld).then(|| {
-        summarize_omena_query_closed_world_outcome_for_style_source(
-            input_path.as_str(),
-            source.as_str(),
-            pass_ids.as_slice(),
-            &context,
-        )
-    });
+    let mut evidence_digest = None;
+    let admitted = if let Some(file) = engine_input_json.as_deref() {
+        if profile != MinifyProfile::ClosedWorld || target_query.is_some() || context_json.is_some()
+        {
+            return Err("minify --engine-input-json requires the closed-world profile without target or context overrides".into());
+        }
+        let (input, digest) = read_bound_engine_input(file)?;
+        evidence_digest = Some(digest);
+        let summary=omena_query::OmenaQueryConsumerBuildSummaryV0::from_closed_engine_input(
+            &input_path,&source,&pass_ids,&input).ok_or_else(||
+            "closed-world minification refused typed blockers: closedWorldPassUnavailable (unverified EngineInput or stylesheet)".to_string())?;
+        Some(summary)
+    } else {
+        None
+    };
+    let closed_world_outcome =
+        (profile == MinifyProfile::ClosedWorld && admitted.is_none()).then(|| {
+            summarize_omena_query_closed_world_outcome_for_style_source(
+                input_path.as_str(),
+                source.as_str(),
+                pass_ids.as_slice(),
+                &context,
+            )
+        });
     let preflight_refusals = summarize_omena_query_build_preflight_refusals(
         pass_ids.as_slice(),
-        closed_world_outcome
-            .as_ref()
-            .is_some_and(|outcome| !outcome.is_open()),
+        admitted.is_some()
+            || closed_world_outcome
+                .as_ref()
+                .is_some_and(|outcome| !outcome.is_open()),
         admission_requirements,
     );
     let unknown_profile_pass_ids = preflight_refusals
@@ -150,7 +169,9 @@ pub(crate) fn minify_source(
             "closed-world minification refused typed blockers: {blockers}"
         ));
     }
-    let summary = if let Some(target_query) = target_query {
+    let summary = if let Some(admitted) = admitted {
+        admitted
+    } else if let Some(target_query) = target_query {
         execute_omena_query_consumer_build_style_source_for_target_query_with_context_options_and_additional_passes(
             input_path.as_str(),
             source.as_str(),
@@ -238,8 +259,12 @@ pub(crate) fn minify_source(
     };
 
     if let Some(output) = output {
-        WorkspaceEditTransaction::new(None, WorkspaceEditSafetyClassV0::EvidenceRequired)
-            .expect(expected_input_digest)
+        let mut transaction =
+            WorkspaceEditTransaction::new(None, WorkspaceEditSafetyClassV0::EvidenceRequired);
+        if let Some(expected) = evidence_digest {
+            transaction = transaction.expect(expected);
+        }
+        transaction.expect(expected_input_digest)
             .expect(expected_output_digest.ok_or_else(|| {
                 "minify output digest was not captured before analysis".to_string()
             })?)
@@ -391,23 +416,30 @@ mod tests {
     }
 
     #[test]
-    fn semantic_removals_are_covered_by_applied_typed_decisions() {
+    fn semantic_removals_are_covered_by_applied_typed_decisions() -> Result<(), String> {
         let profile = closed_world_omena_query_minify_build_profile();
         let pass_ids = profile
             .pass_ids
             .iter()
             .map(|pass_id| (*pass_id).to_string())
             .collect::<Vec<_>>();
-        let context = omena_query::OmenaQueryTransformExecutionContextV0 {
-            reachable_class_names: vec!["used".to_string()],
-            ..omena_query::OmenaQueryTransformExecutionContextV0::default()
-        };
-        let summary = execute_omena_query_consumer_build_style_source_with_context(
-            "fixture.css",
-            ".used { color: red; } .dead { color: blue; }",
-            pass_ids.as_slice(),
-            &context,
-        );
+        let path = "/workspace/fixture.module.css";
+        let css = ".used { color: red; } .dead { color: blue; }";
+        let input = serde_json::from_value(crate::tests::cli_class_evidence(
+            std::path::Path::new("/workspace"),
+            &[(path, css, "used", "dead")],
+        ))
+        .map_err(|error| error.to_string())?;
+        let summary =
+            omena_query::execute_omena_query_consumer_build_style_source_with_engine_input_context(
+                path,
+                css,
+                pass_ids.as_slice(),
+                &input,
+                true,
+            );
+        assert!(summary.execution.output_css.contains(".used"));
+        assert!(!summary.execution.output_css.contains(".dead"));
         let coverage = decision_coverage(&summary.execution);
 
         assert!(coverage.semantic_removal_count > 0);
@@ -417,5 +449,6 @@ mod tests {
         );
         assert!(coverage.all_semantic_removals_have_applied_decisions);
         assert!(coverage.all_mutations_have_typed_decisions);
+        Ok(())
     }
 }

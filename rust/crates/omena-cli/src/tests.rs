@@ -863,11 +863,32 @@ fn bundle_lock_backslash_spelling_is_fallback_behind_local_regeneration() -> Res
     Ok(())
 }
 
+pub(crate) fn cli_class_evidence(
+    root: &std::path::Path,
+    inputs: &[(&str, &str, &str, &str)],
+) -> serde_json::Value {
+    use serde_json::json;
+    let range = json!({"start":{"line":0,"character":0},"end":{"line":0,"character":1}});
+    let mut sources = Vec::new();
+    let mut styles = Vec::new();
+    let mut facts = Vec::new();
+    for (index, (path, css, key, unused)) in inputs.iter().enumerate() {
+        let file = root.join(format!("read{index}.tsx"));
+        let selectors=[key,unused].map(|k|json!({"name":k,"canonicalName":k,"viewKind":"canonical","nestedSafety":"safe","range":range}));
+        styles.push(json!({"filePath":path,"source":css,"document":{"selectors":selectors}}));
+        sources.push(json!({"filePath":file,"document":{"classExpressions":[{"id":"x","kind":"styleAccess","scssModulePath":path,"className":key,"accessPath":[key],"range":range}]}}));
+        facts.push(
+            json!({"filePath":file,"expressionId":"x","facts":{"kind":"exact","values":[key]}}),
+        );
+    }
+    json!({"version":"2","workspace":{"root":root,"classnameTransform":"asIs","settingsKey":"current"},"styles":styles,"sources":sources,"typeFacts":facts})
+}
+
 #[test]
 fn minify_profiles_change_the_executed_pass_set_and_output() -> Result<(), String> {
     let root = temp_dir("minify-profiles");
     fs::create_dir_all(&root).map_err(|error| error.to_string())?;
-    let input = root.join("app.css");
+    let input = root.join("app.module.css");
     let context = root.join("context.json");
     let safe_output = root.join("safe.css");
     let semantic_output = root.join("semantic.css");
@@ -880,10 +901,23 @@ fn minify_profiles_change_the_executed_pass_set_and_output() -> Result<(), Strin
     fs::write(&context, r#"{"reachableClassNames":["used"]}"#)
         .map_err(|error| error.to_string())?;
 
+    let proof = root.join("usage.json");
+    let text = fs::read_to_string(&input).map_err(|e| e.to_string())?;
+    let mut evidence = cli_class_evidence(&root, &[(&path_string(&input), &text, "used", "dead")]);
+    let incomplete = root.join("incomplete.json");
+    fs::write(&incomplete, evidence.to_string()).map_err(|e| e.to_string())?;
+    let mut empty = evidence["styles"][0]["document"]["selectors"][0].clone();
+    empty["name"] = serde_json::json!("empty");
+    empty["canonicalName"] = serde_json::json!("empty");
+    evidence["styles"][0]["document"]["selectors"]
+        .as_array_mut()
+        .ok_or("missing selectors")?
+        .push(empty);
+    fs::write(&proof, evidence.to_string()).map_err(|e| e.to_string())?;
     for (profile, output, context_path) in [
         ("safe", &safe_output, None),
         ("semantic", &semantic_output, None),
-        ("closed-world", &closed_world_output, Some(&context)),
+        ("closed-world", &closed_world_output, Some(&proof)),
     ] {
         let mut args = vec![
             "omena".to_string(),
@@ -895,7 +929,7 @@ fn minify_profiles_change_the_executed_pass_set_and_output() -> Result<(), Strin
             output.to_string_lossy().into_owned(),
         ];
         if let Some(context_path) = context_path {
-            args.push("--context-json".to_string());
+            args.push("--engine-input-json".to_string());
             args.push(context_path.to_string_lossy().into_owned());
         }
         let cli = Cli::try_parse_from(args).map_err(|error| error.to_string())?;
@@ -913,6 +947,34 @@ fn minify_profiles_change_the_executed_pass_set_and_output() -> Result<(), Strin
     assert!(semantic.contains(".dead"));
     assert!(!closed_world.contains(".dead"));
 
+    evidence["typeFacts"][0]["expressionId"] = serde_json::json!("stale");
+    fs::write(&proof, evidence.to_string()).map_err(|e| e.to_string())?;
+    for (flag, file) in [
+        ("--context-json", &context),
+        ("--engine-input-json", &incomplete),
+        ("--engine-input-json", &proof),
+    ] {
+        let cli = Cli::try_parse_from([
+            "omena",
+            "minify",
+            &path_string(&input),
+            "--profile",
+            "closed-world",
+            flag,
+            &path_string(file),
+            "--output",
+            &path_string(&closed_world_output),
+        ])
+        .map_err(|e| e.to_string())?;
+        let error = run_with_exit(cli)
+            .err()
+            .ok_or("stale minify evidence was accepted")?;
+        assert!(error.to_string().contains("closedWorldPassUnavailable"));
+        assert_eq!(
+            fs::read_to_string(&closed_world_output).map_err(|e| e.to_string())?,
+            closed_world
+        );
+    }
     cleanup_dir(&root);
     Ok(())
 }
@@ -2849,51 +2911,93 @@ fn build_bundle_mode_tree_shakes_code_split_outputs() -> Result<(), String> {
     )
     .map_err(|error| format!("fixture context should be writable: {error}"))?;
 
-    let result = run(Cli {
-        command: Command::Build {
-            path: target_path.clone(),
-            output: Some(output_path.clone()),
-            passes: Vec::new(),
-            minify: false,
-            strict_verification: false,
-            target_query: None,
-            allow_logical_to_physical: false,
-            allow_scope_flatten: false,
-            allow_layer_flatten: false,
-            enable_supports_static_eval: false,
-            enable_media_static_eval: false,
-            drop_dark_mode_media_queries: false,
-            context_json: Some(context_path.clone()),
-            engine_input_json: None,
-            closed_style_world: false,
-            tree_shake: true,
-            bundle: true,
-            legacy_emission: false,
-            split_out_dir: Some(split_dir.clone()),
-            bundle_entry_paths: Vec::new(),
-            source_paths: vec![tokens_path.clone()],
-            package_manifest_paths: Vec::new(),
-            source_map: false,
-            input_source_maps: Vec::new(),
-            json: false,
-        },
-    });
+    let proof = root.join("usage.json");
+    let app = fs::read_to_string(&target_path).map_err(|e| e.to_string())?;
+    let tokens = fs::read_to_string(&tokens_path).map_err(|e| e.to_string())?;
+    let evidence = cli_class_evidence(
+        &root,
+        &[
+            (&target_style_path, &app, "used", "dead"),
+            (&tokens_style_path, &tokens, "token", "ghost"),
+        ],
+    );
+    fs::write(&proof, evidence.to_string()).map_err(|e| e.to_string())?;
+    // The final case attempts to overwrite the split manifest with the
+    // main CSS. No earlier split edit may escape this rejected transaction.
+    for (verified, collision) in [(false, false), (true, false), (false, true)] {
+        let before = if collision {
+            Some(fs::read(split_dir.join(&target_split_file)).map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
+        let result = run(Cli {
+            command: Command::Build {
+                path: target_path.clone(),
+                output: Some(if collision {
+                    split_dir.join(BUNDLE_CODE_SPLIT_MANIFEST_FILE_NAME)
+                } else {
+                    output_path.clone()
+                }),
+                passes: Vec::new(),
+                minify: false,
+                strict_verification: false,
+                target_query: None,
+                allow_logical_to_physical: false,
+                allow_scope_flatten: false,
+                allow_layer_flatten: false,
+                enable_supports_static_eval: false,
+                enable_media_static_eval: false,
+                drop_dark_mode_media_queries: false,
+                context_json: Some(context_path.clone()),
+                engine_input_json: verified.then(|| proof.clone()),
+                closed_style_world: verified,
+                tree_shake: true,
+                bundle: true,
+                legacy_emission: false,
+                split_out_dir: Some(split_dir.clone()),
+                bundle_entry_paths: Vec::new(),
+                source_paths: vec![tokens_path.clone()],
+                package_manifest_paths: Vec::new(),
+                source_map: false,
+                input_source_maps: Vec::new(),
+                json: false,
+            },
+        });
 
-    assert!(result.is_ok(), "{result:?}");
-    let main_output = fs::read_to_string(&output_path)
-        .map_err(|error| format!("main bundle output should be readable: {error}"))?;
-    let target_output = fs::read_to_string(split_dir.join(&target_split_file))
-        .map_err(|error| format!("target split output should be readable: {error}"))?;
-    let tokens_output = fs::read_to_string(split_dir.join(&tokens_split_file))
-        .map_err(|error| format!("tokens split output should be readable: {error}"))?;
+        if let Some(before) = before {
+            let message = result.err().ok_or("duplicate output accepted")?.to_string();
+            assert!(message.contains("repeats destination"), "{message}");
+            assert_eq!(
+                before,
+                fs::read(split_dir.join(&target_split_file)).map_err(|e| e.to_string())?
+            );
+            continue;
+        }
+        assert!(result.is_ok(), "{result:?}");
+        let main_output = fs::read_to_string(&output_path)
+            .map_err(|error| format!("main bundle output should be readable: {error}"))?;
+        let target_output = fs::read_to_string(split_dir.join(&target_split_file))
+            .map_err(|error| format!("target split output should be readable: {error}"))?;
+        let tokens_output = fs::read_to_string(split_dir.join(&tokens_split_file))
+            .map_err(|error| format!("tokens split output should be readable: {error}"))?;
 
-    assert!(main_output.contains("_used"), "{main_output}");
-    assert!(main_output.contains("_token"), "{main_output}");
-    assert!(!main_output.contains("dead"), "{main_output}");
-    assert!(target_output.contains(".used"), "{target_output}");
-    assert!(!target_output.contains(".dead"), "{target_output}");
-    assert!(tokens_output.contains(".token"), "{tokens_output}");
-    assert!(!tokens_output.contains(".ghost"), "{tokens_output}");
+        assert!(main_output.contains("_used"), "{main_output}");
+        assert!(main_output.contains("_token"), "{main_output}");
+        assert_eq!(main_output.contains("_dead"), !verified, "{main_output}");
+        assert_eq!(main_output.contains("_ghost"), !verified, "{main_output}");
+        assert!(target_output.contains(".used"), "{target_output}");
+        assert_eq!(
+            target_output.contains(".dead"),
+            !verified,
+            "{target_output}"
+        );
+        assert!(tokens_output.contains(".token"), "{tokens_output}");
+        assert_eq!(
+            tokens_output.contains(".ghost"),
+            !verified,
+            "{tokens_output}"
+        );
+    }
 
     cleanup_dir(&root);
     Ok(())

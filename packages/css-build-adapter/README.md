@@ -58,6 +58,10 @@ console.log(result.map);
   classes. A current owner-published snapshot with complete, supported named
   reads can authorize CSS pruning. The public type surface stays independent
   of those reads. An explicit `false` always vetoes removal.
+  A native Vite entry check records the exact client entry in `usage.entryPath`.
+  Its result applies just to that build. A diagnostic receipt cannot be reused
+  to authorize another query. `usage.preservedPassIds` lists requested pruning
+  passes for which the evidence was insufficient.
 - `sources` and `packageManifests` add workspace context for bundle-oriented
   transforms.
 - `configFile` prefers the reproducible `omena.toml` config plane and keeps

@@ -98,9 +98,53 @@ try {
   writeFileSync(adminPath, adminSource);
   writeFileSync(tokensPath, tokensSource);
   writeFileSync(basePath, baseSource);
+  const modules = [
+    [appPath, appSource, "app", "deadApp"],
+    [adminPath, adminSource, "admin", "deadAdmin"],
+    [tokensPath, tokensSource, "token", "deadToken"],
+    [basePath, baseSource, "base", "deadBase"],
+  ] as const;
+  const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+  const reader = (name: string) => join(workspace, name + ".tsx");
   writeFileSync(
     contextPath,
-    JSON.stringify({ reachableClassNames: ["app", "admin", "token", "base"] }),
+    JSON.stringify({
+      version: "2",
+      workspace: { root: workspace, classnameTransform: "asIs", settingsKey: "origin-chain" },
+      styles: modules.map(([filePath, source, used, dead]) => ({
+        filePath,
+        source,
+        document: {
+          selectors: [used, dead].map((name) => ({
+            name,
+            canonicalName: name,
+            viewKind: "canonical",
+            nestedSafety: "safe",
+            range,
+          })),
+        },
+      })),
+      sources: modules.map(([scssModulePath, , className]) => ({
+        filePath: reader(className),
+        document: {
+          classExpressions: [
+            {
+              id: "read",
+              kind: "styleAccess",
+              scssModulePath,
+              className,
+              accessPath: [className],
+              range,
+            },
+          ],
+        },
+      })),
+      typeFacts: modules.map(([, , name]) => ({
+        filePath: reader(name),
+        expressionId: "read",
+        facts: { kind: "exact", values: [name] },
+      })),
+    }),
   );
   writeFileSync(appAssetPath, "<svg />");
   writeFileSync(tokenAssetPath, "<svg />");
@@ -134,7 +178,8 @@ try {
       "--bundle-entry",
       adminPath,
       "--tree-shake",
-      "--context-json",
+      "--closed-style-world",
+      "--engine-input-json",
       contextPath,
       "--json",
     ],

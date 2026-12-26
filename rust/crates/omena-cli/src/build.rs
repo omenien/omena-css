@@ -4,7 +4,7 @@ use crate::{
         resolve_config_paths,
     },
     io::{
-        read_context_json, read_engine_input_json, read_package_manifests, read_source,
+        read_bound_engine_input, read_context_json, read_package_manifests, read_source,
         read_workspace_sources,
     },
     output::{CliOutputMetadataV0, print_json},
@@ -30,7 +30,6 @@ use omena_query::{
     OmenaQueryTargetConsumerBuildInputsV0, OmenaQueryTargetTransformOptionsV0,
     OmenaQueryTransformBundleAssetUrlRewriteSummaryV0, OmenaQueryTransformExecutionContextV0,
     OmenaQueryTransformSourceMapV3V0, TransformBundleEdgeKind,
-    attach_omena_query_consumer_build_bundle_summary,
     attach_omena_query_consumer_build_source_map_v3_with_sources_and_resolution_inputs,
     compose_omena_query_transform_source_map_v3_with_upstream_map,
     derive_omena_query_module_reachability_from_engine_input,
@@ -241,8 +240,7 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
             workspace_source_paths.push(entry_path.clone());
         }
     }
-    let mut context = read_context_json(context_json.as_deref())?.without_usage_authority();
-    let bundle_base_context = context.clone();
+    let context = read_context_json(context_json.as_deref())?.without_usage_authority();
     if tree_shake {
         append_tree_shake_build_passes(&mut pass_ids);
     }
@@ -252,22 +250,22 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
     if minify {
         append_minify_build_passes(&mut pass_ids);
     }
-    let used_engine_input = engine_input_json.is_some();
+    let mut engine_digest = None;
     let engine_module_reachability = if let Some(engine_input_path) = engine_input_json.as_deref() {
-        let engine_input = read_engine_input_json(engine_input_path)?;
+        let (engine_input, digest) = read_bound_engine_input(engine_input_path)?;
+        engine_digest = Some(digest);
         let module_reachability = derive_omena_query_module_reachability_from_engine_input(
             &engine_input,
             &style_path,
             closed_style_world && context.closed_style_world != Some(false),
         );
-        context = merge_cli_transform_context(context, module_reachability.context());
         Some(module_reachability)
     } else {
         None
     };
     let original_workspace_sources =
         read_workspace_sources(&path, &source, &workspace_source_paths)?;
-    let expected_workspace_digests = original_workspace_sources
+    let mut expected_workspace_digests = original_workspace_sources
         .iter()
         .map(|source| {
             ExpectedContentDigestV0::from_bytes(
@@ -276,15 +274,7 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
             )
         })
         .collect::<Vec<_>>();
-    let (workspace_sources, bundle_asset_url_rewrites) = if bundle {
-        rewrite_bundle_asset_urls_for_build_sources(&original_workspace_sources)
-    } else {
-        (original_workspace_sources.clone(), Vec::new())
-    };
-    let bundle_asset_url_rewrite_count = bundle_asset_url_rewrites
-        .iter()
-        .map(|rewrite| rewrite.rewrite_count)
-        .sum::<usize>();
+    expected_workspace_digests.extend(engine_digest);
     let bundle_emission_path = if legacy_emission {
         #[allow(deprecated)]
         {
@@ -293,6 +283,15 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
     } else {
         OmenaQueryBundleEmissionPathV0::default()
     };
+    // The linker rebases each URL during emission. Original bytes are the
+    // identity for usage, splits and maps. Only the old plain CSS inliner
+    // needs source-local rebasing before linking.
+    let (workspace_sources, bundle_asset_url_rewrites) =
+        if bundle && bundle_emission_path.requires_pre_rebased_urls(&original_workspace_sources) {
+            rewrite_bundle_asset_urls_for_build_sources(&original_workspace_sources)
+        } else {
+            (original_workspace_sources.clone(), Vec::new())
+        };
     let build_options = OmenaQueryConsumerBuildOptionsV0 {
         verification_profile: if strict_verification {
             OmenaQueryBuildVerificationProfileV0::Strict
@@ -318,11 +317,7 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
             style_sources: &workspace_sources,
             source_map_sources: &original_workspace_sources,
             requested_pass_ids: &pass_ids,
-            context: if engine_module_reachability.is_some() {
-                &bundle_base_context
-            } else {
-                &context
-            },
+            context: &context,
             resolution_inputs: &resolution_inputs,
             asset_rewrites: bundle_asset_url_rewrites.clone(),
             bundle_entry_style_paths: &bundle_entry_style_paths,
@@ -359,7 +354,9 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
         .as_ref()
         .and_then(|result| result.execution_scope.clone());
     let bundle_artifact = bundle_run.map(|result| result.bundle_result.artifact);
-    let mut summary = if let Some(target_query) = target_query {
+    let mut summary = if let Some(artifact) = &bundle_artifact {
+        artifact.consumer_summary(&pass_ids, &context)
+    } else if let Some(target_query) = target_query {
         if workspace_sources.len() > 1 {
             execute_omena_query_consumer_build_style_sources_for_target_query_with_context_and_build_inputs(
                 &style_path,
@@ -384,6 +381,15 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
                 &build_options,
             )
         }
+    } else if let Some(usage) = engine_module_reachability.as_ref() {
+        usage.execute_style(
+            &style_path,
+            &workspace_sources,
+            &pass_ids,
+            &context,
+            &resolution_inputs,
+            &build_options,
+        )?
     } else if workspace_sources.len() > 1 {
         execute_omena_query_consumer_build_style_sources_with_context_resolution_inputs_and_options(
             &style_path,
@@ -402,7 +408,7 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
             &build_options,
         )
     };
-    if used_engine_input {
+    if engine_module_reachability.is_some() {
         push_ready_surface(
             &mut summary.ready_surfaces,
             "semanticReachabilityTransformContext",
@@ -415,25 +421,17 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
     if tree_shake {
         push_ready_surface(&mut summary.ready_surfaces, "treeShakeBuildMode");
     }
-    if bundle {
-        if let Some(artifact) = bundle_artifact.as_ref() {
-            summary.bundle = Some(artifact.bundle.clone());
-            summary.bundle_emission_path = Some(artifact.emission_path);
-            // Both emission modes already produced an engine-checked
-            // artifact. A standalone entry summary has no right to replay a
-            // module-attributed transform or replace those published bytes.
-            summary.semantic_removal_count = artifact.execution.semantic_removals.len();
-            summary.execution = artifact.execution.clone();
-            push_ready_surface(&mut summary.ready_surfaces, "bundleAssetUrlResolution");
-            if artifact.bundle.code_splitting_required {
-                push_ready_surface(&mut summary.ready_surfaces, "bundleCodeSplitPlan");
-            }
-            push_ready_surface(&mut summary.ready_surfaces, "bundleOperationFacade");
-        } else {
-            attach_omena_query_consumer_build_bundle_summary(&mut summary, &source);
+    if let Some(artifact) = &bundle_artifact {
+        push_ready_surface(&mut summary.ready_surfaces, "bundleAssetUrlResolution");
+        if artifact.bundle.code_splitting_required {
+            push_ready_surface(&mut summary.ready_surfaces, "bundleCodeSplitPlan");
         }
         push_ready_surface(&mut summary.ready_surfaces, "bundleBuildMode");
-        if bundle_asset_url_rewrite_count > 0 {
+        if artifact
+            .asset_rewrites
+            .iter()
+            .any(|item| item.rewrite_count > 0)
+        {
             push_ready_surface(&mut summary.ready_surfaces, "bundleAssetUrlRewrite");
         }
     }
@@ -458,20 +456,31 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
             );
         }
     }
+    // Hold all destinations until the main candidate, any delegated
+    // processing and every split output have passed their checks.
+    let mut transaction =
+        WorkspaceEditTransaction::new(None, WorkspaceEditSafetyClassV0::EvidenceRequired);
+    for expected in expected_workspace_digests {
+        transaction = transaction.expect(expected);
+    }
     if let Some(split_out_dir) = split_out_dir.as_ref() {
-        let split_emission = emit_bundle_code_split_outputs(BundleCodeSplitOutputOptions {
-            out_dir: split_out_dir,
-            entry_style_path: &style_path,
-            sources: &workspace_sources,
-            source_map_sources: &original_workspace_sources,
-            resolution_inputs: &resolution_inputs,
-            split_transform_pass_ids: &split_transform_pass_ids,
-            input_source_maps: &input_source_maps,
-            bundle_entry_style_paths: &bundle_entry_style_paths,
-            context: &context,
-            source_map,
-            expected_source_digests: expected_workspace_digests.as_slice(),
-        })?;
+        let (staged, split_emission) = stage_bundle_code_split_outputs(
+            transaction,
+            BundleCodeSplitOutputOptions {
+                out_dir: split_out_dir,
+                entry_style_path: &style_path,
+                sources: &original_workspace_sources,
+                source_map_sources: &original_workspace_sources,
+                resolution_inputs: &resolution_inputs,
+                split_transform_pass_ids: &split_transform_pass_ids,
+                input_source_maps: &input_source_maps,
+                bundle_entry_style_paths: &bundle_entry_style_paths,
+                context: &context,
+                source_map,
+                usage: engine_module_reachability.as_ref(),
+            },
+        )?;
+        transaction = staged;
         if split_emission.upstream_maps_applied {
             push_ready_surface(
                 &mut summary.ready_surfaces,
@@ -591,13 +600,8 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
         None
     };
 
-    if let Some(output_path) = output {
-        let mut transaction =
-            WorkspaceEditTransaction::new(None, WorkspaceEditSafetyClassV0::EvidenceRequired);
-        for expected in &expected_workspace_digests {
-            transaction = transaction.expect(expected.clone());
-        }
-        transaction
+    if let Some(output_path) = &output {
+        transaction = transaction
             .expect(expected_output_digest.ok_or_else(|| {
                 "build output digest was not captured before analysis".to_string()
             })?)
@@ -614,10 +618,12 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
                 .with_postcondition(WorkspaceEditPostconditionV0::byte_identity(
                     summary.execution.output_css.as_bytes(),
                 )),
-            )
-            .commit()
-            .map_err(|error| error.to_string())?;
-    } else if !json {
+            );
+    }
+    if output.is_some() || split_out_dir.is_some() {
+        transaction.commit().map_err(|error| error.to_string())?;
+    }
+    if output.is_none() && !json {
         print!("{}", summary.execution.output_css);
     }
 
@@ -786,7 +792,7 @@ struct BundleCodeSplitOutputOptions<'a> {
     bundle_entry_style_paths: &'a [String],
     context: &'a OmenaQueryTransformExecutionContextV0,
     source_map: bool,
-    expected_source_digests: &'a [ExpectedContentDigestV0],
+    usage: Option<&'a omena_query::OmenaQueryEngineInputModuleReachabilityV0>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -832,9 +838,10 @@ struct BundleCodeSplitManifestImportV0 {
     clippy::disallowed_methods,
     reason = "bundle-output owner: prepare the admitted output directory"
 )]
-fn emit_bundle_code_split_outputs(
+fn stage_bundle_code_split_outputs(
+    mut transaction: WorkspaceEditTransaction,
     options: BundleCodeSplitOutputOptions<'_>,
-) -> Result<BundleCodeSplitEmissionSummaryV0, String> {
+) -> Result<(WorkspaceEditTransaction, BundleCodeSplitEmissionSummaryV0), String> {
     let BundleCodeSplitOutputOptions {
         out_dir,
         entry_style_path,
@@ -846,7 +853,7 @@ fn emit_bundle_code_split_outputs(
         bundle_entry_style_paths,
         context,
         source_map,
-        expected_source_digests,
+        usage,
     } = options;
 
     fs::create_dir_all(out_dir).map_err(|error| {
@@ -898,11 +905,6 @@ fn emit_bundle_code_split_outputs(
 
     let mut manifest_outputs = Vec::new();
     let mut upstream_maps_applied = false;
-    let mut transaction =
-        WorkspaceEditTransaction::new(None, WorkspaceEditSafetyClassV0::EvidenceRequired);
-    for expected in expected_source_digests {
-        transaction = transaction.expect(expected.clone());
-    }
     for style_path in reachable_paths {
         let Some(source) = source_by_path.get(style_path.as_str()) else {
             continue;
@@ -920,14 +922,24 @@ fn emit_bundle_code_split_outputs(
         let mut output_css = source.to_string();
         let source_map_file = source_map.then(|| format!("{file_name}.map"));
         if !split_transform_pass_ids.is_empty() {
-            let split_summary =
+            let split_summary = if let Some(proof) = usage {
+                proof.execute_style(
+                    &style_path,
+                    sources,
+                    split_transform_pass_ids,
+                    context,
+                    resolution_inputs,
+                    &OmenaQueryConsumerBuildOptionsV0::default(),
+                )?
+            } else {
                 execute_omena_query_consumer_build_style_sources_with_context_and_resolution_inputs(
-                style_path.as_str(),
-                sources,
-                split_transform_pass_ids,
-                context,
-                resolution_inputs,
-            )?;
+                    style_path.as_str(),
+                    sources,
+                    split_transform_pass_ids,
+                    context,
+                    resolution_inputs,
+                )?
+            };
             if !split_summary.unknown_pass_ids.is_empty() {
                 return Err(format!(
                     "unknown transform pass id for bundle split output {}: {}",
@@ -937,6 +949,8 @@ fn emit_bundle_code_split_outputs(
             }
             output_css = split_summary.execution.output_css;
         }
+        output_css = rewrite_omena_transform_bundle_asset_urls_in_source(&style_path, &output_css)
+            .output_css;
         output_css = rewrite_bundle_code_split_imports_for_source(
             style_path.as_str(),
             output_css.as_str(),
@@ -1018,22 +1032,21 @@ fn emit_bundle_code_split_outputs(
     let manifest_path = out_dir.join(BUNDLE_CODE_SPLIT_MANIFEST_FILE_NAME);
     let expected_manifest_digest =
         ExpectedContentDigestV0::observe(&manifest_path).map_err(|error| error.to_string())?;
-    transaction
-        .expect(expected_manifest_digest)
-        .edit(
-            FileEditV0::new(manifest_path.as_path(), manifest_json.as_bytes())
-                .with_postcondition(WorkspaceEditPostconditionV0::json_reparse())
-                .with_postcondition(WorkspaceEditPostconditionV0::byte_identity(
-                    manifest_json.as_bytes(),
-                )),
-        )
-        .commit()
-        .map_err(|error| error.to_string())?;
-    Ok(BundleCodeSplitEmissionSummaryV0 {
-        upstream_maps_applied,
-        configured_entry_count: workspace_split_plan.configured_entry_count,
-        shared_boundary_count: workspace_split_plan.shared_boundary_count,
-    })
+    let transaction = transaction.expect(expected_manifest_digest).edit(
+        FileEditV0::new(manifest_path.as_path(), manifest_json.as_bytes())
+            .with_postcondition(WorkspaceEditPostconditionV0::json_reparse())
+            .with_postcondition(WorkspaceEditPostconditionV0::byte_identity(
+                manifest_json.as_bytes(),
+            )),
+    );
+    Ok((
+        transaction,
+        BundleCodeSplitEmissionSummaryV0 {
+            upstream_maps_applied,
+            configured_entry_count: workspace_split_plan.configured_entry_count,
+            shared_boundary_count: workspace_split_plan.shared_boundary_count,
+        },
+    ))
 }
 
 fn rewrite_bundle_code_split_imports_for_source(
@@ -1213,36 +1226,6 @@ pub(crate) fn list_passes(json: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn merge_cli_transform_context(
-    mut base: OmenaQueryTransformExecutionContextV0,
-    additional: &OmenaQueryTransformExecutionContextV0,
-) -> OmenaQueryTransformExecutionContextV0 {
-    base.drop_dark_mode_media_queries =
-        base.drop_dark_mode_media_queries || additional.drop_dark_mode_media_queries;
-    merge_cli_context_list(
-        &mut base.reachable_class_names,
-        &additional.reachable_class_names,
-    );
-    merge_cli_context_list(
-        &mut base.reachable_keyframe_names,
-        &additional.reachable_keyframe_names,
-    );
-    merge_cli_context_list(
-        &mut base.reachable_value_names,
-        &additional.reachable_value_names,
-    );
-    base.reachable_custom_property_names
-        .extend(additional.reachable_custom_property_names.iter().cloned());
-    let mut custom_properties_by_identity = BTreeMap::new();
-    for authored in base.reachable_custom_property_names.drain(..) {
-        custom_properties_by_identity
-            .entry(authored.to_custom_key())
-            .or_insert(authored);
-    }
-    base.reachable_custom_property_names = custom_properties_by_identity.into_values().collect();
-    base
-}
-
 fn append_tree_shake_build_passes(pass_ids: &mut Vec<String>) {
     for pass_id in [
         "tree-shake-class",
@@ -1299,13 +1282,4 @@ fn push_ready_surface(surfaces: &mut Vec<&'static str>, surface: &'static str) {
     if !surfaces.contains(&surface) {
         surfaces.push(surface);
     }
-}
-
-fn merge_cli_context_list(target: &mut Vec<String>, additional: &[String]) {
-    for item in additional {
-        if !target.contains(item) {
-            target.push(item.clone());
-        }
-    }
-    target.sort();
 }

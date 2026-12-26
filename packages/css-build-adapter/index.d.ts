@@ -268,6 +268,9 @@ export interface OmenaBuildOutput {
     readonly sourceCount: number;
     readonly retainedClasses: readonly string[];
     readonly removedClasses: readonly string[];
+    readonly preservedPassIds?: readonly string[];
+    /** When present, coverage is limited to this single client entry. */
+    readonly entryPath?: string;
     readonly binding?: {
       readonly workspaceRoot: string;
       readonly snapshotId: import("./bundler-host-contract.generated").OmenaWorkspaceSnapshotIdV0;

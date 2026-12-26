@@ -34,7 +34,7 @@ const PACKAGE_SPECS = [
   },
   {
     name: "@omena/vite-plugin",
-    additionalFiles: ["resource-views.cjs"],
+    additionalFiles: ["resource-views.cjs", "entry-usage.cjs"],
     sourceDir: "packages/vite-plugin",
     outputDir: "vite-plugin",
     description: "Vite integration for the Omena CSS in-process build pipeline",
