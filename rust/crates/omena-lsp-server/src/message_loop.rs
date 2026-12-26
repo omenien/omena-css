@@ -268,9 +268,7 @@ fn did_change_configuration(state: &mut LspShellState, params: Option<&Value>) {
         // diagnostics must re-render under the new severity / deep-analysis
         // settings instead of staying stale indefinitely (rfcs#111 §2, the
         // config-staleness fix). Settings-Eq changes cut off above.
-        state
-            .tide_ledger
-            .advance(&[crate::tide::TideInputKindV0::DiagnosticSettings]);
+        state.tide_input_changed(crate::tide::TideInputKindV0::DiagnosticSettings);
         state.tide_reopen_republish_window(crate::tide::TideDisownCauseV0::all(
             crate::tide::TideInputKindV0::DiagnosticSettings,
         ));
@@ -280,9 +278,7 @@ fn did_change_configuration(state: &mut LspShellState, params: Option<&Value>) {
             .deposit(crate::tide::TideRepublishDemandV0::All, tick);
     }
     if apply_resolution_settings(state, settings.get("resolution")) {
-        state
-            .tide_ledger
-            .advance(&[crate::tide::TideInputKindV0::ResolutionSettings]);
+        state.tide_input_changed(crate::tide::TideInputKindV0::ResolutionSettings);
         state.tide_reopen_republish_window(crate::tide::TideDisownCauseV0::all(
             crate::tide::TideInputKindV0::ResolutionSettings,
         ));

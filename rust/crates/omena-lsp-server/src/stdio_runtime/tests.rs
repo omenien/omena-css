@@ -1872,3 +1872,393 @@ fn diagnostics_digest_suppresses_only_a_previously_written_payload() -> Result<(
     );
     Ok(())
 }
+
+#[cfg(feature = "salsa-style-diagnostics")]
+#[test]
+fn tide_r7_same_stamp_needs_a_live_sif_generation() -> Result<(), String> {
+    let mut state = external_sif_drain_state()?;
+    let old = prepare_deferred_external_sif_refresh_job(&mut state).ok_or("first")?;
+    state.tide_sif_lane.reopen_window();
+    let live = prepare_deferred_external_sif_refresh_job(&mut state).ok_or("second")?;
+    assert_ne!(old.generation, live.generation);
+    assert!(state.tide_ledger.is_current(&old.stamp));
+    let response = |generation, name| -> Result<_, String> {
+        Ok(external_sif_result(
+            live.stamp.clone(),
+            generation,
+            vec![external_sif_input(name)?],
+        ))
+    };
+    assert!(!apply_deferred_external_sif_refresh_result(
+        &mut state,
+        response(old.generation, "a")?
+    ));
+    assert!(state.tide_sif_lane.in_flight());
+    assert!(apply_deferred_external_sif_refresh_result(
+        &mut state,
+        response(live.generation, "b")?
+    ));
+    assert!(!apply_deferred_external_sif_refresh_result(
+        &mut state,
+        response(live.generation, "c")?
+    ));
+    assert_eq!(
+        state.resolution.external_sifs,
+        vec![external_sif_input("b")?]
+    );
+    Ok(())
+}
+
+#[cfg(feature = "salsa-style-diagnostics")]
+#[test]
+fn tide_r7_closed_index_raises_one_sif_alarm_without_dispatch() -> Result<(), String> {
+    let mut state = external_sif_drain_state()?;
+    state.workspace_index_pending_file_count = 1;
+    let start = state.tide_tick;
+    for (elapsed, alarms) in [(1_999, 0), (2_000, 1), (2_001, 1)] {
+        state.tide_tick = start + elapsed;
+        assert!(prepare_deferred_external_sif_refresh_job(&mut state).is_none());
+        assert_eq!(state.tide_sif_lane.starvation_alarm_count(), alarms);
+    }
+    state.workspace_index_pending_file_count = 0;
+    assert!(prepare_deferred_external_sif_refresh_job(&mut state).is_some());
+    Ok(())
+}
+
+#[cfg(feature = "parallel-style-diagnostics")]
+fn tide_r7_nine_documents() -> Result<(LspShellState, TideWorkspaceRepublishJobV0), String> {
+    let mut state = LspShellState::default();
+    enable_deferred_external_sif_refresh(&mut state);
+    for i in 1..=9 {
+        let mut msg = app_style_open_message(i, format!(".c{i} {{ color: red; }}"));
+        msg["params"]["textDocument"]["uri"] =
+            json!(format!("file:///workspace-a/src/Test{i}.module.scss"));
+        crate::handle_lsp_message(&mut state, msg);
+    }
+    let job = prepare_deferred_external_sif_refresh_job(&mut state).ok_or("SIF prepare")?;
+    let sif = crate::collect_deferred_external_sif_refresh(job);
+    apply_deferred_external_sif_refresh_result(&mut state, sif);
+    state
+        .tide_republish_lane
+        .deposit(crate::tide::TideRepublishDemandV0::All, state.tide_tick);
+    let job = prepare_tide_workspace_republish_job(&mut state, true).ok_or("republish prepare")?;
+    assert_eq!(job.target_uris_for_test().len(), 9);
+    Ok((state, job))
+}
+
+#[cfg(feature = "parallel-style-diagnostics")]
+#[test]
+fn tide_r7_harvest_pump_and_deliver_nine_versions() -> Result<(), String> {
+    let (mut state, job) = tide_r7_nine_documents()?;
+    let generation = job.generation;
+    let (sender, receiver) = mpsc::channel();
+    collect_tide_workspace_republish_streaming(job, &|result| sender.send(result).is_ok());
+    let writer = Arc::new(Mutex::new(SharedBufferWriter::default()));
+    let coalescer = Arc::new(Mutex::new(ScheduledOutputCoalescer::default()));
+    let mut delayed_outputs = Vec::new();
+    let (diagnostics_sender, diagnostics_receiver) = mpsc::sync_channel(16);
+    let mut in_flight = 1;
+    let mut pending = None;
+    let traces: Value = serde_json::from_str(include_str!("../../../../../tools/tide/replay.json"))
+        .map_err(|e| e.to_string())?;
+    // Production overlaps harvest with the first pump, and performs writes
+    // during apply. Compare the common queue cuts and terminal wire count.
+    let delivery = traces["cover-delivery"]
+        .as_array()
+        .ok_or("delivery trace")?;
+    let remaining = delivery
+        .iter()
+        .filter(|r| r[9].as_u64().is_some_and(|v| v > 0) && r[3] != "done")
+        .map(|r| r[8].as_u64().ok_or("missing queue count"))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(remaining, [1, 0]);
+    for tick in 1..=2 {
+        let complete = drain_and_pump_tide_republish(
+            &mut state,
+            &receiver,
+            &mut in_flight,
+            &mut pending,
+            TideRepublishPumpIo {
+                writer: &writer,
+                coalescer: &coalescer,
+                delayed_outputs: &mut delayed_outputs,
+                diagnostics_sender: &diagnostics_sender,
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        let queue = pending.as_ref().map_or(0, |slot| slot.items.len());
+        eprintln!(
+            "tide-r7 pump tick={tick} K={TIDE_REPUBLISH_APPLY_CHUNK} generation={generation} remaining={queue} completed={complete}"
+        );
+        assert_eq!(in_flight, 0, "harvest the final chunk");
+        assert_eq!(
+            complete,
+            tick == 2,
+            "final chunk must not discharge a nonempty queue"
+        );
+        assert_eq!(state.tide_republish_lane_in_flight(), tick == 1);
+        assert_eq!(queue as u64, remaining[tick - 1]);
+    }
+    assert!(diagnostics_receiver.try_recv().is_err());
+    for thread in delayed_outputs {
+        thread.join().map_err(|_| "writer panic")??;
+    }
+    assert_eq!(lock_coalescer(&coalescer).outstanding, 0);
+    let sink = writer.lock().map_err(|_| "writer")?.0.clone();
+    let frames = parse_lsp_frames(&sink.lock().map_err(|_| "frames")?)?;
+    assert_eq!(
+        delivery.last().ok_or("no delivered frames")?[10],
+        frames.len()
+    );
+    for i in 1..=9 {
+        let uri = format!("file:///workspace-a/src/Test{i}.module.scss");
+        let diagnostics = publish_diagnostics_for_uri(&frames, &uri);
+        assert!(!diagnostics.is_empty(), "missing published {uri}");
+        for frame in diagnostics {
+            assert_eq!(
+                frame["params"]["version"],
+                json!(i),
+                "wrong input for {uri}"
+            );
+        }
+    }
+    eprintln!(
+        "tide-r7 observed 9/9 versioned URIs from {} physical writes",
+        frames.len()
+    );
+    let duplicate = complete_tide_workspace_republish(
+        &mut state,
+        generation,
+        vec!["file:///workspace-a/src/Test1.module.scss".into()],
+    );
+    assert!(duplicate.deferred_diagnostics.is_empty() && duplicate.outputs.is_empty());
+    Ok(())
+}
+
+#[cfg(feature = "parallel-style-diagnostics")]
+#[test]
+fn tide_r7_reopen_restores_oldest_and_revokes_watch() -> Result<(), String> {
+    use crate::tide::{TideDisownCauseV0, TideInputKindV0, TideRepublishDemandV0};
+    let (mut state, job) = tide_r7_nine_documents()?;
+    let issued = job.generation;
+    state.tide_tick += 2_000;
+    state.tide_reopen_republish_window(TideDisownCauseV0::all(TideInputKindV0::DocumentText));
+    let watch = state
+        .tide_republish_gen_watch
+        .load(std::sync::atomic::Ordering::Relaxed);
+    assert_ne!(issued, watch);
+    assert_eq!(watch, state.tide_republish_lane_generation());
+    assert!(state.tide_republish_lane.has_demand());
+    assert!(
+        state
+            .tide_republish_lane
+            .oldest_deposit_age_ticks(state.tide_tick)
+            .is_some_and(|age| age >= 2_000)
+    );
+    let next = prepare_tide_workspace_republish_job(&mut state, false);
+    assert!(next.is_some(), "age must bypass courtesy");
+    let next = next.ok_or("no aged job")?;
+    assert_eq!(
+        state.tide_republish_lane.in_flight_demand(),
+        Some(&TideRepublishDemandV0::All)
+    );
+    let effects = complete_tide_workspace_republish(
+        &mut state,
+        issued,
+        vec!["file:///workspace-a/src/Test1.module.scss".into()],
+    );
+    assert!(effects.outputs.is_empty() && effects.deferred_diagnostics.is_empty());
+    assert!(state.tide_republish_lane.owns_flight(next.generation));
+    Ok(())
+}
+
+#[cfg(feature = "salsa-style-diagnostics")]
+#[test]
+fn tide_r7_stdio_settles_after_last_frame_even_at_eof() -> Result<(), String> {
+    let frames = run_script(&[
+        initialize_workspace_a_message(),
+        app_style_open_message(91, ".latest { color: red; }".into()),
+    ])?;
+    let diag = frames
+        .iter()
+        .rposition(|f| {
+            f["method"] == "textDocument/publishDiagnostics" && f["params"]["uri"] == APP_STYLE_URI
+        })
+        .ok_or("no diagnostic")?;
+    assert_eq!(frames[diag]["params"]["version"], 91);
+    let settled = frames
+        .iter()
+        .rposition(|f| f["method"] == "omena/status" && f["params"]["settled"] == true)
+        .ok_or("not settled")?;
+    assert!(
+        diag < settled,
+        "settled at {settled} before final frame {diag}"
+    );
+    Ok(())
+}
+
+#[cfg(feature = "salsa-style-diagnostics")]
+#[test]
+fn tide_r7_sif_does_not_wait_for_its_dependent() -> Result<(), String> {
+    let mut state = external_sif_drain_state()?;
+    state
+        .tide_republish_lane
+        .deposit(crate::tide::TideRepublishDemandV0::All, state.tide_tick);
+    assert!(!crate::diagnostics_follow_up::workspace_republish_frontier_passed(&state));
+    assert!(prepare_deferred_external_sif_refresh_job(&mut state).is_some());
+    Ok(())
+}
+
+#[test]
+fn tide_r7_status_waits_for_owned_publications() {
+    let coalescer = Arc::new(Mutex::new(ScheduledOutputCoalescer::default()));
+    let state = LspShellState::default();
+    let first = PendingPublication::reserve(&coalescer);
+    let last = PendingPublication::reserve(&coalescer);
+    drop(first);
+    assert!(publications_pending(&state, &coalescer));
+    drop(last);
+    assert!(!publications_pending(&state, &coalescer));
+}
+
+#[test]
+fn tide_r7_empty_style_wave_still_refreshes_source_readers() -> Result<(), String> {
+    let mut state = LspShellState::default();
+    enable_deferred_external_sif_refresh(&mut state);
+    let uri = "file:///workspace-a/src/App.tsx";
+    crate::handle_lsp_message(
+        &mut state,
+        json!({
+            "jsonrpc":"2.0","method":"textDocument/didOpen",
+            "params":{"textDocument":{"uri":uri,"languageId":"typescriptreact","version":7,
+                "text":"import styles from './Gone.module.css'; export const v=styles.button;" }}
+        }),
+    );
+    let job = prepare_deferred_external_sif_refresh_job(&mut state).ok_or("open index")?;
+    let result = crate::collect_deferred_external_sif_refresh(job);
+    apply_deferred_external_sif_refresh_result(&mut state, result);
+    state
+        .tide_republish_lane
+        .deposit(crate::tide::TideRepublishDemandV0::All, 0);
+    #[cfg(feature = "parallel-style-diagnostics")]
+    let effects = {
+        let job =
+            prepare_tide_workspace_republish_job(&mut state, true).ok_or("open source demand")?;
+        assert!(job.target_uris_for_test().is_empty());
+        let generation = job.generation;
+        let (send, recv) = mpsc::channel();
+        collect_tide_workspace_republish_streaming(job, &|chunk| send.send(chunk).is_ok());
+        let chunk = recv.try_recv().map_err(|e| e.to_string())?;
+        assert!(chunk.final_chunk);
+        complete_tide_workspace_republish(&mut state, generation, chunk.uncovered_uris)
+    };
+    #[cfg(not(feature = "parallel-style-diagnostics"))]
+    let effects = crate::tide_workspace_republish_flush_effects(&mut state);
+    assert!(
+        effects.deferred_diagnostics.iter().any(|d| d.uri == uri)
+            || effects
+                .outputs
+                .iter()
+                .any(|o| o.value["params"]["uri"] == uri)
+    );
+    Ok(())
+}
+
+#[cfg(feature = "salsa-style-diagnostics")]
+#[test]
+fn tide_r7_watcher_events_revoke_sif_provenance_before_the_result() -> Result<(), String> {
+    use crate::tide::TideInputKindV0::*;
+    for (name, kind) in [
+        ("package.json", PackageManifest),
+        ("pnpm-lock.yaml", LockfileFingerprint),
+        ("tsconfig.json", ResolutionSettings),
+        ("node_modules/pkg", PackageManifest),
+        ("workspace", WorkspaceFolders),
+    ] {
+        let mut state = external_sif_drain_state()?;
+        let job = prepare_deferred_external_sif_refresh_job(&mut state).ok_or("first refresh")?;
+        let previous = state.tide_ledger.mark(kind);
+        let event = if name == "workspace" {
+            json!({"method":"workspace/didChangeWorkspaceFolders","params":{"event":{"added":[],"removed":[{"uri":"file:///workspace-a","name":"a"}]}}})
+        } else {
+            json!({"method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":format!("file:///workspace-a/{name}"),"type":2}]}})
+        };
+        crate::handle_lsp_message(&mut state, event);
+        assert!(
+            state.tide_ledger.mark(kind) > previous,
+            "missing invalidation of {name}"
+        );
+        assert!(!state.tide_ledger.is_current(&job.stamp));
+        let wrong = external_sif_result(
+            job.stamp,
+            job.generation,
+            vec![external_sif_input("wrong")?],
+        );
+        assert!(!apply_deferred_external_sif_refresh_result(
+            &mut state, wrong
+        ));
+        assert!(state.tide_sif_lane.has_demand());
+        assert!(prepare_deferred_external_sif_refresh_job(&mut state).is_some());
+    }
+    Ok(())
+}
+
+#[cfg(feature = "parallel-style-diagnostics")]
+#[test]
+fn tide_r7_did_change_revokes_pending_apply_without_waiting_again() -> Result<(), String> {
+    let (mut state, job) = tide_r7_nine_documents()?;
+    let uri = "file:///workspace-a/src/Test9.module.scss";
+    let stamp = state
+        .tide_ledger
+        .stamp(crate::external_sif_loader::EXTERNAL_SIF_FOOTPRINT);
+    state.tide_tick += 2000;
+    crate::handle_lsp_message(
+        &mut state,
+        json!({
+            "method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":11},
+            "contentChanges":[{"text":".c9 {color: blue;}"}]}
+        }),
+    );
+    assert!(
+        state.tide_ledger.is_current(&stamp),
+        "plain text edit must not stale SIF"
+    );
+    assert!(!state.tide_republish_lane.owns_flight(job.generation));
+    assert!(prepare_tide_workspace_republish_job(&mut state, false).is_some());
+    Ok(())
+}
+
+#[cfg(feature = "parallel-style-diagnostics")]
+#[test]
+fn tide_r7_stale_item_cannot_publish_over_a_new_document_or_write_behind() -> Result<(), String> {
+    let (mut state, job) = tide_r7_nine_documents()?;
+    let pending = std::sync::Mutex::new(Vec::new());
+    collect_tide_workspace_republish_streaming(job, &|chunk| {
+        if let Ok(mut items) = pending.lock() {
+            items.extend(chunk.items);
+        }
+        true
+    });
+    let mut items = pending.into_inner().map_err(|_| "poisoned")?;
+    let current = items.pop().ok_or("missing fresh item")?;
+    let current_version = state
+        .document(&current.uri)
+        .ok_or("missing document")?
+        .version;
+    let outputs = apply_tide_workspace_republish_item(&mut state, current);
+    assert!(!outputs.is_empty());
+    for output in outputs {
+        assert_eq!(
+            output.value.pointer("/params/version"),
+            Some(&json!(current_version))
+        );
+    }
+    let stale = items.pop().ok_or("missing item to race")?;
+    // Keep the generation unchanged to exercise document-version admission.
+    let doc = state
+        .document_mut(&stale.uri)
+        .ok_or("missing stale document")?;
+    doc.version += 1;
+    assert!(apply_tide_workspace_republish_item(&mut state, stale).is_empty());
+    Ok(())
+}

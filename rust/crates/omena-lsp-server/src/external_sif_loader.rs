@@ -59,14 +59,15 @@ pub struct LspExternalSifRefreshResultV0 {
 
 /// The SIF job's declared input footprint (rfcs#111 §4.1). DocumentText is
 /// deliberately absent: text edits reach SIF resolution through the
-/// bridge-source delta path, which deposits a NEW demand instead of staling
-/// the in-flight job — an unfootprinted clock would discard in-flight work
+/// bridge-source delta path, which revokes a flight only for changed
+/// topology. An unfootprinted clock would discard in-flight work
 /// on every keystroke (the review BLOCKER).
 pub(crate) const EXTERNAL_SIF_FOOTPRINT: TideFootprintV0 = TideFootprintV0::of(&[
     TideInputKindV0::DocumentSet,
     TideInputKindV0::LockfileFingerprint,
     TideInputKindV0::PackageManifest,
     TideInputKindV0::ResolutionSettings,
+    TideInputKindV0::WorkspaceFolders,
     TideInputKindV0::ExternalSifSource,
 ]);
 
@@ -94,11 +95,10 @@ pub(crate) fn external_sif_source_uri_is_dependency(state: &LspShellState, uri: 
         })
 }
 
-/// SettleGated lanes flush on frontier passage alone: the courtesy layer is
-/// pinned open, so the aging bound is never consulted.
-pub(crate) const TIDE_SETTLE_LANE_CONFIG: TideLaneConfigV0 = TideLaneConfigV0 {
-    aging_bound_ticks: u64::MAX,
-};
+/// SIF ignores courtesy. The finite threshold still matters while the
+/// index frontier stays closed: it arms one alarm, never an early flush.
+pub(crate) const TIDE_SETTLE_LANE_CONFIG: TideLaneConfigV0 =
+    crate::diagnostics_follow_up::TIDE_REPUBLISH_LANE_CONFIG;
 
 pub(crate) fn refresh_external_sifs_for_state(state: &mut LspShellState) {
     if state.external_sif_refresh_deferred {
@@ -175,7 +175,7 @@ pub(crate) fn refresh_external_sifs_for_bridge_source_delta(
         // A genuine bridge-topology change is a corpus-input mutation: it
         // stales any in-flight SIF job (footprint member) and deposits the
         // demand whose tide will re-resolve against the new topology.
-        state.tide_ledger.advance(&[TideInputKindV0::DocumentSet]);
+        state.tide_input_changed(TideInputKindV0::DocumentSet);
         let affected_file_ids = affected_document_uris
             .iter()
             .filter_map(|uri| state.document_file_id(uri))
@@ -348,16 +348,23 @@ pub fn apply_deferred_external_sif_refresh_result(
     state: &mut LspShellState,
     result: LspExternalSifRefreshResultV0,
 ) -> bool {
-    if !state.tide_ledger.is_current(&result.stamp) {
+    // A stamp validates reads. Reopening, or a previous completion of
+    // this flight, can revoke delivery without changing any of those reads.
+    if !state.tide_sif_lane.owns_flight(result.generation) {
+        return false;
+    }
+    if result.stamp.footprint != EXTERNAL_SIF_FOOTPRINT
+        || !state.tide_ledger.is_current(&result.stamp)
+    {
         crate::loop_trace!(
             "sif-apply DISCARDED gen={} stamp_epoch={} ledger_epoch={}",
             result.generation,
             result.stamp.epoch,
             state.tide_ledger.epoch()
         );
-        // The staling mutation also deposited a fresh demand (every advance
-        // site deposits), so completing the disowned tide re-arms the gate.
-        state.tide_sif_lane.tide_completed(result.generation);
+        // A malformed completion may arrive without another deposit.
+        // Carry the frozen demand and its original age into the retry.
+        state.tide_sif_lane.reopen_window();
         return false;
     }
     state.external_sif_bridge_generation_count = state

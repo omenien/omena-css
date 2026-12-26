@@ -223,9 +223,8 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
                         &work.dispatch,
                     )
                 }));
-                let Ok((notification, reverse_refresh)) = notification else {
-                    continue;
-                };
+                let (notification, reverse_refresh) = notification
+                    .map_err(|_| "deferred diagnostics computation panicked".to_string())?;
                 if !lock_coalescer(&coalescer)
                     .is_current(work.dispatch.coalesce_key.as_str(), work.revision)
                 {
@@ -295,6 +294,19 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
     #[cfg(feature = "parallel-style-diagnostics")]
     let mut last_client_message_at = Instant::now();
     loop {
+        // All senders remain owned by this loop until the drain is over.
+        // An earlier worker exit cannot be mistaken for a pending result.
+        if workspace_index_worker.is_finished() || external_sif_refresh_worker.is_finished() {
+            return Err("workspace worker exited before drain".into());
+        }
+        #[cfg(feature = "parallel-style-diagnostics")]
+        if tide_republish_worker.is_finished() {
+            return Err("Tide worker exited before drain".into());
+        }
+        #[cfg(feature = "salsa-style-diagnostics")]
+        if diagnostics_worker.is_finished() {
+            return Err("diagnostics worker exited before drain".into());
+        }
         state.advance_tide_tick();
         drain_workspace_index_results(
             &mut state,
@@ -365,7 +377,8 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
                 // classifier and ran on the interactive worker).
                 let _ = heavy_query_sender.try_send(dispatch);
             }
-            let idle = last_client_message_at.elapsed() >= Duration::from_millis(300);
+            let idle =
+                input_closed || last_client_message_at.elapsed() >= Duration::from_millis(300);
             dispatch_tide_workspace_republish_if_needed(
                 &mut state,
                 &tide_republish_job_sender,
@@ -385,10 +398,16 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
         let tide_republish_busy = tide_republish_in_flight > 0 || tide_republish_apply.is_some();
         #[cfg(not(feature = "parallel-style-diagnostics"))]
         let tide_republish_busy = false;
-        let settled = frontier_settled
-            && workspace_index_in_flight == 0
-            && external_sif_refresh_in_flight == 0
-            && !tide_republish_busy;
+        // A completed kernel flight may have handed a frame to a delayed
+        // writer or a per-file fallback. Keep pumping through EOF. Check
+        // invalidated reads after the last writer releases its reservation.
+        reap_delayed_outputs(&mut delayed_outputs)?;
+        let work_in_flight = workspace_index_in_flight != 0
+            || external_sif_refresh_in_flight != 0
+            || tide_republish_busy
+            || !delayed_outputs.is_empty()
+            || publications_pending(&state, &coalescer);
+        let settled = frontier_settled && !work_in_flight;
         let workspace_status = (pending_files, indexed_documents, settled, external_sifs);
         if initialize_seen && last_workspace_status != Some(workspace_status) {
             last_workspace_status = Some(workspace_status);
@@ -402,7 +421,7 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
             .map_err(|error| error.to_string())?;
         }
         if input_closed {
-            if workspace_index_in_flight == 0 && external_sif_refresh_in_flight == 0 {
+            if !work_in_flight && (frontier_settled || pending_files > 0) {
                 break;
             }
             thread::sleep(Duration::from_millis(5));
@@ -660,7 +679,7 @@ fn drain_and_pump_tide_republish<W: Write + Send + 'static>(
         if result.final_chunk {
             *in_flight = in_flight.saturating_sub(1);
         }
-        let current = state.tide_republish_lane_generation() == result.generation;
+        let current = state.tide_republish_lane.owns_flight(result.generation);
         if !current {
             // Disowned mid-wave: nothing to queue; completion for the stale
             // generation is a no-op on the lane and drops the leftovers.
@@ -676,7 +695,7 @@ fn drain_and_pump_tide_republish<W: Write + Send + 'static>(
     let mut completed: Option<(u64, Vec<String>)> = None;
     if let Some(active) = pending.as_mut() {
         let active_generation = active.generation;
-        if state.tide_republish_lane_generation() != active_generation {
+        if !state.tide_republish_lane.owns_flight(active_generation) {
             // The settle window reopened while applies were pending: drop the
             // stale items — the reopened window's tide republishes their keys
             // and the publication order key forbids stale overwrites.
@@ -769,8 +788,21 @@ fn drain_external_sif_refresh_results<W: Write + Send + 'static>(
         DeferredDiagnosticsWorkV0,
     >,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // A worker emits a complete snapshot. Collapse a buffered burst of
+    // cumulative snapshots with the same provenance before discharging the
+    // one current flight. An obsolete generation cannot replace it.
+    let mut latest: Option<LspExternalSifRefreshResultV0> = None;
     while let Ok(result) = receiver.try_recv() {
         *in_flight = in_flight.saturating_sub(1);
+        if state.tide_sif_lane.owns_flight(result.generation)
+            && (latest.is_none()
+                || (result.stamp.footprint == crate::external_sif_loader::EXTERNAL_SIF_FOOTPRINT
+                    && state.tide_ledger.is_current(&result.stamp)))
+        {
+            latest = Some(result);
+        }
+    }
+    if let Some(result) = latest {
         apply_deferred_external_sif_refresh_result(state, result);
     }
     // Under the parallel wave feature the workspace republish flows through
@@ -830,6 +862,7 @@ struct DeferredDiagnosticsWorkV0 {
     dispatch: LspDeferredDiagnosticsDispatchV0,
     revision: u64,
     enqueued_at: Instant,
+    _publication: PendingPublication,
 }
 
 #[cfg(feature = "salsa-style-diagnostics")]
@@ -846,6 +879,48 @@ fn apply_latest_reverse_refresh(
 #[derive(Debug, Default)]
 struct ScheduledOutputCoalescer {
     latest_revision_by_key: BTreeMap<String, u64>,
+    outstanding: usize,
+}
+
+/// Reserves publication before queueing and releases after the writer
+/// (including supersession, channel error and worker unwind).
+#[derive(Debug)]
+struct PendingPublication(Arc<Mutex<ScheduledOutputCoalescer>>);
+
+impl PendingPublication {
+    fn reserve(coalescer: &Arc<Mutex<ScheduledOutputCoalescer>>) -> Self {
+        lock_coalescer(coalescer).outstanding += 1;
+        Self(Arc::clone(coalescer))
+    }
+}
+
+impl Drop for PendingPublication {
+    fn drop(&mut self) {
+        lock_coalescer(&self.0).outstanding -= 1;
+    }
+}
+
+fn publications_pending(
+    state: &LspShellState,
+    coalescer: &Arc<Mutex<ScheduledOutputCoalescer>>,
+) -> bool {
+    lock_coalescer(coalescer).outstanding != 0
+        || state.diagnostics_publish_digest_registry.has_stale_reads()
+}
+
+fn reap_delayed_outputs(handles: &mut DelayedOutputHandles) -> Result<(), String> {
+    let mut index = 0;
+    while index < handles.len() {
+        if handles[index].is_finished() {
+            handles
+                .swap_remove(index)
+                .join()
+                .map_err(|_| "delayed LSP writer panicked".to_string())??;
+        } else {
+            index += 1;
+        }
+    }
+    Ok(())
 }
 
 impl ScheduledOutputCoalescer {
@@ -934,7 +1009,9 @@ fn write_scheduled_lsp_output<W: Write + Send + 'static>(
     if let Some(delay_millis) = output.delay_millis {
         let writer = Arc::clone(writer);
         let coalescer = Arc::clone(coalescer);
+        let publication = PendingPublication::reserve(&coalescer);
         delayed_outputs.push(thread::spawn(move || {
+            let _publication = publication;
             thread::sleep(Duration::from_millis(delay_millis));
             if let (Some(key), Some(revision)) = (output.coalesce_key.as_ref(), scheduled_revision)
                 && !lock_coalescer(&coalescer).is_current(key, revision)
@@ -986,6 +1063,7 @@ fn dispatch_deferred_diagnostics(
             dispatch,
             revision,
             enqueued_at: Instant::now(),
+            _publication: PendingPublication::reserve(coalescer),
         })
         .map_err(|_| "diagnostics worker exited before shutdown".into())
 }

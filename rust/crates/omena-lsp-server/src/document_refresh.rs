@@ -28,6 +28,10 @@ pub(crate) fn refresh_source_indexes_for_resolution_config_change(
     state: &mut LspShellState,
     config_uri: &str,
 ) {
+    if let Some(kind) = resolution_config_input_kind(config_uri) {
+        state.tide_input_changed(kind);
+        state.tide_reopen_republish_window(crate::tide::TideDisownCauseV0::all(kind));
+    }
     refresh_workspace_resolution_inputs_for_uri(state, config_uri);
     refresh_external_sifs_for_state(state);
     let workspace_folder_uri = resolve_workspace_folder_uri(state, config_uri);
@@ -85,41 +89,43 @@ pub(crate) fn refresh_source_indexes_for_resolution_settings_change(state: &mut 
 }
 
 pub(crate) fn is_resolution_config_document_uri(uri: &str) -> bool {
-    let Some(path) = file_uri_to_path(uri) else {
-        return false;
-    };
-    if is_package_manager_install_state_path(path.as_path()) {
-        return true;
+    resolution_config_input_kind(uri).is_some()
+}
+
+fn resolution_config_input_kind(uri: &str) -> Option<crate::tide::TideInputKindV0> {
+    use crate::tide::TideInputKindV0 as Kind;
+    let path = file_uri_to_path(uri)?;
+    if is_package_manager_install_state_path(&path) {
+        return Some(Kind::PackageManifest);
     }
-    let Some(file_name) = path.file_name().and_then(|value| value.to_str()) else {
-        return false;
-    };
-    file_name == "package.json"
-        || file_name == "omena.lock"
-        || file_name == "pnpm-lock.yaml"
-        || file_name == "package-lock.json"
-        || file_name == "yarn.lock"
-        || file_name == "bun.lock"
-        || file_name == "bun.lockb"
-        || file_name == ".modules.yaml"
-        || file_name.ends_with(".sif.json")
-        || file_name == "jsconfig.json"
-        || (file_name.starts_with("tsconfig") && file_name.ends_with(".json"))
-        || matches!(
-            file_name,
-            "vite.config.ts"
-                | "vite.config.mts"
-                | "vite.config.cts"
-                | "vite.config.js"
-                | "vite.config.mjs"
-                | "vite.config.cjs"
-                | "webpack.config.ts"
-                | "webpack.config.mts"
-                | "webpack.config.cts"
-                | "webpack.config.js"
-                | "webpack.config.mjs"
-                | "webpack.config.cjs"
-        )
+    let file_name = path.file_name()?.to_str()?;
+    match file_name {
+        "package.json" => Some(Kind::PackageManifest),
+        "omena.lock" | "pnpm-lock.yaml" | "package-lock.json" | "yarn.lock" | "bun.lock"
+        | "bun.lockb" | ".modules.yaml" => Some(Kind::LockfileFingerprint),
+        name if name.ends_with(".sif.json") => Some(Kind::ExternalSifSource),
+        "jsconfig.json" => Some(Kind::ResolutionSettings),
+        name if (name.starts_with("tsconfig") && name.ends_with(".json"))
+            || matches!(
+                file_name,
+                "vite.config.ts"
+                    | "vite.config.mts"
+                    | "vite.config.cts"
+                    | "vite.config.js"
+                    | "vite.config.mjs"
+                    | "vite.config.cjs"
+                    | "webpack.config.ts"
+                    | "webpack.config.mts"
+                    | "webpack.config.cts"
+                    | "webpack.config.js"
+                    | "webpack.config.mjs"
+                    | "webpack.config.cjs"
+            ) =>
+        {
+            Some(Kind::ResolutionSettings)
+        }
+        _ => None,
+    }
 }
 
 fn is_package_manager_install_state_path(path: &Path) -> bool {

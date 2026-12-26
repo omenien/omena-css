@@ -181,7 +181,13 @@ pub fn apply_background_workspace_index_result(
             ));
             indexed_style_uris.push(uri.clone());
         }
-        state.insert_document(uri.as_str(), document);
+        // Style admission publishes the corpus mark below; source-only
+        // entries are independent text changes and still need their mark.
+        if is_style_document_uri(uri.as_str()) {
+            let _ = state.insert_index_batch_document(uri.as_str(), document);
+        } else {
+            state.insert_document(uri.as_str(), document);
+        }
     }
     #[cfg(feature = "salsa-style-diagnostics")]
     if !indexed_style_uris.is_empty() {
@@ -202,9 +208,7 @@ pub fn apply_background_workspace_index_result(
         // and the idempotent deposit owes ONE refresh whose settle gate holds
         // the flush until the index frontier passes — pending == 0. The
         // immediate arm keeps its delta-scoped invariant untouched.
-        state
-            .tide_ledger
-            .advance(&[crate::tide::TideInputKindV0::DocumentSet]);
+        state.tide_input_changed(crate::tide::TideInputKindV0::DocumentSet);
         let affected_file_ids = bridge_source_uris
             .iter()
             .filter_map(|uri| state.document_file_id(uri))

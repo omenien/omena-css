@@ -140,12 +140,19 @@ pub(crate) fn did_change_text_document(state: &mut LspShellState, params: Option
     if changed {
         state.mark_style_workspace_snapshot_changed();
     }
+    // Topology changes disown the wave with the more specific DocumentSet
+    // cause. A plain edit only revokes publication, not SIF resolution.
     if is_style_document_uri(uri) {
         refresh_style_external_inputs_for_document_event(
             state,
             uri,
             Some(previous_external_inputs),
         );
+    }
+    if changed && let Some(file_id) = state.document_file_id(uri) {
+        state.tide_document_changed(file_id);
+    }
+    if is_style_document_uri(uri) {
         refresh_source_indexes_for_style_document_change(state, uri);
     } else {
         state.bump_source_type_fact_oracle_generation();
@@ -252,6 +259,11 @@ pub(crate) fn did_change_workspace_folders(
             added_workspace_folder = true;
         }
     }
+    if added_workspace_folder || !removed_workspace_uris.is_empty() {
+        let kind = crate::tide::TideInputKindV0::WorkspaceFolders;
+        state.tide_input_changed(kind);
+        state.tide_reopen_republish_window(crate::tide::TideDisownCauseV0::all(kind));
+    }
     reconcile_documents_after_workspace_folder_changes(state, removed_workspace_uris.as_slice());
     refresh_workspace_resolution_inputs(state);
     refresh_external_sifs_for_state(state);
@@ -319,9 +331,7 @@ pub(crate) fn did_change_watched_files(state: &mut LspShellState, params: Option
             })
     });
     if admitted_sif_source_changed {
-        state
-            .tide_ledger
-            .advance(&[crate::tide::TideInputKindV0::ExternalSifSource]);
+        state.tide_input_changed(crate::tide::TideInputKindV0::ExternalSifSource);
     }
     let mut refresh_sifs = admitted_sif_source_changed;
     invalidate_file_uri_identity_cache();
@@ -376,12 +386,19 @@ fn apply_watched_file_change_to_index(
         return false;
     }
     if change_type == 3 {
-        state.remove_document_uri(uri);
+        let removed = state.remove_document_uri(uri).is_some();
+        if removed {
+            state.tide_input_changed(crate::tide::TideInputKindV0::DocumentSet);
+        }
         refresh_source_indexes_for_style_document_change(state, uri);
-        return false;
+        return removed;
     }
 
+    let before = style_external_dependency_snapshot(state, uri);
     if reload_indexed_style_document_from_disk(state, uri) {
+        if before != style_external_dependency_snapshot(state, uri) {
+            state.tide_input_changed(crate::tide::TideInputKindV0::DocumentSet);
+        }
         admit_foreign_style_dependencies_for_style_uri(state, uri);
         refresh_source_indexes_for_style_document_change(state, uri);
         return true;

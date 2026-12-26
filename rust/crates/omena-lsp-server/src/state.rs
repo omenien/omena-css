@@ -1249,6 +1249,18 @@ impl LspShellState {
     }
 
     pub(crate) fn insert_document(&mut self, uri: &str, document: LspTextDocumentState) {
+        if let Some(file_id) = self.insert_index_batch_document(uri, document) {
+            self.tide_document_changed(file_id);
+        }
+    }
+
+    /// The index owner advances the document-set mark once at the batch
+    /// boundary. A standalone mutation must go through insert_document.
+    pub(crate) fn insert_index_batch_document(
+        &mut self,
+        uri: &str,
+        document: LspTextDocumentState,
+    ) -> Option<LspFileId> {
         self.invalidate_sdk_snapshots_before_owner_mutation();
         let (file_id, _) = self.intern_file_identity_uri(uri);
         let changed = self.documents.get(&file_id).is_none_or(|previous| {
@@ -1260,12 +1272,14 @@ impl LspShellState {
         if changed {
             self.mark_style_workspace_snapshot_changed();
         }
+        changed.then_some(file_id)
     }
 
     pub(crate) fn remove_document_uri(&mut self, uri: &str) -> Option<LspTextDocumentState> {
         self.invalidate_sdk_snapshots_before_owner_mutation();
         let file_id = self.file_identity.file_id_for_uri(uri)?;
         let document = self.documents.remove(&file_id).map(Arc::unwrap_or_clone)?;
+        self.tide_document_changed(file_id);
         self.mark_style_workspace_snapshot_changed();
         let memo = self.style_module_interface_memo.get_mut();
         memo.remove(uri);
@@ -1364,6 +1378,27 @@ impl LspShellState {
     /// tick feeds lane aging (courtesy-layer override, never correctness).
     pub fn advance_tide_tick(&mut self) {
         self.tide_tick = self.tide_tick.saturating_add(1);
+    }
+
+    /// Advance only the kind actually changed. A flight that read this
+    /// kind has no authority to publish, including on a buffered completion.
+    /// Reopening carries the oldest deposit across the new observation.
+    pub(crate) fn tide_input_changed(&mut self, kind: crate::tide::TideInputKindV0) {
+        self.tide_ledger.advance(&[kind]);
+        if crate::external_sif_loader::EXTERNAL_SIF_FOOTPRINT.contains(kind) {
+            self.tide_sif_lane.reopen_window();
+        }
+    }
+
+    pub(crate) fn tide_document_changed(&mut self, file_id: LspFileId) {
+        let kind = crate::tide::TideInputKindV0::DocumentText;
+        self.tide_input_changed(kind);
+        if self.tide_republish_lane.in_flight() {
+            self.tide_reopen_republish_window(crate::tide::TideDisownCauseV0::for_file_ids(
+                kind,
+                [file_id],
+            ));
+        }
     }
 
     /// Reopen the republish settle window: bump the lane generation (a

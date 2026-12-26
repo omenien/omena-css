@@ -26,7 +26,10 @@ mod substrate;
 
 #[cfg(feature = "salsa-memo")]
 pub(in crate::style) use cascade_runtime::collect_omena_query_inline_style_runtime_overrides_by_style;
-#[cfg(feature = "hypergraph-monotone-fact-propagation")]
+#[cfg(all(
+    feature = "salsa-memo",
+    feature = "hypergraph-monotone-fact-propagation"
+))]
 pub(in crate::style) use cross_file_scc::collect_omena_query_unified_cross_file_scc_report_shared;
 pub(in crate::style) use source_usage::OmenaQueryUnusedSelectorSharedV0;
 #[cfg(feature = "salsa-memo")]

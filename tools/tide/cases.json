@@ -1,0 +1,33 @@
+{
+  "baseline": ["open", "bounded", "fair", "closed"],
+  "faults": {
+    "frontier": ["closed", "Frontier", "TideLaneV0::try_flush"],
+    "alarm": ["closed", "Alarm", "TideLaneV0::starvation_alarm_count"],
+    "stale": ["bounded", "Current", "apply_deferred_external_sif_refresh_result"],
+    "watch": ["bounded", "Watching", "tide_reopen_republish_window"],
+    "carry": ["bounded", "Carry", "TideLaneV0::reopen_window_inner"],
+    "age": ["bounded", "Oldest", "TideLaneV0::oldest_deposit_age_ticks"],
+    "tier": ["bounded", "Monotone", "tide_may_publish"],
+    "reverse": ["bounded", "Deadline", "prepare_deferred_external_sif_refresh_job"],
+    "courtesy": ["bounded", "Deadline", "prepare_tide_workspace_republish_job"],
+    "harvest": ["bounded", "Deadline", "drain_and_pump_tide_republish"],
+    "pop": ["bounded", "Deadline", "PendingTideRepublishApplyV0::pop_next_item"],
+    "apply": ["bounded", "Service", "apply_tide_workspace_republish_item"],
+    "final": ["bounded", "Queued", "PendingTideRepublishApplyV0::is_drained"],
+    "publish": ["bounded", "Deadline", "write_lsp_response_with_diagnostics_receipt"],
+    "status": ["bounded", "Status", "run_stdio_server"],
+    "noTick": ["fair", "Eventual", "external tick premise"],
+    "noReady": ["fair", "Eventual", "external executor premise"]
+  },
+  "cover": {
+    "union": ["bounded", "NoUnion"],
+    "all": ["bounded", "NoPromotion"],
+    "reopen": ["bounded", "NoReopen"],
+    "irrelevant": ["bounded", "NoIrrelevant"],
+    "delivery": ["bounded", "NoDelivery"],
+    "alarm": ["closed", "NoAlarm"],
+    "tier": ["bounded", "NoStaleTier"],
+    "recover": ["bounded", "NoReopenedDelivery"],
+    "sifRecover": ["bounded", "NoRecovery"]
+  }
+}

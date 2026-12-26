@@ -245,12 +245,21 @@ impl<D: TideDemandJoinV0> TideLaneV0<D> {
         self.demand != before
     }
 
+    #[cfg(test)]
+    pub(crate) fn pending_for_replay(&self) -> &D {
+        &self.demand
+    }
+
     pub fn has_demand(&self) -> bool {
         !self.demand.is_bottom()
     }
 
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    pub(crate) fn owns_flight(&self, generation: u64) -> bool {
+        self.in_flight.is_some() && self.generation == generation
     }
 
     pub fn in_flight(&self) -> bool {

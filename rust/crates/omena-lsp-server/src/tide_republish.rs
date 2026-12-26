@@ -88,7 +88,12 @@ pub fn prepare_tide_workspace_republish_job(
     // time. Open documents come first — the user is looking at them — and
     // chunked streaming below turns that ordering into convergence latency.
     let uris = crate::diagnostics_follow_up::tide_republish_target_uris(state, &flush.demand);
-    if uris.is_empty() {
+    // Losing the last stylesheet still invalidates an open JS/TS reader.
+    // Send an empty final chunk so the normal completion path owns it.
+    if uris.is_empty()
+        && crate::diagnostics_follow_up::source_readers_for_republish(state, &flush.demand)
+            .is_empty()
+    {
         state.tide_republish_lane.tide_completed(flush.generation);
         return None;
     }
@@ -224,7 +229,7 @@ pub fn apply_tide_workspace_republish_item(
 ) -> Vec<ScheduledLspOutput> {
     // This is the final admission boundary, including direct callers.
     // Neither a late diagnostic nor its cache write may survive an edit.
-    if item.generation != state.tide_republish_lane_generation() {
+    if !state.tide_republish_lane.owns_flight(item.generation) {
         return Vec::new();
     }
     if item.input_revision != state.style_workspace_snapshot_revision_hint.max(1)
@@ -257,15 +262,20 @@ pub fn complete_tide_workspace_republish(
     generation: u64,
     uncovered_uris: Vec<String>,
 ) -> crate::LspDiagnosticsFollowUpEffectsV0 {
-    let current = state.tide_republish_lane.generation() == generation;
+    let current = state.tide_republish_lane.owns_flight(generation);
     // Read the flushed demand BEFORE discharging it: the source refresh
     // below is shaped by the same demand that shaped the tide's own
     // targets (review finding: an unshaped all-open-sources broadcast at
     // every completion contradicted the cone discipline and put
     // corpus-scale gather work on the loop).
-    let source_scope_seeds = match state.tide_republish_lane.in_flight_demand() {
-        Some(crate::tide::TideRepublishDemandV0::Cone(seeds)) => Some(seeds.clone()),
-        _ => None,
+    let open_source_uris = if current {
+        state
+            .tide_republish_lane
+            .in_flight_demand()
+            .map(|demand| crate::diagnostics_follow_up::source_readers_for_republish(state, demand))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
     };
     state.tide_republish_lane.tide_completed(generation);
     if !current {
@@ -287,32 +297,6 @@ pub fn complete_tide_workspace_republish(
             ),
         );
     }
-    // The wave re-rendered every STYLE target against the settled corpus;
-    // open SOURCE documents were rendered against whatever corpus existed
-    // when their tab opened — possibly BEFORE this settle admitted the
-    // stylesheets they reference, and nothing else ever re-evaluates them
-    // (the fan-outs fire on style EVENTS, not on corpus growth). Completion
-    // of a current-generation tide is the moment the corpus became
-    // authoritative, so open sources re-enter the same per-file deferred
-    // arm as the uncovered style leftovers.
-    let open_source_uris = crate::diagnostics_scheduler::open_document_uris_for_diagnostics(state)
-        .into_iter()
-        .filter(|uri| !crate::protocol::is_style_document_uri(uri.as_str()))
-        .collect::<Vec<_>>();
-    // Cone tides refresh only the sources that DEPEND on the cone's seeds
-    // (the same filter the didChange fan-out uses); the unscoped arm is
-    // reserved for All tides — the cold-settle case whose whole point is
-    // that every earlier source render predates the corpus.
-    let open_source_uris = match source_scope_seeds {
-        Some(seeds) => {
-            crate::diagnostics_scheduler::scoped_source_republish_uris_for_style_file_ids(
-                state,
-                &seeds.members,
-                open_source_uris,
-            )
-        }
-        None => open_source_uris,
-    };
     if !open_source_uris.is_empty() {
         crate::loop_trace!(
             "republish-tide source refresh gen={} n={}",

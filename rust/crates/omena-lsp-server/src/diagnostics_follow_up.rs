@@ -160,6 +160,30 @@ fn republish_cone_file_ids(
     })
 }
 
+/// Source readers have no style item of their own in the wave. Their
+/// last observation can predate corpus growth or loss of the final style.
+/// Keep the same dependency cone in both the serial and parallel arms.
+pub(crate) fn source_readers_for_republish(
+    state: &LspShellState,
+    demand: &TideRepublishDemandV0,
+) -> Vec<String> {
+    let readers = diagnostics_scheduler::open_document_uris_for_diagnostics(state)
+        .into_iter()
+        .filter(|uri| !is_style_document_uri(uri.as_str()))
+        .collect::<Vec<_>>();
+    match demand {
+        TideRepublishDemandV0::Cone(seeds) => {
+            diagnostics_scheduler::scoped_source_republish_uris_for_style_file_ids(
+                state,
+                &seeds.members,
+                readers,
+            )
+        }
+        TideRepublishDemandV0::All => readers,
+        TideRepublishDemandV0::None => Vec::new(),
+    }
+}
+
 /// Evaluate the workspace-republish settle gate; on flush, run the follow-up
 /// executor over the flushed demand's targets. M2 keeps the per-file
 /// deferred executor verbatim and completes the tide at flush time — the
@@ -181,7 +205,16 @@ pub fn tide_workspace_republish_flush_effects(
     };
     let uris = tide_republish_target_uris(state, &flush.demand);
     let effects = if uris.is_empty() {
-        LspDiagnosticsFollowUpEffectsV0::default()
+        let sources = source_readers_for_republish(state, &flush.demand);
+        let effects = diagnostics_scheduler::diagnostics_effects_for_document_uris(
+            state,
+            sources,
+            cfg!(feature = "salsa-style-diagnostics"),
+        );
+        LspDiagnosticsFollowUpEffectsV0 {
+            outputs: effects.outputs,
+            deferred_diagnostics: effects.deferred_diagnostics,
+        }
     } else {
         #[cfg(test)]
         warmup_wave_count_probe::record();

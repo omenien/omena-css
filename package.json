@@ -383,6 +383,7 @@
     "check:rust-omena-lsp-server-shell": "node --import tsx ./scripts/check-rust-omena-lsp-server-shell.ts",
     "check:rust-omena-lsp-server-cancellation": "node --import tsx ./scripts/check-rust-omena-lsp-server-cancellation.ts",
     "check:rust-omena-lsp-server-query-read-boundary": "node --import tsx ./scripts/check-rust-omena-lsp-server-query-read-boundary.ts",
+    "check:rust-omena-tide-model": "node ./scripts/check-rust-omena-tide-model.mjs",
     "check:rust-omena-lsp-server-tide-sole-authority": "node --import tsx ./scripts/check-rust-omena-lsp-server-tide-sole-authority.ts && cargo test --manifest-path rust/Cargo.toml -p omena-lsp-server tests::tide_kernel:: && cargo test --manifest-path rust/Cargo.toml -p omena-lsp-server tests::tide_republish_executor::",
     "check:rust-omena-lsp-server-reactive-shadow-parity": "node --import tsx ./scripts/check-rust-omena-lsp-server-reactive-shadow-parity.ts",
     "check:rust-omena-lsp-server-provider-parity": "node --import tsx ./scripts/check-rust-omena-lsp-server-examples-regression.ts",

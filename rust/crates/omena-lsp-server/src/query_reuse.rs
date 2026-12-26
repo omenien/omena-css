@@ -10,8 +10,6 @@ use crate::{
     state::LspCascadeNarrowingSubstrateMemo,
     summarize_style_document,
 };
-#[cfg(not(feature = "salsa-style-diagnostics"))]
-use omena_query::collect_omena_query_style_cascade_narrowing_substrate_with_external_sifs;
 use omena_query::{
     OmenaQueryStyleCascadeNarrowingSubstrateV0, OmenaQueryStyleResolutionInputsV0,
     OmenaQueryStyleSourceInputV0, ParserByteSpanV0, append_omena_query_utility_class_intelligence,

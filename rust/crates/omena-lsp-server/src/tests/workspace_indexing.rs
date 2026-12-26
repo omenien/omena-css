@@ -3010,6 +3010,8 @@ fn read_warmup_wave_count_baseline() -> Result<WarmupWaveCountBaseline, Box<dyn 
     })
 }
 
+// These probes drive the Salsa memo host and its instrumentation directly.
+#[cfg(feature = "salsa-style-diagnostics")]
 #[test]
 fn index_settle_steady_state_counter_tuple_matches_committed_baseline() -> TestResult {
     let observed = run_index_settle_steady_state_fixture()?.counter_tuple;
@@ -3021,6 +3023,7 @@ fn index_settle_steady_state_counter_tuple_matches_committed_baseline() -> TestR
     Ok(())
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 #[test]
 fn index_settle_steady_state_counter_tuple_is_deterministic() -> TestResult {
     let first = run_index_settle_steady_state_fixture()?.counter_tuple;
@@ -3032,6 +3035,7 @@ fn index_settle_steady_state_counter_tuple_is_deterministic() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 #[test]
 fn index_settle_republish_waits_for_frontier_and_flushes_once() -> TestResult {
     let outcome = run_index_settle_steady_state_fixture()?;
@@ -3055,6 +3059,7 @@ fn index_settle_republish_waits_for_frontier_and_flushes_once() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 struct IndexSettleSteadyStateOutcome {
     counter_tuple: Value,
     actual_notifications: std::collections::BTreeMap<String, Value>,
@@ -3063,6 +3068,7 @@ struct IndexSettleSteadyStateOutcome {
     frontier_bypass_refresh_jobs: usize,
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 fn run_index_settle_steady_state_fixture()
 -> Result<IndexSettleSteadyStateOutcome, Box<dyn std::error::Error>> {
     let fixture_name = index_settle_unique_fixture_name();
@@ -3194,6 +3200,7 @@ fn run_index_settle_steady_state_fixture()
     })
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 fn drive_reference_external_sif_refresh_batch(
     state: &mut LspShellState,
     fixture_name: &str,
@@ -3213,6 +3220,7 @@ fn drive_reference_external_sif_refresh_batch(
     Ok(())
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 fn prepare_external_sif_refresh_job_with_open_frontier(
     state: &mut LspShellState,
 ) -> Option<crate::LspExternalSifRefreshJobV0> {
@@ -3223,6 +3231,7 @@ fn prepare_external_sif_refresh_job_with_open_frontier(
     job
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 fn resolved_deferred_diagnostics_by_uri(
     host: &mut omena_query::OmenaQueryStyleMemoHostV0,
     effects: &crate::LspDiagnosticsFollowUpEffectsV0,
@@ -3239,6 +3248,7 @@ fn resolved_deferred_diagnostics_by_uri(
         .collect()
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 fn index_settle_fixture_state(name: &str) -> Result<LspShellState, Box<dyn std::error::Error>> {
     let workspace_root = index_settle_fixture_root(name);
     let src_dir = workspace_root.join("src");
@@ -3301,6 +3311,7 @@ fn index_settle_fixture_state(name: &str) -> Result<LspShellState, Box<dyn std::
     Ok(state)
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 fn apply_index_settle_batch(
     state: &mut LspShellState,
     fixture_name: &str,
@@ -3349,6 +3360,7 @@ fn apply_index_settle_batch(
     Ok(())
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 fn drain_startup_external_sif_refresh(state: &mut LspShellState) -> TestResult {
     if let Some(job) = prepare_deferred_external_sif_refresh_job(state) {
         let result = collect_deferred_external_sif_refresh(job);
@@ -3357,6 +3369,7 @@ fn drain_startup_external_sif_refresh(state: &mut LspShellState) -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 fn index_settle_steady_state_counter_tuple(
     state: &LspShellState,
     start: &LspShellStateSnapshot,
@@ -3379,6 +3392,7 @@ fn index_settle_steady_state_counter_tuple(
     })
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 fn reset_index_settle_counter_probes() {
     crate::diagnostics_follow_up::warmup_wave_count_probe::reset();
     omena_query::reset_workspace_cross_file_summary_direct_recompute_count_for_test();
@@ -3386,6 +3400,7 @@ fn reset_index_settle_counter_probes() {
     omena_query::reset_committed_style_semantic_graph_compute_count_for_test();
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 fn read_index_settle_steady_state_baseline() -> Result<Value, Box<dyn std::error::Error>> {
     let baseline_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("baselines")
@@ -3395,6 +3410,7 @@ fn read_index_settle_steady_state_baseline() -> Result<Value, Box<dyn std::error
     )?)
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 fn index_settle_fixture_root(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!(
         "omena-lsp-server-index-settle-{name}-{}",
@@ -3402,6 +3418,7 @@ fn index_settle_fixture_root(name: &str) -> std::path::PathBuf {
     ))
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 fn index_settle_unique_fixture_name() -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -3412,6 +3429,7 @@ fn index_settle_unique_fixture_name() -> String {
         .replace(' ', "-")
 }
 
+#[cfg(feature = "salsa-style-diagnostics")]
 fn cleanup_index_settle_fixture(name: &str) {
     let _ = std::fs::remove_dir_all(index_settle_fixture_root(name).as_path());
 }

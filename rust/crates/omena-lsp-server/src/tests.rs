@@ -102,6 +102,7 @@ mod tide_kernel;
 ))]
 #[path = "tests/tide_republish_executor.rs"]
 mod tide_republish_executor;
+mod tide_traces;
 #[path = "tests/vue_sfc.rs"]
 mod vue_sfc;
 #[path = "tests/workspace_folders.rs"]

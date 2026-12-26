@@ -99,6 +99,14 @@ impl DiagnosticsPublishDigestRegistryV0 {
         let mut state = self.delivered.lock().unwrap_or_else(|err| err.into_inner());
         state.input_revision = state.input_revision.max(revision);
     }
+    pub(crate) fn has_stale_reads(&self) -> bool {
+        !self
+            .delivered
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .stale_reads
+            .is_empty()
+    }
     pub(crate) fn take_stale_reads(&self) -> BTreeSet<String> {
         std::mem::take(
             &mut self
