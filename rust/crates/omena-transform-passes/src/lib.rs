@@ -8,11 +8,19 @@
 pub use omena_cascade::CustomPropertyLeastFixedPointSummaryV0;
 
 mod domains;
+mod evaluation;
+pub use evaluation::{
+    PreparedStylesheetV0, StaticScssModuleUseEvaluation,
+    derive_scss_use_aware_static_stylesheet_module_evaluation_source,
+    derive_static_stylesheet_module_evaluation,
+    materialize_transform_module_evaluation_native_edits, scss_module_rules,
+};
 mod helpers;
 mod model;
 mod registry;
 mod runtime;
 
+pub use domains::cascade_flatten::peers::{CascadePeerSetV0, CascadePeersV0};
 pub use domains::css_modules_values::resolve_static_css_modules_local_value_resolutions_from_source;
 pub use domains::number::reduce_static_numeric_expression;
 pub use domains::vendor_prefix::StaleVendorPrefixRemovalProofCandidateV0;
@@ -95,8 +103,9 @@ pub use runtime::planner::plan_transform_passes_parallel_lawvere_layers;
 #[cfg(feature = "transform-catalog-trace")]
 pub use runtime::planner::plan_transform_passes_parallel_transform_catalog_layers;
 pub use runtime::planner::{
-    default_transform_pass_registry, implemented_mutation_pass_ids, plan_transform_passes,
-    plan_transform_passes_checked, summarize_omena_transform_passes_boundary,
+    checked_transform_plan_report, default_transform_pass_registry, implemented_mutation_pass_ids,
+    plan_transform_passes, plan_transform_passes_checked,
+    summarize_omena_transform_passes_boundary,
 };
 pub use runtime::semantic_preservation::{
     ExternalCssCstCoverageV0, ExternalCssSemanticChangeClassificationV0,
@@ -148,3 +157,9 @@ fn fixture_module_id(path: impl AsRef<str>) -> omena_parser::ModuleIdV0 {
 
 #[cfg(test)]
 mod tests;
+
+/// Exact matrix consumed by vendor-prefix planning and target snapshot identity.
+#[must_use]
+pub fn vendor_prefix_matrix_source() -> &'static str {
+    domains::vendor_prefix::VENDOR_PREFIX_MATRIX_SOURCE
+}

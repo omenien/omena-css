@@ -27,6 +27,7 @@ const TARGET_DATA_SOURCE_FILES: &[&str] = &[
     "data/browser-thresholds.toml",
     "data/pass-feature-bindings.toml",
     "data/native-stage2-coverage.json",
+    "data/resolver-versions.json",
 ];
 const COMPAT_QUORUM_SOURCES: &[&str] = &["caniuse", "web-features", "mdn-bcd"];
 const CANIUSE_RESOLVER_WORKSPACE_DEPENDENCY: &str = "browserslist";
@@ -800,8 +801,24 @@ fn target_data_snapshot_id(
     browser_data: &BrowserThresholdDataV0,
     bindings: &PassFeatureBindingDataV0,
 ) -> String {
+    static DIGEST: OnceLock<blake3::Hash> = OnceLock::new();
+    let digest = DIGEST.get_or_init(|| {
+        let mut hasher = blake3::Hasher::new_derive_key("omena-css transform target snapshot v0");
+        for data in [
+            BROWSER_THRESHOLDS_SOURCE,
+            PASS_FEATURE_BINDINGS_SOURCE,
+            NATIVE_STAGE2_COVERAGE_SOURCE,
+            include_str!("../data/compat-feature-selections.json"),
+            include_str!("../data/resolver-versions.json"),
+            omena_transform_passes::vendor_prefix_matrix_source(),
+        ] {
+            hasher.update(&(data.len() as u64).to_le_bytes());
+            hasher.update(data.as_bytes());
+        }
+        hasher.finalize()
+    });
     format!(
-        "{TARGET_DATA_CONTRACT_ID}:thresholds-{}:bindings-{}",
+        "{TARGET_DATA_CONTRACT_ID}:thresholds-{}:bindings-{}:blake3:{digest}",
         browser_data.refreshed_at, bindings.refreshed_at
     )
 }
@@ -1327,6 +1344,15 @@ fn target_managed_passes() -> [TransformPassKind; 14] {
 
 #[cfg(test)]
 mod tests {
+    fn assert_snapshot(id: &str) {
+        let hex = id
+            .strip_prefix(
+                "omena-transform-target-data-v0:thresholds-2026-12-21:bindings-2026-12-21:blake3:",
+            )
+            .unwrap_or_default();
+        assert!(blake3::Hash::from_hex(hex).is_ok());
+    }
+
     use super::{
         NativeStage2UncoveredFeatureV0, TargetFeatureSupportV0, TargetTransformOptionsV0,
         conservative_target_options, plan_target_transforms, plan_target_transforms_from_query,
@@ -1366,10 +1392,7 @@ mod tests {
             boundary.target_data_contract.contract_id,
             super::TARGET_DATA_CONTRACT_ID
         );
-        assert_eq!(
-            boundary.target_data_contract.snapshot_id,
-            "omena-transform-target-data-v0:thresholds-2026-12-04:bindings-2026-12-04"
-        );
+        assert_snapshot(&boundary.target_data_contract.snapshot_id);
         assert!(boundary.target_data_contract.valid);
         assert_eq!(boundary.target_data_contract.pass_feature_binding_count, 13);
         assert_eq!(
@@ -1384,7 +1407,7 @@ mod tests {
         );
         assert_eq!(
             boundary.target_data_contract.caniuse_resolver_cargo_version,
-            "5.0.1"
+            "5.0.2"
         );
         assert_eq!(
             boundary.target_data_contract.threshold_source_policy,
@@ -1804,10 +1827,7 @@ mod tests {
             modern.target_data_contract_id,
             super::TARGET_DATA_CONTRACT_ID
         );
-        assert_eq!(
-            modern.target_data_snapshot_id,
-            "omena-transform-target-data-v0:thresholds-2026-12-04:bindings-2026-12-04"
-        );
+        assert_snapshot(&modern.target_data_snapshot_id);
         assert!(modern.target_data_evidence.is_empty());
         assert_eq!(
             modern.vendor_prefix_policy,
@@ -1841,10 +1861,7 @@ mod tests {
         assert_eq!(plan.resolved_targets, vec!["ie 11"]);
         assert_eq!(plan.resolution_error, None);
         assert_eq!(plan.target_data_contract_id, super::TARGET_DATA_CONTRACT_ID);
-        assert_eq!(
-            plan.target_data_snapshot_id,
-            "omena-transform-target-data-v0:thresholds-2026-12-04:bindings-2026-12-04"
-        );
+        assert_snapshot(&plan.target_data_snapshot_id);
         assert_eq!(plan.target_data_evidence.len(), 13);
         assert_eq!(
             plan.vendor_prefix_policy,
@@ -1865,7 +1882,7 @@ mod tests {
                             "web-features".to_string(),
                             "mdn-bcd".to_string()
                         ]
-                    && evidence.last_verified == vec!["2026-12-04".to_string()])
+                    && evidence.last_verified == vec!["2026-12-21".to_string()])
         );
         assert!(
             plan.target_data_evidence
@@ -2081,7 +2098,7 @@ mod tests {
                 "mdn-bcd".to_string()
             ]
         );
-        assert_eq!(light_dark.last_verified, vec!["2026-12-04".to_string()]);
+        assert_eq!(light_dark.last_verified, vec!["2026-12-21".to_string()]);
         assert!(!light_dark.all_resolved_targets_supported);
 
         let chrome_light_dark = light_dark

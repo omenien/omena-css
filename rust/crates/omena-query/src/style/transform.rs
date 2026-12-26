@@ -183,7 +183,10 @@ pub fn summarize_omena_query_transform_plan_from_source_with_context(
     let dialect = context_dialect(style_path, context);
     let bundle = summarize_omena_transform_bundle_from_source(style_path, style_source, dialect);
     let target = plan_target_transforms(target_label, target_support, target_options);
-    let mut execution_context = merge_target_options_transform_context(context, target_options);
+    let mut execution_context = merge_target_options_transform_context(
+        &preview_transform_context(style_path, context).without_usage_authority(),
+        target_options,
+    );
     execution_context.supports_target_capability = Some(
         supports_target_capability_from_feature_support(target_support),
     );
@@ -231,7 +234,10 @@ pub fn summarize_omena_query_transform_plan_from_target_query_with_context(
     let supports_target_capability =
         supports_target_capability_from_feature_support(target_query_plan.support);
     let target = target_query_plan.transform_plan.clone();
-    let mut execution_context = merge_target_options_transform_context(context, target_options);
+    let mut execution_context = merge_target_options_transform_context(
+        &preview_transform_context(style_path, context).without_usage_authority(),
+        target_options,
+    );
     execution_context.vendor_prefix_policy = vendor_prefix_policy;
     execution_context.supports_target_capability = Some(supports_target_capability);
     summarize_omena_query_transform_plan_from_parts(TransformPlanPartsV0 {
@@ -268,6 +274,163 @@ pub struct OmenaQueryBundlePlanInputV0<'a> {
     pub bundle_entry_style_paths: &'a [String],
 }
 
+/// One selection for preview, snapshot identity and product execution.
+/// Feature support is target-wide. An automatic lowering is relevant to a
+/// particular CSS input only if its syntax is present. Explicit requests
+/// are always checked, including conflicting pairs.
+fn select_combined_passes(
+    source: &str,
+    dialect: OmenaParserStyleDialect,
+    inputs: &TransformExecutionContextV0,
+    bundle: &TransformBundleSourceSummaryV0,
+    target: &TransformTargetPlanV0,
+    egg: &omena_query_transform_runner::TransformEggPlanV0,
+) -> Vec<TransformPassKind> {
+    let mut passes = Vec::new();
+    extend_passes_from_ids(&bundle.required_pass_ids, &mut passes);
+    extend_passes_from_ids(&target.required_pass_ids, &mut passes);
+    extend_passes_from_ids(&egg.requested_pass_ids, &mut passes);
+    let (mix, function) = (
+        TransformPassKind::ColorMixLowering,
+        TransformPassKind::ColorFunctionLowering,
+    );
+    if passes.contains(&mix) && passes.contains(&function) {
+        // Only remove an automatic stage after inspecting every input that
+        // can supply CSS before the lowering stage. The context here has
+        // already been derived for this target, including its import closure.
+        let mut features = (false, false);
+        let mut scan = |text: &str, dialect| {
+            let lexed = lex_omena_query_omena_parser_style_source(text, dialect);
+            for pair in lexed.tokens().windows(2) {
+                if pair[1].kind != omena_syntax::SyntaxKind::LeftParen {
+                    continue;
+                }
+                let name = omena_syntax::ident::decode_css_identifier_escapes(&pair[0].text);
+                features.0 |= name.eq_ignore_ascii_case("color-mix");
+                features.1 |= name.eq_ignore_ascii_case("color");
+            }
+            lexed.errors().is_empty()
+        };
+        let css = OmenaParserStyleDialect::Css;
+        let mut complete = true;
+        if let Some(product) = inputs
+            .prepared_stylesheet
+            .as_ref()
+            .and_then(|p| p.evaluation().native_edit_output.as_deref())
+        {
+            complete &= scan(product, css);
+        } else {
+            complete &= scan(source, dialect);
+            for entry in &inputs.import_inlines {
+                complete &= scan(&entry.replacement_css, css);
+            }
+        }
+        for value in &inputs.css_module_value_resolutions {
+            complete &= scan(&value.resolved_value, css);
+        }
+        if complete {
+            passes.retain(|pass| (*pass != mix || features.0) && (*pass != function || features.1));
+        }
+    }
+    passes.push(TransformPassKind::PrintCss);
+    passes.sort_by_key(|pass| transform_pass_sort_ordinal(*pass));
+    passes.dedup();
+    passes
+}
+
+fn select_target_pass_ids(
+    path: &str,
+    source: &str,
+    dialect: OmenaParserStyleDialect,
+    inputs: &TransformExecutionContextV0,
+    target: &TransformTargetPlanV0,
+    additional: &[String],
+) -> Vec<String> {
+    let bundle = summarize_omena_transform_bundle_from_source(path, source, dialect);
+    let egg = plan_egg_rewrite_passes_for_source(source);
+    let passes = select_combined_passes(source, dialect, inputs, &bundle, target, &egg);
+    let mut ids = passes
+        .iter()
+        .map(|pass| pass.id().to_owned())
+        .collect::<Vec<_>>();
+    extend_unique_pass_ids(&mut ids, additional);
+    ids
+}
+
+/// Identity computation has no authority to read a live filesystem. Project
+/// only inputs carried by the snapshot. The live caller must independently
+/// check the resolver-bound plan before using its output.
+pub(crate) fn snapshot_target_pass_ids(
+    input: &crate::OmenaQueryBuildSnapshotIdentityInputV0,
+    source: &str,
+    stage_paths: Vec<String>,
+    target: &TransformTargetPlanV0,
+) -> Vec<String> {
+    let mut context = TransformExecutionContextV0 {
+        preprocessed_css_paths: Some(stage_paths),
+        ..Default::default()
+    };
+    let dialect = context_dialect(&input.target_path, &context);
+    if target
+        .required_pass_ids
+        .contains(&TransformPassKind::ColorMixLowering.id())
+        && target
+            .required_pass_ids
+            .contains(&TransformPassKind::ColorFunctionLowering.id())
+        && (dialect != OmenaParserStyleDialect::Css
+            || (input.style_sources.len() > 1
+                && (source.contains('@') || source.contains(":import"))))
+    {
+        let resolution = OmenaQueryStyleResolutionInputsV0 {
+            package_manifests: input.package_manifests.clone(),
+            ..Default::default()
+        };
+        context = merge_workspace_transform_context(
+            &input.target_path,
+            &input.style_sources,
+            &context,
+            TransformResolutionContext::from_resolution_inputs(&resolution),
+        );
+    }
+    select_target_pass_ids(
+        &input.target_path,
+        source,
+        dialect,
+        &context,
+        target,
+        &input.pass_ids,
+    )
+}
+
+fn target_request(
+    path: &str,
+    source: &str,
+    query: &str,
+    options: OmenaQueryTargetTransformOptionsV0,
+    context: &TransformExecutionContextV0,
+    additional: &[String],
+) -> (
+    OmenaQueryTransformTargetQueryPlanV0,
+    Vec<String>,
+    TransformExecutionContextV0,
+) {
+    let target = plan_target_transforms_from_query(query, options);
+    let ids = select_target_pass_ids(
+        path,
+        source,
+        context_dialect(path, context),
+        context,
+        &target.transform_plan,
+        additional,
+    );
+    let mut execution = merge_target_options_transform_context(context, options);
+    execution.vendor_prefix_policy = target.vendor_prefix_policy;
+    execution.supports_target_capability = Some(supports_target_capability_from_feature_support(
+        target.support,
+    ));
+    (target, ids, execution)
+}
+
 fn summarize_omena_query_transform_plan_from_parts(
     parts: TransformPlanPartsV0<'_>,
 ) -> OmenaQueryTransformPlanSummaryV0 {
@@ -277,27 +440,19 @@ fn summarize_omena_query_transform_plan_from_parts(
         parts.dialect,
     );
 
-    let mut combined_passes = Vec::new();
-    extend_passes_from_ids(&parts.bundle.planned_pass_ids, &mut combined_passes);
-    extend_passes_from_ids(&parts.target.planned_pass_ids, &mut combined_passes);
-    extend_passes_from_ids(&egg.planned_pass_ids, &mut combined_passes);
-    combined_passes.push(TransformPassKind::PrintCss);
-    combined_passes.sort_by_key(|pass| transform_pass_sort_ordinal(*pass));
-    combined_passes.dedup();
-    // Auto-merged target plans may request both `color-mix-lowering` and
-    // `color-function-lowering` for legacy browsers, which are declared as an
-    // unordered conflict pair. Keep the auto-merged plan conflict-free while
-    // still letting explicit caller pass lists fail closed in checked planning.
-    if combined_passes.contains(&TransformPassKind::ColorMixLowering)
-        && combined_passes.contains(&TransformPassKind::ColorFunctionLowering)
-    {
-        combined_passes.retain(|pass| *pass != TransformPassKind::ColorFunctionLowering);
-    }
-
+    let combined_passes = select_combined_passes(
+        parts.style_source,
+        parts.dialect,
+        parts.context,
+        &parts.bundle,
+        &parts.target,
+        &egg,
+    );
     let semantic_signature = format!(
-        "omena-query-transform:{}:{}",
+        "omena-query-transform:{}:{:?}:{}",
         parts.style_path,
-        parts.style_source.len()
+        parts.dialect,
+        omena_sif::compute_omena_sif_leaf_hash_v1(parts.style_source.as_bytes()).as_str()
     );
     let execution = execute_transform_passes_on_source_with_dialect_and_context(
         parts.style_source,
@@ -556,7 +711,7 @@ fn run_omena_query_bundle_with_optional_module_reachability(
             "target style path {target_style_path:?} was not found in workspace style sources"
         ));
     };
-    let mut supplied_context = context.clone().without_usage_authority();
+    let mut supplied_context = transform_request_options(context, true).without_usage_authority();
     let module_reachability =
         module_reachability.filter(|(usage, _)| usage.admits_transform(style_sources, context));
     if let Some((usage, _)) = module_reachability {
@@ -1191,7 +1346,8 @@ pub fn execute_omena_query_consumer_build_style_source_with_context_and_options(
         style_path,
         style_source,
         requested_pass_ids,
-        &context.clone().without_usage_authority(),
+        &merge_single_source_transform_context(style_path, style_source, context)
+            .without_usage_authority(),
         &[],
         false,
         options,
@@ -1207,7 +1363,7 @@ fn execute_omena_query_consumer_build_style_source_with_context_and_reachability
     closed_set_enumeration_candidate: bool,
     options: &OmenaQueryConsumerBuildOptionsV0,
 ) -> OmenaQueryConsumerBuildSummaryV0 {
-    let context = merge_single_source_transform_context(style_path, style_source, context);
+    let context = context.clone();
     let pass_set = consumer_build_pass_set(requested_pass_ids);
     let closed_world_outcome =
         pass_ids_require_closed_world_bundle(&pass_set.effective).then(|| {
@@ -1301,6 +1457,12 @@ impl OmenaQueryBundleArtifactV0 {
     }
 }
 
+fn needs_cascade_peers(set: &ConsumerBuildPassSetV0) -> bool {
+    set.effective.iter().any(|id| {
+        id == TransformPassKind::LayerFlatten.id() || id == TransformPassKind::ScopeFlatten.id()
+    })
+}
+
 fn consumer_build_pass_set(requested_pass_ids: &[String]) -> ConsumerBuildPassSetV0 {
     ConsumerBuildPassSetV0 {
         requested: requested_pass_ids.to_vec(),
@@ -1308,7 +1470,7 @@ fn consumer_build_pass_set(requested_pass_ids: &[String]) -> ConsumerBuildPassSe
     }
 }
 
-fn compute_effective_pass_ids(requested_pass_ids: &[String]) -> Vec<String> {
+pub(crate) fn compute_effective_pass_ids(requested_pass_ids: &[String]) -> Vec<String> {
     if !requested_pass_ids.is_empty() {
         return requested_pass_ids.to_vec();
     }
@@ -1589,7 +1751,29 @@ fn build_from_engine_input(
             FactPrecision::Heuristic | FactPrecision::Unknown
         )
     });
-    let mut context = usage.context().clone();
+    // Only an exact engine-input source owns the resolver products. A
+    // mismatched or omitted body cannot donate an import or evaluation.
+    let mut matching = input
+        .styles
+        .iter()
+        .filter(|entry| entry.file_path == style_path);
+    let mut context = if matching
+        .next()
+        .is_some_and(|entry| entry.source.as_deref() == Some(style_source))
+        && matching.next().is_none()
+    {
+        usage.context().clone()
+    } else {
+        let mut fallback = merge_single_source_transform_context(
+            style_path,
+            style_source,
+            &TransformExecutionContextV0::default(),
+        );
+        fallback
+            .reachable_class_names
+            .clone_from(&usage.context().reachable_class_names);
+        fallback
+    };
     if verified {
         usage.protect_public_names(&mut context);
     } else if !below_floor {
@@ -1803,6 +1987,28 @@ pub fn execute_omena_query_consumer_build_style_sources_with_context_resolution_
     )
 }
 
+fn resolved_build_context(
+    target_style_path: &str,
+    style_sources: &[OmenaQueryStyleSourceInputV0],
+    context: &TransformExecutionContextV0,
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    workspace: Option<&context::TransformWorkspace<'_>>,
+) -> TransformExecutionContextV0 {
+    if let Some(workspace) = workspace {
+        merge_transform_context(
+            workspace.derive(target_style_path).context,
+            &transform_request_options(context, false),
+        )
+    } else {
+        merge_workspace_transform_context(
+            target_style_path,
+            style_sources,
+            context,
+            TransformResolutionContext::from_resolution_inputs(resolution_inputs),
+        )
+    }
+}
+
 fn execute_with_workspace(
     target_style_path: &str,
     style_sources: &[OmenaQueryStyleSourceInputV0],
@@ -1818,20 +2024,53 @@ fn execute_with_workspace(
             "target style path {target_style_path:?} was not found in workspace style sources"
         ));
     };
-    let merged;
-    let context = if let Some(workspace) = workspace {
-        merged = merge_transform_context(workspace.derive(target_style_path).context, context);
-        &merged
-    } else {
-        merged = merge_workspace_transform_context(
-            target_style_path,
-            style_sources,
-            context,
-            TransformResolutionContext::from_resolution_inputs(resolution_inputs),
-        );
-        &merged
-    };
+    let merged = resolved_build_context(
+        target_style_path,
+        style_sources,
+        context,
+        resolution_inputs,
+        workspace,
+    );
+    execute_resolved_build(
+        target_style_path,
+        target_source,
+        style_sources,
+        requested_pass_ids,
+        merged,
+        resolution_inputs,
+        options,
+    )
+}
+
+fn execute_resolved_build(
+    target_style_path: &str,
+    target_source: &str,
+    style_sources: &[OmenaQueryStyleSourceInputV0],
+    requested_pass_ids: &[String],
+    mut merged: TransformExecutionContextV0,
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    options: &OmenaQueryConsumerBuildOptionsV0,
+) -> Result<OmenaQueryConsumerBuildSummaryV0, String> {
     let pass_set = consumer_build_pass_set(requested_pass_ids);
+    if style_sources.len() > 1 && needs_cascade_peers(&pass_set) {
+        let docs = style_sources
+            .iter()
+            .map(|s| {
+                omena_parser::ParsedStyleDocumentV0::new(
+                    &s.style_source,
+                    context_dialect(&s.style_path, &merged),
+                )
+            })
+            .collect::<Vec<_>>();
+        let owner = style_sources
+            .iter()
+            .position(|s| s.style_path == target_style_path)
+            .unwrap_or(docs.len());
+        merged.cascade_peers = Some(
+            omena_query_transform_runner::CascadePeerSetV0::from_documents(&docs).for_index(owner),
+        );
+    }
+    let context = &merged;
     let closed_world_outcome =
         pass_ids_require_closed_world_bundle(&pass_set.effective).then(|| {
             build_closed_world_outcome_for_style_sources(ClosedWorldStylesheetRequestV0 {
@@ -1962,36 +2201,24 @@ pub fn execute_omena_query_consumer_build_style_source_for_target_query_with_con
     additional_pass_ids: &[String],
     build_options: &OmenaQueryConsumerBuildOptionsV0,
 ) -> OmenaQueryConsumerBuildSummaryV0 {
-    let context = merge_single_source_transform_context(style_path, style_source, context);
-    let plan = summarize_omena_query_transform_plan_from_target_query_with_context(
+    let prepared = merge_single_source_transform_context(style_path, style_source, context)
+        .without_usage_authority();
+    let (target, requested_pass_ids, execution_context) = target_request(
         style_path,
         style_source,
         target_query,
         target_options,
-        default_omena_query_transform_print_options(),
-        &context,
+        &prepared,
+        additional_pass_ids,
     );
-    let mut requested_pass_ids = plan
-        .combined_pass_ids
-        .iter()
-        .map(|pass_id| (*pass_id).to_string())
-        .collect::<Vec<_>>();
-    extend_unique_pass_ids(&mut requested_pass_ids, additional_pass_ids);
-    let mut execution_context = merge_target_options_transform_context(&context, target_options);
-    execution_context.vendor_prefix_policy = plan
-        .target_query
-        .as_ref()
-        .and_then(|target_query| target_query.vendor_prefix_policy);
-    execution_context.supports_target_capability = plan
-        .target_query
-        .as_ref()
-        .map(|target_query| supports_target_capability_from_feature_support(target_query.support));
     let execution_summary =
-        execute_omena_query_consumer_build_style_source_with_context_and_options(
+        execute_omena_query_consumer_build_style_source_with_context_and_reachability_precision(
             style_path,
             style_source,
             &requested_pass_ids,
             &execution_context,
+            &[],
+            false,
             build_options,
         );
     let ready_surfaces = extend_ready_surfaces(
@@ -2006,11 +2233,11 @@ pub fn execute_omena_query_consumer_build_style_source_for_target_query_with_con
     OmenaQueryConsumerBuildSummaryV0 {
         schema_version: "0",
         product: "omena-query.consumer-build-style-source",
-        style_path: plan.style_path,
-        dialect: plan.dialect,
+        style_path: execution_summary.style_path,
+        dialect: execution_summary.dialect,
         requested_pass_ids,
         effective_pass_ids: execution_summary.effective_pass_ids,
-        target_query: plan.target_query,
+        target_query: Some(target),
         unknown_pass_ids: execution_summary.unknown_pass_ids,
         semantic_removal_count: execution_summary.semantic_removal_count,
         execution: execution_summary.execution,
@@ -2133,50 +2360,30 @@ fn execute_target_with_workspace(
             "target style path {target_style_path:?} was not found in workspace style sources"
         ));
     };
-    let context = if let Some(workspace) = workspace {
-        merge_transform_context(workspace.derive(target_style_path).context, context)
-    } else {
-        merge_workspace_transform_context(
-            target_style_path,
-            style_sources,
-            context,
-            TransformResolutionContext::from_resolution_inputs(resolution_inputs),
-        )
-    };
-    let plan = summarize_omena_query_transform_plan_from_target_query_with_context(
+    let prepared = resolved_build_context(
+        target_style_path,
+        style_sources,
+        context,
+        resolution_inputs,
+        workspace,
+    );
+    let (target, requested_pass_ids, execution_context) = target_request(
         target_style_path,
         target_source,
         target_query,
         target_options,
-        default_omena_query_transform_print_options(),
-        &context,
+        &prepared,
+        additional_pass_ids,
     );
-    let mut requested_pass_ids = plan
-        .combined_pass_ids
-        .iter()
-        .map(|pass_id| (*pass_id).to_string())
-        .collect::<Vec<_>>();
-    extend_unique_pass_ids(&mut requested_pass_ids, additional_pass_ids);
-    let mut execution_context = merge_target_options_transform_context(&context, target_options);
-    execution_context.vendor_prefix_policy = plan
-        .target_query
-        .as_ref()
-        .and_then(|target_query| target_query.vendor_prefix_policy);
-    execution_context.supports_target_capability = plan
-        .target_query
-        .as_ref()
-        .map(|target_query| supports_target_capability_from_feature_support(target_query.support));
-    if workspace.is_some() {
-        module_build::check_plan(&requested_pass_ids)?;
-    }
-    let execution_summary = execute_with_workspace(
+    module_build::check_plan(&requested_pass_ids)?;
+    let execution_summary = execute_resolved_build(
         target_style_path,
+        target_source,
         style_sources,
         &requested_pass_ids,
-        &execution_context,
+        execution_context,
         resolution_inputs,
         build_options,
-        workspace,
     )?;
     let ready_surfaces = extend_ready_surfaces(
         execution_summary.ready_surfaces.clone(),
@@ -2193,11 +2400,11 @@ fn execute_target_with_workspace(
     Ok(OmenaQueryConsumerBuildSummaryV0 {
         schema_version: "0",
         product: "omena-query.consumer-build-style-source",
-        style_path: plan.style_path,
-        dialect: plan.dialect,
+        style_path: execution_summary.style_path,
+        dialect: execution_summary.dialect,
         requested_pass_ids,
         effective_pass_ids: execution_summary.effective_pass_ids,
-        target_query: plan.target_query,
+        target_query: Some(target),
         unknown_pass_ids: execution_summary.unknown_pass_ids,
         semantic_removal_count: execution_summary.semantic_removal_count,
         execution: execution_summary.execution,
@@ -3671,6 +3878,59 @@ fn transform_path_to_file_uri(path: &Path) -> String {
     format!("file://{}", path.to_string_lossy())
 }
 
+/// Resolver and evaluator products are scoped to the current owner. A DTO
+/// cannot replace selected imports or transplant an earlier preparation.
+/// The executor can still validate explicit scalar bindings on one input.
+fn transform_request_options(
+    context: &TransformExecutionContextV0,
+    bundle: bool,
+) -> TransformExecutionContextV0 {
+    let mut request = context.clone();
+    request.prepared_stylesheet = None;
+    request.cascade_peers = None;
+    request.import_inlines.clear();
+    request.css_module_value_resolutions.clear();
+    request.css_module_composes_resolutions.clear();
+    if bundle {
+        request.scss_module_evaluation = None;
+        request.less_module_evaluation = None;
+    }
+    request
+}
+
+/// The V0 standalone preview can take authored CSS replacements as inputs.
+/// They do not establish the contents of a resolved file or authorize a build.
+/// Only transform-plan and transform-execute use these hypothetical inputs.
+fn preview_transform_context(
+    path: &str,
+    options: &TransformExecutionContextV0,
+) -> TransformExecutionContextV0 {
+    let mut preview = transform_request_options(options, false);
+    if context_dialect(path, options) == OmenaParserStyleDialect::Css {
+        preview
+            .css_module_composes_resolutions
+            .clone_from(&options.css_module_composes_resolutions);
+        preview
+            .css_module_value_resolutions
+            .clone_from(&options.css_module_value_resolutions);
+        let mut seen = std::collections::BTreeMap::new();
+        for item in &options.import_inlines {
+            seen.entry(&item.import_source)
+                .and_modify(|entry| *entry = None)
+                .or_insert(Some(item));
+        }
+        for item in seen.into_values().flatten() {
+            if omena_parser::parse_only(&item.replacement_css, OmenaParserStyleDialect::Css)
+                .errors()
+                .is_empty()
+            {
+                preview.import_inlines.push(item.clone());
+            }
+        }
+    }
+    preview
+}
+
 fn merge_single_source_transform_context(
     style_path: &str,
     style_source: &str,
@@ -3686,7 +3946,7 @@ fn merge_single_source_transform_context(
             .with_inputs(staged_inputs(context)),
         )
         .context,
-        context,
+        &transform_request_options(context, false),
     )
 }
 
@@ -3706,7 +3966,7 @@ fn merge_workspace_transform_context(
         resolution_context.with_inputs(staged_inputs(context)),
     )
     .context;
-    merge_transform_context(derived, context)
+    merge_transform_context(derived, &transform_request_options(context, false))
 }
 
 pub fn list_omena_query_transform_pass_summaries() -> Vec<OmenaQueryTransformPassSummaryV0> {
@@ -3745,7 +4005,9 @@ fn execute_transform_passes_for_analyzed_context(
     requested_pass_ids: &[String],
     context: &TransformExecutionContextV0,
 ) -> OmenaQueryTransformExecuteSummaryV0 {
+    let preview = preview_transform_context(style_path, context);
     let context = merge_single_source_transform_context(style_path, style_source, context);
+    let context = merge_transform_context(context, &preview);
     if pass_ids_require_closed_world_bundle(requested_pass_ids)
         && let Some(closed_world_bundle) = build_closed_world_bundle_for_single_style_source_context(
             style_path,
@@ -5103,6 +5365,14 @@ fn execute_linked_bundle_modules_with_ownership_reference(
             context: module_context,
         });
     }
+    if module_inputs.len() > 1 && needs_cascade_peers(&pass_set) {
+        let peers = omena_query_transform_runner::CascadePeerSetV0::from_documents(
+            module_inputs.iter().map(|m| m.document.as_ref()),
+        );
+        for (i, input) in module_inputs.iter_mut().enumerate() {
+            input.context.cascade_peers = Some(peers.for_index(i));
+        }
+    }
     let retained_class_names_by_module = retained_class_names_for_live_linked_emission_tokens(
         &linked_stylesheet.closed_world_bundle,
         module_inputs.as_slice(),
@@ -5629,6 +5899,18 @@ fn build_closed_world_outcome_for_single_style_source_context(
     requested_pass_ids: &[String],
     context: &TransformExecutionContextV0,
 ) -> OmenaQueryClosedWorldOutcomeV0 {
+    // One document is not a census of author sheets. Even a complete JS
+    // usage graph for class pruning cannot certify absence of external rules.
+    if requested_pass_ids
+        .iter()
+        .any(|id| id == TransformPassKind::LayerFlatten.id())
+    {
+        return OmenaQueryClosedWorldOutcomeV0::Open {
+            blockers: vec![OmenaQueryClosedWorldBlockerV0::ClosedWorldPassUnavailable {
+                requested_pass_ids: vec![TransformPassKind::LayerFlatten.id().to_string()],
+            }],
+        };
+    }
     let source = OmenaQueryStyleSourceInputV0 {
         style_path: style_path.to_string(),
         style_source: style_source.to_string(),

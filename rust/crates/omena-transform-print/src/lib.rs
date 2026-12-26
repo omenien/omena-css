@@ -16,8 +16,8 @@ use omena_transform_cst::{
     TransformCstArtifactV0, TransformPassKind, build_transform_cst_artifact_with_dialect,
 };
 use omena_transform_passes::{
-    TransformExecutionSummaryV0, TransformPassPlanV0,
-    execute_transform_passes_on_source_with_dialect, plan_transform_passes,
+    TransformExecutionSummaryV0, TransformPassPlanV0, checked_transform_plan_report,
+    execute_transform_passes_on_source_with_dialect,
 };
 use serde::{Deserialize, Serialize};
 
@@ -488,9 +488,23 @@ pub fn print_transform_cst_source_with_dialect_and_pretty_options(
     if !passes.contains(&TransformPassKind::PrintCss) {
         passes.push(TransformPassKind::PrintCss);
     }
-    let pass_plan = plan_transform_passes(&passes);
-    let cst_artifact =
-        build_transform_cst_artifact_with_dialect(source, dialect, semantic_signature, &passes);
+    let pass_plan = checked_transform_plan_report(&passes);
+    let refused = pass_plan.ordered_pass_ids.is_empty();
+    // Even pretty/minified printing would mutate bytes after refusal.
+    let options = if refused {
+        TransformPrintOptionsV0 {
+            mode: TransformPrintMode::Identity,
+            include_source_map: false,
+        }
+    } else {
+        options
+    };
+    let cst_artifact = build_transform_cst_artifact_with_dialect(
+        source,
+        dialect,
+        semantic_signature,
+        if refused { &[] } else { &passes },
+    );
     let rendered = render_css_for_print_mode(
         source,
         dialect,
@@ -531,7 +545,7 @@ pub fn print_transform_cst_source_with_dialect_and_pretty_options(
         pretty_format_report: rendered.pretty_format_report,
         cst_artifact,
         pass_plan,
-        provenance_preserved: true,
+        provenance_preserved: !refused,
     }
 }
 
@@ -589,7 +603,7 @@ pub fn print_transform_execution_artifact_with_dialect(
         options,
     );
 
-    if options.include_source_map {
+    if options.include_source_map && artifact.provenance_preserved {
         artifact.source_map_segments = compose_source_map_segments_from_execution(
             &source_path,
             &execution.output_css,
@@ -629,7 +643,7 @@ pub fn print_transform_execution_artifact_with_dialect_and_source(
         options,
     );
 
-    if options.include_source_map {
+    if options.include_source_map && artifact.provenance_preserved {
         artifact.source_map_segments = compose_source_map_segments_from_execution(
             &source_path,
             original_source,

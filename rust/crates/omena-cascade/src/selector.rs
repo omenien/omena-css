@@ -591,6 +591,11 @@ fn parse_simple_selector_signature_inner(
                 let name =
                     decode_css_identifier_escapes(identifier(tokens.get(index)?)?).into_owned();
                 if token.kind == K::DoubleColon {
+                    // A forgiving list can discard this argument while
+                    // retaining the rest. Its maximum is then target-dependent.
+                    if depth > 0 {
+                        specificity_exactness = SpecificityExactnessV0::Inexact;
+                    }
                     specificity.elements += 1;
                 } else if tokens
                     .get(index + 1)
@@ -616,12 +621,40 @@ fn parse_simple_selector_signature_inner(
                     name.to_ascii_lowercase().as_str(),
                     "before" | "after" | "first-line" | "first-letter"
                 ) {
+                    if depth > 0 {
+                        specificity_exactness = SpecificityExactnessV0::Inexact;
+                    }
                     specificity.elements += 1;
                     functional_pseudo_constraints.push(SelectorFunctionalPseudoConstraintV0 {
                         name,
                         arguments: String::new(),
                     });
                 } else {
+                    if depth > 0
+                        && !matches!(
+                            name.to_ascii_lowercase().as_str(),
+                            "root"
+                                | "scope"
+                                | "first-child"
+                                | "last-child"
+                                | "only-child"
+                                | "first-of-type"
+                                | "last-of-type"
+                                | "only-of-type"
+                                | "empty"
+                                | "checked"
+                                | "active"
+                                | "hover"
+                                | "focus"
+                                | "enabled"
+                                | "disabled"
+                                | "target"
+                                | "link"
+                                | "visited"
+                        )
+                    {
+                        specificity_exactness = SpecificityExactnessV0::Inexact;
+                    }
                     specificity.classes += 1;
                     required_pseudo_states.insert(name);
                 }
@@ -697,6 +730,11 @@ fn most_specific_argument_specificity(
     let mut highest = Specificity::ZERO;
     let mut exactness = SpecificityExactnessV0::Exact;
     for branch in branches {
+        // Component splitting discards empty and trailing combinators. Check
+        // the complete branch before using a maximum for admission.
+        if !omena_parser::is_expanded_selector_branch(branch.trim_ascii()) {
+            exactness = SpecificityExactnessV0::Inexact;
+        }
         let (specificity, branch_exactness) = complex_selector_specificity(branch.as_str(), depth);
         highest = highest.max(specificity);
         if branch_exactness == SpecificityExactnessV0::Inexact {
@@ -704,6 +742,35 @@ fn most_specific_argument_specificity(
         }
     }
     (highest, exactness)
+}
+
+/// Exact author specificity for one expanded selector branch. A list
+/// needs a matching branch before it has one rank for a particular subject.
+pub fn exact_branch_specificity(selector: &str) -> Option<Specificity> {
+    if split_selector_list(selector).len() != 1
+        || !omena_parser::is_expanded_selector_branch(selector.trim_ascii())
+    {
+        return None;
+    }
+    let (specificity, exactness) = complex_selector_specificity(selector, 0);
+    (exactness == SpecificityExactnessV0::Exact).then_some(specificity)
+}
+
+/// Compare expanded branches after removing one layer axis. Only valid
+/// within one origin, importance, encapsulation and scoping context. Identical
+/// branches share their specificity, even when its absolute value is unknown.
+pub fn compare_unlayered_branches(
+    left: &str,
+    left_order: usize,
+    right: &str,
+    right_order: usize,
+) -> Option<std::cmp::Ordering> {
+    if left == right {
+        return Some(left_order.cmp(&right_order));
+    }
+    let a = exact_branch_specificity(left)?;
+    let b = exact_branch_specificity(right)?;
+    Some((a, left_order).cmp(&(b, right_order)))
 }
 
 fn complex_selector_specificity(
@@ -755,6 +822,26 @@ fn selector_has_attribute_value_or_modifier(selector: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn forgiving_list_arguments_need_complete_specificity() {
+        for invalid in [
+            "#hero::before",
+            "#hero:before",
+            "#hero:unknown",
+            "#hero >",
+            "#hero[data-x=]",
+        ] {
+            assert_eq!(
+                exact_branch_specificity(&format!(":is({invalid},.btn)")),
+                None,
+                "{invalid}"
+            );
+        }
+        assert_eq!(
+            exact_branch_specificity(":is(#hero,.btn)"),
+            Some(Specificity::new(1, 0, 0))
+        );
+    }
     #[test]
     fn delimiters_in_values_never_supply_subject_identity() {
         for (left, right) in [

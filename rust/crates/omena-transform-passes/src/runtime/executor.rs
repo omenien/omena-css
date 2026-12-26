@@ -62,12 +62,12 @@ use crate::model::{
     TransformCssModuleComposesResolutionV0, TransformDecision, TransformDesignTokenRouteV0,
     TransformDischargeEvidenceV0, TransformDischargeLedgerTelemetryV0,
     TransformEvaluationProfileV0, TransformExecutionContextV0, TransformExecutionPolicyV0,
-    TransformExecutionSummaryV0, TransformImportInlineV0, TransformModuleEvaluationNativeEditV0,
-    TransformModuleEvaluationV0, TransformModuleExportPreservationEvidenceV0,
-    TransformModuleExportPreservationTelemetryV0, TransformModuleQualifiedExecutionErrorV0,
-    TransformModuleQualifiedShakeSummaryV0, TransformNoChangeReasonV0, TransformPassDispatchKindV0,
-    TransformPassExecutionOutcomeV0, TransformPassRegistryEntryV0, TransformPassRuntimeStatus,
-    TransformPreconditionV0, TransformProvenanceMutationSpanV0, TransformRejectionReasonV0,
+    TransformExecutionSummaryV0, TransformImportInlineV0, TransformModuleEvaluationV0,
+    TransformModuleExportPreservationEvidenceV0, TransformModuleExportPreservationTelemetryV0,
+    TransformModuleQualifiedExecutionErrorV0, TransformModuleQualifiedShakeSummaryV0,
+    TransformNoChangeReasonV0, TransformPassDispatchKindV0, TransformPassExecutionOutcomeV0,
+    TransformPassRegistryEntryV0, TransformPassRuntimeStatus, TransformPreconditionV0,
+    TransformProvenanceMutationSpanV0, TransformRejectionReasonV0,
     TransformSemanticGuaranteeTierV0, TransformSemanticPreservationTelemetryV0,
     TransformSemanticRemovalV0, TransformStrictPolicyReasonV0, TransformStrictPolicySummaryV0,
     TransformStructuralDecisionClassV0, TransformStructuralDecisionPolicyV0,
@@ -1748,6 +1748,8 @@ fn dispatch_module_evaluation_pass(
             if let Some(evaluation) = context.scss_module_evaluation.as_ref() {
                 let materialized = materialize_transform_module_evaluation_output(
                     input_css,
+                    dialect,
+                    context,
                     evaluation,
                     "applied explicit SCSS module evaluation native edit output from the evaluator boundary",
                     "preserved SCSS source because native evaluator edits did not match the oracle boundary",
@@ -1785,6 +1787,8 @@ fn dispatch_module_evaluation_pass(
             if let Some(evaluation) = context.less_module_evaluation.as_ref() {
                 let materialized = materialize_transform_module_evaluation_output(
                     input_css,
+                    dialect,
+                    context,
                     evaluation,
                     "applied explicit Less module evaluation native edit output from the evaluator boundary",
                     "preserved Less source because native evaluator edits did not match the oracle boundary",
@@ -3144,26 +3148,17 @@ fn refused_transform_execution_summary(
     strict_policy_profile_id: Option<&str>,
 ) -> TransformExecutionSummaryV0 {
     let requested_pass_ids = requested.iter().map(|pass| pass.id()).collect::<Vec<_>>();
-    let (detail, violated_dag_edge_count, conflicting_unordered_pass_pairs) = match &failure {
-        ExecutionRefusal::NodeKey(_) => (
-            "checked node key issuance failed before publication",
-            0,
-            Vec::new(),
-        ),
+    let detail = match &failure {
+        ExecutionRefusal::Planning(crate::TransformPassPlanningErrorV0::InvalidRegistry {
+            ..
+        }) => "transform catalog entry is missing or the order violates a dependency",
+        ExecutionRefusal::NodeKey(_) => "checked node key issuance failed before publication",
         ExecutionRefusal::Planning(
-            crate::TransformPassPlanningErrorV0::UnorderedPassConflict { conflict },
-        ) => (
-            "refused by checked transform pass planner due to unordered pass conflict",
-            0,
-            vec![conflict.clone()],
-        ),
+            crate::TransformPassPlanningErrorV0::UnorderedPassConflict { .. },
+        ) => "refused by checked transform pass planner due to unordered pass conflict",
         ExecutionRefusal::Planning(crate::TransformPassPlanningErrorV0::DependencyCycle {
-            cycle,
-        }) => (
-            "refused by checked transform pass planner due to dependency cycle",
-            cycle.dependency_edges.len().max(1),
-            Vec::new(),
-        ),
+            ..
+        }) => "refused by checked transform pass planner due to dependency cycle",
     };
     let mut strict_policy_summary = strict_policy_profile_id.map_or_else(
         TransformStrictPolicySummaryV0::default,
@@ -3174,25 +3169,23 @@ fn refused_transform_execution_summary(
     let mut outcome_mutation_spans = Vec::with_capacity(requested_pass_ids.len());
     for &pass_id in &requested_pass_ids {
         let outcome = no_change_outcome(pass_id, source.len(), source.len(), detail);
-        let decision = if let ExecutionRefusal::NodeKey(error) = &failure {
-            TransformDecision::Blocked {
-                reason: TransformBlockedReasonV0::NodeKeyIssuance {
-                    error: error.clone(),
-                },
-                outcome: outcome.clone(),
-            }
-        } else if strict_policy_profile_id.is_some() {
-            let reasons = vec![TransformStrictPolicyReasonV0::EvidenceUnavailable];
-            strict_policy_summary.record_refusal(pass_id, reasons.clone());
-            TransformDecision::Blocked {
-                reason: TransformBlockedReasonV0::StrictVerification { reasons },
-                outcome: outcome.clone(),
-            }
-        } else {
-            TransformDecision::Blocked {
-                reason: TransformBlockedReasonV0::PassImplementation,
-                outcome: outcome.clone(),
-            }
+        if strict_policy_profile_id.is_some() {
+            strict_policy_summary.record_refusal(
+                pass_id,
+                vec![TransformStrictPolicyReasonV0::EvidenceUnavailable],
+            );
+        }
+        let reason = match &failure {
+            ExecutionRefusal::NodeKey(error) => TransformBlockedReasonV0::NodeKeyIssuance {
+                error: error.clone(),
+            },
+            ExecutionRefusal::Planning(error) => TransformBlockedReasonV0::Planning {
+                error: error.clone(),
+            },
+        };
+        let decision = TransformDecision::Blocked {
+            reason,
+            outcome: outcome.clone(),
         };
         decisions.push(decision);
         outcomes.push(outcome);
@@ -3204,16 +3197,22 @@ fn refused_transform_execution_summary(
     let discharge_ledger_telemetry =
         summarize_discharge_ledger_telemetry(&cascade_proof_obligations);
     let structural_ir_transaction_telemetry = structural_ir_transaction_telemetry_snapshot();
-    let pass_plan = crate::TransformPassPlanV0 {
-        schema_version: "0",
-        product: "omena-transform-passes.plan",
-        build_profile: transform_build_profile_from_passes("refused-checked-transform-plan", &[]),
-        requested_pass_ids: requested_pass_ids.clone(),
-        ordered_pass_ids: Vec::new(),
-        satisfied_dag_edge_count: 0,
-        violated_dag_edge_count,
-        all_requested_registered: true,
-        conflicting_unordered_pass_pairs,
+    let pass_plan = match &failure {
+        ExecutionRefusal::Planning(reason) => super::planner::refused_pass_plan(requested, reason),
+        ExecutionRefusal::NodeKey(_) => crate::TransformPassPlanV0 {
+            schema_version: "0",
+            product: "omena-transform-passes.plan",
+            build_profile: transform_build_profile_from_passes(
+                "refused-checked-transform-plan",
+                &[],
+            ),
+            requested_pass_ids: requested_pass_ids.clone(),
+            ordered_pass_ids: Vec::new(),
+            satisfied_dag_edge_count: 0,
+            violated_dag_edge_count: 0,
+            all_requested_registered: true,
+            conflicting_unordered_pass_pairs: Vec::new(),
+        },
     };
 
     TransformExecutionSummaryV0 {
@@ -4162,76 +4161,22 @@ struct TransformModuleEvaluationMaterializedOutput {
 
 fn materialize_transform_module_evaluation_output(
     input_css: &str,
+    dialect: StyleDialect,
+    context: &TransformExecutionContextV0,
     evaluation: &TransformModuleEvaluationV0,
     native_detail: &'static str,
     preserve_detail: &'static str,
 ) -> TransformModuleEvaluationMaterializedOutput {
-    if !evaluation.may_consume_native_product_output() {
-        return TransformModuleEvaluationMaterializedOutput {
-            css: input_css.to_string(),
-            detail: preserve_detail,
-        };
-    }
-
-    if let Some(native_edit_output) = evaluation.native_edit_output.as_ref() {
-        if evaluation.native_output_matches_retained_oracle(native_edit_output) {
-            return TransformModuleEvaluationMaterializedOutput {
-                css: native_edit_output.clone(),
-                detail: native_detail,
-            };
-        }
-        return TransformModuleEvaluationMaterializedOutput {
-            css: input_css.to_string(),
-            detail: preserve_detail,
-        };
-    }
-
-    if let Some(native_css) =
-        apply_transform_module_evaluation_native_edits(input_css, &evaluation.native_edits)
-        && native_css == evaluation.evaluated_css
-        && evaluation.native_output_matches_retained_oracle(native_css.as_str())
-    {
-        return TransformModuleEvaluationMaterializedOutput {
-            css: native_css,
+    match evaluation.checked_product_output(input_css, dialect, context) {
+        Some(css) => TransformModuleEvaluationMaterializedOutput {
+            css,
             detail: native_detail,
-        };
+        },
+        None => TransformModuleEvaluationMaterializedOutput {
+            css: input_css.to_owned(),
+            detail: preserve_detail,
+        },
     }
-
-    TransformModuleEvaluationMaterializedOutput {
-        css: input_css.to_string(),
-        detail: preserve_detail,
-    }
-}
-
-fn apply_transform_module_evaluation_native_edits(
-    input_css: &str,
-    native_edits: &[TransformModuleEvaluationNativeEditV0],
-) -> Option<String> {
-    if native_edits.is_empty() {
-        return None;
-    }
-
-    let mut edits = native_edits.to_vec();
-    edits.sort_by_key(|edit| edit.start);
-
-    let mut previous_end = 0usize;
-    for edit in &edits {
-        if edit.start < previous_end
-            || edit.start > edit.end
-            || edit.end > input_css.len()
-            || !input_css.is_char_boundary(edit.start)
-            || !input_css.is_char_boundary(edit.end)
-        {
-            return None;
-        }
-        previous_end = edit.end;
-    }
-
-    let mut output = input_css.to_string();
-    for edit in edits.iter().rev() {
-        output.replace_range(edit.start..edit.end, edit.replacement.as_str());
-    }
-    Some(output)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -5867,7 +5812,7 @@ mod module_evaluation_materialization_tests {
     }
 
     #[test]
-    fn module_evaluation_consumes_oracle_backed_matching_native_output() {
+    fn module_evaluation_cannot_be_issued_by_matching_wire_strings() {
         let input_css = ".input { color: red; }";
         let evaluation = module_evaluation(
             ".native { color: red; }",
@@ -5877,13 +5822,15 @@ mod module_evaluation_materialization_tests {
 
         let output = materialize_transform_module_evaluation_output(
             input_css,
+            StyleDialect::Scss,
+            &TransformExecutionContextV0::default(),
             &evaluation,
             "native",
             "preserve",
         );
 
-        assert_eq!(output.css, ".native { color: red; }");
-        assert_eq!(output.detail, "native");
+        assert_eq!(output.css, input_css);
+        assert_eq!(output.detail, "preserve");
     }
 
     #[test]
@@ -5897,6 +5844,8 @@ mod module_evaluation_materialization_tests {
 
         let output = materialize_transform_module_evaluation_output(
             input_css,
+            StyleDialect::Scss,
+            &TransformExecutionContextV0::default(),
             &evaluation,
             "native",
             "preserve",

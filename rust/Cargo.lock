@@ -3209,6 +3209,7 @@ dependencies = [
 name = "omena-transform-target"
 version = "0.5.0"
 dependencies = [
+ "blake3",
  "omena-syntax",
  "omena-transform-cst",
  "omena-transform-passes",

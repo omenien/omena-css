@@ -643,7 +643,6 @@ fn cross_layer_flatten_inversion_obligation_tracks_z3_verdict() {
     assert_ne!(inverted_obligation.accepted, safe_obligation.accepted);
 }
 
-#[cfg(feature = "smt-z3")]
 #[test]
 fn safe_multi_layer_flatten_reaches_applied_with_discharge_evidence() {
     let source = concat!(
@@ -687,5 +686,110 @@ fn safe_multi_layer_flatten_reaches_applied_with_discharge_evidence() {
                                 && lookup.can_apply_family_stamp()
                         })
             })
+    );
+}
+
+#[test]
+fn raw_declaration_inventory_is_a_precondition_for_erasing_a_wrapper() {
+    let context = TransformExecutionContextV0::default();
+    let run = |source: &str, pass| {
+        execute_transform_passes_on_source_with_closed_world_context(
+            source,
+            StyleDialect::Css,
+            &[pass],
+            &context,
+        )
+    };
+    for source in [
+        "@media all { .btn { color:red; } } @layer theme { .btn { color:blue; } }",
+        "@supports(display:grid){.btn{color:red}} @layer theme{.btn{color:blue}}",
+        "@layer a { .btn { color:revert-layer } }",
+        "@layer a { .btn { color:red!important; } }",
+        "@layer a,b; @layer b{.btn{color:red/*x*/}} @layer a{.btn{color:blue}}",
+        "@layer a,b; @layer b{.btn{border-color:red}} @layer a{.btn{border:1px solid blue}}",
+        "@layer a,b; @layer b{.btn{color:red}} @layer a{.btn{all:initial}}",
+        "@layer a,b; @layer a{#hero{color:red}} @layer b{.btn{color:blue}}",
+        "@layer b,a; @layer b{[data-x=\"]div[y\"].btn{color:red}} @layer a{span.btn{color:blue}}",
+    ] {
+        let result = run(source, TransformPassKind::LayerFlatten);
+        assert_eq!(result.output_css, source, "{source}");
+        assert!(
+            result.cascade_proof_obligations.blocked_count > 0,
+            "{source}"
+        );
+    }
+    for source in [
+        "@scope (:root){:scope > .btn{color:blue}}",
+        "@media all{.btn{color:red}} @scope (:root){.btn{color:blue}}",
+        "@scope (:root){& .btn{color:blue}}",
+    ] {
+        assert_eq!(
+            run(source, TransformPassKind::ScopeFlatten).output_css,
+            source
+        );
+    }
+    for source in [
+        "@layer a,b; @layer b{div.btn{color:red}} @layer a{span.btn{color:blue}}",
+        "@layer b{.btn{color:red/*x*/}}",
+        "@layer a,b; @layer b{.btn{color:red}} @layer a{.btn{opacity:1}}",
+    ] {
+        let result = run(source, TransformPassKind::LayerFlatten);
+        assert_ne!(
+            source, result.output_css,
+            "{source}: {:?}",
+            result.cascade_proof_obligations
+        );
+    }
+}
+
+#[test]
+fn nesting_preserves_source_order_and_native_list_specificity() {
+    let run = |source: &str| {
+        execute_transform_passes_on_source(
+            source,
+            &[
+                TransformPassKind::NestingUnwrap,
+                TransformPassKind::RuleMerging,
+            ],
+        )
+        .output_css
+    };
+    let css = run(".btn { color: red; & { color: blue; } color: green; }");
+    assert_eq!(css, ".btn { color: red; color: blue; color: green; }");
+    let css = run("#hero, .card { & .btn { color: red; } } .card .btn.primary { color: blue; }");
+    assert!(css.starts_with(":is(#hero, .card) .btn"), "{css}");
+}
+
+#[test]
+fn after_layer_removal_specificity_precedes_physical_order() {
+    let run = |source| {
+        execute_transform_passes_on_source_with_closed_world_context(
+            source,
+            StyleDialect::Css,
+            &[TransformPassKind::LayerFlatten],
+            &TransformExecutionContextV0::default(),
+        )
+    };
+    let safe = "@layer low, high; @layer high { #hero.btn{ color:red } } @layer low { .btn{ color:blue } }";
+    let unsafe_css = "@layer high, low; @layer high { #hero.btn{ color:red } } @layer low { .btn{ color:blue } }";
+    let attr_safe =
+        r#"@layer a,b; @layer b{[data-x="]div[y"].btn{color:red}} @layer a{span.btn{color:blue}}"#;
+    let attr = run(attr_safe);
+    assert_ne!(attr.output_css, attr_safe);
+    assert!(attr.cascade_proof_obligations.obligations.iter().any(|o|o.accepted && o.proof_product=="omena-cascade.layer-flatten-inversion-proof"));
+    let applied = run(safe);
+    assert_ne!(
+        applied.output_css, safe,
+        "{:?}",
+        applied.cascade_proof_obligations
+    );
+    let blocked = run(unsafe_css);
+    assert_eq!(blocked.output_css, unsafe_css);
+    assert!(
+        blocked
+            .cascade_proof_obligations
+            .obligations
+            .iter()
+            .any(|o| !o.accepted && o.discharge_evidence.is_none())
     );
 }

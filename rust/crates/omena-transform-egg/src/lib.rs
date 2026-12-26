@@ -19,8 +19,8 @@ use omena_evidence_graph::ObligationFamilyIdV0;
 use omena_parser::StyleDialect;
 use omena_transform_cst::TransformPassKind;
 use omena_transform_passes::{
-    TransformPassPlanV0, collect_stale_vendor_prefix_removal_proof_candidates_from_source,
-    plan_transform_passes,
+    TransformPassPlanV0, checked_transform_plan_report,
+    collect_stale_vendor_prefix_removal_proof_candidates_from_source,
 };
 use serde::Serialize;
 
@@ -398,7 +398,7 @@ pub fn plan_egg_rewrite_passes(include_selector: bool, include_calc: bool) -> Tr
     if include_calc {
         requested_passes.push(TransformPassKind::CalcReduction);
     }
-    let pass_plan = plan_transform_passes(&requested_passes);
+    let pass_plan = checked_transform_plan_report(&requested_passes);
 
     TransformEggPlanV0 {
         schema_version: "0",

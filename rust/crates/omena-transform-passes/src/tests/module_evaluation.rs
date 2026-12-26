@@ -814,3 +814,69 @@ fn execution_runtime_resolves_local_css_module_composes_without_explicit_export_
     );
     assert!(execution.planned_only_pass_ids.is_empty());
 }
+
+#[test]
+fn wire_oracle_cannot_replace_an_unrelated_occurrence_or_reissue_preparation() -> Result<(), String>
+{
+    for (source, needle, replacement) in [
+        (".card { color: red; }", "red", "blue"),
+        (".card { color: red; }", ".card", ".foreign"),
+        (
+            ".card { color: $brand; }",
+            "$brand",
+            "red; } .foreign { color: blue",
+        ),
+        (".card { color: $brand; }", "$brand", "red!important"),
+        (".card { color: $brand; }", "$bran", "red"),
+        (".card { color: red; /* $brand */ }", "$brand", "blue"),
+        (".card { content: '$brand'; }", "$brand", "blue"),
+    ] {
+        let output = source.replace(needle, replacement);
+        let ctx = TransformExecutionContextV0 {
+            scss_module_evaluation: Some(TransformModuleEvaluationV0 {
+                evaluator: "wire".into(),
+                product_output_source: Some("nativeEditOutput".into()),
+                evaluated_css: output.clone(),
+                native_edit_output: Some(output),
+                native_replacements: vec![],
+                native_edits: vec![native_module_evaluation_edit(source, needle, replacement)],
+                oracle: Some(oracle_allowing_native_output()),
+            }),
+            ..Default::default()
+        };
+        let run = execute_transform_passes_on_source_with_dialect_and_context(
+            source,
+            StyleDialect::Scss,
+            &[TransformPassKind::ScssModuleEvaluate],
+            &ctx,
+        );
+        assert_eq!(run.output_css, source);
+    }
+    let source = "$brand: red; .card { color: $brand; }";
+    let prepared = crate::PreparedStylesheetV0::prepare(source, StyleDialect::Scss, &[], &[])
+        .map_err(|e| format!("{e:?}"))?
+        .ok_or("native preparation")?;
+    let ctx = TransformExecutionContextV0 {
+        scss_module_evaluation: Some(prepared.evaluation().clone()),
+        prepared_stylesheet: Some(prepared),
+        ..Default::default()
+    };
+    let run = |source: &str, ctx: &TransformExecutionContextV0| {
+        execute_transform_passes_on_source_with_dialect_and_context(
+            source,
+            StyleDialect::Scss,
+            &[TransformPassKind::ScssModuleEvaluate],
+            ctx,
+        )
+        .output_css
+    };
+    assert!(!run(source, &ctx).contains("$brand"));
+    let changed = source.replace("red", "tan");
+    assert_eq!(run(&changed, &ctx), changed);
+    let decoded: TransformExecutionContextV0 =
+        serde_json::from_value(serde_json::to_value(&ctx).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    assert!(decoded.prepared_stylesheet.is_none());
+    assert_eq!(run(&changed, &decoded), changed);
+    Ok(())
+}

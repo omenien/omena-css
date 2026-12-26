@@ -1,3 +1,4 @@
+import { resolverCatalog, resolverPath } from "./lib/transform-resolver-versions.ts";
 import { strict as assert } from "node:assert";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -7,6 +8,7 @@ import { format } from "oxfmt";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const checkOnly = process.argv.includes("--check");
 const writeMode = process.argv.includes("--write") || !checkOnly;
+const catalog = resolverCatalog(repoRoot, !checkOnly && writeMode);
 const sourcePinsPath = "rust/crates/omena-spec-audit/data/spec-sources.json";
 const specManifestPath = "rust/crates/omena-spec-audit/data/omena-spec-manifest.json";
 const selectionPath = "rust/crates/omena-transform-target/data/compat-feature-selections.json";
@@ -173,6 +175,7 @@ async function main(): Promise<void> {
       `${nativeStage2CoveragePath} is stale`,
     );
   } else if (writeMode) {
+    writeText(resolverPath, catalog.text);
     writeText(browserThresholdsPath, browserThresholdsSource);
     writeText(passFeatureBindingsPath, passFeatureBindingsSource);
     writeText(nativeStage2CoveragePath, nativeStage2CoverageSource);
@@ -185,7 +188,12 @@ async function main(): Promise<void> {
       sourcePins: sourcePinsPath,
       specManifest: specManifestPath,
       selectionPath,
-      generatedFiles: [browserThresholdsPath, passFeatureBindingsPath, nativeStage2CoveragePath],
+      generatedFiles: [
+        resolverPath,
+        browserThresholdsPath,
+        passFeatureBindingsPath,
+        nativeStage2CoveragePath,
+      ],
       featureCount: selections.features.length,
       thresholdCount: selections.features.reduce(
         (count, feature) =>
@@ -670,66 +678,9 @@ function resolverCoveredThresholdVersion(
   browser: string,
   mdnVersion: readonly [number, number],
 ): readonly [number, number] | undefined {
-  const versions = resolverKnownVersions()[browser];
-  if (!versions) return mdnVersion;
+  const versions = catalog.versions[browser];
+  assert.ok(versions, "No resolver evidence for " + browser);
   return versions.find((version) => compareBrowserVersions(version, mdnVersion) >= 0);
-}
-
-function resolverKnownVersions(): Record<string, readonly (readonly [number, number])[]> {
-  // These are oxc-browserslist representable releases for mobile agents, not feature thresholds.
-  return {
-    android: [
-      [2, 1],
-      [2, 2],
-      [2, 3],
-      [3, 0],
-      [4, 0],
-      [4, 1],
-      [4, 2],
-      [4, 4],
-      [151, 0],
-    ],
-    op_mob: [
-      [10, 0],
-      [11, 0],
-      [11, 1],
-      [11, 5],
-      [12, 0],
-      [12, 1],
-      [80, 0],
-    ],
-    and_chr: [[151, 0]],
-    and_ff: [[153, 0]],
-    samsung: [
-      [4, 0],
-      [5, 0],
-      [6, 2],
-      [7, 2],
-      [8, 2],
-      [9, 2],
-      [10, 1],
-      [11, 1],
-      [12, 0],
-      [13, 0],
-      [14, 0],
-      [15, 0],
-      [16, 0],
-      [17, 0],
-      [18, 0],
-      [19, 0],
-      [20, 0],
-      [21, 0],
-      [22, 0],
-      [23, 0],
-      [24, 0],
-      [25, 0],
-      [26, 0],
-      [27, 0],
-      [28, 0],
-      [29, 0],
-      [30, 0],
-    ],
-  };
 }
 
 function dottedObjectProperty(
@@ -795,7 +746,11 @@ function mdnFullUnprefixedSupportVersion(
   const versions = entries
     .filter((entry) => {
       return (
-        !entry.partial_implementation && !entry.prefix && !entry.alternative_name && !entry.flags
+        (entry.version_removed == null || entry.version_removed === false) &&
+        !entry.partial_implementation &&
+        !entry.prefix &&
+        !entry.alternative_name &&
+        !entry.flags
       );
     })
     .map((entry) => parseBrowserVersion(entry.version_added))
@@ -820,7 +775,7 @@ function supportEntryArray(value: unknown): SourceJsonRecord[] {
 
 function parseBrowserVersion(value: unknown): readonly [number, number] | undefined {
   if (typeof value !== "string") return undefined;
-  const match = value.match(/^(\d+)(?:\.(\d+))?/u);
+  const match = value.match(/^(\d+)(?:\.(\d+))?$/u);
   if (!match) return undefined;
   return [Number(match[1]), Number(match[2] ?? 0)];
 }

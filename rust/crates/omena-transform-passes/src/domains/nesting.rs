@@ -187,7 +187,7 @@ fn unwrap_simple_nested_rule_texts_from_ir(
     ir: &TransformIrV0,
     node: &IrNodeV0,
 ) -> Option<Vec<String>> {
-    let (parent_selector, body) = rule_prelude_and_body(node_source(ir, node)?)?;
+    let (parent_selector, body) = rule_prelude_and_body(ir, node)?;
     let parent_selector = parent_selector.trim();
     if parent_selector.is_empty()
         || split_css_selector_list(parent_selector).is_none()
@@ -219,24 +219,33 @@ fn unwrap_nested_rule_body_from_ir(
     node: &IrNodeV0,
     require_nested_rule: bool,
 ) -> Option<Vec<String>> {
-    let declarations = direct_declaration_texts_from_ir(ir, node);
     let nested_rules = collect_direct_nested_rule_nodes_from_ir(ir, node)?;
     if require_nested_rule && nested_rules.is_empty() {
         return None;
     }
-
+    let (mut cursor, end) = rule_body_bounds_from_ir(node)?;
     let mut rule_texts = Vec::new();
-    if !declarations.is_empty() {
-        rule_texts.push(format!(
-            "{parent_selector} {{ {} }}",
-            declarations.join(" ")
-        ));
-    }
-
+    let native = crate::helpers::dialect_from_ir_label(ir.dialect) == Some(StyleDialect::Css);
     for nested_rule in nested_rules {
+        // Native nesting interleaves style rules with runs of declarations.
+        // Hoisting the trailing run ahead of its preceding child changes ties.
+        let start = nested_rule.node.source_span_start;
+        append_declaration_run(
+            ir.source_text().get(cursor..start)?,
+            parent_selector,
+            &mut rule_texts,
+        )?;
+        cursor = nested_rule.node.source_span_end;
         match nested_rule.kind {
             NestedRuleKind::Style => {
-                let selector = expand_nested_selector(parent_selector, &nested_rule.selector)?;
+                let selector = if native {
+                    omena_parser::expand_native_nested_selector(
+                        parent_selector,
+                        &nested_rule.selector,
+                    )?
+                } else {
+                    expand_nested_selector(parent_selector, &nested_rule.selector)?
+                };
                 let nested_rule_texts =
                     unwrap_nested_rule_body_from_ir(ir, &selector, nested_rule.node, false)?;
                 rule_texts.extend(nested_rule_texts);
@@ -253,6 +262,11 @@ fn unwrap_nested_rule_body_from_ir(
         }
     }
 
+    append_declaration_run(
+        ir.source_text().get(cursor..end)?,
+        parent_selector,
+        &mut rule_texts,
+    )?;
     if rule_texts.is_empty() {
         None
     } else {
@@ -320,34 +334,16 @@ fn collect_direct_nested_rule_nodes_from_ir<'a>(
     Some(nested_rules)
 }
 
-fn direct_declaration_texts_from_ir(ir: &TransformIrV0, node: &IrNodeV0) -> Vec<String> {
-    let Some((body_start, body_end)) = rule_body_bounds_from_ir(ir, node) else {
-        return Vec::new();
-    };
-    let mut declarations = Vec::new();
-    let mut cursor = body_start;
-
-    for child in direct_children_from_ir(ir, node)
+fn append_declaration_run(segment: &str, parent: &str, rules: &mut Vec<String>) -> Option<()> {
+    let declarations = split_declaration_segments(segment)
         .into_iter()
-        .filter(|child| child.kind == IrNodeKindV0::StyleRule || child.kind == IrNodeKindV0::AtRule)
-    {
-        if child.source_span_start < body_start || child.source_span_end > body_end {
-            continue;
-        }
-        if cursor < child.source_span_start
-            && let Some(segment) = ir.source_text().get(cursor..child.source_span_start)
-        {
-            declarations.extend(declaration_texts_from_source_segment(segment));
-        }
-        cursor = cursor.max(child.source_span_end);
+        .filter(|text| !text.trim().trim_end_matches(';').trim().is_empty())
+        .map(format_declaration_text_from_segment)
+        .collect::<Option<Vec<_>>>()?;
+    if !declarations.is_empty() {
+        rules.push(format!("{parent} {{ {} }}", declarations.join(" ")));
     }
-
-    if cursor < body_end
-        && let Some(segment) = ir.source_text().get(cursor..body_end)
-    {
-        declarations.extend(declaration_texts_from_source_segment(segment));
-    }
-    declarations
+    Some(())
 }
 
 fn direct_children_from_ir<'a>(ir: &'a TransformIrV0, node: &IrNodeV0) -> Vec<&'a IrNodeV0> {
@@ -362,47 +358,36 @@ fn direct_children_from_ir<'a>(ir: &'a TransformIrV0, node: &IrNodeV0) -> Vec<&'
 }
 
 fn style_rule_selector_from_ir<'a>(ir: &'a TransformIrV0, node: &IrNodeV0) -> Option<&'a str> {
-    let (prelude, _) = rule_prelude_and_body(node_source(ir, node)?)?;
+    let (prelude, _) = rule_prelude_and_body(ir, node)?;
     Some(prelude.trim())
 }
 
 fn at_rule_prelude_from_ir<'a>(ir: &'a TransformIrV0, node: &IrNodeV0) -> Option<&'a str> {
-    let (prelude, _) = rule_prelude_and_body(node_source(ir, node)?)?;
+    let (prelude, _) = rule_prelude_and_body(ir, node)?;
     Some(prelude.trim())
 }
 
 fn rule_body_from_ir<'a>(ir: &'a TransformIrV0, node: &IrNodeV0) -> Option<&'a str> {
-    let (_, body) = rule_prelude_and_body(node_source(ir, node)?)?;
+    let (_, body) = rule_prelude_and_body(ir, node)?;
     Some(body)
 }
 
-fn rule_body_bounds_from_ir(ir: &TransformIrV0, node: &IrNodeV0) -> Option<(usize, usize)> {
-    let node_source = node_source(ir, node)?;
-    let block_start = node_source.find('{')?;
-    let block_end = node_source.rfind('}')?;
-    if block_start >= block_end {
-        return None;
-    }
-    Some((
-        node.source_span_start.checked_add(block_start + 1)?,
-        node.source_span_start.checked_add(block_end)?,
-    ))
+fn rule_body_bounds_from_ir(node: &IrNodeV0) -> Option<(usize, usize)> {
+    let span = node.block_span?;
+    (node.canonical_text.is_none()
+        && node.source_span_start <= span.prelude_start
+        && span.body_start <= span.body_end
+        && span.rule_end <= node.source_span_end)
+        .then_some((span.body_start, span.body_end))
 }
 
-fn node_source<'a>(ir: &'a TransformIrV0, node: &IrNodeV0) -> Option<&'a str> {
-    ir.source_text()
-        .get(node.source_span_start..node.source_span_end)
-}
-
-fn rule_prelude_and_body(source: &str) -> Option<(&str, &str)> {
-    let block_start = source.find('{')?;
-    let block_end = source.rfind('}')?;
-    if block_start >= block_end {
-        return None;
-    }
+fn rule_prelude_and_body<'a>(ir: &'a TransformIrV0, node: &IrNodeV0) -> Option<(&'a str, &'a str)> {
+    let span = node.block_span?;
+    let (start, end) = rule_body_bounds_from_ir(node)?;
+    let source = ir.source_text();
     Some((
-        source.get(..block_start)?,
-        source.get(block_start + 1..block_end)?,
+        source.get(span.prelude_start..span.open_brace_start)?,
+        source.get(start..end)?,
     ))
 }
 
@@ -435,13 +420,6 @@ fn source_contains_css_comment(source: &str) -> bool {
         index += 1;
     }
     false
-}
-
-fn declaration_texts_from_source_segment(segment: &str) -> Vec<String> {
-    split_declaration_segments(segment)
-        .into_iter()
-        .filter_map(format_declaration_text_from_segment)
-        .collect()
 }
 
 fn split_declaration_segments(segment: &str) -> Vec<&str> {

@@ -69,16 +69,17 @@ pub use omena_transform_egg::{
     plan_egg_rewrite_passes_for_source,
 };
 pub use omena_transform_passes::{
-    CssModuleTokenCollisionPathScopeV0, CssModuleTokenCollisionV0,
+    CascadePeerSetV0, CssModuleTokenCollisionPathScopeV0, CssModuleTokenCollisionV0,
     CssModuleTokenInterfaceMismatchV0, CssModuleTokenOwnershipCensusV0, CssModuleTokenOwnershipV0,
     CustomPropertyLeastFixedPointSummaryV0, ExternalCssCstCoverageV0,
     ExternalCssSemanticChangeClassificationV0, ExternalCssSemanticChangeKindV0,
     ExternalCssSemanticChangeV0, ExternalCssSemanticDiffV0, ExternalCssSemanticEntryV0,
-    RollbackReceiptV0, RollbackScopeV0, TransformCascadeEnvironmentDeclarationV0,
-    TransformCascadeEnvironmentV0, TransformClassNameRewriteV0,
-    TransformCssModuleComposesResolutionV0, TransformCssModuleValueResolutionV0, TransformDecision,
-    TransformDesignTokenRouteV0, TransformExecutionContextV0, TransformExecutionPolicyV0,
-    TransformExecutionSummaryV0, TransformImportInlineV0, TransformLessInlineLiteralPlaceholderV0,
+    PreparedStylesheetV0, RollbackReceiptV0, RollbackScopeV0, StaticScssModuleUseEvaluation,
+    TransformCascadeEnvironmentDeclarationV0, TransformCascadeEnvironmentV0,
+    TransformClassNameRewriteV0, TransformCssModuleComposesResolutionV0,
+    TransformCssModuleValueResolutionV0, TransformDecision, TransformDesignTokenRouteV0,
+    TransformExecutionContextV0, TransformExecutionPolicyV0, TransformExecutionSummaryV0,
+    TransformImportInlineV0, TransformLessInlineLiteralPlaceholderV0,
     TransformModuleCssModuleContextV0, TransformModuleEvaluationNativeEditV0,
     TransformModuleEvaluationNativeReplacementV0, TransformModuleEvaluationOracleV0,
     TransformModuleEvaluationV0, TransformModuleQualifiedExecutionErrorV0,
@@ -88,7 +89,9 @@ pub use omena_transform_passes::{
     TransformVendorPrefixPolicyV0, TransformWinnerEqualityAbsenceReasonV0,
     TransformWinnerEqualityAbsenceV0, TransformWinnerEqualityAxisV0,
     classify_transform_reachability_precision, compare_external_css_semantic_changes_v0,
-    compare_transform_css_semantics_v0,
+    compare_transform_css_semantics_v0, default_transform_pass_registry,
+    derive_scss_use_aware_static_stylesheet_module_evaluation_source,
+    derive_static_stylesheet_module_evaluation,
     execute_transform_passes_on_module_with_dialect_context_and_closed_world_bundle,
     execute_transform_passes_on_module_with_dialect_context_policy_and_closed_world_bundle,
     execute_transform_passes_on_module_with_dialect_context_policy_and_closed_world_bundle_and_retained_class_names,
@@ -99,10 +102,11 @@ pub use omena_transform_passes::{
     execute_transform_passes_on_source_with_dialect_context_closed_world_bundle_precision_and_policy,
     expand_css_nested_selector, external_css_adoption_boundary_is_complete_v0,
     external_css_semantic_diff_is_total_v0, inline_css_imports,
-    inline_css_imports_for_static_module_evaluation, parse_static_css_cascade_value,
+    inline_css_imports_for_static_module_evaluation,
+    materialize_transform_module_evaluation_native_edits, parse_static_css_cascade_value,
     plan_transform_passes, plan_transform_passes_checked, reduce_static_numeric_expression,
     resolve_static_css_modules_local_value_resolutions_from_source,
-    restore_less_inline_literal_placeholders,
+    restore_less_inline_literal_placeholders, scss_module_rules,
     summarize_static_css_custom_property_fixed_point_from_source,
 };
 /// Compatibility aliases for the superseded trace name.
@@ -151,37 +155,6 @@ pub const OMENA_QUERY_TRANSFORM_RUNNER_COLLAPSED_CRATES_V0: [&str; 6] = [
     "omena-transform-print",
     "omena-transform-target",
 ];
-
-pub fn materialize_transform_module_evaluation_native_edits(
-    input_css: &str,
-    native_edits: &[TransformModuleEvaluationNativeEditV0],
-) -> Option<String> {
-    if native_edits.is_empty() {
-        return None;
-    }
-
-    let mut edits = native_edits.to_vec();
-    edits.sort_by_key(|edit| edit.start);
-
-    let mut previous_end = 0usize;
-    for edit in &edits {
-        if edit.start < previous_end
-            || edit.start > edit.end
-            || edit.end > input_css.len()
-            || !input_css.is_char_boundary(edit.start)
-            || !input_css.is_char_boundary(edit.end)
-        {
-            return None;
-        }
-        previous_end = edit.end;
-    }
-
-    let mut output = input_css.to_string();
-    for edit in edits.iter().rev() {
-        output.replace_range(edit.start..edit.end, edit.replacement.as_str());
-    }
-    Some(output)
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

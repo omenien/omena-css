@@ -62,7 +62,7 @@ use omena_syntax::ident::{AuthoredPropertyTextV0, CanonicalCustomPropertyNameV0}
 use omena_transform_cst::{
     IrNodeKindV0, TransformPassKind, lower_transform_ir_from_source, transform_pass_sort_ordinal,
 };
-use omena_transform_passes::{TransformPassPlanV0, plan_transform_passes};
+use omena_transform_passes::{TransformPassPlanV0, checked_transform_plan_report};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -1185,7 +1185,7 @@ fn summarize_bundle_input(
                     })
             }),
     );
-    let pass_plan = plan_transform_passes(&required_passes);
+    let pass_plan = checked_transform_plan_report(&required_passes);
     let planned_pass_ids = pass_plan.ordered_pass_ids.clone();
     let required_pass_ids = required_passes
         .iter()
@@ -3563,7 +3563,12 @@ pub fn plan_omena_css_input_from_facts(
         .filter(|edge| edge.kind == TransformBundleEdgeKind::CssModuleComposesExternal)
         .filter_map(|edge| edge.import_source)
         .collect();
-    Some((plan_transform_passes(&passes).ordered_pass_ids, imports))
+    Some((
+        omena_transform_passes::plan_transform_passes_checked(&passes)
+            .ok()?
+            .ordered_pass_ids,
+        imports,
+    ))
 }
 
 fn input_passes(

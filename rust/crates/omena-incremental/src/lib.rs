@@ -597,6 +597,9 @@ impl OmenaSalsaDatabaseV0 {
 
 #[derive(Default)]
 pub struct OmenaIncrementalDatabaseV0 {
+    // One private product for this graph generation. Restoring a serialized
+    // graph cannot recreate the product. Each caller uses a private type.
+    resident_result: Option<Box<dyn std::any::Any + Send + Sync>>,
     db: OmenaSalsaDatabaseV0,
     node_inputs_by_id: BTreeMap<String, SalsaIncrementalNodeInputV0>,
     graph_input: Option<SalsaIncrementalGraphInputV0>,
@@ -1601,6 +1604,12 @@ fn fuzz_next(state: &mut u64) -> u64 {
 }
 
 impl OmenaIncrementalDatabaseV0 {
+    pub fn resident_result<T: 'static>(&self) -> Option<&T> {
+        self.resident_result.as_ref()?.downcast_ref()
+    }
+    pub fn bind_resident_result<T: Send + Sync + 'static>(&mut self, value: T) {
+        self.resident_result = Some(Box::new(value));
+    }
     pub fn salsa_database(&self) -> &OmenaSalsaDatabaseV0 {
         &self.db
     }
@@ -1861,6 +1870,7 @@ impl OmenaIncrementalDatabaseV0 {
     }
 
     pub fn upsert_graph_input(&mut self, input: &IncrementalGraphInputV0) -> IncrementalSnapshotV0 {
+        self.resident_result = None;
         let normalized_nodes = normalized_snapshot_nodes(input);
         let current_ids = normalized_nodes
             .iter()

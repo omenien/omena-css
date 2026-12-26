@@ -6,7 +6,7 @@ use omena_cascade::{
     StaticSupportsEvalVerdictV0, StaticSupportsEvalWitnessV0,
 };
 #[cfg(not(feature = "smt-z3"))]
-use omena_cascade_proof::smt_check_layer_flatten_inversion_v0;
+use omena_cascade_proof::checked_layer_order_pair_v0;
 use omena_cascade_proof::{
     CanonicalSmtInputV0, CascadeSMTProofV0, LayerFlattenInversionVerdictV0,
     LayerInversionDeclarationV0, SmtBackendSatResultV0, SmtBackendV0, SmtVerdictV0,
@@ -26,12 +26,8 @@ use serde_json::{Value, json};
 use crate::{
     domains::{
         cascade_flatten::{
-            collect_layer_flatten_proof_candidates_from_ir,
-            collect_layer_flatten_proof_candidates_with_lexer,
-            collect_layer_inversion_declarations_from_ir,
-            collect_layer_inversion_declarations_with_lexer,
+            assess_flatten, collect_layer_flatten_proof_candidates_from_ir,
             collect_scope_flatten_proof_candidates_from_ir,
-            collect_scope_flatten_proof_candidates_with_lexer,
         },
         shorthand::collect_longhand_merge_proof_candidates_with_lexer,
         static_eval::{
@@ -72,51 +68,20 @@ pub(crate) fn collect_cascade_proof_obligations_for_pass_input(
                 })
                 .collect()
         }
-        Some(TransformPassKind::ScopeFlatten) => {
-            collect_scope_flatten_proof_candidates_with_lexer(source, dialect)
-                .into_iter()
-                .map(|candidate| {
-                    scope_obligation(
-                        pass_id,
-                        candidate.source_span_start,
-                        candidate.source_span_end,
-                        candidate.input,
-                        candidate.proof,
-                    )
-                })
-                .collect()
+        Some(TransformPassKind::ScopeFlatten | TransformPassKind::LayerFlatten) => {
+            let ir = omena_transform_cst::lower_transform_ir_from_source(
+                source,
+                dialect,
+                "flatten-input",
+            );
+            collect_cascade_proof_obligations_for_ir_pass_input(
+                pass_id,
+                pass,
+                &ir,
+                context,
+                closed_world_bundle,
+            )
         }
-        Some(TransformPassKind::LayerFlatten) if closed_world_bundle.is_some() => {
-            let mut obligations: Vec<TransformCascadeProofObligationV0> =
-                collect_layer_flatten_proof_candidates_with_lexer(source, dialect, true)
-                    .into_iter()
-                    .map(|candidate| {
-                        layer_obligation(
-                            pass_id,
-                            candidate.source_span_start,
-                            candidate.source_span_end,
-                            candidate.input,
-                            candidate.proof,
-                        )
-                    })
-                    .collect();
-
-            // A multi-layer closed bundle additionally needs the cross-layer
-            // cascade-ordering inversion discharged by the SMT search: the
-            // per-layer obligation only inspects one layer at a time and cannot
-            // see whether two layers' declarations invert after flattening.
-            for bundle in collect_layer_inversion_declarations_with_lexer(source, dialect) {
-                obligations.push(layer_inversion_obligation(
-                    pass_id,
-                    bundle.source_span_start,
-                    bundle.source_span_end,
-                    &bundle.declarations,
-                ));
-            }
-
-            obligations
-        }
-        Some(TransformPassKind::LayerFlatten) => layer_flatten_missing_bundle_obligation(pass_id),
         Some(
             TransformPassKind::SupportsStaticEval | TransformPassKind::DeadSupportsBranchRemoval,
         ) => collect_static_supports_proof_candidates_with_lexer(
@@ -199,34 +164,41 @@ pub(crate) fn collect_cascade_proof_obligations_for_ir_pass_input(
     closed_world_bundle: Option<&ClosedWorldBundleV0>,
 ) -> Vec<TransformCascadeProofObligationV0> {
     match pass {
-        Some(TransformPassKind::ScopeFlatten) => collect_scope_flatten_proof_candidates_from_ir(ir)
-            .into_iter()
-            .map(|candidate| {
-                scope_obligation(
-                    pass_id,
-                    candidate.source_span_start,
-                    candidate.source_span_end,
-                    candidate.input,
-                    candidate.proof,
-                )
-            })
-            .collect(),
+        Some(TransformPassKind::ScopeFlatten) => {
+            let assessment = assess_flatten(ir, "@scope", context);
+            let mut obligations = collect_scope_flatten_proof_candidates_from_ir(ir, &assessment)
+                .into_iter()
+                .map(|c| {
+                    scope_obligation(
+                        pass_id,
+                        c.source_span_start,
+                        c.source_span_end,
+                        c.input,
+                        c.proof,
+                    )
+                })
+                .collect::<Vec<_>>();
+            if let Some(reason) = assessment.refusal {
+                obligations.push(coverage_refusal(pass_id, reason, ir.source_text().len()));
+            }
+            obligations
+        }
         Some(TransformPassKind::LayerFlatten) if closed_world_bundle.is_some() => {
-            let mut obligations: Vec<TransformCascadeProofObligationV0> =
-                collect_layer_flatten_proof_candidates_from_ir(ir, true)
+            let assessment = assess_flatten(ir, "@layer", context);
+            let mut obligations =
+                collect_layer_flatten_proof_candidates_from_ir(ir, true, &assessment)
                     .into_iter()
-                    .map(|candidate| {
+                    .map(|c| {
                         layer_obligation(
                             pass_id,
-                            candidate.source_span_start,
-                            candidate.source_span_end,
-                            candidate.input,
-                            candidate.proof,
+                            c.source_span_start,
+                            c.source_span_end,
+                            c.input,
+                            c.proof,
                         )
                     })
-                    .collect();
-
-            for bundle in collect_layer_inversion_declarations_from_ir(ir) {
+                    .collect::<Vec<_>>();
+            for bundle in assessment.pairs {
                 obligations.push(layer_inversion_obligation(
                     pass_id,
                     bundle.source_span_start,
@@ -234,7 +206,9 @@ pub(crate) fn collect_cascade_proof_obligations_for_ir_pass_input(
                     &bundle.declarations,
                 ));
             }
-
+            if let Some(reason) = assessment.refusal {
+                obligations.push(coverage_refusal(pass_id, reason, ir.source_text().len()));
+            }
             obligations
         }
         Some(TransformPassKind::LayerFlatten) => layer_flatten_missing_bundle_obligation(pass_id),
@@ -256,6 +230,30 @@ pub(crate) fn collect_cascade_proof_obligations_for_ir_pass_input(
         .collect(),
         _ => Vec::new(),
     }
+}
+
+fn coverage_refusal(
+    id: &'static str,
+    reason: &'static str,
+    len: usize,
+) -> TransformCascadeProofObligationV0 {
+    proof_obligation(
+        id,
+        "omena-cascade.flatten-coverage",
+        false,
+        Some(reason.to_owned()),
+        false,
+        reason.to_owned(),
+        Some(0),
+        Some(len),
+        vec![
+            "allSourceDeclarations",
+            "allRelevantCompetitors",
+            "equivalentOrderingAxes",
+        ],
+        None,
+        json!({"reason":reason}),
+    )
 }
 
 fn static_supports_assumption_from_context(
@@ -432,13 +430,9 @@ fn layer_obligation(
 
 /// Discharge the cross-layer flatten inversion obligation for a closed bundle.
 ///
-/// The verdict is the SMT search's, not a local flag: `Unsat` (no ordering
-/// inversion exists across the layers) accepts the flatten, while `Sat` (some
-/// declaration inverts after the layer boundary is erased) rejects it. Under the
-/// `smt-z3` feature the z3 backend decides the QF_LIA search exactly; the default
-/// solver-free build uses the propositional stub, which cannot model integer
-/// ordering and therefore degenerates to `Sat`, conservatively *blocking* the
-/// multi-layer flatten until a real solver proves it safe.
+/// Both backends use the same canonical ordering obligation. The default
+/// build checks a ground pair against the live pinned ledger. The optional
+/// solver evaluates QF_LIA. Application requires positive discharge evidence.
 fn layer_inversion_obligation(
     pass_id: &'static str,
     source_span_start: usize,
@@ -491,7 +485,7 @@ fn layer_inversion_obligation(
 
 /// Select the SMT backend for the cross-layer inversion search. The z3 backend
 /// is only linked under the `smt-z3` feature; the default build stays
-/// solver-free and uses the product-owned propositional backend.
+/// solver-free and checks the exact finite fragment.
 #[cfg(feature = "smt-z3")]
 fn check_layer_flatten_inversion(
     declarations: &[LayerInversionDeclarationV0],
@@ -537,7 +531,7 @@ fn check_layer_flatten_inversion(
 fn check_layer_flatten_inversion(
     declarations: &[LayerInversionDeclarationV0],
 ) -> LayerFlattenInversionVerdictV0 {
-    smt_check_layer_flatten_inversion_v0(declarations, &StubSmtBackendV0::default())
+    checked_layer_order_pair_v0(declarations)
 }
 
 fn stale_prefix_removal_obligation(
@@ -702,7 +696,7 @@ fn ledger_backed_inversion_discharge_evidence(
     verdict: &LayerFlattenInversionVerdictV0,
 ) -> Option<TransformDischargeEvidenceV0> {
     let lookup = lookup_discharge_ledger_entry_v0(&verdict.canonical_input);
-    if !lookup.can_apply_family_stamp() {
+    if verdict.verdict != SmtVerdictV0::Accepted || !lookup.can_apply_family_stamp() {
         return None;
     }
     let evidence_node_key = verdict.evidence_node_key();

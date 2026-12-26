@@ -1608,9 +1608,11 @@ fn structural_cascade_proof_runtime_path_uses_ir_collectors() -> Result<(), Stri
         .ok_or_else(|| "cascade proof summary should delimit IR collector".to_string())?;
     let ir_body = &cascade_source[ir_anchor..ir_anchor + summary_anchor];
 
-    assert!(ir_body.contains("collect_scope_flatten_proof_candidates_from_ir(ir)"));
+    assert!(ir_body.contains("collect_scope_flatten_proof_candidates_from_ir(ir,"));
     assert!(ir_body.contains("collect_layer_flatten_proof_candidates_from_ir(ir"));
-    assert!(ir_body.contains("collect_layer_inversion_declarations_from_ir(ir)"));
+    assert!(ir_body.contains("assess_flatten(ir,"));
+    assert!(ir_body.contains("assessment.pairs"));
+    assert!(ir_body.contains("coverage_refusal("));
     assert!(ir_body.contains("collect_static_supports_proof_candidates_from_ir("));
     assert!(!ir_body.contains("_with_lexer("));
     Ok(())
@@ -2859,6 +2861,37 @@ fn incremental_transform_graph_tracks_source_context_plan_and_pass_dependencies(
                 .contains(&"transform:pass:print-css".to_string())
         );
     }
+}
+
+#[test]
+fn clean_incremental_graph_does_not_authenticate_a_foreign_or_edited_summary() {
+    let mut db = OmenaIncrementalDatabaseV0::default();
+    let source = ".x { /* x */ color:red }";
+    let requested = [TransformPassKind::CommentStrip];
+    let run = |db: &mut OmenaIncrementalDatabaseV0, previous, seq| {
+        execute_transform_passes_incremental_with_database(
+            source,
+            StyleDialect::Css,
+            &requested,
+            &TransformExecutionContextV0::default(),
+            db,
+            previous,
+            IncrementalRevisionV0 { value: seq },
+        )
+    };
+    let original = run(&mut db, None, 1);
+    let mut changed = original.execution.clone();
+    changed.output_css = ".foreign{color:blue}".into();
+    let repaired = run(&mut db, Some(&changed), 2);
+    assert_eq!(repaired.incremental_plan.dirty_node_count, 0);
+    assert!(!repaired.reused_previous_execution);
+    assert_eq!(repaired.execution.output_css, original.execution.output_css);
+    let mut other = OmenaIncrementalDatabaseV0::default();
+    other.restore_snapshot(&repaired.next_snapshot);
+    let fresh = run(&mut other, Some(&repaired.execution), 3);
+    assert!(!fresh.reused_previous_execution);
+    assert_eq!(fresh.execution.output_css, original.execution.output_css);
+    assert!(!run(&mut db, Some(&repaired.execution), 1).reused_previous_execution);
 }
 
 #[test]

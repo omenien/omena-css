@@ -17,6 +17,15 @@ use crate::{
     execute_transform_passes_on_source_with_dialect_and_context, plan_transform_passes_checked,
 };
 
+struct ResidentExecution {
+    source: String,
+    dialect: StyleDialect,
+    requested: Vec<TransformPassKind>,
+    context: TransformExecutionContextV0,
+    revision: IncrementalRevisionV0,
+    execution: TransformExecutionSummaryV0,
+}
+
 pub fn execute_transform_passes_incremental_with_database(
     source: &str,
     dialect: StyleDialect,
@@ -28,22 +37,52 @@ pub fn execute_transform_passes_incremental_with_database(
 ) -> TransformIncrementalExecutionSummaryV0 {
     let incremental_input =
         transform_pass_incremental_graph_input(source, dialect, requested, context, revision);
+    // The caller owns a mutable summary. A clean dependency graph cannot
+    // vouch for that summary, or for a restored snapshot from another owner.
+    // Check exact inputs and compare with the retained product before upsert.
+    let previous = incremental_database
+        .resident_result::<ResidentExecution>()
+        .filter(|prior| {
+            prior.source == source
+                && prior.dialect == dialect
+                && prior.requested == requested
+                && prior.context == *context
+                && prior.revision.value <= revision.value
+                && previous_execution == Some(&prior.execution)
+        })
+        .map(|prior| prior.execution.clone());
     let update = incremental_database.plan_and_upsert_graph_input(&incremental_input);
-    let reused_previous_execution =
-        update.incremental_plan.dirty_node_count == 0 && previous_execution.is_some();
-    let execution = match (reused_previous_execution, previous_execution) {
-        (true, Some(previous_execution)) => previous_execution.clone(),
-        _ => execute_transform_passes_on_source_with_dialect_and_context(
+    let admitted = previous.filter(|_| update.incremental_plan.dirty_node_count == 0);
+    let reused_previous_execution = admitted.is_some();
+    let execution = admitted.unwrap_or_else(|| {
+        execute_transform_passes_on_source_with_dialect_and_context(
             source, dialect, requested, context,
-        ),
-    };
+        )
+    });
+    if execution.pass_plan.all_requested_registered
+        && execution.pass_plan.violated_dag_edge_count == 0
+        && execution
+            .pass_plan
+            .conflicting_unordered_pass_pairs
+            .is_empty()
+        && context.node_key_issuance_error.is_none()
+    {
+        incremental_database.bind_resident_result(ResidentExecution {
+            source: source.to_owned(),
+            dialect,
+            requested: requested.to_vec(),
+            context: context.clone(),
+            revision,
+            execution: execution.clone(),
+        });
+    }
 
     TransformIncrementalExecutionSummaryV0 {
         schema_version: "0",
         product: "omena-transform-passes.incremental-execution",
         incremental_engine: "omena-incremental",
         query_model: "persistentSalsaDatabase+transformPassDependencyGraph",
-        reuse_policy: "reuse previous transform execution when the omena-incremental plan is clean",
+        reuse_policy: "reuse the current graph owner product only for exact clean inputs",
         reused_previous_execution,
         incremental_plan: update.incremental_plan,
         next_snapshot: update.next_snapshot,
@@ -68,6 +107,13 @@ pub fn transform_pass_incremental_graph_input(
             let joined = plan.ordered_pass_ids.join("|");
             (plan.ordered_pass_ids, joined)
         }
+        Err(crate::TransformPassPlanningErrorV0::InvalidRegistry {
+            pass_id,
+            prerequisite,
+        }) => (
+            Vec::new(),
+            format!("refused:registry:{pass_id}:{prerequisite:?}"),
+        ),
         Err(crate::TransformPassPlanningErrorV0::DependencyCycle { cycle }) => (
             Vec::new(),
             format!("refused:cycle:{}", cycle.cycle_path.join("->")),

@@ -49,6 +49,7 @@ mod source_refs;
 mod stylesheet_evaluation;
 mod substrate;
 mod transform;
+pub(crate) use transform::{compute_effective_pass_ids, snapshot_target_pass_ids};
 
 fn canonical_class_key(name: &str) -> CanonicalClassKeyV0 {
     ClassNameV0::new(name).canonical_key()

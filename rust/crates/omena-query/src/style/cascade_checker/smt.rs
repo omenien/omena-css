@@ -281,36 +281,53 @@ pub(super) fn query_smt_layer_inversion_obligations(
         for (left_index, left) in competing_declarations.iter().enumerate() {
             for right in competing_declarations.iter().skip(left_index + 1) {
                 if left.layer_order == right.layer_order
+                    || left.origin != right.origin
+                    || left.important != right.important
                     || selector_co_match_verdict(left.selector.as_str(), right.selector.as_str())
                         == SelectorMatchVerdict::No
                 {
                     continue;
                 }
 
-                let mut pair = vec![*left, *right];
-                pair.sort_by_key(|declaration| declaration.source_order);
-                let anchor_declaration_id = pair
-                    .iter()
-                    .find_map(|higher_layer| {
-                        let higher_rank = higher_layer.layer_order?;
-                        pair.iter()
-                            .any(|lower_layer| {
-                                lower_layer.layer_order.is_some_and(|lower_rank| {
-                                    higher_rank > lower_rank
-                                        && lower_layer.source_order > higher_layer.source_order
-                                })
-                            })
-                            .then(|| higher_layer.declaration_id.clone())
-                    })
-                    .unwrap_or_else(|| pair[0].declaration_id.clone());
+                // Model the ordering on *both* sides of layer removal. A
+                // reversal of declaration order alone is not a reversal of
+                // winners when another specificity or importance wins.
+                let rank = |d: &OmenaCheckerCascadeDeclarationInputV0| {
+                    let order = i64::from(d.layer_order?);
+                    Some(if d.important { -order } else { order })
+                };
+                let Some(order) = omena_cascade::compare_unlayered_branches(
+                    left.selector.as_str(),
+                    left.source_order as usize,
+                    right.selector.as_str(),
+                    right.source_order as usize,
+                ) else {
+                    continue;
+                };
+                if order.is_eq() {
+                    continue;
+                }
+                let pair = if order.is_gt() {
+                    [*right, *left]
+                } else {
+                    [*left, *right]
+                };
+                if pair.iter().any(|d| {
+                    d.condition_context
+                        .iter()
+                        .any(|c| c.to_ascii_lowercase().contains("@scope"))
+                }) {
+                    continue;
+                }
+                let anchor_declaration_id = pair[0].declaration_id.clone();
                 let layer_declarations = pair
                     .into_iter()
-                    .filter_map(|declaration| {
-                        let layer_rank = declaration.layer_order?;
+                    .enumerate()
+                    .filter_map(|(position, d)| {
                         Some(OmenaCheckerSmtLayerInversionDeclarationInputV0 {
-                            declaration_id: declaration.declaration_id.clone(),
-                            layer_rank: i64::from(layer_rank),
-                            source_order: i64::from(declaration.source_order),
+                            declaration_id: d.declaration_id.clone(),
+                            layer_rank: rank(d)?,
+                            source_order: position as i64,
                         })
                     })
                     .collect::<Vec<_>>();

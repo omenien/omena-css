@@ -148,6 +148,10 @@ pub struct TransformPlanDependencyCycleV0 {
 )]
 /// Typed failures returned by checked transform-pass planning.
 pub enum TransformPassPlanningErrorV0 {
+    InvalidRegistry {
+        pass_id: &'static str,
+        prerequisite: Option<&'static str>,
+    },
     DependencyCycle {
         cycle: TransformPlanDependencyCycleV0,
     },
@@ -291,6 +295,9 @@ pub enum TransformNoChangeReasonV0 {
     rename_all_fields = "camelCase"
 )]
 pub enum TransformBlockedReasonV0 {
+    Planning {
+        error: TransformPassPlanningErrorV0,
+    },
     MissingPrecondition {
         precondition: TransformPreconditionV0,
     },
@@ -1506,6 +1513,12 @@ pub struct TransformExecutionContextV0 {
     /// Deserializing this refusal data cannot issue a node identity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_key_issuance_error: Option<omena_transform_cst::StableNodeKeyCollisionErrorV0>,
+    /// Issued only by native preparation from resolved source inputs.
+    #[serde(skip)]
+    pub prepared_stylesheet: Option<crate::PreparedStylesheetV0>,
+    /// Current assembly only. Never accept an externally supplied census.
+    #[serde(skip)]
+    pub cascade_peers: Option<crate::CascadePeersV0>,
     pub scss_module_evaluation: Option<TransformModuleEvaluationV0>,
     pub less_module_evaluation: Option<TransformModuleEvaluationV0>,
     pub import_inlines: Vec<TransformImportInlineV0>,
@@ -1555,6 +1568,8 @@ impl PartialEq for TransformExecutionContextV0 {
                 &other.reachable_custom_property_names,
             )
             && self.node_key_issuance_error == other.node_key_issuance_error
+            && self.prepared_stylesheet == other.prepared_stylesheet
+            && self.cascade_peers == other.cascade_peers
             && self.scss_module_evaluation == other.scss_module_evaluation
             && self.less_module_evaluation == other.less_module_evaluation
             && self.emit_module_css == other.emit_module_css

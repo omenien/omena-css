@@ -170,6 +170,7 @@ fn smtlib2_comment_v0(term: &str) -> String {
 pub enum SmtBackendKindV0 {
     Stub,
     Z3,
+    CheckedOrderPair,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -298,11 +299,13 @@ impl CascadeSMTProofV0 {
             ["featureGate:", self.feature_gate].concat(),
         ];
         let lookup = lookup_discharge_ledger_entry_v0(&self.canonical_input);
-        if let Some(seed) = ledger_backed_cascade_proof_seed_v0(
-            self.evidence_node_key(),
-            provenance.clone(),
-            &lookup,
-        ) {
+        if self.verdict == SmtVerdictV0::Accepted
+            && let Some(seed) = ledger_backed_cascade_proof_seed_v0(
+                self.evidence_node_key(),
+                provenance.clone(),
+                &lookup,
+            )
+        {
             return seed;
         }
         let family_stamp = prose_obligation_family_stamp(&provenance);
@@ -844,11 +847,13 @@ impl LayerFlattenInversionVerdictV0 {
             ["featureGate:", self.feature_gate].concat(),
         ];
         let lookup = lookup_discharge_ledger_entry_v0(&self.canonical_input);
-        if let Some(seed) = ledger_backed_cascade_proof_seed_v0(
-            self.evidence_node_key(),
-            provenance.clone(),
-            &lookup,
-        ) {
+        if self.verdict == SmtVerdictV0::Accepted
+            && let Some(seed) = ledger_backed_cascade_proof_seed_v0(
+                self.evidence_node_key(),
+                provenance.clone(),
+                &lookup,
+            )
+        {
             return seed;
         }
         let family_stamp = prose_obligation_family_stamp(&provenance);
@@ -963,6 +968,45 @@ fn ordinal_coordinate(value: i64, ordered_values: &[i64]) -> i64 {
         .binary_search(&value)
         .unwrap_or_else(|index| index) as i64;
     index - (ordered_values.len().saturating_sub(1) as i64 / 2)
+}
+
+/// Check precisely the two-ground-declaration fragment represented by the
+/// canonical QF_LIA encoding. The comparison alone never authorizes erasure.
+/// The pinned, independently solved cell must agree on both polarities.
+pub fn checked_layer_order_pair_v0(
+    declarations: &[LayerInversionDeclarationV0],
+) -> LayerFlattenInversionVerdictV0 {
+    let canonical_input = canonical_layer_flatten_inversion_input_v0(declarations);
+    let lookup = lookup_discharge_ledger_entry_v0(&canonical_input);
+    let mut verdict = SmtVerdictV0::Unknown;
+    let mut sat_result = SmtBackendSatResultV0::Unknown;
+    if let [a, b] = declarations
+        && a.source_order != b.source_order
+        && a.layer_rank != b.layer_rank
+        && lookup.status == DischargeLedgerLookupStatusV0::Matched
+        && lookup.obligation_family.as_deref() == Some("layerOrderComparison")
+        && lookup.cell_family.as_deref() == Some("layerFlattenCascadeInversion")
+    {
+        let inverted = a.layer_rank.cmp(&b.layer_rank) != a.source_order.cmp(&b.source_order);
+        if inverted && lookup.verdict == Some(DischargeLedgerVerdictV0::Rejected) {
+            verdict = SmtVerdictV0::Rejected;
+            sat_result = SmtBackendSatResultV0::Sat;
+        } else if !inverted && lookup.can_apply_family_stamp() {
+            verdict = SmtVerdictV0::Accepted;
+            sat_result = SmtBackendSatResultV0::Unsat;
+        }
+    }
+    LayerFlattenInversionVerdictV0 {
+        schema_version: SMT_SCHEMA_VERSION_V0,
+        product: "omena-smt.layer-flatten-inversion",
+        layer_marker: SMT_LAYER_MARKER_V0,
+        feature_gate: SMT_FEATURE_GATE_V0,
+        backend: SmtBackendKindV0::CheckedOrderPair,
+        inversion_exists: verdict == SmtVerdictV0::Rejected,
+        verdict,
+        canonical_input,
+        sat_result,
+    }
 }
 
 pub fn smt_check_layer_flatten_inversion_v0<B: SmtBackendV0>(

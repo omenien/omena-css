@@ -87,10 +87,25 @@ fn check(row: &Value) -> Result<Value, Box<dyn std::error::Error>> {
             .iter()
             .map(|p| p.id().to_owned())
             .collect::<Vec<_>>();
-        omena_query::execute_omena_query_consumer_build_style_source_with_context(
-            path, src, &ids, &ctx,
-        )
-        .execution
+        if row["closed"].as_bool() == Some(true) {
+            let styles = [omena_query::OmenaQueryStyleSourceInputV0 {
+                style_path: path.into(),
+                style_source: src.into(),
+            }];
+            omena_query::execute_omena_query_consumer_build_style_sources_with_context(
+                path,
+                &styles,
+                &ids,
+                &ctx,
+                &[],
+            )?
+            .execution
+        } else {
+            omena_query::execute_omena_query_consumer_build_style_source_with_context(
+                path, src, &ids, &ctx,
+            )
+            .execution
+        }
     } else {
         passes::execute_transform_passes_on_source_with_dialect_and_context(
             src,

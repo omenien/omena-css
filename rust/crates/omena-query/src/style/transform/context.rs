@@ -4,10 +4,7 @@ use super::css_modules::{
 };
 use super::design_tokens::derive_design_token_routes_for_transform_context;
 use super::imports::derive_import_inlines_for_transform_context;
-use super::static_stylesheet::{
-    derive_static_scss_module_use_evaluations_for_transform_context,
-    derive_static_stylesheet_module_evaluation_for_transform_context,
-};
+use super::static_stylesheet::derive_static_scss_module_use_evaluations_for_transform_context;
 use super::*;
 use crate::types::{
     OmenaQueryEngineInputModuleAttributionV0, normalize_omena_query_style_path,
@@ -476,7 +473,7 @@ impl<'a> TransformWorkspace<'a> {
                             source_by_path,
                             resolution_context,
                         )?;
-                        derive_static_stylesheet_module_evaluation_for_transform_context(
+                        omena_query_transform_runner::PreparedStylesheetV0::prepare(
                             &entry.style_source,
                             dialect,
                             &imports,
@@ -490,6 +487,11 @@ impl<'a> TransformWorkspace<'a> {
             match evaluate() {
                 Ok((imports, evaluation)) => {
                     context.import_inlines = imports;
+                    context.prepared_stylesheet = evaluation;
+                    let evaluation = context
+                        .prepared_stylesheet
+                        .as_ref()
+                        .map(|prepared| prepared.evaluation().clone());
                     match dialect {
                         OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass => {
                             context.scss_module_evaluation = evaluation

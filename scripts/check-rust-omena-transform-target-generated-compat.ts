@@ -1,9 +1,11 @@
+import { resolverCatalog } from "./lib/transform-resolver-versions.ts";
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const catalog = resolverCatalog(repoRoot);
 const expectedQuorumSources = ["caniuse", "web-features", "mdn-bcd"] as const;
 const expectedBrowsers = [
   "chrome",
@@ -744,7 +746,11 @@ function mdnFullUnprefixedSupportVersion(
   const versions = entries
     .filter((entry) => {
       return (
-        !entry.partial_implementation && !entry.prefix && !entry.alternative_name && !entry.flags
+        (entry.version_removed == null || entry.version_removed === false) &&
+        !entry.partial_implementation &&
+        !entry.prefix &&
+        !entry.alternative_name &&
+        !entry.flags
       );
     })
     .map((entry) => parseBrowserVersion(entry.version_added))
@@ -769,7 +775,7 @@ function supportEntryArray(value: unknown): SourceJsonRecord[] {
 
 function parseBrowserVersion(value: unknown): readonly [number, number] | undefined {
   if (typeof value !== "string") return undefined;
-  const match = value.match(/^(\d+)(?:\.(\d+))?/u);
+  const match = value.match(/^(\d+)(?:\.(\d+))?$/u);
   if (!match) return undefined;
   return [Number(match[1]), Number(match[2] ?? 0)];
 }
@@ -823,66 +829,12 @@ function resolverCoveredThresholdVersion(
   browser: string,
   mdnVersion: readonly [number, number],
 ): readonly [number, number] | undefined {
-  const versions = resolverKnownVersions()[browser];
-  if (!versions) return mdnVersion;
-  return versions.find((version) => compareBrowserVersions(version, mdnVersion) >= 0);
-}
-
-function resolverKnownVersions(): Record<string, readonly (readonly [number, number])[]> {
-  // These are oxc-browserslist representable releases for mobile agents, not feature thresholds.
-  return {
-    android: [
-      [2, 1],
-      [2, 2],
-      [2, 3],
-      [3, 0],
-      [4, 0],
-      [4, 1],
-      [4, 2],
-      [4, 4],
-      [151, 0],
-    ],
-    op_mob: [
-      [10, 0],
-      [11, 0],
-      [11, 1],
-      [11, 5],
-      [12, 0],
-      [12, 1],
-      [80, 0],
-    ],
-    and_chr: [[151, 0]],
-    and_ff: [[153, 0]],
-    samsung: [
-      [4, 0],
-      [5, 0],
-      [6, 2],
-      [7, 2],
-      [8, 2],
-      [9, 2],
-      [10, 1],
-      [11, 1],
-      [12, 0],
-      [13, 0],
-      [14, 0],
-      [15, 0],
-      [16, 0],
-      [17, 0],
-      [18, 0],
-      [19, 0],
-      [20, 0],
-      [21, 0],
-      [22, 0],
-      [23, 0],
-      [24, 0],
-      [25, 0],
-      [26, 0],
-      [27, 0],
-      [28, 0],
-      [29, 0],
-      [30, 0],
-    ],
-  };
+  const versions = catalog.versions[browser];
+  assert.ok(versions, "No resolver evidence for " + browser);
+  return versions
+    .filter((v) => compareBrowserVersions(v, mdnVersion) >= 0)
+    .sort(compareBrowserVersions)
+    .at(0);
 }
 
 function assertString(value: TomlValue | undefined, label: string): asserts value is string {

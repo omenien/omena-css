@@ -128,7 +128,32 @@ fn compute_build_snapshot_identity_with_native_facts(
     let available_passes = all_transform_pass_kinds();
     let mut requested_passes = Vec::new();
     let mut unknown_pass_ids = Vec::new();
-    for pass_id in &input.pass_ids {
+    let effective = if let Some(query) = &input.target_query {
+        let target = plan_target_transforms_from_query(query, input.target_options);
+        let source = input
+            .style_sources
+            .iter()
+            .find(|s| s.style_path == input.target_path)
+            .ok_or("missing target source")?;
+        let stages = input
+            .adapter_environment
+            .get("inputStages")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|v| v.get("stage").and_then(Value::as_str) == Some("preprocessed"))
+            .filter_map(|v| v.get("id").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+        crate::style::snapshot_target_pass_ids(
+            input,
+            &source.style_source,
+            stages,
+            &target.transform_plan,
+        )
+    } else {
+        crate::style::compute_effective_pass_ids(&input.pass_ids)
+    };
+    for pass_id in &effective {
         match available_passes
             .iter()
             .copied()
@@ -145,7 +170,15 @@ fn compute_build_snapshot_identity_with_native_facts(
         .iter()
         .map(|pass_id| (*pass_id).to_owned())
         .collect::<Vec<_>>();
-    let pass_plan_digest = canonical_digest(&pass_plan)?;
+    // Include registry contracts, target policy and staged input selection.
+    // Two equal orderings can still differ in proof and execution obligations.
+    let pass_plan_digest = canonical_digest(&(
+        &pass_plan,
+        registry_digest()?,
+        native_identity.target_data_snapshot_id.as_str(),
+        &input.target_query,
+        input.target_options,
+    ))?;
 
     let material = BuildSnapshotDigestMaterialV0 {
         schema_version: BUILD_SNAPSHOT_SCHEMA_VERSION_V0,
@@ -183,6 +216,16 @@ fn compute_build_snapshot_identity_with_native_facts(
         ordered_pass_ids,
         unknown_pass_ids,
     })
+}
+
+fn registry_digest() -> Result<&'static str, String> {
+    static REGISTRY: std::sync::OnceLock<Result<String, String>> = std::sync::OnceLock::new();
+    REGISTRY
+        .get_or_init(|| {
+            canonical_digest(&omena_query_transform_runner::default_transform_pass_registry())
+        })
+        .as_deref()
+        .map_err(Clone::clone)
 }
 
 fn digest_style_sources(
@@ -414,6 +457,69 @@ mod tests {
     }
 
     #[test]
+    fn target_identity_matches_actual_execution_including_conflicts_and_automatic_passes()
+    -> Result<(), String> {
+        let mut input = fixture_input();
+        input.target_query = Some("ie 11".into());
+        input.pass_ids = vec!["comment-strip".into()];
+        for (source, feature) in [
+            (
+                "/* color-mix( */ .x{color:color(srgb 1 0 0)}",
+                Some("color-function-lowering"),
+            ),
+            (
+                ".x{color:color-mix(in srgb, red, blue);content:'color('}",
+                Some("color-mix-lowering"),
+            ),
+            (".x{color:black}", None),
+        ] {
+            input.style_sources[0].style_source = source.into();
+            let snapshot =
+                compute_build_snapshot_identity_with_native_facts(&input, native_facts())?;
+            let built=crate::execute_omena_query_consumer_build_style_source_for_target_query_with_context_options_and_additional_passes(
+                &input.target_path,source,"ie 11",&Default::default(),input.target_options,&input.pass_ids);
+            assert_eq!(snapshot.ordered_pass_ids, built.execution.ordered_pass_ids);
+            if let Some(id) = feature {
+                assert!(
+                    built.execution.executed_pass_ids.contains(&id),
+                    "{:?}",
+                    built.execution.ordered_pass_ids
+                );
+            }
+        }
+        let source = "/* must survive */ .a{color:color-mix(in srgb,color(srgb 1 0 0),blue)}";
+        input.style_sources[0].style_source = source.into();
+        let result = compute_build_snapshot_identity_with_native_facts(&input, native_facts());
+        assert!(matches!(result,Err(reason) if reason.contains("UnorderedPassConflict")));
+        let actual=crate::execute_omena_query_consumer_build_style_source_for_target_query_with_context_options_and_additional_passes(
+            &input.target_path,source,"ie 11",&Default::default(),input.target_options,&input.pass_ids);
+        assert_eq!(actual.execution.output_css, source);
+        assert!(actual.execution.executed_pass_ids.is_empty());
+        assert_eq!(
+            actual
+                .execution
+                .pass_plan
+                .conflicting_unordered_pass_pairs
+                .len(),
+            1
+        );
+        let plan = crate::summarize_omena_query_transform_plan_from_target_query(
+            &input.target_path,
+            source,
+            "ie 11",
+            input.target_options,
+            crate::default_omena_query_transform_print_options(),
+        );
+        assert_eq!(
+            plan.combined_plan.conflicting_unordered_pass_pairs,
+            actual.execution.pass_plan.conflicting_unordered_pass_pairs
+        );
+        assert_eq!(plan.execution.mutation_count, 0);
+        assert_eq!(plan.print.css, source);
+        Ok(())
+    }
+
+    #[test]
     fn duplicate_or_missing_style_paths_fail_closed() -> Result<(), String> {
         let mut missing = fixture_input();
         missing.style_sources.remove(0);
@@ -439,6 +545,94 @@ mod tests {
         assert!(
             duplicate_error.contains("duplicate style source path"),
             "duplicate style source failure must identify the duplicated path"
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod target_input_tests {
+    use super::*;
+    #[test]
+    fn phase_ten_contributions_participate_in_target_selection() -> Result<(), String> {
+        let root = "/app/entry.css";
+        let mut input = OmenaQueryBuildSnapshotIdentityInputV0 {
+            target_path: root.into(),
+            style_sources: vec![
+                OmenaQueryStyleSourceInputV0 {
+                    style_path: root.into(),
+                    style_source: "@import \"./child.css\";".into(),
+                },
+                OmenaQueryStyleSourceInputV0 {
+                    style_path: "/app/child.css".into(),
+                    style_source: String::new(),
+                },
+            ],
+            package_manifests: vec![],
+            config_inputs: vec![],
+            pass_ids: vec![],
+            target_query: Some("chrome 100".into()),
+            target_options: Default::default(),
+            adapter_environment: serde_json::Value::Null,
+        };
+        let build = |sources: &[_]| {
+            crate::execute_omena_query_consumer_build_style_sources_for_target_query_with_options(
+                root,
+                sources,
+                "chrome 100",
+                Default::default(),
+                &[],
+            )
+        };
+        for (css, pass, name) in [
+            (
+                ".a{color:color(srgb 1 0 0)}",
+                "color-function-lowering",
+                "color(",
+            ),
+            (
+                ".a{color:color-mix(in srgb, red, blue)}",
+                "color-mix-lowering",
+                "color-mix(",
+            ),
+        ] {
+            input.style_sources[1].style_source = css.into();
+            let s = compute_build_snapshot_identity_with_native_facts(
+                &input,
+                BuildSnapshotNativeIdentityV0 {
+                    resolver_generation: 1,
+                    target_data_snapshot_id: "t".into(),
+                    engine_abi_version: "v".into(),
+                },
+            )?;
+            let built = build(&input.style_sources)?;
+            assert_eq!(s.ordered_pass_ids, built.execution.ordered_pass_ids);
+            assert!(
+                s.ordered_pass_ids.iter().any(|id| id == pass),
+                "{:?} {}",
+                s.ordered_pass_ids,
+                built.execution.output_css
+            );
+            assert!(
+                !built.execution.output_css.contains(name),
+                "{}",
+                built.execution.output_css
+            );
+        }
+        input.style_sources[1]
+            .style_source
+            .push_str(".b{color:color(srgb 1 0 0)}");
+        assert!(build(&input.style_sources).is_err());
+        assert!(
+            compute_build_snapshot_identity_with_native_facts(
+                &input,
+                BuildSnapshotNativeIdentityV0 {
+                    resolver_generation: 1,
+                    target_data_snapshot_id: "t".into(),
+                    engine_abi_version: "v".into()
+                }
+            )
+            .is_err()
         );
         Ok(())
     }

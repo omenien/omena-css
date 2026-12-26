@@ -484,7 +484,24 @@ mod tests {
                 .iter()
                 .map(|declaration| declaration.declaration_id.as_str())
                 .collect::<Vec<_>>(),
-            vec!["theme", "base"]
+            // button.btn remains stronger after removing the layers,
+            // despite appearing earlier than .btn in authored source.
+            vec!["base", "theme"]
+        );
+    }
+
+    #[test]
+    fn layer_inversion_obligations_reverse_important_precedence_only_within_the_same_origin() {
+        let mut declarations = vec![
+            layered_declaration("first", ".btn", "color", 1, 0),
+            layered_declaration("next", ".btn", "color", 2, 1),
+        ];
+        declarations[0].important = true;
+        assert!(query_smt_layer_inversion_obligations(&declarations).is_empty());
+        declarations[1].important = true;
+        let observations = query_smt_layer_inversion_obligations(&declarations);
+        assert!(
+            matches!(observations.as_slice(),[(QuerySmtCascadeObligation::LayerInversion(o),_)] if o.declarations[0].layer_rank>o.declarations[1].layer_rank)
         );
     }
 

@@ -22,7 +22,8 @@ use crate::helpers::{
 };
 use crate::model::TransformVendorPrefixPolicyV0;
 
-const VENDOR_PREFIX_MATRIX_SOURCE: &str = include_str!("../../data/vendor-prefix-matrix.toml");
+pub(crate) const VENDOR_PREFIX_MATRIX_SOURCE: &str =
+    include_str!("../../data/vendor-prefix-matrix.toml");
 
 #[derive(Debug, Clone)]
 pub struct StaleVendorPrefixRemovalProofCandidateV0 {

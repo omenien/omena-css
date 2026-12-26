@@ -1,3 +1,6 @@
+mod coverage;
+pub(crate) mod peers;
+use coverage::FlattenCoverage;
 use omena_cascade::{
     LayerFlattenInputV0, LayerFlattenProofV0, ScopeFlattenInputV0, ScopeFlattenProofV0,
     SelectorMatchVerdict, prove_layer_flatten_candidate, prove_scope_flatten_candidate,
@@ -6,28 +9,27 @@ use omena_cascade::{
 use omena_cascade_proof::{LayerInversionDeclarationV0, layer_inversion_declaration_v0};
 use omena_parser::StyleDialect;
 use omena_semantic::summarize_style_layer_order_from_source;
-use omena_syntax::{
-    SyntaxKind,
-    ident::{CanonicalPropertyKeyV0, PropertyNameV0},
-};
+use omena_syntax::{SyntaxKind, ident::CanonicalPropertyKeyV0};
 use omena_transform_cst::{IrNodeKindV0, IrNodeV0, TransformIrV0};
 
 use crate::runtime::lex_cache::lex_cached as lex;
 
 use crate::helpers::{
-    blocks::{at_rule_block_indexes, at_rule_prelude_end_index, rule_block_token_indexes},
-    declarations::collect_simple_declarations_in_block,
+    blocks::at_rule_block_indexes,
     identifiers::css_identifier_text_is_plain,
     ir_transaction::{
         TransformIrReplacementKindV0, TransformIrSourceReplacementErrorV0,
         TransformIrSourceReplacementV0, replace_ir_nodes_in_ir,
     },
-    rules::{
-        collect_declaration_ordinary_rule_slices, collect_top_level_ordinary_rule_slices,
-        is_ordinary_top_level_rule_prelude,
-    },
+    rules::{collect_top_level_ordinary_rule_slices, is_ordinary_top_level_rule_prelude},
     source_rewrite::replace_source_ranges,
     tokens::{token_end, token_start},
+};
+#[cfg(test)]
+use crate::helpers::{
+    blocks::{at_rule_prelude_end_index, rule_block_token_indexes},
+    declarations::collect_simple_declarations_in_block,
+    rules::collect_declaration_ordinary_rule_slices,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,9 +239,10 @@ pub(crate) fn collect_scope_flatten_proof_candidates_with_lexer(
 
 pub(crate) fn collect_scope_flatten_proof_candidates_from_ir(
     ir: &TransformIrV0,
+    coverage: &FlattenAssessment,
 ) -> Vec<ScopeFlattenProofCandidateV0> {
     let top_level_scope_count = count_top_level_at_rules_from_ir(ir, "@scope");
-    let competing_unscoped_rule_count = count_top_level_ordinary_rules_from_ir(ir);
+    let competing_unscoped_rule_count = coverage.outside;
     collect_top_level_at_rule_views_from_ir(ir, "@scope")
         .into_iter()
         .filter_map(|rule| {
@@ -454,9 +457,10 @@ pub(crate) fn collect_layer_flatten_proof_candidates_with_lexer(
 pub(crate) fn collect_layer_flatten_proof_candidates_from_ir(
     ir: &TransformIrV0,
     closed_bundle: bool,
+    coverage: &FlattenAssessment,
 ) -> Vec<LayerFlattenProofCandidateV0> {
     let top_level_layer_count = count_top_level_at_rules_from_ir(ir, "@layer");
-    let unlayered_rule_count = count_top_level_ordinary_rules_from_ir(ir);
+    let unlayered_rule_count = coverage.outside;
     collect_top_level_at_rule_views_from_ir(ir, "@layer")
         .into_iter()
         .map(|rule| {
@@ -465,7 +469,11 @@ pub(crate) fn collect_layer_flatten_proof_candidates_from_ir(
                 layer_rule_count: count_direct_ordinary_rules_from_ir(ir, rule.node),
                 peer_layer_count: top_level_layer_count.saturating_sub(1),
                 unlayered_rule_count,
-                important_declaration_count: count_important_declarations_in_source(rule.body),
+                important_declaration_count: coverage
+                    .important
+                    .get(&rule.source_span_start)
+                    .copied()
+                    .unwrap_or_default(),
                 closed_bundle,
             };
             let proof = prove_layer_local_flatten_candidate(input.clone());
@@ -507,19 +515,6 @@ struct CompetingLayerDeclarationV0 {
     span_end: usize,
 }
 
-struct LayeredDeclarationRuleIrV0 {
-    selector: String,
-    start: usize,
-    end: usize,
-    declarations: Vec<LayerDeclarationIrV0>,
-}
-
-struct LayerDeclarationIrV0 {
-    property_key: CanonicalPropertyKeyV0,
-    start: usize,
-    end: usize,
-}
-
 /// Collect the cross-layer declaration coordinate pairs a closed-bundle layer
 /// flatten must preserve.
 ///
@@ -534,6 +529,7 @@ struct LayerDeclarationIrV0 {
 /// inversion is the search performed by the cascade proof boundary
 /// runs. The discriminating `(layer_rank, source_order)` pairs are read from the
 /// tokens, never fabricated from a literal inversion flag.
+#[cfg(test)]
 pub(crate) fn collect_layer_inversion_declarations_with_lexer(
     source: &str,
     dialect: StyleDialect,
@@ -645,6 +641,7 @@ pub(crate) fn collect_layer_inversion_declarations_with_lexer(
     layer_inversion_bundles_from_competing_declarations(competing.as_slice())
 }
 
+#[cfg(test)]
 fn layer_inversion_bundles_from_competing_declarations(
     competing: &[CompetingLayerDeclarationV0],
 ) -> Vec<LayerInversionBundleCandidateV0> {
@@ -659,172 +656,97 @@ fn layer_inversion_bundles_from_competing_declarations(
                 continue;
             }
 
-            let source_span_start = left.span_start.min(right.span_start);
-            let source_span_end = left.span_end.max(right.span_end);
-            let declarations = [left, right]
-                .into_iter()
-                .map(|declaration| {
-                    layer_inversion_declaration_v0(
-                        format!(
-                            "{}|{:?}@{}",
-                            declaration.selector,
-                            declaration.property_key,
-                            declaration.source_order
-                        ),
-                        declaration.layer_rank as i64,
-                        declaration.source_order as i64,
-                    )
-                })
-                .collect();
-
-            bundles.push(LayerInversionBundleCandidateV0 {
-                source_span_start,
-                source_span_end,
-                declarations,
-            });
+            bundles.push(layer_inversion_pair(left, right));
         }
     }
 
     bundles
 }
 
-fn collect_layered_declaration_rules_from_ir(
-    ir: &TransformIrV0,
-) -> Vec<LayeredDeclarationRuleIrV0> {
-    let mut rules = ir
-        .nodes()
-        .iter()
-        .filter(|node| !node.deleted && node.kind == IrNodeKindV0::StyleRule)
-        .filter_map(|node| layered_declaration_rule_from_ir(ir, node))
-        .collect::<Vec<_>>();
-    rules.sort_by_key(|rule| (rule.start, rule.end));
-    rules
+fn declaration_end(source: &str, end: usize) -> usize {
+    end + usize::from(source.as_bytes().get(end) == Some(&b';'))
 }
 
-fn layered_declaration_rule_from_ir(
-    ir: &TransformIrV0,
-    node: &IrNodeV0,
-) -> Option<LayeredDeclarationRuleIrV0> {
-    let selector = style_rule_selector_from_ir(ir, node)?.trim().to_string();
-    if selector.is_empty() {
-        return None;
-    }
-    let mut declarations = node
-        .children
-        .iter()
-        .filter_map(|child_id| ir.nodes().get(child_id.index()))
-        .filter(|child| !child.deleted && child.kind == IrNodeKindV0::Declaration)
-        .filter_map(|child| layer_declaration_from_ir(ir, child))
-        .collect::<Vec<_>>();
-    declarations.sort_by_key(|declaration| declaration.start);
-    if declarations.is_empty() {
-        return None;
-    }
-    Some(LayeredDeclarationRuleIrV0 {
-        selector,
-        start: node.source_span_start,
-        end: node.source_span_end,
+fn layer_inversion_pair(
+    left: &CompetingLayerDeclarationV0,
+    right: &CompetingLayerDeclarationV0,
+) -> LayerInversionBundleCandidateV0 {
+    let source_span_start = left.span_start.min(right.span_start);
+    let source_span_end = left.span_end.max(right.span_end);
+    let declarations = [left, right]
+        .into_iter()
+        .enumerate()
+        .map(|(flattened_rank, declaration)| {
+            layer_inversion_declaration_v0(
+                format!(
+                    "{}|{:?}@{}",
+                    declaration.selector, declaration.property_key, declaration.source_order
+                ),
+                declaration.layer_rank as i64,
+                flattened_rank as i64,
+            )
+        })
+        .collect();
+
+    LayerInversionBundleCandidateV0 {
+        source_span_start,
+        source_span_end,
         declarations,
-    })
+    }
 }
 
-fn layer_declaration_from_ir(ir: &TransformIrV0, node: &IrNodeV0) -> Option<LayerDeclarationIrV0> {
-    let source = ir
-        .source_text()
-        .get(node.source_span_start..node.source_span_end)?
-        .trim()
-        .trim_end_matches(';')
-        .trim();
-    if source.is_empty() || source.as_bytes().windows(2).any(|bytes| bytes == b"/*") {
-        return None;
-    }
-    let colon = source.find(':')?;
-    let property = PropertyNameV0::from_authored(source.get(..colon)?);
-    if property.authored_text().is_empty() {
-        return None;
-    }
-    Some(LayerDeclarationIrV0 {
-        property_key: property.canonical_key(),
-        start: node.source_span_start,
-        end: node.source_span_end,
-    })
+pub(crate) struct FlattenAssessment {
+    pub(crate) outside: usize,
+    pub(crate) refusal: Option<&'static str>,
+    pub(crate) pairs: Vec<LayerInversionBundleCandidateV0>,
+    important: std::collections::BTreeMap<usize, usize>,
 }
 
-pub(crate) fn collect_layer_inversion_declarations_from_ir(
+pub(crate) fn assess_flatten(
+    ir: &TransformIrV0,
+    keyword: &str,
+    context: &crate::TransformExecutionContextV0,
+) -> FlattenAssessment {
+    let rules = collect_top_level_at_rule_views_from_ir(ir, keyword);
+    let coverage = FlattenCoverage::inspect(ir, keyword, &rules, context);
+    FlattenAssessment {
+        outside: coverage.outside,
+        refusal: coverage.refusal,
+        pairs: coverage.pairs,
+        important: coverage.important,
+    }
+}
+
+#[cfg(test)]
+fn collect_layer_inversion_declarations_from_ir(
     ir: &TransformIrV0,
 ) -> Vec<LayerInversionBundleCandidateV0> {
-    let dialect = crate::helpers::dialect_from_ir_label(ir.dialect);
-    let semantic_layer_blocks =
-        dialect.and_then(|dialect| semantic_layer_blocks(ir.source_text(), dialect));
-    let mut layer_ranks: Vec<String> = Vec::new();
-    let mut fallback_layer_blocks: Vec<(usize, usize, usize)> = Vec::new();
-    let mut top_level_layers = ir
-        .nodes()
-        .iter()
-        .filter(|node| {
-            !node.deleted
-                && node.parent.is_none()
-                && node.kind == IrNodeKindV0::AtRule
-                && at_rule_keyword_matches_ir(ir, node, "@layer")
-        })
-        .collect::<Vec<_>>();
-    top_level_layers.sort_by_key(|node| (node.source_span_start, node.global_order));
-
-    for node in top_level_layers {
-        if semantic_layer_blocks.is_some() {
-            break;
-        }
-        if let Some(rule) = flatten_at_rule_ir_view(ir, node, "@layer") {
-            let Some(layer_name) = parse_single_layer_name(rule.prelude) else {
-                continue;
-            };
-            let layer_rank = layer_rank_for(&mut layer_ranks, &layer_name);
-            fallback_layer_blocks.push((layer_rank, rule.source_span_start, rule.source_span_end));
-            continue;
-        }
-
-        let Some(prelude) = layer_statement_prelude_from_ir(ir, node) else {
-            continue;
-        };
-        for name in prelude.split(',') {
-            let name = name.trim();
-            if !name.is_empty() && css_identifier_text_is_plain(name) {
-                layer_rank_for(&mut layer_ranks, name);
+    // Inspect all nested blocks for the lexer/IR comparison, even when a
+    // top-level flatten must reject the topology.
+    let dialect = crate::helpers::dialect_from_ir_label(ir.dialect).unwrap_or(StyleDialect::Css);
+    let blocks = semantic_layer_blocks(ir.source_text(), dialect).unwrap_or_default();
+    let mut rows = Vec::new();
+    for d in omena_parser::collect_parser_declaration_syntax_facts(ir.source_text(), dialect) {
+        if let Some((rank, _, _)) = blocks
+            .iter()
+            .filter(|&&(_, a, b)| a <= d.value_span.start && d.value_span.end <= b)
+            .min_by_key(|&&(_, a, b)| b - a)
+        {
+            for c in &d.selector_contexts {
+                for m in &c.selector_members {
+                    rows.push(CompetingLayerDeclarationV0 {
+                        selector: m.clone(),
+                        property_key: d.property_key.clone(),
+                        layer_rank: *rank,
+                        source_order: d.byte_span.start,
+                        span_start: d.byte_span.start,
+                        span_end: declaration_end(ir.source_text(), d.byte_span.end),
+                    });
+                }
             }
         }
     }
-
-    let layer_blocks = semantic_layer_blocks.unwrap_or(fallback_layer_blocks);
-
-    if layer_blocks.len() < 2 {
-        return Vec::new();
-    }
-
-    let mut competing = Vec::new();
-    for rule in collect_layered_declaration_rules_from_ir(ir) {
-        let Some((layer_rank, _, _)) = layer_blocks
-            .iter()
-            .copied()
-            .filter(|(_, block_start, block_end)| {
-                rule.start >= *block_start && rule.end <= *block_end
-            })
-            .min_by_key(|(_, block_start, block_end)| block_end.saturating_sub(*block_start))
-        else {
-            continue;
-        };
-        for declaration in rule.declarations {
-            competing.push(CompetingLayerDeclarationV0 {
-                selector: rule.selector.clone(),
-                property_key: declaration.property_key,
-                layer_rank,
-                source_order: declaration.start,
-                span_start: declaration.start,
-                span_end: declaration.end,
-            });
-        }
-    }
-
-    layer_inversion_bundles_from_competing_declarations(competing.as_slice())
+    layer_inversion_bundles_from_competing_declarations(&rows)
 }
 
 fn semantic_layer_blocks(
@@ -852,6 +774,7 @@ fn semantic_layer_blocks(
 
 /// Resolve `layer_name` to its cascade rank, registering it in appearance order
 /// when first seen. Returns the index in the precedence order (higher wins).
+#[cfg(test)]
 fn layer_rank_for(layer_ranks: &mut Vec<String>, layer_name: &str) -> usize {
     if let Some(rank) = layer_ranks.iter().position(|name| name == layer_name) {
         rank
@@ -978,21 +901,19 @@ fn flatten_at_rule_ir_view<'a>(
     {
         return None;
     }
-    let relative_block_start = node_source.get(leading_offset..)?.find('{')?;
-    let relative_block_end = node_source.rfind('}')?;
-    if relative_block_start >= relative_block_end {
+    let span = node.block_span?;
+    if span.open_brace_start < keyword_end
+        || span.rule_end > node.source_span_end
+        || node.canonical_text.is_some()
+    {
         return None;
     }
-    let block_start = node
-        .source_span_start
-        .checked_add(leading_offset + relative_block_start)?;
-    let block_end = node.source_span_start.checked_add(relative_block_end)?;
     Some(FlattenAtRuleIrViewV0 {
         node,
         source_span_start: node.source_span_start,
         source_span_end: node.source_span_end,
-        prelude: source.get(keyword_end..block_start)?.trim(),
-        body: source.get(block_start + 1..block_end)?.trim(),
+        prelude: source.get(keyword_end..span.open_brace_start)?.trim(),
+        body: source.get(span.body_start..span.body_end)?.trim(),
     })
 }
 
@@ -1019,15 +940,6 @@ fn layer_statement_prelude_from_ir<'a>(ir: &'a TransformIrV0, node: &IrNodeV0) -
         .and_then(|offset| source_span_start.checked_add(offset))
         .unwrap_or(node.source_span_end);
     source.get(keyword_end..statement_end).map(str::trim)
-}
-
-fn style_rule_selector_from_ir<'a>(ir: &'a TransformIrV0, node: &IrNodeV0) -> Option<&'a str> {
-    let source = ir.source_text();
-    let rule_source = source.get(node.source_span_start..node.source_span_end)?;
-    let open = rule_source.find('{')?;
-    source
-        .get(node.source_span_start..node.source_span_start.checked_add(open)?)
-        .map(str::trim)
 }
 
 fn at_rule_keyword_matches_ir(ir: &TransformIrV0, node: &IrNodeV0, keyword: &str) -> bool {

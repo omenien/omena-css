@@ -1,0 +1,559 @@
+[
+  {
+    "id": "open",
+    "path": "App.css",
+    "closed": false,
+    "source": "@layer theme{.btn{color:blue}}",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "media",
+    "path": "App.css",
+    "closed": true,
+    "source": "@media all { .btn { color: red; } } @layer theme { .btn { color: blue; } }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "media-merged",
+    "path": "App.css",
+    "closed": true,
+    "source": "@media all { .btn { color: red; } } @layer theme { .btn { color: blue; } }",
+    "passes": ["layer-flatten", "media-static-eval", "rule-merging"]
+  },
+  {
+    "id": "scope-out",
+    "path": "App.css",
+    "closed": true,
+    "source": "@scope (.app){.btn{color:blue}}",
+    "passes": ["scope-flatten"]
+  },
+  {
+    "id": "scope-root",
+    "path": "App.css",
+    "closed": true,
+    "source": "@scope (:root){.btn{color:blue}}",
+    "passes": ["scope-flatten"]
+  },
+  {
+    "id": "scope-media",
+    "path": "App.css",
+    "closed": true,
+    "source": "@media all { .btn {color:red} } @scope (:root){.btn{color:blue}}",
+    "passes": ["scope-flatten"]
+  },
+  {
+    "id": "scope-root-literal",
+    "path": "App.css",
+    "closed": true,
+    "source": "@scope (:root){:scope .btn{color:blue}}",
+    "passes": ["scope-flatten"]
+  },
+  {
+    "id": "scope-native",
+    "path": "App.css",
+    "closed": true,
+    "source": "@scope (.app){.btn{color:blue}}",
+    "passes": ["scope-flatten"]
+  },
+  {
+    "id": "simplel",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { .btn {color:red} } @layer low { .btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "simpleh",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { .btn {color:red} } @layer low { .btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "distinctl",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { .app{color:red} } @layer low { .btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "distincth",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { .app{color:red} } @layer low { .btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "commentl",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { .btn { /* token */ color: red; } } @layer low { .btn { color: blue; } }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "commenth",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { .btn { /* token */ color: red; } } @layer low { .btn { color: blue; } }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "comment-vall",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { .btn { color: red/*x*/; } } @layer low { .btn { color: blue; } }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "comment-valh",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { .btn { color: red/*x*/; } } @layer low { .btn { color: blue; } }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "nestedl",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { @media all{.btn{color:red}} } @layer low { .btn { color: blue; } }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "nestedh",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { @media all{.btn{color:red}} } @layer low { .btn { color: blue; } }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "attrl",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { [data-x=\"]div[y\"].btn{color:red} } @layer low { span.btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "attrh",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { [data-x=\"]div[y\"].btn{color:red} } @layer low { span.btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "idl",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { #real[data-x=\"]#fake[y\"]{color:red} } @layer low { #real{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "idh",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { #real[data-x=\"]#fake[y\"]{color:red} } @layer low { #real{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "escapel",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { #\\72 eal{color:red} } @layer low { #real{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "escapeh",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { #\\72 eal{color:red} } @layer low { #real{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "propsl",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { .btn{border-color:red} } @layer low { .btn{border:1px solid blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "propsh",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { .btn{border-color:red} } @layer low { .btn{border:1px solid blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "alll",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { .btn{color:red} } @layer low { .btn{all:initial} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "allh",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { .btn{color:red} } @layer low { .btn{all:initial} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "resetl",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { .btn{color:revert-layer} } @layer low { .btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "reseth",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { .btn{color:revert-layer} } @layer low { .btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "tagsl",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { div.btn{color:red} } @layer low { span.btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "tagsh",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { div.btn{color:red} } @layer low { span.btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "strongl",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { .btn{color:red} } @layer low { #real.btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "strongh",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { .btn{color:red} } @layer low { #real.btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "importantl",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { .btn{color:red!important} } @layer low { .btn{color:blue!important} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "importanth",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { .btn{color:red!important} } @layer low { .btn{color:blue!important} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "diffImportantl",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { .btn{color:red!important} } @layer low { .btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "diffImportanth",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { .btn{color:red!important} } @layer low { .btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "nestl",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low, high; @layer high { div{& .btn{color:red}} } @layer low { .btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "nesth",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer high, low; @layer high { div{& .btn{color:red}} } @layer low { .btn{color:blue} }",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "native",
+    "path": "App.css",
+    "closed": true,
+    "source": "#hero, .card { & .btn { color: red; } } .card .btn.primary { color: blue; }",
+    "passes": ["nesting-unwrap", "rule-merging"]
+  },
+  {
+    "id": "nativeorder",
+    "path": "App.css",
+    "closed": true,
+    "source": ".btn { color: red; & { color: blue; } color: green; }",
+    "passes": ["nesting-unwrap", "rule-merging"]
+  },
+  {
+    "id": "nativepositive",
+    "path": "App.css",
+    "closed": true,
+    "source": ".btn { & .hero { color: blue; } }",
+    "passes": ["nesting-unwrap"]
+  },
+  {
+    "id": "media-native",
+    "path": "App.css",
+    "closed": true,
+    "source": ".btn{color:red;@media all{color:blue}color:green}",
+    "passes": ["nesting-unwrap", "media-static-eval", "rule-merging"]
+  },
+  {
+    "id": "forged",
+    "path": "App.scss",
+    "closed": false,
+    "source": ".real {color:red;}",
+    "passes": ["scss-module-evaluate"],
+    "context": {
+      "scssModuleEvaluation": {
+        "evaluator": "dto",
+        "productOutputSource": "nativeEditOutput",
+        "evaluatedCss": ".forged{color:blue}",
+        "nativeEditOutput": ".forged{color:blue}",
+        "oracle": {
+          "mode": "oracleOnly",
+          "divergenceCount": 0,
+          "allLegacyDeclarationValuesPreserved": true
+        }
+      }
+    }
+  },
+  { "id": "pair0", "pair": ["[data-x=\"]div[y\"].btn", "span.btn"] },
+  { "id": "pair1", "pair": ["#real[data-x=\"]#fake[y\"]", "#real"] },
+  { "id": "pair2", "pair": ["div.a", "span"] },
+  { "id": "pair3", "pair": [".a", ".b"] },
+  { "id": "pair4", "pair": ["#a", "#b"] },
+  {
+    "id": "plus-scope-order",
+    "source": "@scope (:root) { .btn { color:red } }.btn { color: blue }",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["scope-flatten"]
+  },
+  {
+    "id": "plus-nested-media",
+    "source": "@layer b,a; @layer a { .btn {color:red} }@layer b { @media all { .btn {color:blue} }}",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "plus-hidden-id",
+    "source": "@layer b,a; @layer a { .btn {color:red} }@layer b { :is(#id,.btn) {color:blue} }",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "plus-guarded",
+    "source": "@layer b,a; @layer a { :where(.app) .btn {color:red} }@layer b { .btn {color:blue} }",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "plus-comment",
+    "source": "@layer b,a; @layer a { .btn/**/.primary {color:red} }@layer b { .btn {color:blue} }",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "plus-attr-sequence",
+    "source": "@layer a,b; @layer a { .btn[data-x=\"]#fake[y\"] {color:red} }@layer b { .btn {color:blue} }",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "plus-logical",
+    "source": "@layer b,a; @layer a{.btn{margin-inline-start: 15px}}@layer b{.btn{margin-left: 0}}",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "plus-important-tab",
+    "source": "@layer a,b; @layer a{.btn{color:red!/**/important}}@layer b{.btn{color:blue!important}}",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "plus-list",
+    "source": "@layer a,b; @layer a{#real,.btn{color:red}}@layer b{.btn{color:blue}}",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "plus-attribute-css",
+    "source": "@layer a,b; @layer a{[class~=\"btn\" i]:not(.absent){color:green}}@layer b{.btn{color:blue}}",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "plus-has",
+    "source": "@layer a,b; @layer a{.app:has(.btn){color:red}}@layer b{.app{color:blue}}",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "plus-pseudo-element",
+    "source": "@layer a,b; @layer a{.btn.primary::before{content:\"x\";color:red}}@layer b{.btn::before{color:blue}}",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "plus-css-escape",
+    "source": "@layer b,a; @layer a{.b\\74 n{color:red}}@layer b{.btn{color:blue}}",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  { "id": "extra-pair0-0", "pair": [".btn", "button.btn"] },
+  { "id": "extra-pair0-1", "pair": ["button.btn", ".btn"] },
+  { "id": "extra-pair1-0", "pair": ["button.btn", "a.btn"] },
+  { "id": "extra-pair1-1", "pair": ["a.btn", "button.btn"] },
+  { "id": "extra-pair2-0", "pair": ["#real", "#other"] },
+  { "id": "extra-pair2-1", "pair": ["#other", "#real"] },
+  { "id": "extra-pair3-0", "pair": [".btn", ".primary"] },
+  { "id": "extra-pair3-1", "pair": [".primary", ".btn"] },
+  { "id": "extra-pair4-0", "pair": ["[data-x]", "[data-x=\"x\"]"] },
+  { "id": "extra-pair4-1", "pair": ["[data-x=\"x\"]", "[data-x]"] },
+  { "id": "extra-pair5-0", "pair": ["[data-x=\"X\" i]", "[data-x=\"x\"]"] },
+  { "id": "extra-pair5-1", "pair": ["[data-x=\"x\"]", "[data-x=\"X\" i]"] },
+  { "id": "extra-pair6-0", "pair": [".b\\74 n", ".btn"] },
+  { "id": "extra-pair6-1", "pair": [".btn", ".b\\74 n"] },
+  { "id": "extra-pair7-0", "pair": [".btn/**/.primary", ".btn"] },
+  { "id": "extra-pair7-1", "pair": [".btn", ".btn/**/.primary"] },
+  { "id": "extra-pair8-0", "pair": [".app .btn", "span.btn"] },
+  { "id": "extra-pair8-1", "pair": ["span.btn", ".app .btn"] },
+  { "id": "extra-pair9-0", "pair": [".btn, .card", ".btn"] },
+  { "id": "extra-pair9-1", "pair": [".btn", ".btn, .card"] },
+  { "id": "extra-pair10-0", "pair": [":is(.btn,.card)", ".btn"] },
+  { "id": "extra-pair10-1", "pair": [".btn", ":is(.btn,.card)"] },
+  { "id": "extra-pair11-0", "pair": [":where(.btn)", ".btn"] },
+  { "id": "extra-pair11-1", "pair": [".btn", ":where(.btn)"] },
+  { "id": "extra-pair12-0", "pair": [":not(.away)", ".btn"] },
+  { "id": "extra-pair12-1", "pair": [".btn", ":not(.away)"] },
+  { "id": "extra-pair13-0", "pair": [".app:has(.btn)", ".app"] },
+  { "id": "extra-pair13-1", "pair": [".app", ".app:has(.btn)"] },
+  { "id": "extra-pair14-0", "pair": [".btn::before", ".btn:before"] },
+  { "id": "extra-pair14-1", "pair": [".btn:before", ".btn::before"] },
+  { "id": "extra-pair15-0", "pair": [".card > .btn", ".btn"] },
+  { "id": "extra-pair15-1", "pair": [".btn", ".card > .btn"] },
+  { "id": "extra-pair16-0", "pair": [".card + *", ".btn"] },
+  { "id": "extra-pair16-1", "pair": [".btn", ".card + *"] },
+  { "id": "extra-pair17-0", "pair": ["& .btn", ".btn"] },
+  { "id": "extra-pair17-1", "pair": [".btn", "& .btn"] },
+  { "id": "extra-pair18-0", "pair": ["div.btn", "span.btn"] },
+  { "id": "extra-pair18-1", "pair": ["span.btn", "div.btn"] },
+  { "id": "extra-pair19-0", "pair": ["DIV.btn", "div.btn"] },
+  { "id": "extra-pair19-1", "pair": ["div.btn", "DIV.btn"] },
+  { "id": "extra-pair20-0", "pair": [".btn:first-child", ".btn"] },
+  { "id": "extra-pair20-1", "pair": [".btn", ".btn:first-child"] },
+  {
+    "id": "forgiving-pseudo",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low,high;@layer high{:is(#hero::before,.btn){color:red}}@layer low{div.btn{color:blue}}",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "forgiving-pseudo-legacy",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low,high;@layer high{:is(#hero:before,.btn){color:red}}@layer low{div.btn{color:blue}}",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "forgiving-dangling",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low,high;@layer high{:is(#hero >, .btn){color:red}}@layer low{div.btn{color:blue}}",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "forgiving-unknown",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low,high;@layer high{:is(#hero:undef,.btn){color:red}}@layer low{div.btn{color:blue}}",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "forgiving-bad-attr",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low,high;@layer high{:is(#hero[data-x=],.btn){color:red}}@layer low{div.btn{color:blue}}",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "reset-border-image",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low,high;@layer high{.btn{border-image-source:linear-gradient(red,blue)}}@layer low{.btn{border:1px solid}}",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "reset-border-slice",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low,high;@layer high{.btn{border-image-slice:40%}}@layer low{.btn{border:solid}}",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "reset-font-reset",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low,high;@layer high{.btn{font-kerning:none}}@layer low{.btn{font:12px sans-serif}}",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "reset-mask-border",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low,high;@layer high{.btn{mask-border-source:linear-gradient(red,blue)}}@layer low{.btn{mask:none}}",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "reset-animation-reset",
+    "path": "App.css",
+    "closed": true,
+    "source": "@layer low,high;@layer high{.btn{animation-timeline:scroll()}}@layer low{.btn{animation:none}}",
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "relative-0",
+    "path": "App.css",
+    "closed": true,
+    "source": "@scope (:root){.btn, > body{color:red}}",
+    "passes": ["scope-flatten"]
+  },
+  {
+    "id": "relative-1",
+    "path": "App.css",
+    "closed": true,
+    "source": "@scope (:root){/*c*/ > body{color:red}}",
+    "passes": ["scope-flatten"]
+  },
+  {
+    "id": "relative-2",
+    "path": "App.css",
+    "closed": true,
+    "source": "@scope (:root){@media all{.btn, > body{color:red}} .btn, > body{color:red}}",
+    "passes": ["scope-flatten"]
+  }
+]

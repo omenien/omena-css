@@ -1,16 +1,13 @@
-use super::super::parser_facade::lex_omena_query_omena_parser_style_source;
-use super::super::stylesheet_evaluation::canonical_static_scss_variable_name;
-use super::super::{
-    apply_transform_source_replacements, transform_token_end, transform_token_start,
-};
 use super::{StaticScssModuleUseEvaluation, scss_module_rules};
-use crate::OmenaParserStyleDialect;
+use crate::helpers::tokens::{
+    token_end as transform_token_end, token_start as transform_token_start,
+};
+use omena_parser::{StyleDialect as OmenaParserStyleDialect, lex};
+use omena_scss_eval::canonical_static_scss_variable_name;
 use omena_syntax::SyntaxKind;
 use std::{borrow::Cow, collections::BTreeSet};
 
-pub(in crate::style::transform) fn derive_scss_use_aware_static_stylesheet_module_evaluation_source<
-    'a,
->(
+pub fn derive_scss_use_aware_static_stylesheet_module_evaluation_source<'a>(
     style_source: &'a str,
     dialect: OmenaParserStyleDialect,
     scss_module_uses: &[StaticScssModuleUseEvaluation],
@@ -169,7 +166,7 @@ fn inline_static_scss_use_rules(
     dialect: OmenaParserStyleDialect,
     scss_module_uses: &[StaticScssModuleUseEvaluation],
 ) -> (String, usize) {
-    let lexed = lex_omena_query_omena_parser_style_source(source, dialect);
+    let lexed = lex(source, dialect);
     let tokens = lexed.tokens();
     let mut replacements = Vec::new();
     let mut emitted_module_identity_keys = BTreeSet::<String>::new();
@@ -221,5 +218,10 @@ fn inline_static_scss_use_rules(
         index += 1;
     }
 
-    apply_transform_source_replacements(source, replacements)
+    let count = replacements.len();
+    let mut output = source.to_string();
+    for (start, end, replacement) in replacements.into_iter().rev() {
+        output.replace_range(start..end, &replacement);
+    }
+    (output, count)
 }

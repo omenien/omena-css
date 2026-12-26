@@ -1,105 +1,17 @@
-use super::super::stylesheet_evaluation::derive_static_stylesheet_module_evaluation;
 use super::*;
-use omena_query_transform_runner::{
-    TransformImportInlineV0, TransformModuleEvaluationOracleV0, TransformModuleEvaluationV0,
-    restore_less_inline_literal_placeholders,
-};
+pub(super) use omena_query_transform_runner::derive_scss_use_aware_static_stylesheet_module_evaluation_source;
+use omena_query_transform_runner::{StaticScssModuleUseEvaluation, scss_module_rules};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod evaluation_source;
 mod scss_forwarding;
 mod scss_module_context;
-mod scss_module_rules;
-mod scss_use_inlining;
 mod scss_variable_overrides;
 
-use evaluation_source::{
-    derive_import_aware_static_stylesheet_module_evaluation_source,
-    static_stylesheet_module_system_evaluator_label,
-};
 pub(super) use scss_module_context::derive_static_scss_module_configurable_variable_names_for_transform_context;
 use scss_module_context::{
     StaticScssModuleContextRequest, derive_static_scss_module_context_for_transform_context,
 };
-pub(super) use scss_use_inlining::derive_scss_use_aware_static_stylesheet_module_evaluation_source;
-
-pub(super) fn derive_static_stylesheet_module_evaluation_for_transform_context(
-    style_source: &str,
-    dialect: OmenaParserStyleDialect,
-    import_inlines: &[TransformImportInlineV0],
-    scss_module_uses: &[StaticScssModuleUseEvaluation],
-) -> Result<Option<TransformModuleEvaluationV0>, omena_scss_eval::StableNodeKeyCollisionErrorV0> {
-    let import_aware_source = derive_import_aware_static_stylesheet_module_evaluation_source(
-        style_source,
-        dialect,
-        import_inlines,
-    );
-    let evaluation_source = derive_scss_use_aware_static_stylesheet_module_evaluation_source(
-        import_aware_source.source.as_ref(),
-        dialect,
-        scss_module_uses,
-    );
-    if let Some(evaluation) =
-        derive_static_stylesheet_module_evaluation(evaluation_source.as_ref(), dialect)?
-    {
-        let native_edit_output = evaluation.native_edit_output.as_deref().map(|output| {
-            restore_less_inline_literal_placeholders(
-                output,
-                &import_aware_source.less_inline_literal_placeholders,
-            )
-        });
-        let oracle = evaluation.oracle;
-        return Ok(Some(TransformModuleEvaluationV0 {
-            evaluator: evaluation.evaluator,
-            product_output_source: evaluation.product_output_source,
-            evaluated_css: restore_less_inline_literal_placeholders(
-                evaluation.evaluated_css.as_str(),
-                &import_aware_source.less_inline_literal_placeholders,
-            ),
-            native_edit_output,
-            native_replacements: evaluation.native_replacements,
-            native_edits: evaluation.native_edits,
-            oracle,
-        }));
-    }
-    Ok((evaluation_source.as_ref() != style_source).then(|| {
-        let output = restore_less_inline_literal_placeholders(
-            evaluation_source.as_ref(),
-            &import_aware_source.less_inline_literal_placeholders,
-        );
-        TransformModuleEvaluationV0 {
-            evaluator: static_stylesheet_module_system_evaluator_label(dialect).to_string(),
-            product_output_source: Some("nativeEditOutput".to_string()),
-            evaluated_css: output.clone(),
-            native_edit_output: Some(output),
-            native_replacements: Vec::new(),
-            native_edits: Vec::new(),
-            oracle: Some(static_stylesheet_module_system_zero_divergence_oracle()),
-        }
-    }))
-}
-
-fn static_stylesheet_module_system_zero_divergence_oracle() -> TransformModuleEvaluationOracleV0 {
-    TransformModuleEvaluationOracleV0 {
-        mode: "oracleOnly".to_string(),
-        product_output_source: "legacyEvaluatedCss".to_string(),
-        divergence_count: 0,
-        all_legacy_declaration_values_preserved: true,
-        ..TransformModuleEvaluationOracleV0::default()
-    }
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct StaticScssModuleUseEvaluation {
-    source: String,
-    use_rule_ordinal: usize,
-    module_identity_key: String,
-    namespace_kind: Option<&'static str>,
-    namespace: Option<String>,
-    module_output_css: String,
-    variable_exports: BTreeMap<String, String>,
-}
-
 pub(super) fn derive_static_scss_module_use_evaluations_for_transform_context(
     entry: &OmenaQueryStyleFactEntry,
     available_style_paths: &BTreeSet<&str>,
@@ -209,9 +121,9 @@ pub(super) fn derive_static_scss_module_use_evaluations_for_transform_context(
 #[cfg(test)]
 mod tests {
     use super::evaluation_source::static_stylesheet_module_output_css_from_evaluation;
-    use super::*;
     use omena_query_transform_runner::{
         TransformModuleEvaluationNativeEditV0, TransformModuleEvaluationOracleV0,
+        TransformModuleEvaluationV0,
     };
 
     #[test]

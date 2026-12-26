@@ -717,7 +717,7 @@ fn target_query_options_drop_dark_media_branches_through_execution_context() {
 }
 
 #[test]
-fn target_query_layer_flatten_uses_constructed_closed_world_bundle() {
+fn target_query_layer_flatten_needs_an_actual_bundle() {
     let summary = execute_omena_query_consumer_build_style_source_for_target_query_with_options(
         "Theme.css",
         r#"@layer theme { .card { color: red; } }"#,
@@ -739,20 +739,20 @@ fn target_query_layer_flatten_uses_constructed_closed_world_bundle() {
             .contains(&"layer-flatten".to_string())
     );
     assert!(
-        summary
+        !summary
             .execution
             .executed_pass_ids
             .contains(&"layer-flatten")
     );
     assert!(
-        !summary
+        summary
             .execution
             .planned_only_pass_ids
             .contains(&"layer-flatten")
     );
-    assert!(!summary.execution.output_css.contains("@layer"));
-    assert!(summary.open_world_snapshot.is_none());
-    assert!(summary.ready_surfaces.contains(&"closedWorldBundle"));
+    assert!(summary.execution.output_css.contains("@layer"));
+    assert!(summary.open_world_snapshot.is_some());
+    assert!(!summary.ready_surfaces.contains(&"closedWorldBundle"));
     assert!(summary.ready_surfaces.contains(&"targetQueryBuildFacade"));
 }
 
@@ -1014,4 +1014,60 @@ fn temp_dir(prefix: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let path = std::env::temp_dir().join(format!("{prefix}-{suffix}"));
     fs::create_dir_all(path.as_path())?;
     Ok(path)
+}
+
+#[test]
+fn flatten_requires_peers_even_if_a_linked_module_is_locally_closed() -> Result<(), String> {
+    use crate::{
+        OmenaQueryStyleSourceInputV0 as Source,
+        run_omena_query_bundle_with_execution_scope_for_style_sources_with_context_and_options as bundle,
+    };
+    let run = |parent: &str, child: &str, pass: &str| {
+        let sources = [
+            Source {
+                style_path: "/work/main.css".into(),
+                style_source: format!("@import \"./dep.css\";{parent}"),
+            },
+            Source {
+                style_path: "/work/dep.css".into(),
+                style_source: child.into(),
+            },
+        ];
+        bundle(
+            "/work/main.css",
+            &sources,
+            &["import-inline".into(), pass.into()],
+            &Default::default(),
+            &[],
+            &[],
+            &Default::default(),
+        )
+        .map(|r| r.bundle_result.artifact.output_css)
+    };
+    let scope = run(
+        ".btn{color:blue}",
+        "@scope (:root){.btn{color:red}}",
+        "scope-flatten",
+    )?;
+    assert!(scope.contains("@scope"), "{scope}");
+    let layered = run(
+        ".btn{color:blue!important}",
+        "@layer tea{.btn{color:red}}",
+        "layer-flatten",
+    )?;
+    assert!(layered.contains("@layer"), "{layered}");
+    let order = run(
+        "@layer x,y;",
+        "@layer y{.btn{color:red}}@layer x{.btn{color:blue}}",
+        "layer-flatten",
+    )?;
+    assert!(order.contains("@layer y"), "{order}");
+    let independent = run(
+        "div{color:blue}",
+        "@layer tea{span.btn{color:red}}",
+        "layer-flatten",
+    )?;
+    assert!(!independent.contains("@layer"), "{independent}");
+    assert!(independent.contains("color:red") && independent.contains("color:blue"));
+    Ok(())
 }

@@ -238,3 +238,50 @@ fn alternating(
     }
     !need_item
 }
+
+/// Native CSS nesting gives every occurrence of & the specificity of the
+/// strongest parent branch. A complex parent must also remain one subject
+/// when it occurs to the right of another combinator.
+pub fn expand_native_nested_selector(parent: &str, nested: &str) -> Option<String> {
+    let ast = canonical_selector_ast_from_source(parent, StyleDialect::Css)?;
+    let child = canonical_selector_ast_from_source(nested, StyleDialect::Css)?;
+    let first = ast.branches().first()?;
+    let simple_parent = ast.branches().len() == 1 && first.combinators().is_empty();
+    let equal_specificity = first.specificity().exact
+        && ast
+            .branches()
+            .iter()
+            .all(|branch| branch.specificity() == first.specificity());
+    // The ordinary substitution remains exact when every child places the
+    // parent once, at its left edge, and all parents have the same weight.
+    let prefix = child
+        .branches()
+        .iter()
+        .all(|branch| match branch.nesting_tokens() {
+            [] => true,
+            [token] => token.byte_range().start == branch.byte_range().start,
+            _ => false,
+        });
+    if simple_parent || prefix && (ast.branches().len() == 1 || equal_specificity) {
+        return child.expand_with_parent(&ast);
+    }
+    // Sass selector suffixes are supported by the legacy nesting pass. They
+    // cannot be appended to a functional pseudo-class.
+    let tokens = crate::lex(nested, StyleDialect::Css);
+    if tokens.tokens().windows(2).any(|t| {
+        matches!(
+            t[0].kind,
+            SyntaxKind::Ampersand | SyntaxKind::NestingSelector
+        ) && matches!(
+            t[1].kind,
+            SyntaxKind::Ident | SyntaxKind::CustomPropertyName
+        )
+    }) {
+        return expand_nested_selector_from_cst(parent, nested, StyleDialect::Scss);
+    }
+    if parent.contains("::") {
+        return None;
+    }
+    let grouped = format!(":is({parent})");
+    expand_nested_selector_from_cst(&grouped, nested, StyleDialect::Css)
+}

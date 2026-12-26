@@ -1,10 +1,10 @@
 use omena_syntax::SyntaxKind;
 
-pub(super) fn static_scss_identifier_char(ch: char) -> bool {
+pub fn static_scss_identifier_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-')
 }
 
-pub(super) fn static_scss_use_rule_semicolon(
+pub fn static_scss_use_rule_semicolon(
     tokens: &[omena_parser::LexedToken],
     at_use_index: usize,
 ) -> Option<usize> {
@@ -19,7 +19,7 @@ pub(super) fn static_scss_use_rule_semicolon(
     None
 }
 
-pub(super) fn static_scss_module_rule_source_name(
+pub fn static_scss_module_rule_source_name(
     tokens: &[omena_parser::LexedToken],
     start_index: usize,
     end_index: usize,

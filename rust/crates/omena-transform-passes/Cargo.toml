@@ -22,7 +22,7 @@ transform-catalog-trace = ["dep:omena-lawvere"]
 # compatibility-removal: not before 1.0, and only after downstream migration and audited zero in-repo non-compat uses
 lawvere-trace = ["transform-catalog-trace"]
 # Discharge the cross-layer flatten inversion obligation with the z3 backend.
-# Default builds stay solver-free and conservatively block multi-layer flattens.
+# Default builds check ground pairs against independently solved, pinned cells.
 smt-z3 = ["dep:omena-smt", "omena-smt/smt-z3"]
 
 [dependencies]

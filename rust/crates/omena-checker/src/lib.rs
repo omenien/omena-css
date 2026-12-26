@@ -2442,6 +2442,7 @@ fn smt_backend_kind_name(kind: SmtBackendKindV0) -> &'static str {
     match kind {
         SmtBackendKindV0::Stub => "stub",
         SmtBackendKindV0::Z3 => "z3",
+        SmtBackendKindV0::CheckedOrderPair => "checkedOrderPair",
     }
 }
 
@@ -2455,6 +2456,7 @@ fn smt_backend_product_name(kind: SmtBackendKindV0) -> &'static str {
     match kind {
         SmtBackendKindV0::Stub => "omena-smt.backend.stub",
         SmtBackendKindV0::Z3 => "omena-smt.backend.z3",
+        SmtBackendKindV0::CheckedOrderPair => "omena-smt.backend.checked-order-pair",
     }
 }
 

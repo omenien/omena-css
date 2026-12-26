@@ -1447,7 +1447,7 @@ fn semantic_at_rule_style_rule_candidates(
     );
     let mut candidates = Vec::new();
 
-    for (index, rule_span) in block_view.direct_child_spans().into_iter().enumerate() {
+    for rule_span in block_view.direct_child_spans() {
         let selector = block_view.prelude(rule_span)?;
         if selector.trim_start().starts_with('@') {
             continue;
@@ -1466,9 +1466,7 @@ fn semantic_at_rule_style_rule_candidates(
         let declarations = semantic_declarations_from_block(
             block_view.source,
             rule_span,
-            node.global_order
-                .saturating_mul(4096)
-                .saturating_add(index.saturating_mul(1024)),
+            node.source_span_start.saturating_add(rule_span.body_start),
         )
         .unwrap_or_default();
         candidates.extend(candidates_from_selector_declarations(
@@ -1496,7 +1494,7 @@ fn nested_at_rule_declaration_candidates(
     let (selector_keys, context_key) =
         if let Some(nest_selector) = nest_at_rule_selector_from_prelude(prelude) {
             let parent_selector = nearest_style_ancestor_expanded_selector(ir, node)?;
-            let selector = expand_nested_selector(parent_selector.as_str(), nest_selector)?;
+            let selector = resolve_nested_selector(ir, &parent_selector, nest_selector)?;
             (
                 selector_keys_from_selector_text(selector.as_str()),
                 ancestor_at_rule_context_key(ir, node),
@@ -1651,7 +1649,7 @@ fn semantic_declaration_from_ir(
         return None;
     }
     let source = node_text(ir, node)?.trim().trim_end_matches(';').trim();
-    semantic_declaration_from_source(source, node.global_order)
+    semantic_declaration_from_source(source, node.source_span_start)
 }
 
 fn semantic_declarations_from_style_rule_text(
@@ -1666,7 +1664,8 @@ fn semantic_declarations_from_style_rule_text(
     semantic_declarations_from_block(
         block_view.source,
         block_view.primary,
-        node.global_order.saturating_mul(1024),
+        node.source_span_start
+            .saturating_add(block_view.primary.body_start),
     )
 }
 
@@ -1728,17 +1727,25 @@ fn expanded_style_rule_selector_keys(ir: &TransformIrV0, node: &IrNodeV0) -> Opt
     }
 }
 
+fn resolve_nested_selector(ir: &TransformIrV0, parent: &str, nested: &str) -> Option<String> {
+    if ir_style_dialect(ir) == Some(StyleDialect::Css) {
+        omena_parser::expand_native_nested_selector(parent, nested)
+    } else {
+        expand_nested_selector(parent, nested)
+    }
+}
+
 fn expanded_style_rule_selector_text(ir: &TransformIrV0, node: &IrNodeV0) -> Option<String> {
     let mut selector = node_block_prelude(ir, node)?.trim().to_string();
     let mut expanded_parent_selector: Option<String> = None;
     for parent_selector in style_rule_ancestor_selectors(ir, node)?.into_iter().rev() {
         expanded_parent_selector = Some(match expanded_parent_selector {
-            Some(expanded) => expand_nested_selector(expanded.as_str(), parent_selector.as_str())?,
+            Some(expanded) => resolve_nested_selector(ir, &expanded, &parent_selector)?,
             None => parent_selector,
         });
     }
     if let Some(parent_selector) = expanded_parent_selector {
-        selector = expand_nested_selector(parent_selector.as_str(), selector.as_str())?;
+        selector = resolve_nested_selector(ir, &parent_selector, &selector)?;
     }
     Some(selector)
 }
@@ -1928,7 +1935,7 @@ fn semantic_declaration_from_ir_fact(
             property_key: fact.property_key.clone(),
             value: fact.value_text.clone(),
             important: fact.important,
-            source_order: node.global_order,
+            source_order: node.source_span_start,
         });
     }
     semantic_declaration_from_ir(ir, node)

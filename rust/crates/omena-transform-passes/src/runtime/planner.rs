@@ -70,16 +70,52 @@ pub fn summarize_omena_transform_passes_boundary() -> TransformPassesBoundarySum
     }
 }
 
-// This compatibility wrapper predates the checked API. The default registry is repository-owned
-// and separately exhaustively probed; an impossible cycle must hard-stop instead of fabricating a
-// plan for legacy callers that cannot receive `TransformPassPlanningErrorV0`.
-#[allow(clippy::panic)]
+/// Descriptive catalog order, including target features that are mutually
+/// exclusive before source selection. This report never drives dispatch.
 pub fn plan_transform_passes(requested: &[TransformPassKind]) -> TransformPassPlanV0 {
     let registry = default_transform_pass_registry();
-    let dag_edges = default_transform_dag_edges();
-    plan_transform_passes_with_registry(requested, &registry, dag_edges.as_slice()).unwrap_or_else(
-        |cycle| panic!("default transform pass registry contains a dependency cycle: {cycle:?}"),
-    )
+    let edges = default_transform_dag_edges();
+    plan_transform_passes_with_registry(requested, &registry, &edges).unwrap_or_else(|cycle| {
+        refused_pass_plan(
+            requested,
+            &TransformPassPlanningErrorV0::DependencyCycle { cycle },
+        )
+    })
+}
+
+/// Infallible V0 reporting adapter. A refused plan has an empty *execution*
+/// order, even when a descriptive catalog order would have existed.
+pub fn checked_transform_plan_report(requested: &[TransformPassKind]) -> TransformPassPlanV0 {
+    plan_transform_passes_checked(requested)
+        .unwrap_or_else(|reason| refused_pass_plan(requested, &reason))
+}
+
+pub(super) fn refused_pass_plan(
+    requested: &[TransformPassKind],
+    reason: &TransformPassPlanningErrorV0,
+) -> TransformPassPlanV0 {
+    let (violations, conflicts, registered) = match reason {
+        TransformPassPlanningErrorV0::DependencyCycle { cycle } => {
+            (cycle.dependency_edges.len().max(1), Vec::new(), true)
+        }
+        TransformPassPlanningErrorV0::UnorderedPassConflict { conflict } => {
+            (0, vec![conflict.clone()], true)
+        }
+        TransformPassPlanningErrorV0::InvalidRegistry { prerequisite, .. } => {
+            (1, Vec::new(), prerequisite.is_some())
+        }
+    };
+    TransformPassPlanV0 {
+        schema_version: "0",
+        product: "omena-transform-passes.plan",
+        build_profile: transform_build_profile_from_passes("refused-checked-transform-plan", &[]),
+        requested_pass_ids: requested.iter().map(|p| p.id()).collect(),
+        ordered_pass_ids: Vec::new(),
+        satisfied_dag_edge_count: 0,
+        violated_dag_edge_count: violations,
+        all_requested_registered: registered,
+        conflicting_unordered_pass_pairs: conflicts,
+    }
 }
 
 fn plan_transform_passes_with_registry(
@@ -89,10 +125,17 @@ fn plan_transform_passes_with_registry(
 ) -> Result<TransformPassPlanV0, TransformPlanDependencyCycleV0> {
     let requested_pass_ids = requested.iter().map(|pass| pass.id()).collect::<Vec<_>>();
     let requested_unique = dedupe_requested_passes(requested);
+    // A path through an unselected pass cannot impose an execution
+    // order. Only edges whose endpoints actually run may resolve conflicts.
+    let active_edges = dag_edges
+        .iter()
+        .filter(|e| edge_applies(e, &requested_pass_ids))
+        .cloned()
+        .collect::<Vec<_>>();
     let conflicting_unordered_pass_pairs = conflicting_unordered_pass_pairs(
         requested_unique.as_slice(),
         registry.entries.as_slice(),
-        dag_edges,
+        &active_edges,
     );
     let ordered_passes = order_passes_by_registry(requested, registry.entries.as_slice())?;
     let ordered_pass_ids = ordered_passes
@@ -130,10 +173,19 @@ fn plan_transform_passes_with_registry(
     })
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_REGISTRY: std::cell::RefCell<Option<TransformPassRegistryV0>> = const {std::cell::RefCell::new(None)};
+}
+
 pub fn plan_transform_passes_checked(
     requested: &[TransformPassKind],
 ) -> Result<TransformPassPlanV0, TransformPassPlanningErrorV0> {
     let registry = default_transform_pass_registry();
+    #[cfg(test)]
+    let registry = TEST_REGISTRY
+        .with(|r| r.borrow().clone())
+        .unwrap_or(registry);
     let dag_edges = default_transform_dag_edges();
     plan_transform_passes_checked_with_registry(requested, &registry, dag_edges.as_slice())
 }
@@ -145,6 +197,32 @@ fn plan_transform_passes_checked_with_registry(
 ) -> Result<TransformPassPlanV0, TransformPassPlanningErrorV0> {
     let plan = plan_transform_passes_with_registry(requested, registry, dag_edges)
         .map_err(|cycle| TransformPassPlanningErrorV0::DependencyCycle { cycle })?;
+    if let Some(pass) = requested.iter().find(|kind| {
+        registry
+            .entries
+            .iter()
+            .filter(|e| {
+                e.descriptor.kind == **kind
+                    && e.descriptor.id == kind.id()
+                    && e.contract.kind == **kind
+            })
+            .count()
+            != 1
+    }) {
+        return Err(TransformPassPlanningErrorV0::InvalidRegistry {
+            pass_id: pass.id(),
+            prerequisite: None,
+        });
+    }
+    if let Some(edge) = dag_edges.iter().find(|edge| {
+        edge_applies(edge, &plan.ordered_pass_ids)
+            && !edge_is_satisfied(edge, &plan.ordered_pass_ids)
+    }) {
+        return Err(TransformPassPlanningErrorV0::InvalidRegistry {
+            pass_id: edge.to,
+            prerequisite: Some(edge.from),
+        });
+    }
     if let Some(conflict) = plan.conflicting_unordered_pass_pairs.first().cloned() {
         Err(TransformPassPlanningErrorV0::UnorderedPassConflict { conflict })
     } else {
@@ -268,6 +346,75 @@ fn order_passes_by_registry(
 #[allow(clippy::expect_used, clippy::items_after_test_module, clippy::panic)]
 mod planner_cycle_tests {
     use super::*;
+
+    #[test]
+    fn live_executor_refuses_a_cycle_before_a_mutating_prefix_and_distrusts_missing_entries() {
+        let request = [
+            TransformPassKind::CommentStrip,
+            TransformPassKind::ImportInline,
+            TransformPassKind::PrintCss,
+        ];
+        let mut registry = default_transform_pass_registry();
+        for (kind, dependency) in [
+            (TransformPassKind::ImportInline, "print-css"),
+            (TransformPassKind::PrintCss, "import-inline"),
+        ] {
+            registry
+                .entries
+                .iter_mut()
+                .find(|e| e.descriptor.kind == kind)
+                .expect("fixture descriptor")
+                .descriptor
+                .depends_on = vec![dependency];
+        }
+        let source = "/* before */ .a{color:red}";
+        TEST_REGISTRY.with(|r| r.replace(Some(registry)));
+        let output = crate::execute_transform_passes_on_source(source, &request);
+        TEST_REGISTRY.with(|r| r.replace(None));
+        assert_eq!(output.output_css, source);
+        assert!(output.executed_pass_ids.is_empty());
+        assert_eq!(output.mutation_count, 0);
+        assert!(output.decisions.iter().all(|d| matches!(
+            d,
+            crate::TransformDecision::Blocked {
+                reason: crate::TransformBlockedReasonV0::Planning {
+                    error: TransformPassPlanningErrorV0::DependencyCycle { .. }
+                },
+                ..
+            }
+        )));
+        let mut registry = default_transform_pass_registry();
+        registry
+            .entries
+            .retain(|e| e.descriptor.kind != TransformPassKind::CommentStrip);
+        assert!(matches!(
+            plan_transform_passes_checked_with_registry(&request, &registry, &[]),
+            Err(TransformPassPlanningErrorV0::InvalidRegistry {
+                prerequisite: None,
+                ..
+            })
+        ));
+        let edge = TransformDagEdgeV0 {
+            from: "print-css",
+            to: "comment-strip",
+            reason: "injected order contradiction",
+        };
+        assert!(matches!(
+            plan_transform_passes_checked_with_registry(
+                &request,
+                &default_transform_pass_registry(),
+                &[edge]
+            ),
+            Err(TransformPassPlanningErrorV0::InvalidRegistry {
+                prerequisite: Some(_),
+                ..
+            })
+        ));
+        assert_ne!(
+            crate::execute_transform_passes_on_source(source, &request).output_css,
+            source
+        );
+    }
 
     #[test]
     fn constructed_dependency_cycle_is_not_silently_ordered() {
