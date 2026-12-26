@@ -24,6 +24,9 @@ const VIRTUAL_MODULE_ID = "virtual:omena-css/build-summary";
 const RESOLVED_VIRTUAL_MODULE_ID = `\0${VIRTUAL_MODULE_ID}`;
 const DEV_RUNTIME_ID_PREFIX = "\0omena-vite-style:";
 const SOURCE_ADMISSION_INSPECTION = Symbol.for("omena-css.vite.source-admission-inspection");
+// Only the adapter's explicit input reader populates this set. A watch,
+// opaque resolution or candidate in options.sources is not a style read.
+const EXPLICIT_STYLE_READS = Symbol("explicitStyleReads");
 
 function omenaCss(options = {}) {
   return createPlugin(options);
@@ -657,6 +660,27 @@ function createPlugin(options, owner) {
           const edit = readEdit(group);
           const effectiveOptions = await resolveEffectiveOptions(options, state);
           if (!current()) return [];
+          // Capture edits of unconditional inputs before starting providers.
+          // A successor inherits the event promise while it is pending, and
+          // a failed cohort retains the overlay even if no provider gets as
+          // far as the explicit input reader. Resolved edges stay lazy.
+          const eager = new Set(group.files);
+          for (const source of effectiveOptions.sources ?? []) {
+            const id = normalizeFilePath(
+              path.resolve(effectiveOptions.cwd ?? process.cwd(), source),
+            );
+            if (
+              group.events.has(id) &&
+              work.some(({ file }) => state.cache.get(file)?.[EXPLICIT_STYLE_READS]?.has(id))
+            )
+              eager.add(id);
+          }
+          const observations = await Promise.allSettled(
+            [...group.events.keys()].filter((id) => eager.has(id)).map(edit.readDisk),
+          );
+          if (!current()) return [];
+          const rejected = observations.find((item) => item.status === "rejected");
+          if (rejected) throw rejected.reason;
           const complete = await Promise.allSettled(
             work.map(async (attempted) => {
               const { file } = attempted;
@@ -871,6 +895,7 @@ async function buildRuntimeInput(
   attempted.opaque = false;
   const inputStages = [];
   const extraReads = new Set();
+  const explicitStyleReads = new Set();
   const observed = new Map();
   async function capture(id, code, original) {
     if (!isCurrent()) throw new Error(`[omena-css] Superseded input ${id}.`);
@@ -1064,6 +1089,7 @@ async function buildRuntimeInput(
     edit: {
       ...edit,
       readDisk(id) {
+        explicitStyleReads.add(normalizeFilePath(id));
         attempted.add(normalizeFilePath(id));
         return edit.readDisk(id);
       },
@@ -1073,6 +1099,7 @@ async function buildRuntimeInput(
     staged: () => entry,
   });
   if (!isCurrent() || !entry) throw new Error(`[omena-css] Superseded input ${fileId}.`);
+  entry[EXPLICIT_STYLE_READS] = explicitStyleReads;
   entry.dependencyPaths = [...new Set([...entry.dependencyPaths, ...extraReads])].toSorted();
   for (const path of entry.dependencyPaths) attempted.add(path);
   // Compare the declaration of the exact text available to the external

@@ -1512,6 +1512,7 @@ describe("@omena/vite-plugin", () => {
         },
       });
       await waiting.promise;
+      expect(provider).not.toHaveBeenCalled();
       const next = plugin.handleHotUpdate({
         file: a,
         modules: [],
@@ -1521,6 +1522,7 @@ describe("@omena/vite-plugin", () => {
       const both = Promise.all([old, next]);
       if (failure) {
         await expect(both).rejects.toThrow("shared edit failed");
+        expect(provider).toHaveBeenCalledTimes(3);
         for (const id of ids)
           await expect(plugin.load(id)).resolves.toMatchObject({
             code: ".used{color:red} .used{color:red}",
