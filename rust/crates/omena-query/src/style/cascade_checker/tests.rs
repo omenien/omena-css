@@ -1,4 +1,3 @@
-
 use super::*;
 
 fn recorded(source: &str) -> Vec<(String, String, String)> {
@@ -27,7 +26,7 @@ fn diagnostic_codes(source: &str) -> Vec<&'static str> {
 
 #[test]
 fn standard_valid_value_fixture_has_no_invalid_property_diagnostics() {
-    let source = include_str!("../../tests/fixtures/standard-value-grammar.css");
+    let source = include_str!("../../../tests/fixtures/standard-value-grammar.css");
     let codes = diagnostic_codes(source);
     assert!(
         !codes.contains(&"invalidPropertyValue"),
