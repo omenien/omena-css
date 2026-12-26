@@ -93,7 +93,7 @@ export function sourceRevision(root: string): string | null {
   const dirty = status.stdout
     .split("\0")
     .filter(Boolean)
-    .sort()
+    .toSorted()
     .map((record) => {
       const relative = record.slice(3);
       const file = path.resolve(root, relative);
@@ -150,7 +150,7 @@ export function actionScope(root: string, env: NodeJS.ProcessEnv): InputScope {
           /^(?:RUST|CARGO|NODE_|NPM_CONFIG_|OMENA_|CI$|LANG$|LC_|TZ$)/iu.test(k) &&
           !/TOKEN|KEY|PASSWORD|SECRET|AUTH|CREDENTIAL/iu.test(k),
       )
-      .sort(([a], [b]) => a.localeCompare(b)),
+      .toSorted(([a], [b]) => a.localeCompare(b)),
   );
   return {
     revision,
@@ -168,6 +168,7 @@ export function actionScope(root: string, env: NodeJS.ProcessEnv): InputScope {
       env.GITHUB_RUN_ID ?? null,
       env.GITHUB_RUN_ATTEMPT ?? null,
       env.GITHUB_JOB ?? null,
+      env.OMENA_CI_MATRIX_LEG ?? null,
     ],
   };
 }
@@ -186,6 +187,7 @@ interface ActionSelection {
   readonly bundle: string;
   readonly shard: string | null;
   readonly partition: unknown;
+  readonly extraArgsDigest?: string;
 }
 
 export interface ActionPlan {

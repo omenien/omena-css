@@ -189,6 +189,8 @@ jobs:
         os: [macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      OMENA_CI_MATRIX_LEG: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -221,6 +223,8 @@ jobs:
         os: [macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      OMENA_CI_MATRIX_LEG: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -309,6 +313,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      OMENA_CI_MATRIX_LEG: ${{ matrix.contracts-shard }}
       READ_ONLY_GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -354,6 +359,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
+      OMENA_CI_MATRIX_LEG: ${{ matrix.product-shard }}
       READ_ONLY_GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -386,6 +392,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      OMENA_CI_MATRIX_LEG: ${{ matrix.contract-shard }}
       READ_ONLY_GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -524,6 +531,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      OMENA_CI_MATRIX_LEG: ${{ matrix.shard }}
       GH_TOKEN: ${{ github.token }}
       READ_ONLY_GITHUB_TOKEN: ${{ github.token }}
     steps:

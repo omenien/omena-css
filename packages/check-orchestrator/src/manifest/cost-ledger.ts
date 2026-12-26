@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { CheckDiagnostic } from "./types";
-import { loadCiWorkflowRegistry } from "./ci-workflow";
+import assert from "node:assert/strict";
+import { parse as parseYaml } from "yaml";
+import { inputDigest, type ActionPlan, type HostedRun } from "./actions";
+import { bundleShardNames } from "./shards";
+import { loadCiWorkflowRegistry, renderCiWorkflow } from "./ci-workflow";
 
 // g131-S1: the committed CI cost ledger. Written LOCALLY (gh credentials, no
 // CI commit path, no `actions:` grant) by `omena-check cost-ledger --write`
@@ -52,6 +56,9 @@ interface ImportedJobSteps {
 export type CostLedgerJobRecord = MeasuredJobCost | ImportedJobSteps;
 
 export interface HostedJobTiming {
+  readonly run_id?: number;
+  readonly head_sha?: string;
+  readonly run_attempt?: number;
   readonly name: string;
   readonly conclusion: string | null;
   readonly created_at: string;
@@ -216,6 +223,175 @@ export function summaryInstrumentedJobNames(rootDir: string): readonly string[] 
       job.block.some((line) => line.includes("omena-check") && line.includes("--summary")),
     )
     .map((job) => job.name);
+}
+
+// Compare the actual workflow, artifact name and the executed invocation.
+// Neither a green job nor an internally self-consistent summary is a receipt
+// for another matrix leg. Unknown matrix shapes need an explicit interpretation.
+export interface SummaryObligation {
+  job: string;
+  hostedName: string;
+  artifact: string;
+  leg: string | null;
+  bundle: string;
+  shard: string | null;
+  args: readonly string[];
+}
+
+interface SummaryJob {
+  name?: string;
+  env?: Record<string, string>;
+  strategy?: { matrix?: Record<string, unknown> };
+  steps?: {
+    if?: unknown;
+    run?: string;
+    uses?: string;
+    with?: Record<string, unknown>;
+    env?: Record<string, string>;
+  }[];
+}
+
+export function summaryObligations(rootDir: string): readonly SummaryObligation[] {
+  const registry = loadCiWorkflowRegistry(rootDir);
+  assert(registry, "missing workflow registry");
+  const workflow = parseYaml(renderCiWorkflow(registry)) as { jobs: Record<string, SummaryJob> };
+  const result: SummaryObligation[] = [];
+  const uploads = new Set<string>();
+  for (const [job, definition] of Object.entries(workflow.jobs)) {
+    const steps = definition.steps ?? [];
+    const commands = steps.filter(
+      (s) => s.run?.includes("--summary") && s.run.includes("omena-check"),
+    );
+    if (!commands.length) continue;
+    assert(!definition.name, "unsupported custom summary job name: " + job);
+    const matrix = Object.entries(definition.strategy?.matrix ?? {});
+    assert(matrix.length <= 1, "cannot establish matrix coverage: " + job);
+    const [axis, raw] = matrix[0] ?? [null, null];
+    const legs =
+      axis === null
+        ? [null]
+        : Array.isArray(raw)
+          ? raw
+          : axis === "shard" &&
+              raw === "${{ fromJSON(needs.preflight.outputs.closure-fast-shards) }}"
+            ? bundleShardNames("rust/closure-fast")
+            : [];
+    assert(
+      legs.length > 0 && new Set(legs).size === legs.length,
+      "empty, unknown or repeated matrix: " + job,
+    );
+    const variable = axis === null ? undefined : "${{ matrix." + axis + " }}";
+    assert.equal(definition.env?.OMENA_CI_MATRIX_LEG, variable, "unbound summary leg: " + job);
+    const upload = steps.filter(
+      (s) =>
+        s.uses?.startsWith("actions/upload-artifact@") &&
+        String(s.with?.path).includes("check-summary-*.json"),
+    );
+    assert.equal(upload.length, 1, "summary upload coverage: " + job);
+    assert.equal(
+      upload[0]!.with?.["if-no-files-found"],
+      "error",
+      "optional summary upload: " + job,
+    );
+    const template = upload[0]!.with?.name;
+    assert(
+      typeof template === "string" && template.includes("summary"),
+      "unaddressable summary upload: " + job,
+    );
+    for (const value of legs) {
+      assert(
+        axis === null
+          ? value === null
+          : typeof value === "string" && /^[A-Za-z0-9._-]+$/u.test(value),
+        "unsupported matrix binding: " + job,
+      );
+      const leg: string | null = value;
+      const expand = (text: string) => (variable && leg ? text.replaceAll(variable, leg) : text);
+      const artifact = expand(template);
+      assert(
+        /^[A-Za-z0-9._-]+$/u.test(artifact) && !uploads.has(artifact),
+        "ambiguous summary artifact: " + artifact,
+      );
+      uploads.add(artifact);
+      for (const step of commands) {
+        assert.equal(step.if, undefined, "conditional summary requires an explicit coverage rule");
+        const command = expand(step.run!);
+        const closureVar = command.includes('"$CLOSURE_FAST_SHARD"');
+        if (closureVar) {
+          assert.equal(step.env?.CLOSURE_FAST_SHARD, variable);
+          assert(leg);
+        }
+        const match =
+          /^(?:xvfb-run -a )?pnpm omena-check (?:run|bundle) ([\w./-]+) --summary(?: --shard=([\w.-]+)| -- ([\w.-]+))?$/u.exec(
+            closureVar ? command.replace('"$CLOSURE_FAST_SHARD"', leg!) : command,
+          );
+        assert(match, "unsupported summary invocation: " + command);
+        result.push({
+          job,
+          hostedName: leg ? job + " (" + leg + ")" : job,
+          artifact,
+          leg,
+          bundle: match[1]!,
+          shard: match[2] ?? null,
+          args: match[3] ? [match[3]] : [],
+        });
+      }
+    }
+  }
+  assert(result.length, "workflow has no summary obligations");
+  return result;
+}
+
+export function requireSummaryJobs(
+  expected: readonly SummaryObligation[],
+  jobs: readonly HostedJobTiming[],
+  run: HostedRun,
+) {
+  for (const name of new Set(expected.map((e) => e.hostedName))) {
+    const matches = jobs.filter((job) => job.name === name);
+    const row = matches[0];
+    assert(
+      matches.length === 1 &&
+        row &&
+        row.conclusion === "success" &&
+        row.completed_at &&
+        String(row.run_id) === run.id &&
+        String(row.run_attempt) === run.attempt &&
+        row.head_sha === run.sha,
+      "missing, failed or stale hosted job: " + name,
+    );
+  }
+}
+
+export function bindSummaryCoverage(expected: readonly SummaryObligation[]) {
+  const remaining = [...expected];
+  return {
+    take(artifact: string, plan: ActionPlan) {
+      const [, , , job, leg] = plan.scope.workflow;
+      const at = remaining.findIndex(
+        (row) =>
+          row.artifact === artifact &&
+          row.job === job &&
+          row.leg === leg &&
+          row.bundle === plan.selection.bundle &&
+          row.shard === plan.selection.shard &&
+          plan.selection.partition === null &&
+          inputDigest(row.args) === plan.selection.extraArgsDigest,
+      );
+      if (at < 0)
+        throw new Error(
+          "unexpected or duplicate job, leg or invocation: " + artifact + " / " + String(job),
+        );
+      return remaining.splice(at, 1)[0]!;
+    },
+    finish() {
+      if (remaining.length)
+        throw new Error(
+          "missing hosted summaries: " +
+            remaining.map((r) => r.artifact + "/" + r.bundle).join(", "),
+        );
+    },
+  };
 }
 
 export function findCostLedgerDiagnostics(rootDir: string): readonly CheckDiagnostic[] {

@@ -1,7 +1,11 @@
-import { planActions } from "../../../packages/check-orchestrator/src/manifest/actions";
+import {
+  planActions,
+  inputDigest,
+} from "../../../packages/check-orchestrator/src/manifest/actions";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -14,6 +18,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   computeCostLedgerDigest,
+  bindSummaryCoverage,
+  requireSummaryJobs,
+  summaryObligations,
   predecessorCost,
   darwinPredecessor,
   DARWIN_NAPI_STEPS,
@@ -99,6 +106,20 @@ function withWriterFixture(
     const runId = "1111111111",
       gitSha = "c".repeat(40),
       runAttempt = "2";
+    const block = [
+      "  fixture:",
+      "    steps:",
+      "      - run: pnpm omena-check run docs/smoke --summary",
+      "      - uses: actions/upload-artifact@v7",
+      "        with:",
+      "          name: fixture-summary",
+      "          path: .omena-ci/check-summary-*.json",
+      "          if-no-files-found: error",
+    ];
+    writeFileSync(
+      path.join(root, "packages/check-orchestrator/ci-workflow.json"),
+      JSON.stringify({ header: ["jobs:"], jobs: [{ name: "fixture", block }] }),
+    );
     const actionPlan = planActions(
       results.map((r) => ({
         member: { id: String(r.title), kind: "gate", command: "echo", executor: "direct" },
@@ -108,9 +129,9 @@ function withWriterFixture(
         revision: "fixture",
         environment: "env",
         toolchain: ["node"],
-        workflow: [gitSha, runId, runAttempt, "fixture"],
+        workflow: [gitSha, runId, runAttempt, "fixture", null],
       },
-      { bundle: "fixture", shard: null, partition: null },
+      { bundle: "docs/smoke", shard: null, partition: null, extraArgsDigest: inputDigest([]) },
       { cpu: 1, memoryMiB: 768 },
     );
     const summary = {
@@ -119,7 +140,7 @@ function withWriterFixture(
       runId,
       runAttempt,
       actionPlan,
-      bundle: "fixture",
+      bundle: "docs/smoke",
       shard: null,
       runnerPartition: null,
       passedCount: results.filter((r) => r.status === "pass").length,
@@ -149,10 +170,10 @@ const args = process.argv.slice(2);
 if (args[0] === "run" && args[1] === "list") {
   process.stdout.write(JSON.stringify([{ databaseId: 1111111111, headSha:"c".repeat(40),attempt:2 }]));
 } else if (args[0] === "api") {
-  process.stdout.write(JSON.stringify({ jobs: [] }));
+  process.stdout.write(JSON.stringify({ jobs: [{name:"fixture",run_id:1111111111,run_attempt:2,head_sha:"c".repeat(40),conclusion:"success",created_at:"2026-10-01T00:00:00Z", started_at:"2026-10-01T00:00:03Z",completed_at:"2026-10-01T00:00:04Z"}] }));
 } else if (args[0] === "run" && args[1] === "download") {
   const dir = args[args.indexOf("--dir") + 1];
-  const summary = path.join(dir, "summary", "check-summary-fixture.json");
+  const summary = path.join(dir, "fixture-summary", "check-summary-fixture.json");
   if (fs.existsSync(summary)) process.exit(1);
   fs.mkdirSync(path.dirname(summary), { recursive: true });
   fs.writeFileSync(summary, JSON.stringify(${JSON.stringify(summary)}));
@@ -294,6 +315,111 @@ describe("ci cost ledger (g131-S1)", () => {
   });
 });
 
+describe("hosted cost completeness", () => {
+  const expected = summaryObligations(repoRoot);
+  const run = { id: "12", attempt: "4", sha: "b".repeat(40) };
+  const jobs = [...new Set(expected.map((row) => row.hostedName))].map((name) => ({
+    name,
+    run_id: 12,
+    run_attempt: 4,
+    head_sha: run.sha,
+    conclusion: "success",
+    created_at: "2026-12-01T01:02:03Z",
+    started_at: "2026-12-01T01:02:04Z",
+    completed_at: "2026-12-01T01:03:04Z",
+  }));
+  const action = (row: (typeof expected)[number]) =>
+    planActions(
+      [
+        {
+          member: { id: row.bundle, command: "echo", kind: "gate", executor: "direct" },
+          commands: [{ executable: "echo", args: row.args }],
+        },
+      ],
+      {
+        revision: "candidate",
+        toolchain: ["node"],
+        workflow: [run.sha, run.id, run.attempt, row.job, row.leg],
+        environment: "env",
+      },
+      {
+        bundle: row.bundle,
+        shard: row.shard,
+        partition: null,
+        extraArgsDigest: inputDigest(row.args),
+      },
+      { cpu: 1, memoryMiB: 512 },
+    );
+  it("accounts for every summary in a green run independent of download order", () => {
+    expect(expected).toHaveLength(53);
+    expect(jobs).toHaveLength(27);
+    expect([...new Set(expected.map((row) => row.job))].toSorted()).toEqual(
+      [...summaryInstrumentedJobNames(repoRoot)].toSorted(),
+    );
+    requireSummaryJobs(expected, jobs, run);
+    const coverage = bindSummaryCoverage(expected);
+    for (const row of expected.toReversed())
+      expect(coverage.take(row.artifact, action(row))).toEqual(row);
+    coverage.finish();
+  });
+  it("rejects a missing job, a repeated job, stale attempts and failed legs", () => {
+    const [first, ...others] = jobs;
+    for (const replacement of [
+      { run_id: 23 },
+      { run_attempt: 2 },
+      { head_sha: "d".repeat(40) },
+      { conclusion: "cancelled" },
+      { completed_at: "" },
+    ]) {
+      expect(() =>
+        requireSummaryJobs(expected, [{ ...first!, ...replacement }, ...others], run),
+      ).toThrow(/hosted job/);
+    }
+    expect(() => requireSummaryJobs(expected, others, run)).toThrow(/hosted job/);
+    expect(() => requireSummaryJobs(expected, [...jobs, first!], run)).toThrow(/hosted job/);
+  });
+  it("refuses a single summary, duplicate invocations, swapped legs and parameter drift", () => {
+    const row = expected.find(
+      (x) => x.bundle === "rust/product-test-execution" && x.args[0] === "benchmarks",
+    )!;
+    const other = expected.find((x) => x.bundle === row.bundle && x.args[0] === "workspace")!;
+    const closure = expected.find((x) => x.shard === "query-core")!;
+    const coverage = bindSummaryCoverage(expected);
+    expect(() => coverage.take(row.artifact, action(other))).toThrow(/unexpected/);
+    expect(() => coverage.take(row.artifact, action({ ...row, args: other.args }))).toThrow(
+      /unexpected/,
+    );
+    expect(() => coverage.take(closure.artifact, action({ ...closure, shard: "rest" }))).toThrow(
+      /unexpected/,
+    );
+    expect(() => coverage.take(other.artifact, action(row))).toThrow(/unexpected/);
+    expect(() => coverage.take(row.artifact, action({ ...row, job: "other" }))).toThrow(
+      /unexpected/,
+    );
+    coverage.take(row.artifact, action(row));
+    expect(() => coverage.take(row.artifact, action(row))).toThrow(/duplicate/);
+    expect(() => coverage.finish()).toThrow(/missing hosted summaries/);
+  });
+  it("fails closed on a missing matrix binding and ambiguous uploads", () => {
+    const base = ledgerRoot();
+    const file = path.join(base, "packages/check-orchestrator/ci-workflow.json");
+    const registry = readFileSync(file, "utf8");
+    for (const [needle, replacement] of [
+      ["OMENA_CI_MATRIX_LEG", "OMENA_WRONG_BINDING"],
+      ["if-no-files-found: error", "if-no-files-found: warn"],
+      ["rust-contracts-summary-${{ matrix.contracts-shard }}", "same-summary"],
+      [
+        "fromJSON(needs.preflight.outputs.closure-fast-shards)",
+        "fromJSON(needs.unknown.outputs.shards)",
+      ],
+    ] as const) {
+      expect(registry).toContain(needle);
+      writeFileSync(file, registry.replace(needle, replacement));
+      expect(() => summaryObligations(base)).toThrow();
+    }
+  });
+});
+
 describe("cost ledger writer receipts", () => {
   it("reads summaries downloaded after the initial scan snapshot and isolates repeated downloads", () => {
     withWriterFixture(
@@ -315,6 +441,7 @@ describe("cost ledger writer receipts", () => {
           .map((line) => JSON.parse(line));
         expect(directories).toHaveLength(2);
         expect(new Set(directories).size).toBe(2);
+        for (const directory of directories) expect(existsSync(directory)).toBe(false);
       },
     );
   }, 120_000);

@@ -33,6 +33,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  rmSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -40,6 +41,7 @@ import { availableParallelism } from "node:os";
 import { randomUUID } from "node:crypto";
 import {
   actionScope,
+  inputDigest,
   sourceRevision,
   planActions,
   executeActions,
@@ -60,6 +62,9 @@ import {
 } from "../manifest/ci-workflow";
 import {
   computeCostLedgerDigest,
+  bindSummaryCoverage,
+  requireSummaryJobs,
+  summaryObligations,
   predecessorCost,
   darwinPredecessor,
   type HostedJobTiming,
@@ -556,17 +561,7 @@ function formatDuration(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
 }
 
-// `run --summary`: run EVERY member of a bundle (never early-return), capturing each
-// member's outcome, then render an aggregated table + (in CI) GitHub annotations, and
-// exit non-zero iff any member failed. The default `run` path is untouched (live stdio).
-async function runWithSummary(
-  gate: CheckGate,
-  extraArgs: readonly string[],
-  shard: string | null = null,
-): Promise<void> {
-  const summaryStartedAt = performance.now();
-  const isCI = Boolean(process.env.GITHUB_ACTIONS || process.env.CI);
-  const isGitHub = Boolean(process.env.GITHUB_ACTIONS);
+function summaryMembers(gate: CheckGate, shard: string | null, report = false) {
   const memberSpecs = getReferencedTargetSpecs(gate);
   let members =
     (gate.kind === "bundle" || gate.kind === "alias") && memberSpecs.length > 0
@@ -587,10 +582,27 @@ async function runWithSummary(
     if (members.length === 0) {
       fail(`Shard "${shard}" of "${gate.id}" resolved zero members.`);
     }
-    console.log(
-      `Running shard "${shard}" of ${gate.id}: ${members.length}/${memberSpecs.length} gate(s).`,
-    );
+    if (report)
+      console.log(
+        `Running shard "${shard}" of ${gate.id}: ${members.length}/${memberSpecs.length} gate(s).`,
+      );
   }
+
+  return members;
+}
+
+// `run --summary`: run EVERY member of a bundle (never early-return), capturing each
+// member's outcome, then render an aggregated table + (in CI) GitHub annotations, and
+// exit non-zero iff any member failed. The default `run` path is untouched (live stdio).
+async function runWithSummary(
+  gate: CheckGate,
+  extraArgs: readonly string[],
+  shard: string | null = null,
+): Promise<void> {
+  const summaryStartedAt = performance.now();
+  const isCI = Boolean(process.env.GITHUB_ACTIONS || process.env.CI);
+  const isGitHub = Boolean(process.env.GITHUB_ACTIONS);
+  const members = summaryMembers(gate, shard, true);
 
   const childEnv: NodeJS.ProcessEnv = { ...process.env };
   if ((process.stdout.isTTY || isCI) && !childEnv.FORCE_COLOR) {
@@ -622,7 +634,12 @@ async function runWithSummary(
   const plan = planActions(
     entries,
     scope,
-    { bundle: gate.id, shard, partition: summaryRunnerPartition() },
+    {
+      bundle: gate.id,
+      shard,
+      partition: summaryRunnerPartition(),
+      extraArgsDigest: inputDigest(extraArgs),
+    },
     { cpu, memoryMiB },
   );
   const runMemberCommands = async (action: PlannedAction): Promise<CheckResult> => {
@@ -1380,6 +1397,7 @@ function runCostLedgerCommand(parsed: ParsedArgs): void {
     const sourceRunIds = reusedLedger ? [...reusedLedger.sourceRunIds] : [...sources.keys()];
     if (sourceRunIds.length === 0) fail("no successful CI runs found to build the ledger from");
 
+    const expected = reusedLedger ? [] : summaryObligations(rootDir);
     const beforeSplit: number[] = [];
     const jobWall = new Map<string, number[]>();
     const jobQueue = new Map<string, number[]>();
@@ -1392,6 +1410,7 @@ function runCostLedgerCommand(parsed: ParsedArgs): void {
       };
       if (payload.total_count !== undefined && payload.jobs.length !== payload.total_count)
         fail("Truncated hosted jobs for " + runId);
+      if (!reusedLedger) requireSummaryJobs(expected, payload.jobs, sources.get(runId)!);
       for (const job of payload.jobs) {
         const cost = predecessorCost(job);
         if (cost !== null) beforeSplit.push(cost);
@@ -1421,32 +1440,54 @@ function runCostLedgerCommand(parsed: ParsedArgs): void {
       mkdirSync(downloadRoot, { recursive: true });
       for (const runId of sourceRunIds) {
         const runDir = mkdtempSync(path.join(downloadRoot, runId + "-"));
-        const download = spawnSync(
-          "gh",
-          ["run", "download", runId, "--pattern", "*summary*", "--dir", runDir],
-          { cwd: rootDir, encoding: "utf8" },
-        );
-        if (download.status !== 0) fail("could not load action receipts for " + runId);
-        const before = seenAttempts.size;
-        clearScanSurfaceResolverSnapshot();
-        const downloadedEvidenceSurface = resolveScanSurfaceForScanner(import.meta.url);
-        const stack = [runDir];
-        while (stack.length > 0) {
-          const dir = stack.pop()!;
-          for (const entry of downloadedEvidenceSurface.readdirSync(dir, { withFileTypes: true })) {
-            const full = path.join(dir, entry.name);
-            if (entry.isDirectory()) stack.push(full);
-            else if (/^check-summary-.*\.json$/.test(entry.name)) {
-              const summary: unknown = JSON.parse(readFileSync(full, "utf8"));
-              for (const row of hostedSamples(summary, sources.get(runId)!, seenAttempts)) {
-                (gateSamples.get(row.title) ?? gateSamples.set(row.title, []).get(row.title)!).push(
-                  row.durationMs,
+        try {
+          const coverage = bindSummaryCoverage(expected);
+          const download = spawnSync(
+            "gh",
+            ["run", "download", runId, "--pattern", "*summary*", "--dir", runDir],
+            { cwd: rootDir, encoding: "utf8" },
+          );
+          if (download.status !== 0) fail("could not load action receipts for " + runId);
+
+          clearScanSurfaceResolverSnapshot();
+          const downloadedEvidenceSurface = resolveScanSurfaceForScanner(import.meta.url);
+          const stack = [runDir];
+          while (stack.length > 0) {
+            const dir = stack.pop()!;
+            for (const entry of downloadedEvidenceSurface.readdirSync(dir, {
+              withFileTypes: true,
+            })) {
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) stack.push(full);
+              else if (/^check-summary-.*\.json$/.test(entry.name)) {
+                const summary: unknown = JSON.parse(readFileSync(full, "utf8"));
+                const rows = hostedSamples(summary, sources.get(runId)!, seenAttempts);
+                const plan = (summary as { actionPlan: ActionPlan }).actionPlan;
+                const artifact = path.relative(runDir, full).split(path.sep)[0]!;
+                const receipt = coverage.take(artifact, plan);
+                if (!rows.length)
+                  fail(
+                    "no passing gate summary receipts were read; refusing to replace the cost ledger",
+                  );
+                if (rows.length !== plan.actions.length)
+                  fail("partial failure in purportedly green summary: " + artifact);
+                const members = summaryMembers(resolveTarget(receipt.bundle), receipt.shard).map(
+                  (spec) => resolveTarget(spec.target).id,
                 );
+                if (inputDigest(members) !== inputDigest(rows.map((r) => r.title)))
+                  fail("unexpected summary member coverage: " + artifact);
+                for (const row of rows) {
+                  (
+                    gateSamples.get(row.title) ?? gateSamples.set(row.title, []).get(row.title)!
+                  ).push(row.durationMs);
+                }
               }
             }
           }
+          coverage.finish();
+        } finally {
+          rmSync(runDir, { recursive: true, force: true });
         }
-        if (seenAttempts.size === before) fail("no hosted action summaries for " + runId);
       }
     }
 
