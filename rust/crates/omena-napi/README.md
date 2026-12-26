@@ -37,6 +37,13 @@ shared IDL expose generated typed inputs and outputs instead:
 - `buildStyleSourcesForTargetQueryWithContextJson(targetPath, sourcesJson,
   targetQuery, targetOptionsJson, contextJson, packageManifestsJson)` combines
   target planning with workspace-derived import/composes context.
+- `readBundlerSourceRequests(input)` preserves UTF-8 request locations.
+  `Workspace.planModule(request)`, `replaceModuleInputs(inputs)` and
+  `queryEntryModule({entry, request})` use the generated host declarations.
+  Keep a snapshot on the workspace that issued it. The npm loader also
+  accepts serialized requests through the corresponding `Json` methods.
+- `buildTargetWithPasses(path, sources, query, options, passes, context, manifests)`
+  accepts typed host objects and returns the target, execution and source map.
 - `buildTargetWithPassesJson(targetPath, sourcesJson, targetQuery, targetOptionsJson, passIds, contextJson, packageManifestsJson)` builds a
   single checked plan from the target query and additional pass IDs. It uses
   the supplied sources and manifests for both execution and source mapping.

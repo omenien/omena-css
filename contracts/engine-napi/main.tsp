@@ -158,6 +158,7 @@ model EngineNapiConsumerBuildSummaryV0 {
   execution: unknown;
   semanticRemovalCount: int32;
   bundle?: unknown;
+  bundleEmissionPath?: "linkedOrder" | "importInlineLegacy";
   sourceMapV3?: unknown;
   openWorldSnapshot?: unknown;
   readySurfaces: string[];

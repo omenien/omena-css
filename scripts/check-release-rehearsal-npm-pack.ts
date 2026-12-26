@@ -21,6 +21,10 @@ try {
   ]) {
     execFileSync("pnpm", ["omena-check", "run", gate], { cwd: repoRoot, stdio: "inherit" });
   }
+  execFileSync(process.execPath, ["scripts/check-module-host-packages.mjs"], {
+    cwd: repoRoot,
+    stdio: "inherit",
+  });
   const pluginRoot = path.join(tempDir, "plugins");
   execFileSync(
     "pnpm",
@@ -30,8 +34,8 @@ try {
   const packageDirs = [
     path.join(repoRoot, "rust/crates/omena-wasm/pkg"),
     path.join(repoRoot, "rust/crates/omena-napi/pkg"),
-    ...["css-build-adapter", "vite-plugin", "postcss-plugin"].map((name) =>
-      path.join(pluginRoot, name),
+    ...["css-build-adapter", "typescript-content-mapper", "vite-plugin", "postcss-plugin"].map(
+      (name) => path.join(pluginRoot, name),
     ),
   ];
   for (const packageDir of packageDirs) {

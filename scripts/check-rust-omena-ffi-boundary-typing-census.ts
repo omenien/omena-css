@@ -64,6 +64,8 @@ const writeMode = process.argv.includes("--write");
 const sources = [
   "rust/crates/omena-napi/src/lib.rs",
   "rust/crates/omena-napi/src/sdk_workspace.rs",
+  "rust/crates/omena-napi/src/module_binding.rs",
+  "rust/crates/omena-wasm/src/module_binding.rs",
   "rust/crates/omena-wasm/src/lib.rs",
   "rust/crates/omena-wasm/src/sdk_workspace.rs",
 ] as const;
@@ -75,6 +77,21 @@ const classifierRuleIds: readonly BoundaryClassifierRule[] = [
   "typed-versioned-struct",
 ];
 const pinnedRows: readonly BoundaryClassPin[] = [
+  ...(["omena-wasm", "omena-napi"] as const).flatMap((crate) =>
+    [
+      "readBundlerSourceRequests",
+      "planModule",
+      "replaceModuleInputs",
+      "buildTargetWithPasses",
+      ...(crate === "omena-napi" ? ["queryEntryModule"] : []),
+    ].map((jsName) => ({
+      crate,
+      jsName,
+      signatureIncludes: crate === "omena-napi" ? "#[napi(ts_arg_type" : "Result<",
+      expectedClass: "typed" as const,
+    })),
+  ),
+
   {
     crate: "omena-napi",
     jsName: "buildStyleSourceJson",
@@ -106,6 +123,62 @@ const pinnedRows: readonly BoundaryClassPin[] = [
     expectedClass: "typed",
   },
 ];
+
+const hostTypes = readFileSync(
+  path.join(repoRoot, "packages/css-build-adapter/bundler-host-contract.generated.d.ts"),
+  "utf8",
+);
+function isHostType(text: string): boolean {
+  const type = /^(?:readonly )?(\w+)(?:\[\])?(?: \| null \| undefined)?$/u.exec(text)?.[1];
+  return !!type && (type === "string" || hostTypes.includes("export interface " + type + " {"));
+}
+
+const wasmTypes = new Set(
+  [
+    ...readSourceLines("rust/crates/omena-wasm/src/module_binding.rs")
+      .join("\n")
+      .matchAll(
+        /#\[wasm_bindgen\(\s*typescript_type\s*=\s*"([^"]+)"\s*\)\]\s*pub type (\w+V\d+);/gu,
+      ),
+  ]
+    .filter((match) => isHostType(match[1]))
+    .map((match) => match[2]),
+);
+function typedWasmResult(signature: string): boolean {
+  const result = /\(([^()]*)\)\s*->\s*Result<\s*(\w+V\d+)\s*,\s*JsValue\s*>\s*\{?\s*$/u.exec(
+    signature,
+  );
+  if (!result || !wasmTypes.has(result[2])) return false;
+  return result[1]
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .every((arg) => {
+      if (/^&(?:mut )?self$/u.test(arg)) return true;
+      const type = /^\w+\s*:\s*(\w+V\d+|&str)$/u.exec(arg)?.[1];
+      return !!type && (type === "&str" || wasmTypes.has(type));
+    });
+}
+function hasUntypedJsonValue(signature: string): boolean {
+  const withoutHostTypes = signature.replace(
+    /#\[napi\(ts_arg_type\s*=\s*"([^"]+)"\s*\)\]\s*\w+\s*:\s*(?:Option<serde_json::Value>|serde_json::Value)/gu,
+    (match, type) => (isHostType(type) ? "" : match),
+  );
+  return withoutHostTypes.includes("serde_json::Value");
+}
+
+// Throwing a JS error is independent of the type of the successful payload.
+for (const invalid of [
+  "pub fn f(value: JsValue) -> Result<SourceRequestsV0, JsValue>",
+  "pub fn f(value: SourceInputV0) -> Result<JsValue, JsValue>",
+  "pub fn f(value: UnknownV0) -> Result<SourceRequestsV0, JsValue>",
+  "pub fn f(value: SourceInputV0) -> Result<UnknownV0, JsValue>",
+])
+  assert.equal(classifyBoundary("omena-wasm", invalid), "jsvalue-any");
+assert.notEqual(
+  classifyBoundary("omena-napi", "pub fn f(value: serde_json::Value) -> napi::Result<ExampleV0>"),
+  "typed",
+);
 
 const existing = readExistingCensus();
 const census = buildCensus(existing);
@@ -141,10 +214,12 @@ function buildCensus(existing: BoundaryCensus | undefined): BoundaryCensus {
   const napiRows = [
     ...scanNapiSource("rust/crates/omena-napi/src/lib.rs"),
     ...scanNapiSource("rust/crates/omena-napi/src/sdk_workspace.rs"),
+    ...scanNapiSource("rust/crates/omena-napi/src/module_binding.rs"),
   ].map((row, index) => ({ ...row, ordinal: index + 1 }));
   const wasmRows = [
     ...scanWasmSource("rust/crates/omena-wasm/src/lib.rs"),
     ...scanWasmSource("rust/crates/omena-wasm/src/sdk_workspace.rs"),
+    ...scanWasmSource("rust/crates/omena-wasm/src/module_binding.rs"),
   ].map((row, index) => ({ ...row, ordinal: index + 1 }));
   const rows = [...napiRows, ...wasmRows];
   const jsonStringCount = rows.filter((row) => row.boundaryClass === "json-string").length;
@@ -400,7 +475,7 @@ function classifierRuleForBoundary(
   signature: string,
 ): BoundaryClassifierRule | undefined {
   if (crateName === "omena-wasm" && /\bJsValue\b/.test(signature)) {
-    return "wasm-jsvalue";
+    return typedWasmResult(signature) ? "wasm-typed-value" : "wasm-jsvalue";
   }
   if (
     crateName === "omena-wasm" &&
@@ -422,7 +497,8 @@ function classifierRuleForBoundary(
   }
   if (
     crateName === "omena-napi" &&
-    /->\s*napi::Result\s*<\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Z][A-Za-z0-9_]*V\d+(?:Json)?\s*>/.test(
+    !hasUntypedJsonValue(signature) &&
+    /->\s*napi::Result\s*<\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Z][A-Za-z0-9_]*V\d+(?:Json)?(?:<'_>)?\s*>/.test(
       signature,
     )
   ) {

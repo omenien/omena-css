@@ -48,6 +48,14 @@ if (finalUrl !== REPOSITORY_URL) {
   );
 }
 
+// The exported workspace owns a dispose method. Resolve its standard
+// library even for consumers with an explicit ES2024 target.
+const declarations = path.join(path.dirname(pkgJsonPath), "omena_wasm.d.ts");
+const types = readFileSync(declarations, "utf8");
+const disposable = '/// <reference lib="esnext.disposable" />';
+if (types.includes("[Symbol.dispose]") && !types.includes(disposable)) {
+  writeFileSync(declarations, disposable + "\n" + types, "utf8");
+}
 if (changes.length === 0) {
   console.log(`omena-wasm pkg already finalized as ${TARGET_NAME} (no changes)`);
 } else {

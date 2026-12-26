@@ -83,6 +83,7 @@ if (!existsSync(loaderPath)) {
 
 const workspaceVersion = readWorkspaceVersion();
 rewriteLoader(workspaceVersion);
+installModuleContract();
 writeMainPackageJson(workspaceVersion);
 const preparedPackages = writePlatformPackages(workspaceVersion);
 
@@ -129,6 +130,39 @@ function rewriteLoader(expectedVersion) {
   if (next !== original) {
     writeFileSync(loaderPath, next, "utf8");
   }
+}
+
+// Matrix assembly can run more than once. Always replace, never layer, the
+// declarations and JS bridge. Only a generated loader for the new native ABI
+// may advertise these operations.
+function installModuleContract() {
+  const types = path.join(path.dirname(loaderPath), "index.d.ts");
+  const marker = "// @omena/module-contract-v0";
+  const loader = readFileSync(loaderPath, "utf8").split(marker)[0].trimEnd();
+  const surface = readFileSync(types, "utf8").split(marker)[0].trimEnd();
+  for (const name of [
+    "readBundlerSourceRequests",
+    "buildTargetWithPasses",
+    "planModule",
+    "replaceModuleInputs",
+    "queryEntryModule",
+  ]) {
+    if (!surface.includes(name + "(")) throw new Error("Missing native module operation " + name);
+  }
+  const append = (file, base, parts) => {
+    const next = [
+      base,
+      marker,
+      ...parts.map((part) => readFileSync(path.join(repoRoot, part), "utf8").trimEnd()),
+      "",
+    ].join("\n");
+    if (readFileSync(file, "utf8") !== next) writeFileSync(file, next, "utf8");
+  };
+  append(types, surface, [
+    "packages/css-build-adapter/bundler-host-contract.generated.d.ts",
+    "scripts/lib/napi-module-compat.d.ts",
+  ]);
+  append(loaderPath, loader, ["scripts/lib/napi-module-compat.cjs"]);
 }
 
 function writeMainPackageJson(expectedVersion) {

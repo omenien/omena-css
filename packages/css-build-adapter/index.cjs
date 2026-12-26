@@ -1311,7 +1311,7 @@ function residentViews(binding, json) {
     hasManifests = false;
   };
   const call = (method, value) => {
-    if (json)
+    if (json && typeof workspace[method] !== "function")
       return JSON.parse(
         workspace[method + "Json"](...(value === undefined ? [] : [JSON.stringify(value)])),
       );
@@ -1387,7 +1387,8 @@ function residentViews(binding, json) {
         moduleInputs &&
         entryRead &&
         json &&
-        typeof workspace.queryEntryModuleJson === "function"
+        (typeof workspace.queryEntryModule === "function" ||
+          typeof workspace.queryEntryModuleJson === "function")
           ? call("queryEntryModule", { entry: entryRead, request })
           : call("query", request);
       const response = build ? result.payload?.moduleInterface : result.payload;
@@ -1409,14 +1410,29 @@ function residentViews(binding, json) {
   };
 }
 
+function executeTargetPasses(binding, input) {
+  return binding.buildTargetWithPasses(
+    input.targetPath,
+    input.sources,
+    input.targetQuery,
+    input.targetOptions,
+    input.passIds,
+    input.context,
+    input.packageManifests,
+  );
+}
+
 function normalizeEngine(binding, kind) {
   if (typeof binding.buildStyleSourcesWithContextJson === "function") {
     return {
       kind,
       ...residentViews(binding, true),
-      ...(typeof binding.readBundlerSourceRequestsJson === "function"
+      ...(typeof binding.readBundlerSourceRequests === "function" ||
+      typeof binding.readBundlerSourceRequestsJson === "function"
         ? {
             async sourceRequests(input) {
+              if (typeof binding.readBundlerSourceRequests === "function")
+                return binding.readBundlerSourceRequests(input);
               return JSON.parse(await binding.readBundlerSourceRequestsJson(JSON.stringify(input)));
             },
           }
@@ -1471,8 +1487,12 @@ function normalizeEngine(binding, kind) {
             },
           }
         : {}),
-      supportsTargetPasses: typeof binding.buildTargetWithPassesJson === "function",
+      supportsTargetPasses:
+        typeof binding.buildTargetWithPasses === "function" ||
+        typeof binding.buildTargetWithPassesJson === "function",
       async buildSourcesForTargetQuery(input) {
+        if (typeof binding.buildTargetWithPasses === "function")
+          return executeTargetPasses(binding, input);
         if (typeof binding.buildTargetWithPassesJson === "function") {
           return JSON.parse(
             await binding.buildTargetWithPassesJson(
@@ -1582,17 +1602,8 @@ function normalizeEngine(binding, kind) {
         : {}),
       supportsTargetPasses: typeof binding.buildTargetWithPasses === "function",
       async buildSourcesForTargetQuery(input) {
-        if (typeof binding.buildTargetWithPasses === "function") {
-          return binding.buildTargetWithPasses(
-            input.targetPath,
-            input.sources,
-            input.targetQuery,
-            input.targetOptions,
-            input.passIds,
-            input.context,
-            input.packageManifests,
-          );
-        }
+        if (typeof binding.buildTargetWithPasses === "function")
+          return executeTargetPasses(binding, input);
         return binding.buildStyleSourcesForTargetQueryWithContext(
           input.targetPath,
           input.sources,

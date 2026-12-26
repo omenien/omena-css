@@ -98,38 +98,49 @@ impl OmenaNapiWorkspaceV0 {
         )
     }
 
-    #[napi(js_name = "planModuleJson")]
-    pub fn plan_module_json(&self, request_json: String) -> napi::Result<String> {
-        let request = parse_json::<omena_query::OmenaBundlerHostPlanRequestV0>(
-            request_json.as_str(),
-            "module request",
-        )?;
-        to_json(&self.inner.plan_module(request).map_err(native_error)?)
+    #[napi(js_name = "planModule")]
+    pub fn plan_module(
+        &self,
+        #[napi(ts_arg_type = "OmenaBundlerHostPlanRequestV0")] request: serde_json::Value,
+    ) -> napi::Result<crate::OmenaNapiPlanV0> {
+        let request =
+            parse_object::<omena_query::OmenaBundlerHostPlanRequestV0>(request, "module request")?;
+        crate::OmenaNapiPlanV0::from_query(self.inner.plan_module(request).map_err(native_error)?)
     }
-    #[napi(js_name = "replaceModuleInputsJson")]
-    pub fn replace_module_inputs_json(&mut self, request_json: String) -> napi::Result<String> {
-        let request = parse_json::<omena_query::OmenaBundlerHostModuleInputsV0>(
-            request_json.as_str(),
-            "module request",
-        )?;
-        to_json(
-            &self
-                .inner
+
+    #[napi(js_name = "replaceModuleInputs")]
+    pub fn replace_module_inputs(
+        &mut self,
+        #[napi(ts_arg_type = "OmenaBundlerHostModuleInputsV0")] request: serde_json::Value,
+    ) -> napi::Result<crate::OmenaNapiModuleSnapshotV0> {
+        let request =
+            parse_object::<omena_query::OmenaBundlerHostModuleInputsV0>(request, "module request")?;
+        crate::OmenaNapiModuleSnapshotV0::from_query(
+            self.inner
                 .replace_module_inputs(request)
                 .map_err(native_error)?,
         )
     }
-    #[napi(js_name = "queryEntryModuleJson")]
-    pub fn query_entry_module_json(&self, request_json: String) -> napi::Result<String> {
-        let request = parse_json::<omena_query::OmenaBundlerHostEntryQueryV0>(
-            request_json.as_str(),
+
+    #[napi(js_name = "queryEntryModule")]
+    pub fn query_entry_module(
+        &self,
+        env: napi::Env,
+        #[napi(ts_arg_type = "OmenaBundlerHostEntryQueryV0")] request: serde_json::Value,
+    ) -> napi::Result<crate::OmenaNapiEntryResponseV0<'_>> {
+        let request = parse_object::<omena_query::OmenaBundlerHostEntryQueryV0>(
+            request,
             "entry module request",
         )?;
-        to_json(
-            &self
-                .inner
-                .execute_entry_query(request)
-                .map_err(native_error)?,
+        let result = self
+            .inner
+            .execute_entry_query(request)
+            .map_err(native_error)?;
+        crate::OmenaNapiEntryResponseV0::from_query(
+            env,
+            result.snapshot_id,
+            result.partition,
+            result.payload,
         )
     }
 
@@ -361,18 +372,24 @@ fn workspace_session_lock_error(message: &'static str) -> napi::Error {
 }
 
 fn parse_json<T: DeserializeOwned>(source: &str, label: &str) -> napi::Result<T> {
-    serde_json::from_str(source).map_err(|error| {
-        native_error(OmenaError::new(
-            OmenaErrorClassV0::Input,
-            format!("failed to parse {label}: {error}"),
-            OmenaErrorContextV0 {
-                code: "sdk.request-parse".to_string(),
-                severity: OmenaErrorSeverityV0::Error,
-                recoverability: OmenaErrorRecoverabilityV0::UserAction,
-                evidence: Vec::new(),
-            },
-        ))
-    })
+    serde_json::from_str(source).map_err(|error| request_error(label, error))
+}
+
+fn parse_object<T: DeserializeOwned>(source: serde_json::Value, label: &str) -> napi::Result<T> {
+    serde_json::from_value(source).map_err(|error| request_error(label, error))
+}
+
+fn request_error(label: &str, error: serde_json::Error) -> napi::Error {
+    native_error(OmenaError::new(
+        OmenaErrorClassV0::Input,
+        format!("failed to parse {label}: {error}"),
+        OmenaErrorContextV0 {
+            code: "sdk.request-parse".to_string(),
+            severity: OmenaErrorSeverityV0::Error,
+            recoverability: OmenaErrorRecoverabilityV0::UserAction,
+            evidence: Vec::new(),
+        },
+    ))
 }
 
 fn to_json<T: Serialize>(value: &T) -> napi::Result<String> {

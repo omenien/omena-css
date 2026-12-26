@@ -812,6 +812,16 @@ model OmenaBundlerHostPackageContractV0 {
   bundleAdmission: OmenaBundlerHostBundleAdmissionV0;
 }
 
+/** Declaration roots for the JS hosts. A type collection, never a wire request. */
+model OmenaBundlerHostBindingContractV0 {
+  bundler: OmenaBundlerHostPackageContractV0;
+  entryQuery: OmenaBundlerHostEntryQueryV0;
+  queryResponse: OmenaSdkQueryResponseV0;
+  snapshotResponse: OmenaSdkSnapshotResponseV0;
+  moduleBuildResult: OmenaSdkModuleBuildResultV0;
+  summary: Omena.EngineNapi.EngineNapiConsumerBuildSummaryV0;
+}
+
 model OmenaSdkWorkflowSurfaceV0 {
   entryQuery: OmenaBundlerHostEntryQueryV0;
   moduleInputs: OmenaBundlerHostModuleInputsV0;

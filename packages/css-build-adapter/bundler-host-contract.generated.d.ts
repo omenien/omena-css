@@ -48,7 +48,20 @@ export type OmenaGuaranteeKindV0 =
   | "incrementalLayerEvidenceOnly"
   | "alphaRenamingStableHashFixtureWitness"
   | "notClaimedExactTraversal";
+export type EngineNapiCascadeOriginV0 = "userAgent" | "user" | "author" | "inline";
+export type OmenaSdkResponsePartitionV0 = "public" | "debug";
 
+/**
+ * Declaration roots for the JS hosts. A type collection, never a wire request.
+ */
+export interface OmenaBundlerHostBindingContractV0 {
+  readonly bundler: OmenaBundlerHostPackageContractV0;
+  readonly entryQuery: OmenaBundlerHostEntryQueryV0;
+  readonly queryResponse: OmenaSdkQueryResponseV0;
+  readonly snapshotResponse: OmenaSdkSnapshotResponseV0;
+  readonly moduleBuildResult: OmenaSdkModuleBuildResultV0;
+  readonly summary: EngineNapiConsumerBuildSummaryV0;
+}
 export interface OmenaBundlerHostPackageContractV0 {
   readonly moduleInputs: OmenaBundlerHostModuleInputsV0;
   readonly planRequest: OmenaBundlerHostPlanRequestV0;
@@ -349,4 +362,179 @@ export interface OmenaBundleReachabilityEvidenceV0 {
 export interface OmenaBundleEvidenceGateV0 {
   readonly name: string;
   readonly passed: boolean;
+}
+/**
+ * Native-only, per-build comparison to the selected disk entry. The text
+ * supplied here can veto the read, never assert coverage or issue a binding.
+ */
+export interface OmenaBundlerHostEntryQueryV0 {
+  readonly entry: OmenaBundlerHostSourceRequestInputV0;
+  readonly request: OmenaSdkQueryRequestV0;
+}
+export interface OmenaSdkQueryRequestV0 {
+  readonly snapshotId: OmenaWorkspaceSnapshotIdV0;
+  readonly queryKind: string;
+  readonly input?: OmenaSdkStyleQueryInputV0;
+}
+export interface OmenaSdkStyleQueryInputV0 {
+  readonly build?: OmenaSdkModuleBuildInputV0;
+  readonly stylePath: string;
+  readonly className?: string;
+  readonly newName?: string;
+  readonly view?: OmenaBundlerHostViewV0;
+  readonly preprocessedCssPaths?: readonly string[];
+}
+/**
+ * Selected by queryKind cssModuleBuild and capability moduleBuild.
+ * Stage, module identity and output kind have one owner.
+ */
+export interface OmenaSdkModuleBuildInputV0 {
+  readonly usageBinding?: OmenaWorkspaceSnapshotBindingV0;
+  /**
+   * Select the V0 wire shape of a linked result. Never changes token authority.
+   */
+  readonly legacyEmission?: boolean;
+  readonly linked: boolean;
+  readonly passIds: readonly string[];
+  readonly context?: EngineNapiTransformExecutionContextV0;
+  readonly targetQuery?: string;
+  readonly targetOptions?: EngineNapiTargetTransformOptionsV0;
+}
+/**
+ * Select the live owner's source corpus. A serialized claim cannot authorize deletion.
+ */
+export interface OmenaWorkspaceSnapshotBindingV0 {
+  readonly workspaceRoot: string;
+  readonly snapshotId: OmenaWorkspaceSnapshotIdV0;
+  readonly inputCommitment: string;
+}
+export interface EngineNapiTransformExecutionContextV0 {
+  /**
+   * An explicit false vetoes pruning. A request cannot establish complete coverage.
+   */
+  readonly closedStyleWorld?: boolean;
+  readonly dropDarkModeMediaQueries?: boolean;
+  readonly supportsTargetCapability?: unknown;
+  readonly vendorPrefixPolicy?: EngineNapiVendorPrefixPolicyV0;
+  readonly reachableClassNames?: readonly string[];
+  readonly reachableKeyframeNames?: readonly string[];
+  readonly reachableValueNames?: readonly string[];
+  readonly reachableCustomPropertyNames?: readonly string[];
+  readonly scssModuleEvaluation?: unknown;
+  readonly lessModuleEvaluation?: unknown;
+  readonly importInlines?: readonly EngineNapiTransformImportInlineV0[];
+  readonly bundleWorkspaceRoot?: string;
+  readonly emitModuleCss?: boolean;
+  readonly preprocessedCssPaths?: readonly string[];
+  readonly classNameRewrites?: readonly EngineNapiClassNameRewriteV0[];
+  readonly cssModuleComposesResolutions?: readonly EngineNapiCssModuleComposesResolutionV0[];
+  readonly cssModuleValueResolutions?: readonly EngineNapiCssModuleValueResolutionV0[];
+  readonly designTokenRoutes?: readonly EngineNapiDesignTokenRouteV0[];
+  readonly cascadeEnvironment?: EngineNapiCascadeEnvironmentV0;
+}
+export interface EngineNapiVendorPrefixPolicyV0 {
+  readonly webkit: boolean;
+  readonly moz: boolean;
+  readonly ms: boolean;
+}
+export interface EngineNapiTransformImportInlineV0 {
+  readonly importSource: string;
+  readonly replacementCss: string;
+}
+export interface EngineNapiClassNameRewriteV0 {
+  readonly originalName: string;
+  readonly rewrittenName: string;
+}
+export interface EngineNapiCssModuleComposesResolutionV0 {
+  readonly localClassName: string;
+  readonly exportedClassNames: readonly string[];
+}
+export interface EngineNapiCssModuleValueResolutionV0 {
+  readonly localName: string;
+  readonly resolvedValue: string;
+}
+export interface EngineNapiDesignTokenRouteV0 {
+  readonly tokenName: string;
+  readonly routedValue: string;
+}
+export interface EngineNapiCascadeEnvironmentV0 {
+  readonly stylesheetSourceOrderBase?: number;
+  readonly declarations: readonly EngineNapiCascadeEnvironmentDeclarationV0[];
+}
+export interface EngineNapiCascadeEnvironmentDeclarationV0 {
+  readonly declarationId: string;
+  readonly selector: string;
+  readonly property: string;
+  readonly value: string;
+  readonly origin: EngineNapiCascadeOriginV0;
+  readonly important: boolean;
+  readonly layerRank?: number;
+  readonly scopeProximity?: number;
+  readonly sourceOrder: number;
+}
+export interface EngineNapiTargetTransformOptionsV0 {
+  readonly allowLogicalToPhysical?: boolean;
+  readonly allowScopeFlatten?: boolean;
+  readonly allowLayerFlatten?: boolean;
+  readonly enableSupportsStaticEval?: boolean;
+  readonly enableMediaStaticEval?: boolean;
+  readonly enableContainerStaticEval?: boolean;
+  readonly dropDarkModeMediaQueries?: boolean;
+}
+export interface OmenaSdkQueryResponseV0 {
+  readonly snapshotId: OmenaWorkspaceSnapshotIdV0;
+  readonly partition: OmenaSdkResponsePartitionV0;
+  readonly payload: unknown;
+}
+export interface OmenaSdkSnapshotResponseV0 {
+  readonly snapshotId: OmenaWorkspaceSnapshotIdV0;
+  readonly partition: OmenaSdkResponsePartitionV0;
+  readonly workspaceRoot: string;
+}
+export interface OmenaSdkModuleBuildResultV0 {
+  readonly usage?: OmenaSdkModuleUsageDecisionV0;
+  readonly moduleInterface: OmenaBundlerHostResolveModuleResponseV0;
+  /**
+   * Absent when module diagnostics prevent a runtime build.
+   */
+  summary?: {
+    [k: string]: unknown;
+  };
+}
+export interface OmenaSdkModuleUsageDecisionV0 {
+  /**
+   * Requested tree shaking passes for which this scope supplies no evidence.
+   */
+  readonly preservedPassIds?: readonly string[];
+  /**
+   * Native entry proof covers only this independently built program.
+   */
+  readonly entryPath?: string;
+  readonly reason: string;
+  readonly sourceCount: number;
+  readonly retainedClasses: readonly string[];
+  readonly removedClasses: readonly string[];
+  readonly binding?: OmenaWorkspaceSnapshotBindingV0Json1;
+}
+export interface OmenaWorkspaceSnapshotBindingV0Json1 {
+  readonly workspaceRoot: string;
+  readonly snapshotId: OmenaWorkspaceSnapshotIdV0;
+  readonly inputCommitment: string;
+}
+export interface EngineNapiConsumerBuildSummaryV0 {
+  readonly schemaVersion: string;
+  readonly product: string;
+  readonly stylePath: string;
+  readonly dialect: string;
+  readonly requestedPassIds: readonly string[];
+  readonly effectivePassIds: readonly string[];
+  readonly targetQuery?: unknown;
+  readonly unknownPassIds: readonly string[];
+  readonly execution: unknown;
+  readonly semanticRemovalCount: number;
+  readonly bundle?: unknown;
+  readonly bundleEmissionPath?: "linkedOrder" | "importInlineLegacy";
+  readonly sourceMapV3?: unknown;
+  readonly openWorldSnapshot?: unknown;
+  readonly readySurfaces: readonly string[];
 }

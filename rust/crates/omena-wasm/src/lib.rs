@@ -1,6 +1,11 @@
 //! Browser-side in-memory bindings for the Omena CSS parser and transform surface.
 
+mod module_binding;
 mod sdk_workspace;
+pub use module_binding::{
+    BuildSummaryV0, ContextV0, InputPlanV0, ManifestsV0, ModuleInputsV0, PassesV0, PlanRequestV0,
+    SnapshotV0, SourceInputV0, SourceRequestsV0, StylesV0, TargetOptionsV0,
+};
 
 pub use sdk_workspace::OmenaWasmWorkspaceV0;
 
@@ -84,13 +89,13 @@ pub struct OmenaWasmBundleExecutionScopeResultV0 {
 }
 
 #[wasm_bindgen(js_name = readBundlerSourceRequests)]
-pub fn read_bundler_source_requests(request: JsValue) -> Result<JsValue, JsValue> {
+pub fn read_bundler_source_requests(request: SourceInputV0) -> Result<SourceRequestsV0, JsValue> {
     let input =
         serde_wasm_bindgen::from_value::<omena_query::OmenaBundlerHostSourceRequestInputV0>(
-            request,
+            request.into(),
         )
         .map_err(|error| JsValue::from_str(&format!("invalid source request: {error}")))?;
-    to_json_compatible_js_value(&omena_query::project_omena_bundler_host_source_requests_v0(
+    SourceRequestsV0::encode(&omena_query::project_omena_bundler_host_source_requests_v0(
         input,
     ))
 }
@@ -347,24 +352,24 @@ pub fn build_style_sources_for_target_query_with_context(
 #[wasm_bindgen(js_name = buildTargetWithPasses)]
 pub fn build_target_with_passes(
     target_path: &str,
-    sources: JsValue,
+    sources: StylesV0,
     target_query: &str,
-    target_options: JsValue,
-    pass_ids: JsValue,
-    context: JsValue,
-    package_manifests: JsValue,
-) -> Result<JsValue, JsValue> {
+    target_options: TargetOptionsV0,
+    pass_ids: PassesV0,
+    context: ContextV0,
+    package_manifests: ManifestsV0,
+) -> Result<BuildSummaryV0, JsValue> {
     let summary = omena_query::build_omena_query_target_from_inputs_v0(
         target_path,
-        &parse_style_sources_value(sources)?,
+        &parse_style_sources_value(sources.into())?,
         target_query,
-        parse_target_options_value(target_options)?,
-        &parse_pass_ids_value(pass_ids)?,
-        &parse_context_value(context)?,
-        parse_package_manifests_value(package_manifests)?,
+        parse_target_options_value(target_options.into())?,
+        &parse_pass_ids_value(pass_ids.into())?,
+        &parse_context_value(context.into())?,
+        parse_package_manifests_value(package_manifests.into())?,
     )
     .map_err(|error| JsValue::from_str(&error))?;
-    to_js_value(&summary)
+    BuildSummaryV0::encode(&summary)
 }
 
 #[wasm_bindgen(js_name = listTransformPasses)]
@@ -1413,10 +1418,19 @@ fn to_js_value<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
         .map_err(|error| JsValue::from_str(&format!("failed to serialize result: {error}")))
 }
 
+// serde-wasm-bindgen writes JS maps with property assignment. That invokes
+// Object.prototype.__proto__ and loses legal user-authored keys. The same
+// JSON data model as the SDK wire creates own properties at every depth.
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(catch, js_namespace = JSON, js_name = parse)]
+    fn parse_json_data(source: &str) -> Result<JsValue, JsValue>;
+}
+
 fn to_json_compatible_js_value<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
-    value
-        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
-        .map_err(|error| JsValue::from_str(&format!("failed to serialize result: {error}")))
+    let source = serde_json::to_string(value)
+        .map_err(|error| JsValue::from_str(&format!("failed to serialize result: {error}")))?;
+    parse_json_data(&source)
 }
 
 fn effective_path(path: &str) -> &str {

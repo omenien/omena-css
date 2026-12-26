@@ -168,6 +168,12 @@ pub struct EngineNapiConsumerBuildSummaryV0Json {
     pub semantic_removal_count: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bundle: Option<serde_json::Value>,
+    #[napi(
+        js_name = "bundleEmissionPath",
+        ts_type = "'linkedOrder' | 'importInlineLegacy'"
+    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bundle_emission_path: Option<String>,
     #[napi(js_name = "sourceMapV3")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_map_v3: Option<serde_json::Value>,

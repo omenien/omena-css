@@ -876,11 +876,11 @@ export async function checkEntryUsage(root, build, createPlugin, engine, page) {
       let proof;
       let full = 0;
       class Probe extends engine.Workspace {
-        queryEntryModuleJson(text) {
-          const msg = JSON.parse(text);
+        queryEntryModule(request) {
+          const msg = structuredClone(request);
           if (row.stale) msg.entry.source += " ";
-          const raw = super.queryEntryModuleJson(JSON.stringify(msg));
-          proof = JSON.parse(raw).payload;
+          const raw = super.queryEntryModule(msg);
+          proof = raw.payload;
           if (row.mutate) stage(input, program.replace("s.button", "s.other"));
           return raw;
         }

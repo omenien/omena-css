@@ -1,7 +1,11 @@
 //! Node native bindings for the Omena CSS parser and transform surface.
 
 mod engine_napi_contract_idl_generated;
+mod module_binding;
 mod sdk_workspace;
+pub use module_binding::{
+    OmenaNapiEntryResponseV0, OmenaNapiModuleSnapshotV0, OmenaNapiPlanV0, OmenaNapiRequestsV0,
+};
 
 pub use sdk_workspace::{
     OmenaNapiCachedWorkspaceV0, OmenaNapiWorkspaceV0, workspace_session_cache_report_json,
@@ -355,14 +359,16 @@ pub struct OmenaNapiBundleExecutionScopeResultV0 {
     pub execution_scope: Option<OmenaNapiBundleExecutionScopeEvidenceV0>,
 }
 
-#[napi(js_name = "readBundlerSourceRequestsJson")]
-pub fn read_bundler_source_requests_json(request_json: String) -> napi::Result<String> {
+#[napi(js_name = "readBundlerSourceRequests")]
+pub fn read_bundler_source_requests(
+    #[napi(ts_arg_type = "OmenaBundlerHostSourceRequestInputV0")] request: serde_json::Value,
+) -> napi::Result<OmenaNapiRequestsV0> {
     let input =
-        serde_json::from_str::<omena_query::OmenaBundlerHostSourceRequestInputV0>(&request_json)
+        serde_json::from_value::<omena_query::OmenaBundlerHostSourceRequestInputV0>(request)
             .map_err(|error| {
                 napi::Error::from_reason(format!("invalid source request: {error}"))
             })?;
-    to_json_string(&omena_query::project_omena_bundler_host_source_requests_v0(
+    OmenaNapiRequestsV0::from_query(omena_query::project_omena_bundler_host_source_requests_v0(
         input,
     ))
 }
@@ -615,27 +621,44 @@ pub fn build_style_sources_for_target_query_with_context_json(
     )?)
 }
 
-#[napi(js_name = "buildTargetWithPassesJson")]
-pub fn build_target_with_passes_json(
+#[napi(js_name = "buildTargetWithPasses")]
+pub fn build_target_with_passes(
     target_path: String,
-    sources_json: String,
+    #[napi(ts_arg_type = "readonly EngineNapiStyleSourceInputV0[]")] sources: serde_json::Value,
     target_query: String,
-    target_options_json: String,
+    #[napi(ts_arg_type = "EngineNapiTargetTransformOptionsV0 | null | undefined")]
+    target_options: Option<serde_json::Value>,
     pass_ids: Vec<String>,
-    context_json: String,
-    package_manifests_json: String,
-) -> napi::Result<String> {
+    #[napi(ts_arg_type = "EngineNapiTransformExecutionContextV0 | null | undefined")]
+    context: Option<serde_json::Value>,
+    #[napi(ts_arg_type = "readonly EngineNapiStylePackageManifestV0[] | null | undefined")]
+    package_manifests: Option<serde_json::Value>,
+) -> napi::Result<EngineNapiConsumerBuildSummaryV0Json> {
+    let sources = serde_json::from_value::<Vec<OmenaNapiStyleSourceInputV0>>(sources)?;
+    let options = target_options
+        .map(serde_json::from_value::<OmenaNapiTargetTransformOptionsV0>)
+        .transpose()?
+        .unwrap_or_else(conservative_omena_query_target_options);
+    let context = context
+        .map(serde_json::from_value::<OmenaNapiTransformExecutionContextV0>)
+        .transpose()?
+        .unwrap_or_default()
+        .without_usage_authority();
+    let manifests = package_manifests
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default();
     let summary = omena_query::build_omena_query_target_from_inputs_v0(
         &target_path,
-        &parse_style_sources_json(&sources_json)?,
+        &sources,
         &target_query,
-        parse_target_options_json(&target_options_json)?,
+        options,
         &pass_ids,
-        &parse_context_json(&context_json)?,
-        parse_package_manifests_json(&package_manifests_json)?,
+        &context,
+        manifests,
     )
     .map_err(napi::Error::from_reason)?;
-    to_json_string(&summary)
+    EngineNapiConsumerBuildSummaryV0Json::from_query(summary, "buildTargetWithPasses")
 }
 
 #[napi(js_name = "listTransformPassesJson")]

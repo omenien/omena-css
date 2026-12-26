@@ -1,3 +1,4 @@
+use crate::{InputPlanV0, ModuleInputsV0, PlanRequestV0, SnapshotV0};
 use omena_query::{
     OmenaError, OmenaErrorClassV0, OmenaErrorContextV0, OmenaErrorRecoverabilityV0,
     OmenaErrorSeverityV0, OmenaQueryStyleResolutionInputsV0, OmenaQueryStyleSourceInputV0,
@@ -64,22 +65,31 @@ impl OmenaWasmWorkspaceV0 {
     }
 
     #[wasm_bindgen(js_name = planModule)]
-    pub fn plan_module(&self, request: JsValue) -> Result<JsValue, JsValue> {
-        let request =
-            parse_value::<omena_query::OmenaBundlerHostPlanRequestV0>(request, "module request")?;
-        to_value(&self.inner.plan_module(request).map_err(browser_error)?)
+    pub fn plan_module(&self, request: PlanRequestV0) -> Result<InputPlanV0, JsValue> {
+        let request = parse_value::<omena_query::OmenaBundlerHostPlanRequestV0>(
+            request.into(),
+            "module request",
+        )?;
+        InputPlanV0::encode(&self.inner.plan_module(request).map_err(browser_error)?)
     }
+
     #[wasm_bindgen(js_name = replaceModuleInputs)]
-    pub fn replace_module_inputs(&mut self, request: JsValue) -> Result<JsValue, JsValue> {
-        let request =
-            parse_value::<omena_query::OmenaBundlerHostModuleInputsV0>(request, "module request")?;
-        to_value(
+    pub fn replace_module_inputs(
+        &mut self,
+        request: ModuleInputsV0,
+    ) -> Result<SnapshotV0, JsValue> {
+        let request = parse_value::<omena_query::OmenaBundlerHostModuleInputsV0>(
+            request.into(),
+            "module request",
+        )?;
+        SnapshotV0::encode(
             &self
                 .inner
                 .replace_module_inputs(request)
                 .map_err(browser_error)?,
         )
     }
+
     #[wasm_bindgen(js_name = query)]
     pub fn query(&self, request: JsValue) -> Result<JsValue, JsValue> {
         let request = parse_value::<OmenaSdkQueryRequestV0>(request, "query request")?;
@@ -125,26 +135,23 @@ fn parse_value<T: serde::de::DeserializeOwned>(value: JsValue, label: &str) -> R
     })
 }
 
-fn to_value<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
-    value
-        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
-        .map_err(|error| {
-            browser_error(OmenaError::new(
-                OmenaErrorClassV0::Internal,
-                format!("failed to serialize SDK response: {error}"),
-                OmenaErrorContextV0 {
-                    code: "sdk.response-serialization".to_string(),
-                    severity: OmenaErrorSeverityV0::Error,
-                    recoverability: OmenaErrorRecoverabilityV0::Retry,
-                    evidence: Vec::new(),
-                },
-            ))
-        })
+pub(super) fn to_value<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
+    crate::to_json_compatible_js_value(value).map_err(|error| {
+        browser_error(OmenaError::new(
+            OmenaErrorClassV0::Internal,
+            format!("failed to serialize SDK response: {error:?}"),
+            OmenaErrorContextV0 {
+                code: "sdk.response-serialization".to_string(),
+                severity: OmenaErrorSeverityV0::Error,
+                recoverability: OmenaErrorRecoverabilityV0::Retry,
+                evidence: Vec::new(),
+            },
+        ))
+    })
 }
 
 fn browser_error(error: OmenaError) -> JsValue {
-    OmenaSdkErrorEnvelopeV0 { error }
-        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+    crate::to_json_compatible_js_value(&OmenaSdkErrorEnvelopeV0 { error })
         .unwrap_or_else(|_| JsValue::from_str("SDK error serialization failed"))
 }
 

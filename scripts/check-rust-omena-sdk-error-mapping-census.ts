@@ -61,6 +61,12 @@ const sourceSpecs: readonly SourceSpec[] = [
   },
   {
     surface: "napi",
+    sourcePath: "rust/crates/omena-napi/src/module_binding.rs",
+    emitter: "napi-error",
+    pattern: /napi::Error::(?:from_reason|from_status|new)/u,
+  },
+  {
+    surface: "napi",
     sourcePath: "rust/crates/omena-napi/src/engine_napi_contract_idl_generated.rs",
     emitter: "napi-boundary-error",
     pattern: /napi::Error::(?:from_reason|from_status|new)/u,
@@ -266,6 +272,8 @@ function scanSource(spec: SourceSpec): DiscoveredSite[] {
 function classifySite(site: DiscoveredSite): ErrorClass {
   const text = `${site.method} ${site.source}`.toLowerCase();
   if (site.emitter === "startup-error-capability" || site.emitter === "io-error") return "internal";
+  if (site.method === "request_error") return "input";
+  if (site.method === "snapshot" && site.emitter === "napi-error") return "internal";
   if (text.includes("lock_error")) return "internal";
   if (site.emitter === "stderr-exit-failure") return "unknown";
   if (text.includes("unsupported") || text.includes("external_module_mode")) return "unsupported";
