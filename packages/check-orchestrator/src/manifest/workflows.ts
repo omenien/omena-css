@@ -807,6 +807,11 @@ interface ParsedJobFacts {
   readonly judgeInertReason: string;
 }
 
+function runsAfterEveryConclusion(job: unknown): boolean {
+  const expression = asRecord(job)["if"];
+  return typeof expression === "string" && /^\$\{\{\s*always\(\)\s*\}\}$/u.test(expression.trim());
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -971,7 +976,7 @@ export function findCiRequiredAggregationDiagnostics(rootDir: string): readonly 
         message: `.github/workflows/ci.yml job "${name}" reaches ci-required and its judge step is inert (${facts.judgeInertReason}); a failed need could silently become success.`,
       });
     }
-    if (facts.judge === "live" && !facts.hasJobLevelIf) {
+    if (facts.judge === "live" && !runsAfterEveryConclusion(parsedJobs[name])) {
       diagnostics.push({
         severity: "error",
         code: "ci-aggregator-missing-always",
@@ -1030,9 +1035,7 @@ export function findCiRequiredAggregationDiagnostics(rootDir: string): readonly 
   // Root aggregator duties, judged on the PARSED job (R4: the root was the
   // last judge still governed by a substring test — a comment naming the
   // script satisfied it).
-  const rootJob = asRecord(parsedJobs["ci-required"]);
-  const rootIf = typeof rootJob["if"] === "string" ? rootJob["if"].trim() : "";
-  if (!/^\$\{\{\s*always\(\)\s*\}\}$/.test(rootIf)) {
+  if (!runsAfterEveryConclusion(parsedJobs["ci-required"])) {
     diagnostics.push({
       severity: "error",
       code: "ci-required-missing-always",

@@ -299,7 +299,7 @@ describe("inventory and governance hardening arms", () => {
       expect(
         judgedBy(make(evasion, "      - run: echo not-a-judge"), "ci-aggregator-judge-missing"),
       ).toHaveLength(1);
-      // ...and with the judge present the same form is QUIET (over-strictness fixed).
+      // A live check still misses skipped matrix jobs under a conditional judge.
       expect(
         judgedBy(
           make(
@@ -308,8 +308,17 @@ describe("inventory and governance hardening arms", () => {
           ),
           "ci-aggregator-missing-always",
         ),
-      ).toHaveLength(0);
+      ).toHaveLength(1);
     }
+    expect(
+      judgedBy(
+        make(
+          "    if: ${{ always() }}",
+          "      - run: node ./scripts/check-ci-required-results.mjs\n        env:\n          OMENA_CI_REQUIRED_RESULTS: ${{ toJson(needs) }}",
+        ),
+        "ci-aggregator-missing-always",
+      ),
+    ).toHaveLength(0);
     // A comment naming the judge script does not satisfy the duty.
     expect(
       judgedBy(

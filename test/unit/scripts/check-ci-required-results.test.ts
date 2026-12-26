@@ -2,10 +2,42 @@ import { describe, expect, it } from "vitest";
 
 import {
   assertRequiredJobResults,
+  expectedJobs,
   summarizeRequiredJobResults,
 } from "../../../scripts/check-ci-required-results.mjs";
 
 describe("required CI result aggregation", () => {
+  it("judges exactly the direct needs of each reachable aggregate", () => {
+    const jobs = [
+      { name: "leaf", needs: [] },
+      { name: "other", needs: [] },
+      { name: "publish", needs: ["leaf"], requiredAnnotation: true },
+      { name: "ci-required", needs: ["publish"] },
+    ];
+    expect(expectedJobs(jobs, "ci-required")).toEqual(["publish"]);
+    expect(expectedJobs(jobs, "publish")).toEqual(["leaf"]);
+    expect(() => expectedJobs(jobs, "other")).toThrow(/outside/);
+    expect(() => expectedJobs(jobs, "leaf")).toThrow(/aggregate/);
+    expect(() => expectedJobs([...jobs, jobs[0]], "publish")).toThrow(/duplicate/);
+    for (const [needs, error] of [
+      [["leaf", "leaf"], /duplicate/],
+      [["absent"], /unknown/],
+      [["ci-required"], /cyclic/],
+    ] as const) {
+      expect(() =>
+        expectedJobs(
+          jobs.map((job) => (job.name === "publish" ? { ...job, needs } : job)),
+          "publish",
+        ),
+      ).toThrow(error);
+    }
+    expect(() =>
+      assertRequiredJobResults('{"leaf":{"result":"skipped"}}', expectedJobs(jobs, "publish")),
+    ).toThrow(/leaf=skipped/);
+    expect(() =>
+      assertRequiredJobResults('{"publish":{"result":"success"}}', expectedJobs(jobs, "publish")),
+    ).toThrow(/coverage/);
+  });
   it("accepts only an all-success result map", () => {
     expect(
       assertRequiredJobResults(

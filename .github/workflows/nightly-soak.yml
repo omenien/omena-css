@@ -602,7 +602,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-pnpm
+      - uses: ./.github/actions/cache-rust
       - run: pnpm omena-check run rust/omena-identifier-authority-mutations --summary
+      - name: Preserve action timings and execution evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-${{ github.job }}-${{ matrix.partition }}-${{ github.run_attempt }}
+          path: |
+            .omena-ci/check-summary-*.json
+            .omena-ci/check-output/**
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: error
       - name: Escalate scheduled failure
         if: ${{ failure() && github.event_name == 'schedule' }}
         uses: ./.github/actions/escalate-ci-failure

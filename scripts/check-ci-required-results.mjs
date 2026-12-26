@@ -34,25 +34,51 @@ export function summarizeRequiredJobResults(rawResults) {
 
 // Only `needs` on this workflow run is authoritative. No downloaded
 // summary, prior run or mutable branch is used to certify a required job.
-function requiredJobs() {
+function requiredJobs(jobId = "ci-required") {
   const { jobs } = JSON.parse(
     readFileSync(
       new URL("../packages/check-orchestrator/ci-workflow.json", import.meta.url),
       "utf8",
     ),
   );
+  return expectedJobs(jobs, jobId);
+}
+
+export function expectedJobs(jobs, jobId) {
+  const byName = new Map();
+  for (const job of jobs) {
+    assert.ok(job.name && !byName.has(job.name), "duplicate or empty job id");
+    assert.ok(Array.isArray(job.needs), "expected job needs");
+    assert.equal(job.needs.length, new Set(job.needs).size, "duplicate dependency");
+    byName.set(job.name, job);
+  }
   const required = jobs
     .filter((job) => job.requiredAnnotation === true)
     .map((job) => job.name)
     .sort();
-  const judges = jobs.filter((job) => job.name === "ci-required");
-  assert.equal(judges.length, 1, "expected a single required aggregator");
+  const root = "ci-required";
+  assert.ok(byName.has(root), "expected a single required aggregator");
   assert.deepEqual(
-    [...judges[0].needs].sort(),
+    [...byName.get(root).needs].sort(),
     required,
     "required job manifest disagrees with the aggregator",
   );
-  return required;
+  const visiting = new Set(),
+    reachable = new Set();
+  function visit(id) {
+    assert.ok(byName.has(id), "unknown dependency " + id);
+    assert.ok(!visiting.has(id), "cyclic CI dependencies at " + id);
+    if (reachable.has(id)) return;
+    visiting.add(id);
+    for (const parent of byName.get(id).needs) visit(parent);
+    visiting.delete(id);
+    reachable.add(id);
+  }
+  visit(root);
+  assert.ok(reachable.has(jobId), "judge outside the required dependency graph");
+  const needs = byName.get(jobId).needs;
+  assert.ok(needs.length, "aggregate must have dependencies");
+  return [...needs].sort();
 }
 
 export function assertRequiredJobResults(rawJson, expected = requiredJobs()) {
@@ -94,6 +120,6 @@ const isEntrypoint =
 if (isEntrypoint) {
   const rawJson = process.env.OMENA_CI_REQUIRED_RESULTS;
   assert.ok(rawJson, "OMENA_CI_REQUIRED_RESULTS is required");
-  const summary = assertRequiredJobResults(rawJson);
+  const summary = assertRequiredJobResults(rawJson, requiredJobs(process.env.GITHUB_JOB));
   console.log(`Required CI jobs passed: ${summary.total}/${summary.total}`);
 }

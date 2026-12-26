@@ -54,7 +54,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   verify-core:
     # omena-ci-tier: verify
@@ -86,7 +86,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   verify-native-linux:
     # omena-ci-tier: verify
@@ -127,7 +127,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   build-output:
     # omena-ci-tier: verify
@@ -176,7 +176,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   verify-native-darwin:
     # omena-ci-tier: verify
@@ -207,7 +207,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   protocol-matrix:
     # omena-ci-tier: protocol
@@ -245,7 +245,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   native-darwin:
     # omena-ci-required: true
@@ -296,7 +296,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   rust-contracts:
     # omena-ci-tier: rust-workspace
@@ -341,7 +341,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   rust-product-test-crates:
     # omena-ci-tier: rust-workspace
@@ -373,7 +373,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   rust-product-test-contracts:
     # omena-ci-tier: rust-workspace
@@ -419,7 +419,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   benchmark-contracts:
     # omena-ci-tier: verify
@@ -451,7 +451,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   plugin-consumers:
     # omena-ci-tier: plugin
@@ -511,7 +511,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   closure-fast-shards:
     # omena-ci-tier: closure-fast
@@ -567,7 +567,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   rust-identifier-authority-matrix:
     # omena-ci-tier: verify
@@ -590,7 +590,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   extension-host-smoke:
     # omena-ci-tier: extension-host
@@ -621,7 +621,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   package:
     # omena-ci-tier: package
@@ -673,7 +673,7 @@ jobs:
             .omena-ci/check-output/**
           include-hidden-files: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
 
   ci-required:
     # omena-ci-required: false

@@ -63,7 +63,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": false,
@@ -103,7 +103,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -152,7 +152,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -209,7 +209,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -248,7 +248,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -294,7 +294,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -369,7 +369,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -422,7 +422,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -462,7 +462,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -516,7 +516,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -556,7 +556,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -624,7 +624,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -688,7 +688,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -719,7 +719,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -758,7 +758,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
@@ -818,7 +818,7 @@
         "            .omena-ci/check-output/**",
         "          include-hidden-files: true",
         "          retention-days: 14",
-        "          if-no-files-found: warn",
+        "          if-no-files-found: error",
         ""
       ],
       "requiredAnnotation": true,
