@@ -79,6 +79,27 @@ jobs:
       - run: node ./scripts/check-ci-required-results.mjs
 `;
 
+it("checks the locked staged server before every native handoff", () => {
+  const read = (file: string) => readFileSync(path.join(repoRoot, file), "utf8");
+  const build = JSON.parse(read("package.json")).scripts["build:omena-lsp-server"];
+  const windows = parseYaml(read(".github/workflows/nightly-soak.yml")).jobs["protocol-windows"];
+  const native = Object.values<{ steps: { run?: string }[] }>(
+    parseYaml(read(".github/workflows/_build-native-binaries.yml")).jobs,
+  ).find((job) => job.steps.some((step) => step.run?.includes("prepare-omena-lsp")));
+  const commands = (job: { steps: { run?: string }[] }) =>
+    job.steps
+      .map((step) => step.run)
+      .filter(Boolean)
+      .join("\n");
+  for (const script of [build, commands(windows), commands(native!)]) {
+    expect(script).toMatch(
+      /cargo build -p omena-lsp-inproc --release --locked[\s\S]+prepare-omena-lsp-server\.mjs(?: && |\n)node \.\/scripts\/check-prepared-lsp-server\.mjs/u,
+    );
+  }
+  expect(commands(native!)).toMatch(/check-prepared-lsp-server\.mjs[\s\S]+tar -czf/u);
+  expect(commands(windows)).toMatch(/check-prepared-lsp-server\.mjs[\s\S]+pnpm omena-check run/u);
+});
+
 describe("nightly custom property coverage", () => {
   it("runs every deferred action exactly once with the same schedule and full failure semantics", () => {
     const nightly = parseYaml(

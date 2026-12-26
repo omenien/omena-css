@@ -883,6 +883,7 @@ function runCargoExample(example: string, args: string[]) {
     "cargo",
     [
       "run",
+      "--locked",
       "--manifest-path",
       "rust/Cargo.toml",
       "--quiet",

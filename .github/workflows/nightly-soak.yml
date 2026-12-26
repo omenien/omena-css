@@ -412,6 +412,7 @@ jobs:
           RUSTUP_TOOLCHAIN: "1.100.1"
         run: cargo build -p omena-lsp-inproc --release --locked
       - run: node ./scripts/prepare-omena-lsp-server.mjs
+      - run: node ./scripts/check-prepared-lsp-server.mjs
       - run: pnpm omena-check run core/build/omena-napi --summary
       - run: pnpm omena-check run test/protocol --summary
         env:

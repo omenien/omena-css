@@ -37,7 +37,7 @@
     "prepare": "lefthook install",
     "clean": "rm -rf dist",
     "build": "pnpm omena-check run core/clean && rolldown -c rolldown.config.ts && pnpm omena-check run core/build/omena-lsp-server",
-    "build:omena-lsp-server": "cd rust/inproc-host && cargo build -p omena-lsp-inproc --release && cd ../.. && node ./scripts/prepare-omena-lsp-server.mjs",
+    "build:omena-lsp-server": "cd rust/inproc-host && cargo build -p omena-lsp-inproc --release --locked && cd ../.. && node ./scripts/prepare-omena-lsp-server.mjs && node ./scripts/check-prepared-lsp-server.mjs",
     "build:omena-wasm": "wasm-pack build rust/crates/omena-wasm --scope omena --target bundler --out-dir pkg && node ./scripts/finalize-omena-wasm-pkg.mjs",
     "build:omena-napi": "node --import tsx ./scripts/build-omena-napi.ts",
     "build:omena-plugin-packages": "node ./scripts/finalize-omena-plugin-pkgs.mjs",

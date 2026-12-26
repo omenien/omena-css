@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -12,14 +12,8 @@ import {
 } from "./lib/custom-property-test-result";
 
 const repoRoot = process.cwd();
-const scriptPath = path.join(
-  repoRoot,
-  "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
-);
-const valueGrammarDifferentialPath = path.join(
-  repoRoot,
-  "scripts/check-rust-omena-value-grammar-differential.ts",
-);
+const scriptPath = "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts";
+const valueGrammarDifferentialPath = "scripts/check-rust-omena-value-grammar-differential.ts";
 const diagnosticTransitionAttributionPath = path.join(
   repoRoot,
   "scripts/measure-rust-omena-diagnostic-transition-attribution.ts",
@@ -765,24 +759,30 @@ function canonicalJson(value: unknown): unknown {
 
 // Every Rust fault gets a passing control in the same private checkout, including the
 // release-only rescan. Each successive process sees exactly one source change.
-function executeMutation(entry: Mutation): ReturnType<typeof spawnSync> {
-  if (entry.kind === "source") return entry.run();
-  if (entry.kind === "witness") return runWitness(repoRoot, "reordered-in-place", "pipe");
-  if (entry.kind === "grammar") return runValueGrammarDifferentialFault(entry.variable);
-  return spawnSync(process.execPath, ["--import", "tsx", scriptPath, "--inject-" + entry.name], {
-    cwd: repoRoot,
+function runMutationScript(script: string, args: string[] = [], flags: NodeJS.ProcessEnv = {}) {
+  assert.ok(suite, "script mutation requires a private checkout");
+  return spawnSync(process.execPath, ["--import", "tsx", path.join(suite.root, script), ...args], {
+    cwd: suite.root,
     encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, ...flags, CARGO_TARGET_DIR: suite.target },
   });
+}
+
+function executeMutation(entry: Mutation): ReturnType<typeof spawnSync> {
+  if (!suite) return inMutationWorkspace(() => executeMutation(entry));
+  if (entry.kind === "source") return entry.run();
+  if (entry.kind === "witness") return runWitness(suite.root, "reordered-in-place", "pipe");
+  if (entry.kind === "grammar")
+    return runMutationScript(valueGrammarDifferentialPath, [], { [entry.variable]: "1" });
+  return runMutationScript(scriptPath, ["--inject-" + entry.name]);
 }
 
 function runMutationSuite(): string[] {
   return inMutationWorkspace(() => {
-    runWitness(repoRoot, null, "pipe");
-    const grammar = spawnSync(process.execPath, ["--import", "tsx", valueGrammarDifferentialPath], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      maxBuffer: 16 * 1024 * 1024,
-    });
+    assert.ok(suite);
+    runWitness(suite.root, null, "pipe");
+    const grammar = runMutationScript(valueGrammarDifferentialPath);
     const output = testOutput(grammar);
     assert.equal(grammar.status, 0, output.slice(-2400));
     const report = JSON.parse(String(grammar.stdout));
@@ -1098,18 +1098,6 @@ function runLinearComponentRescanMutation(): ReturnType<typeof spawnSync> {
   );
 }
 
-function runValueGrammarDifferentialFault(environmentName: string): ReturnType<typeof spawnSync> {
-  return spawnSync(process.execPath, ["--import", "tsx", valueGrammarDifferentialPath], {
-    cwd: repoRoot,
-    maxBuffer: 16 * 1024 * 1024,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      [environmentName]: "1",
-    },
-  });
-}
-
 function runSourceMutation(
   targetPath: string,
   mutate: (source: string) => string,
@@ -1164,11 +1152,28 @@ function inMutationWorkspace<T>(execute: () => T): T {
   const root = path.join(scratch, "worktree");
   let added = false;
   try {
-    git(repoRoot, "worktree", "add", "--quiet", "--detach", root, head);
+    // Resolve the locked JS tools from the parent, outside both the source and target.
+    symlinkSync(
+      path.join(repoRoot, "node_modules"),
+      path.join(scratch, "node_modules"),
+      "junction",
+    );
+    git(
+      repoRoot,
+      "-c",
+      "core.autocrlf=false",
+      "worktree",
+      "add",
+      "--quiet",
+      "--detach",
+      root,
+      head,
+    );
     added = true;
     verifyClean(root, head);
     suite = { root, target: path.join(scratch, "target"), head };
     const output = execute();
+    verifyClean(root, head);
     verifyClean(repoRoot, head);
     return output;
   } finally {
@@ -1240,9 +1245,13 @@ function runCargo(
   cargoArgs: string[],
   stdio: "inherit" | "pipe" = "inherit",
   environment: NodeJS.ProcessEnv = process.env,
-  targetDirectory: string = path.join(repoRoot, "rust/target"),
+  targetDirectory: string = suite?.target ?? path.join(repoRoot, "rust/target"),
   expectPass = !activeMutation && !injection,
 ): ReturnType<typeof spawnSync> {
+  if (suite) {
+    assert.equal(cwd, suite.root, "mutation escaped its checkout");
+    assert.equal(targetDirectory, suite.target, "mutation escaped its build target");
+  }
   const separator = cargoArgs.indexOf("--");
   const name = cargoArgs[separator - 1];
   assert.ok(separator > 0 && name && /^\w+$/u.test(name), "missing named Cargo test");
