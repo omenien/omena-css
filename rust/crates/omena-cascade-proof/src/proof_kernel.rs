@@ -2498,7 +2498,7 @@ mod tests {
     ) -> ModuleExportObservationV0 {
         ModuleExportObservationV0 {
             key: ModuleExportKeyV0 {
-                module_instance: ModuleInstanceKeyV0::unconfigured(omena_parser::ModuleIdV0::new(
+                module_instance: ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(
                     module,
                 )),
                 canonical_class_name: ClassNameV0::new(authored_name)
@@ -2845,7 +2845,7 @@ mod tests {
 
         let noncanonical_identity = ModuleExportObservationV0 {
             key: ModuleExportKeyV0 {
-                module_instance: ModuleInstanceKeyV0::unconfigured(omena_parser::ModuleIdV0::new(
+                module_instance: ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(
                     "src/card.module.css",
                 )),
                 canonical_class_name: r"\72 oot".to_owned(),

@@ -172,8 +172,11 @@ pub(crate) fn verify_projected_tokens(
             },
             |w| w.document_for_input(path, &input.style_source, staged),
         );
-        let id = omena_parser::ModuleIdV0::try_new(path)
-            .map_err(|_| format!("Invalid module identifier {path}"))?;
+        let id = document
+            .entry()
+            .module_id
+            .clone()
+            .ok_or_else(|| format!("Invalid module identifier {path}"))?;
         let instance = css_modules::module_instance_key_relative_to_root(
             &omena_parser::ModuleInstanceKeyV0::unconfigured(id),
             root,
@@ -624,6 +627,14 @@ fn checked_usage(
         return Err("unsupportedUsageScope");
     }
     let doc = workspace.document_for_input(&source.style_path, &source.style_source, &[]);
+    if !doc
+        .entry()
+        .module_id
+        .as_ref()
+        .is_some_and(|id| workspace.owns_style_revision(id, &source.style_source))
+    {
+        return Err("unverifiedStyleClosure");
+    }
     let facts = doc.document.facts();
     let surface =
         super::usage_evidence::checked_class_surface(&doc).ok_or("unverifiedStyleClosure")?;

@@ -59,7 +59,7 @@ impl ResidentStyleV0 {
         selector_definitions_from_hover(&self.path, self.hover())
     }
 
-    pub(crate) fn declaration(&self) -> OmenaQueryCssModuleInterfaceV0 {
+    pub(crate) fn declaration(&self) -> Option<OmenaQueryCssModuleInterfaceV0> {
         declaration_from_entry(self.entry())
     }
 

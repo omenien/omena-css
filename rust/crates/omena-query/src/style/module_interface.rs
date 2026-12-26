@@ -27,6 +27,7 @@ pub struct OmenaQueryCssModulesInterfaceBundleV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OmenaQueryCssModuleInterfaceV0 {
+    #[serde(serialize_with = "OmenaQueryModuleIdV0::serialize_path")]
     pub module_id: OmenaQueryModuleIdV0,
     pub style_path: String,
     pub class_exports: Vec<OmenaQueryCssModuleClassExportV0>,
@@ -39,6 +40,7 @@ pub struct OmenaQueryCssModuleClassReferenceV0 {
     /// An unscoped token is still attributed to its declaring module.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub global: Option<bool>,
+    #[serde(serialize_with = "OmenaQueryModuleIdV0::serialize_path")]
     pub module_id: OmenaQueryModuleIdV0,
     pub name: String,
 }
@@ -93,6 +95,7 @@ type ClassKey = (OmenaQueryModuleIdV0, CanonicalClassKeyV0);
 /// exports only. Import occurrences remain the emission owner's responsibility.
 #[derive(Default)]
 pub(super) struct CompositionOrder {
+    members: BTreeMap<String, OmenaQueryModuleIdV0>,
     uncertain_paths: BTreeSet<String>,
     selected: BTreeMap<(String, String), Option<String>>,
     targets: BTreeMap<ClassKey, Vec<ClassRef>>,
@@ -147,18 +150,37 @@ pub(super) fn composition_occurrences_bound(facts: &omena_parser::ParsedStyleFac
 impl CompositionOrder {
     pub(super) fn new(
         projections: &[&OmenaQueryStyleFactEntry],
+        manifests: &[super::OmenaQueryStylePackageManifestV0],
         resolve: impl Fn(&str, &str) -> Option<String>,
     ) -> Self {
         let mut graph = Self::default();
-        let module_id = |path: &str| {
-            OmenaQueryModuleIdV0::try_new(
-                omena_resolver::canonicalize_module_id_v0(path).canonical_id(),
-            )
-        };
+        let manifests = super::semantic_package_manifests_for_query(manifests);
+        let mut canonical = BTreeMap::new();
+        for entry in projections {
+            let path = &entry.style_path;
+            let Some(module) = entry.module_id.as_ref().and_then(|id| {
+                omena_resolver::SnapshotModuleV0::from_admitted(id)
+                    .resolve(&manifests)
+                    .ok()
+            }) else {
+                graph.uncertain_paths.insert(path.clone());
+                continue;
+            };
+            if let Some(previous) = canonical.insert(module.as_str().to_owned(), path.as_str()) {
+                graph.uncertain_paths.insert(previous.to_owned());
+                graph.uncertain_paths.insert(path.clone());
+                graph.failures.insert(
+                    module.clone(),
+                    format!("Ambiguous composition module {}", module.as_str()),
+                );
+            }
+            graph.members.insert(path.clone(), module);
+        }
+        let module_ids = &graph.members;
         let mut resolutions = BTreeMap::new();
         let mut declared = BTreeMap::new();
         for p in projections {
-            let Ok(module) = module_id(&p.style_path) else {
+            let Some(module) = module_ids.get(&p.style_path).cloned() else {
                 graph.uncertain_paths.insert(p.style_path.clone());
                 continue;
             };
@@ -170,7 +192,7 @@ impl CompositionOrder {
             }
         }
         for p in projections {
-            let Ok(module) = module_id(&p.style_path) else {
+            let Some(module) = module_ids.get(&p.style_path).cloned() else {
                 continue;
             };
             if !p.compositions_complete {
@@ -214,7 +236,16 @@ impl CompositionOrder {
                         );
                         continue;
                     };
-                    let Ok(id) = module_id(target) else {
+                    let Some(id) = module_ids
+                        .get(target)
+                        .or_else(|| {
+                            canonical
+                                .get(&omena_parser::canonicalize_module_id_str_v0(target))
+                                .and_then(|path| module_ids.get(*path))
+                        })
+                        .filter(|id| !graph.uncertain_paths.contains(id.source_path()))
+                        .cloned()
+                    else {
                         graph.failures.insert(
                             module.clone(),
                             format!("Invalid composition target in {}", p.style_path),
@@ -282,7 +313,7 @@ impl CompositionOrder {
         let mut paths = BTreeMap::new();
         incomplete.extend(self.failures.into_keys().map(|m| m.as_str().to_owned()));
         for entry in entries {
-            let Some(module) = super::usage_module(&entry.style_path) else {
+            let Some(module) = self.members.get(&entry.style_path).cloned() else {
                 incomplete.insert(entry.style_path.clone());
                 continue;
             };
@@ -382,6 +413,7 @@ impl CompositionOrder {
 
 pub(super) fn summarize_css_modules_interface_bundle_from_projections(
     projections: &[&OmenaQueryStyleFactEntry],
+    manifests: &[super::OmenaQueryStylePackageManifestV0],
     resolve: impl Fn(&str, &str) -> Option<String>,
     emitted_class_names: &EmittedClassNameIndexV0,
     target: Option<&str>,
@@ -390,12 +422,18 @@ pub(super) fn summarize_css_modules_interface_bundle_from_projections(
     OmenaQueryCssModulesInterfaceBundleV0,
     BTreeMap<String, String>,
 ) {
-    let order = CompositionOrder::new(projections, resolve);
+    let order = CompositionOrder::new(projections, manifests, resolve);
     let mut failures = BTreeMap::new();
     let modules = projections
         .iter()
         .filter(|entry| target.is_none_or(|path| entry.style_path == path))
-        .map(|entry| {
+        .filter_map(|entry| {
+            if !order.members.contains_key(&entry.style_path)
+                || order.uncertain_paths.contains(&entry.style_path)
+            {
+                failures.insert(entry.style_path.clone(), "Invalid module identity".into());
+                return None;
+            }
             module_interface_from_projection(
                 entry,
                 Some((&order, &mut failures, values)),
@@ -430,9 +468,12 @@ pub(super) fn module_interface_from_projection(
         &super::ModuleValues,
     )>,
     emitted_class_names: &EmittedClassNameIndexV0,
-) -> OmenaQueryCssModuleInterfaceV0 {
-    let canonical_self = omena_resolver::canonicalize_module_id_v0(projection.style_path.as_str());
-    let module_id = OmenaQueryModuleIdV0::from_resolved_canonical(canonical_self.canonical_id());
+) -> Option<OmenaQueryCssModuleInterfaceV0> {
+    let module_id = if let Some((order, ..)) = runtime.as_ref() {
+        order.members.get(&projection.style_path)?.clone()
+    } else {
+        projection.module_id.clone()?
+    };
     let class_exports = projection
         .facts
         .class_selector_names
@@ -512,12 +553,12 @@ pub(super) fn module_interface_from_projection(
         })
         .collect();
 
-    OmenaQueryCssModuleInterfaceV0 {
+    Some(OmenaQueryCssModuleInterfaceV0 {
         module_id,
         style_path: projection.style_path.clone(),
         class_exports,
         icss_exports,
-    }
+    })
 }
 
 fn canonical_class_reference_key(
@@ -771,6 +812,67 @@ pub fn summarize_omena_query_css_modules_interface_summary_view(
 mod tests {
     use super::*;
     use crate::{OmenaQueryStylePackageManifestV0, OmenaQueryStyleSourceInputV0};
+
+    #[test]
+    fn composition_projects_admitted_spelling_and_package_through_usage_and_emission()
+    -> Result<(), String> {
+        let manifests = [OmenaQueryStylePackageManifestV0 {
+            package_json_path: "src/package.json".into(),
+            package_json_source: r#"{"name":"theme"}"#.into(),
+        }];
+        for raw in [
+            "./src/base.module.css",
+            r"src\base.module.css",
+            "src/base.module.css",
+        ] {
+            let base = super::super::collect_style_entry_with_dialect(
+                raw,
+                ".base {}",
+                omena_parser::StyleDialect::Css,
+            );
+            let app = super::super::collect_style_entry_with_dialect(
+                "src/app.module.css",
+                r#".app { composes: base from "./base.module.css"; }"#,
+                omena_parser::StyleDialect::Css,
+            );
+            let entries = [base, app];
+            let refs = entries.iter().collect::<Vec<_>>();
+            let select = |_: &str, _: &str| Some("src/base.module.css".to_string());
+            let order = CompositionOrder::new(&refs, &manifests, select);
+            let base_id = order.members.get(raw).ok_or("missing base")?;
+            let wire = serde_json::to_value(base_id).map_err(|e| e.to_string())?;
+            assert_eq!(wire["packageName"], "theme");
+            let root = ClassRef {
+                module_id: order.members["src/app.module.css"].clone(),
+                name: "app".into(),
+                global: None,
+            };
+            let (emission, error) = order.expand(root);
+            assert_eq!(error, None);
+            assert_eq!(emission.len(), 2);
+            assert_eq!(&emission[1].module_id, base_id);
+            let usage = order.into_usage(1, &entries);
+            let mut used = BTreeMap::from([(
+                "src/app.module.css".into(),
+                BTreeSet::from(["app".to_string()]),
+            )]);
+            usage.propagate(&mut used);
+            assert!(used.get(raw).is_some_and(|s| s.contains("base")));
+            let extra = super::super::collect_style_entry_with_dialect(
+                "src/./base.module.css",
+                ".other {}",
+                omena_parser::StyleDialect::Css,
+            );
+            let duplicate = CompositionOrder::new(&[refs[0], refs[1], &extra], &manifests, select);
+            assert!(duplicate.uncertain_paths.contains(raw));
+            assert!(
+                duplicate
+                    .failures
+                    .contains_key(&duplicate.members["src/app.module.css"])
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn css_modules_interface_resolves_composes_and_preserves_icss_values() -> Result<(), String> {

@@ -266,8 +266,8 @@ pub fn summarize_omena_resolver_style_module_resolution_with_confirmation_inputs
         disk_style_path_identities,
         confirmation_options,
     );
-    let resolved_style_path = confirmation.resolved_style_path;
-    describe_style_resolution(
+    let resolved_style_path = confirmation.resolved_style_path.clone();
+    let mut result = describe_style_resolution(
         from_style_path,
         source,
         bundler_path_mappings,
@@ -275,7 +275,13 @@ pub fn summarize_omena_resolver_style_module_resolution_with_confirmation_inputs
         load_path_roots,
         candidates,
         resolved_style_path,
-    )
+    );
+    result.symlink_chain = summarize_omena_resolver_symlink_chain_for_style_resolution(
+        &result.candidates,
+        result.resolved_style_path.as_deref(),
+    );
+    result.confirmation = Some(confirmation);
+    result
 }
 
 fn first_exact_style_candidate(
@@ -317,7 +323,20 @@ pub fn resolve_omena_resolver_style_module_from_snapshot<'a>(
         &roots,
     );
     let resolved = first_exact_style_candidate(&candidates, |path| sources.contains_key(path))
-        .or_else(|| confirm_identity(&candidates));
+        .or_else(|| {
+            let path = confirm_identity(&candidates)?;
+            if !sources.contains_key(&path) {
+                return None;
+            }
+            let normalized = |raw: &str| {
+                local_identity_path(raw).map(|s| omena_parser::canonicalize_module_id_str_v0(&s))
+            };
+            let resolved = normalized(&path)?;
+            candidates
+                .iter()
+                .any(|c| normalized(c).as_ref() == Some(&resolved))
+                .then_some(path)
+        });
     describe_style_resolution(
         from_style_path,
         source,
@@ -370,14 +389,20 @@ fn describe_style_resolution(
     };
 
     OmenaResolverStyleModuleResolutionV0 {
+        confirmation: resolved_style_path.as_ref().map(|p| {
+            OmenaResolverStyleModuleCandidateConfirmationV0 {
+                confirmed_identity: Some((p.clone(), "snapshot")),
+                resolved_style_path: Some(p.clone()),
+                confirmation_kind: "snapshot",
+                disk_candidate_count: 0,
+                candidate_count: candidates.len(),
+            }
+        }),
         schema_version: "0",
         product: "omena-resolver.style-module-resolution",
         from_style_path: from_style_path.to_string(),
         source: source.to_string(),
-        symlink_chain: summarize_omena_resolver_symlink_chain_for_style_resolution(
-            candidates.as_slice(),
-            resolved_style_path.as_deref(),
-        ),
+        symlink_chain: summarize_omena_resolver_symlink_chain_for_style_resolution(&[], None),
         resolved_style_path,
         candidate_count: candidates.len(),
         candidates,
@@ -508,6 +533,44 @@ pub fn collect_omena_resolver_style_module_source_candidates_with_path_mappings(
 }
 
 pub fn collect_omena_resolver_style_module_source_candidates_with_load_path_roots(
+    from_style_path: &str,
+    source: &str,
+    package_manifests: &[OmenaResolverStylePackageManifestV0],
+    bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
+    tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
+    load_path_roots: &[&str],
+) -> Vec<String> {
+    let mut candidates = collect_literal_style_module_source_candidates(
+        from_style_path,
+        source,
+        package_manifests,
+        bundler_path_mappings,
+        tsconfig_path_mappings,
+        load_path_roots,
+    );
+    // A requested specifier may use URI escapes; confirmed native identity paths
+    // and configured roots do not. Preserve literal candidates first, then decode
+    // only the request once. Never decode a joined path or feed decoded requests
+    // back through this wrapper (which could turn %252F into a separator).
+    let decoded_source = percent_decode_style_path(source);
+    if decoded_source != source && !is_external_style_module_source(source) {
+        for candidate in collect_literal_style_module_source_candidates(
+            from_style_path,
+            &decoded_source,
+            package_manifests,
+            bundler_path_mappings,
+            tsconfig_path_mappings,
+            load_path_roots,
+        ) {
+            if !candidates.contains(&candidate) {
+                candidates.push(candidate);
+            }
+        }
+    }
+    candidates
+}
+
+fn collect_literal_style_module_source_candidates(
     from_style_path: &str,
     source: &str,
     package_manifests: &[OmenaResolverStylePackageManifestV0],
@@ -785,30 +848,44 @@ fn is_external_style_module_source(source: &str) -> bool {
 }
 
 pub fn canonicalize_omena_resolver_style_identity_path(path: &str) -> String {
-    let path = PathBuf::from(style_identity_path_input(path));
+    let path = PathBuf::from(style_identity_path_input(path).as_ref());
     // A concurrent invalidation must not turn a successful lookup into
     // a lexical fallback by evicting the result before a second cache read.
     canonicalize_omena_resolver_style_identity_existing_path(&path)
         .unwrap_or_else(|| normalize_style_path(path))
 }
 
-fn style_identity_path_input(path: &str) -> &str {
-    let raw = if let Some(path) = path.strip_prefix("file://localhost") {
-        path
-    } else if let Some(path) = path.strip_prefix("file://") {
-        path
-    } else {
-        path.strip_prefix("file:")
-            .filter(|path| path.starts_with('/'))
-            .unwrap_or(path)
+fn style_identity_path_input(path: &str) -> std::borrow::Cow<'_, str> {
+    local_identity_path(path).unwrap_or_else(|| path.into())
+}
+fn encoded_separator(path: &str) -> bool {
+    path.as_bytes()
+        .windows(3)
+        .any(|s| s.eq_ignore_ascii_case(b"%2f") || s.eq_ignore_ascii_case(b"%5c") || s == b"%00")
+}
+pub(crate) fn local_identity_path(path: &str) -> Option<std::borrow::Cow<'_, str>> {
+    let Some(uri) = path.strip_prefix("file:") else {
+        return Some(path.into());
     };
-    if let Some(rest) = raw.strip_prefix('/') {
-        let bytes = rest.as_bytes();
-        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-            return rest;
-        }
+    let body = if let Some(local) = uri.strip_prefix("//localhost/") {
+        format!("/{local}")
+    } else if let Some(abs) = uri.strip_prefix("///") {
+        format!("/{abs}")
+    } else if uri.starts_with('/') && !uri.starts_with("//") {
+        uri.to_owned()
+    } else {
+        return None;
+    };
+    if encoded_separator(&body) || body.contains(['?', '#', '\\']) {
+        return None;
     }
-    raw
+    let mut decoded = crate::file_uri::percent_decode_uri_path(&body)?;
+    if let Some(rest) = decoded.strip_prefix('/')
+        && crate::file_uri::is_windows_drive_path(rest)
+    {
+        decoded.remove(0);
+    }
+    Some(decoded.into())
 }
 
 pub(super) fn canonicalize_omena_resolver_style_identity_existing_path(
@@ -1111,6 +1188,7 @@ pub fn confirm_omena_resolver_style_module_candidate_with_options(
         first_exact_style_candidate(candidates, |path| available_style_paths.contains(path))
     {
         return OmenaResolverStyleModuleCandidateConfirmationV0 {
+            confirmed_identity: Some((candidate.clone(), "inGraphExact")),
             resolved_style_path: Some(candidate),
             confirmation_kind: "inGraphExact",
             disk_candidate_count: disk_style_path_identities.len(),
@@ -1128,6 +1206,7 @@ pub fn confirm_omena_resolver_style_module_candidate_with_options(
         Some(identity_index) => identity_index,
         None => {
             return OmenaResolverStyleModuleCandidateConfirmationV0 {
+                confirmed_identity: None,
                 resolved_style_path: None,
                 confirmation_kind: "unresolved",
                 disk_candidate_count: disk_style_path_identities.len(),
@@ -1141,8 +1220,12 @@ pub fn confirm_omena_resolver_style_module_candidate_with_options(
             .available_by_identity
             .get(canonicalize_omena_resolver_style_identity_path(candidate).as_str())
             .cloned()
+            && available_style_paths.contains(path.as_str())
+            && canonicalize_omena_resolver_style_identity_path(&path)
+                == canonicalize_omena_resolver_style_identity_path(candidate)
         {
             return OmenaResolverStyleModuleCandidateConfirmationV0 {
+                confirmed_identity: Some((path.clone(), "inGraphIdentity")),
                 resolved_style_path: Some(path),
                 confirmation_kind: "inGraphIdentity",
                 disk_candidate_count: disk_style_path_identities.len(),
@@ -1161,8 +1244,14 @@ pub fn confirm_omena_resolver_style_module_candidate_with_options(
                 .disk_by_identity
                 .get(canonicalize_omena_resolver_style_identity_path(candidate).as_str())
                 .cloned()
+                && disk_style_path_identities
+                    .iter()
+                    .any(|item| item.style_path == path)
+                && canonicalize_omena_resolver_style_identity_path(&path)
+                    == canonicalize_omena_resolver_style_identity_path(candidate)
             {
                 return OmenaResolverStyleModuleCandidateConfirmationV0 {
+                    confirmed_identity: Some((path.clone(), "diskIdentity")),
                     resolved_style_path: Some(path),
                     confirmation_kind: "diskIdentity",
                     disk_candidate_count: disk_style_path_identities.len(),
@@ -1180,6 +1269,10 @@ pub fn confirm_omena_resolver_style_module_candidate_with_options(
             }
             if Path::new(candidate).exists() {
                 return OmenaResolverStyleModuleCandidateConfirmationV0 {
+                    confirmed_identity: Some((
+                        normalize_style_path(PathBuf::from(candidate)),
+                        "liveDisk",
+                    )),
                     resolved_style_path: Some(normalize_style_path(PathBuf::from(candidate))),
                     confirmation_kind: "liveDisk",
                     disk_candidate_count: disk_style_path_identities.len(),
@@ -1195,6 +1288,7 @@ pub fn confirm_omena_resolver_style_module_candidate_with_options(
             .find(|candidate| is_omena_resolver_indexable_style_module_path(candidate))
     {
         return OmenaResolverStyleModuleCandidateConfirmationV0 {
+            confirmed_identity: None,
             resolved_style_path: Some(candidate.clone()),
             confirmation_kind: "unconfirmedIndexableCandidate",
             disk_candidate_count: disk_style_path_identities.len(),
@@ -1203,6 +1297,7 @@ pub fn confirm_omena_resolver_style_module_candidate_with_options(
     }
 
     OmenaResolverStyleModuleCandidateConfirmationV0 {
+        confirmed_identity: None,
         resolved_style_path: None,
         confirmation_kind: "unresolved",
         disk_candidate_count: disk_style_path_identities.len(),
@@ -1286,7 +1381,7 @@ pub(crate) fn normalize_style_path(path: PathBuf) -> String {
             Component::RootDir | Component::Prefix(_) => normalized.push(component.as_os_str()),
         }
     }
-    let path = percent_decode_style_path(&normalized.to_string_lossy().replace('\\', "/"));
+    let path = normalized.to_string_lossy().replace('\\', "/");
     normalize_style_identity_platform_prefix(path)
 }
 
@@ -1318,6 +1413,9 @@ pub(crate) fn normalize_windows_style_identity_path(path: String) -> String {
 }
 
 fn percent_decode_style_path(path: &str) -> String {
+    if encoded_separator(path) {
+        return path.to_owned();
+    }
     let bytes = path.as_bytes();
     let mut output = Vec::with_capacity(bytes.len());
     let mut index = 0;

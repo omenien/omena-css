@@ -29,7 +29,7 @@ mod tests {
 
     #[test]
     fn module_instance_key_distinguishes_configurations() {
-        let module = ModuleIdV0::new("src/theme.scss");
+        let module = ModuleIdV0::fixture("src/theme.scss");
         let light =
             ModuleInstanceKeyV0::new(module.clone(), ConfigurationHashV0::new("with:brand=light"));
         let dark = ModuleInstanceKeyV0::new(module, ConfigurationHashV0::new("with:brand=dark"));
@@ -41,8 +41,8 @@ mod tests {
 
     #[test]
     fn closed_world_bundle_constructor_computes_reachability() -> Result<(), String> {
-        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/app.css"));
-        let tokens = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/tokens.css"));
+        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/app.css"));
+        let tokens = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/tokens.css"));
         let modules = vec![
             ClosedWorldLinkedModuleV0::new(app.clone())
                 .with_dependency(tokens.clone())
@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn closed_world_custom_property_symbols_use_canonical_identity() -> Result<(), String> {
-        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/app.css"));
+        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/app.css"));
         let bundle = ClosedWorldBundleV0::try_from_linked_modules(
             vec![app.clone()],
             vec![
@@ -102,7 +102,7 @@ mod tests {
 
     #[test]
     fn closed_world_bundle_closure_hash_is_content_addressed() -> Result<(), String> {
-        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/app.css"));
+        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/app.css"));
         let module = ClosedWorldLinkedModuleV0::new(app.clone()).with_class_name("button");
         let first = ClosedWorldBundleV0::try_from_linked_modules(vec![app.clone()], vec![module])
             .map_err(|err| format!("{err:?}"))?;
@@ -124,8 +124,8 @@ mod tests {
 
     #[test]
     fn module_qualified_reachability_distinguishes_known_dead_modules() -> Result<(), String> {
-        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/app.css"));
-        let detached = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/detached.css"));
+        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/app.css"));
+        let detached = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/detached.css"));
         let bundle = ClosedWorldBundleV0::try_from_linked_modules(
             vec![app.clone()],
             vec![
@@ -174,7 +174,7 @@ mod tests {
         assert!(
             bundle
                 .reachability()
-                .symbols_for_module(&ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new(
+                .symbols_for_module(&ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture(
                     "src/unknown.css",
                 )))
                 .is_none()
@@ -184,8 +184,9 @@ mod tests {
 
     #[test]
     fn module_qualified_ownership_does_not_change_closure_hash() -> Result<(), String> {
-        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/app.css"));
-        let dependency = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/dependency.css"));
+        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/app.css"));
+        let dependency =
+            ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/dependency.css"));
         let first = ClosedWorldBundleV0::try_from_linked_modules(
             vec![app.clone()],
             vec![
@@ -223,8 +224,9 @@ mod tests {
 
     #[test]
     fn module_qualified_ownership_digest_distinguishes_symbol_partitions() -> Result<(), String> {
-        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/app.css"));
-        let dependency = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/dependency.css"));
+        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/app.css"));
+        let dependency =
+            ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/dependency.css"));
         let first = ClosedWorldBundleV0::try_from_linked_modules(
             vec![app.clone()],
             vec![
@@ -259,9 +261,9 @@ mod tests {
 
     #[test]
     fn closed_world_bitset_reachability_preserves_closure_hash() -> Result<(), String> {
-        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/app.css"));
-        let tokens = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/tokens.css"));
-        let theme = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/theme.css"));
+        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/app.css"));
+        let tokens = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/tokens.css"));
+        let theme = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/theme.css"));
         let report = summarize_closed_world_reachability_bitset_parity_v0(
             vec![app.clone()],
             vec![
@@ -287,8 +289,8 @@ mod tests {
 
     #[test]
     fn closed_world_bundle_rejects_missing_dependency() {
-        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/app.css"));
-        let missing = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/missing.css"));
+        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/app.css"));
+        let missing = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/missing.css"));
         let err = ClosedWorldBundleV0::try_from_linked_modules(
             vec![app.clone()],
             vec![ClosedWorldLinkedModuleV0::new(app.clone()).with_dependency(missing.clone())],
@@ -305,7 +307,7 @@ mod tests {
 
     #[test]
     fn closed_world_bundle_preserves_legacy_json_when_metadata_is_absent() -> Result<(), String> {
-        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/app.css"));
+        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/app.css"));
         let bundle = ClosedWorldBundleV0::try_from_linked_modules(
             vec![app.clone()],
             vec![ClosedWorldLinkedModuleV0::new(app)],
@@ -323,8 +325,8 @@ mod tests {
     #[test]
     fn closed_world_bundle_keys_interface_hashes_and_precision_by_module_instance()
     -> Result<(), String> {
-        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/app.css"));
-        let tokens = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/tokens.css"));
+        let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/app.css"));
+        let tokens = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("src/tokens.css"));
         let bundle = ClosedWorldBundleV0::try_from_linked_modules_with_metadata(
             vec![app.clone()],
             vec![
@@ -335,7 +337,7 @@ mod tests {
             ],
             vec![
                 ClosedWorldModuleMetadataV0::new(ModuleInstanceKeyV0::unconfigured(
-                    ModuleIdV0::new("src/app.css"),
+                    ModuleIdV0::fixture("src/app.css"),
                 ))
                 .with_interface_hash("blake3:app")
                 .with_source_precision(ClosedWorldSourcePrecisionSummaryV0 {
@@ -371,23 +373,23 @@ mod tests {
     #[test]
     fn attested_module_id_rejects_forged_digest_and_unknown_issuer_on_deserialize()
     -> Result<(), Box<dyn std::error::Error>> {
-        let valid =
-            ModuleIdV0::from_resolved_canonical("/workspace/src/Button.module.css").to_attested();
+        let valid = ModuleIdV0::fixture("/workspace/src/Button.module.css").to_attested();
         let serialized = serde_json::to_string(&valid)?;
         let round_trip: super::AttestedModuleIdV0 = serde_json::from_str(&serialized)?;
         assert_eq!(round_trip, valid);
 
-        let forged_digest = r#"{"issuer":"omena-resolver.v0","canonicalId":"/workspace/src/Button.module.css","canonicalDigest":"fnv64:0000000000000000"}"#;
+        let mut forged = serde_json::to_value(&valid)?;
+        forged["canonicalDigest"] = "sha256:forged".into();
+        let forged_digest = &serde_json::to_string(&forged)?;
         let forged_res = serde_json::from_str::<super::AttestedModuleIdV0>(forged_digest);
         let Err(forged_err) = forged_res else {
             return Err("forged digest must be rejected".into());
         };
         assert!(forged_err.to_string().contains("forged module id digest"));
 
-        let forged_issuer = format!(
-            r#"{{"issuer":"spoofed","canonicalId":"/workspace/src/Button.module.css","canonicalDigest":"{}"}}"#,
-            valid.canonical_digest()
-        );
+        let mut untrusted = serde_json::to_value(&valid)?;
+        untrusted["issuer"] = "spoofed".into();
+        let forged_issuer = serde_json::to_string(&untrusted)?;
         let issuer_res = serde_json::from_str::<super::AttestedModuleIdV0>(&forged_issuer);
         let Err(issuer_err) = issuer_res else {
             return Err("unknown issuer must be rejected".into());

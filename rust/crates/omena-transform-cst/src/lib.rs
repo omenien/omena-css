@@ -759,7 +759,7 @@ impl std::hash::Hash for StableNodeKeyU64V0 {
 
 impl Serialize for StableNodeKeyU64V0 {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_u64(self.as_u64())
+        serializer.collect_str(&self.as_u64())
     }
 }
 
@@ -1038,16 +1038,16 @@ impl StableNodeKeyFnv64 {
 
 #[derive(Debug, Clone)]
 pub struct StableTransformIrNodeV0 {
-    pub node_id: String,
+    node_id: String,
     node_key_u64: OnceLock<StableNodeKeyU64V0>,
     node_key_seed: Option<StableNodeKeySeedV0>,
-    pub kind: StableTransformIrNodeKindV0,
-    pub kind_id: &'static str,
-    pub label: String,
-    pub semantic_key: String,
-    pub source_span_start: usize,
-    pub source_span_end: usize,
-    pub provenance_anchor_index: usize,
+    kind: StableTransformIrNodeKindV0,
+    kind_id: &'static str,
+    label: String,
+    semantic_key: String,
+    source_span_start: usize,
+    source_span_end: usize,
+    provenance_anchor_index: usize,
 }
 
 // Reading a lazy key must not change the semantic equality of snapshots.
@@ -1067,6 +1067,28 @@ impl PartialEq for StableTransformIrNodeV0 {
 impl Eq for StableTransformIrNodeV0 {}
 
 impl StableTransformIrNodeV0 {
+    pub fn semantic_key(&self) -> &str {
+        &self.semantic_key
+    }
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+    pub const fn kind(&self) -> StableTransformIrNodeKindV0 {
+        self.kind
+    }
+    pub const fn kind_id(&self) -> &'static str {
+        self.kind_id
+    }
+    pub const fn source_span_start(&self) -> usize {
+        self.source_span_start
+    }
+    pub const fn source_span_end(&self) -> usize {
+        self.source_span_end
+    }
+    pub const fn provenance_anchor_index(&self) -> usize {
+        self.provenance_anchor_index
+    }
+
     pub fn positional_node_id(&self) -> &str {
         self.node_id.as_str()
     }
@@ -1149,15 +1171,25 @@ pub struct StableTransformIrV0 {
     pub parser_error_count: usize,
     pub contains_bogus_or_trivia: bool,
     pub stable_post_semantic_ir: bool,
-    pub nodes: Vec<StableTransformIrNodeV0>,
-    pub provenance_anchors: Vec<TransformCstProvenanceAnchorV0>,
+    nodes: Vec<StableTransformIrNodeV0>,
+    provenance_anchors: Vec<TransformCstProvenanceAnchorV0>,
 }
 
-pub const STABLE_TRANSFORM_IR_SCHEMA_VERSION_V0: &str = "0";
+pub const STABLE_TRANSFORM_IR_SCHEMA_VERSION_V0: &str = "1";
 
-pub const STABLE_TRANSFORM_IR_NODE_IDENTITY_POLICY_V0: &str = "schema-v0-sealed-node-key";
+pub const STABLE_TRANSFORM_IR_NODE_IDENTITY_POLICY_V0: &str = "schema-v1-sealed-node-key";
 
 impl StableTransformIrV0 {
+    pub fn nodes(&self) -> &[StableTransformIrNodeV0] {
+        &self.nodes
+    }
+    pub fn into_nodes(self) -> Vec<StableTransformIrNodeV0> {
+        self.nodes
+    }
+    pub fn provenance_anchors(&self) -> &[TransformCstProvenanceAnchorV0] {
+        &self.provenance_anchors
+    }
+
     pub fn node_identity_policy(&self) -> &'static str {
         if self.schema_version == STABLE_TRANSFORM_IR_SCHEMA_VERSION_V0 {
             STABLE_TRANSFORM_IR_NODE_IDENTITY_POLICY_V0
@@ -2504,6 +2536,18 @@ pub fn default_transform_dag_edges() -> Vec<TransformDagEdgeV0> {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "each fixture supplies a concrete snapshot member"
+)]
+fn fixture_module_id(path: impl AsRef<str>) -> omena_parser::ModuleIdV0 {
+    let path = path.as_ref();
+    omena_resolver::SnapshotModuleV0::from_source(path, "")
+        .resolve(&[])
+        .expect("valid module fixture")
+}
+
+#[cfg(test)]
 mod tests {
     use super::{
         NATIVE_CSS_STATIC_EVAL_DIALECT_RESTRICTION_V0, NATIVE_CSS_STATIC_EVAL_OPT_IN_POLICY_V0,
@@ -2526,8 +2570,7 @@ mod tests {
     };
     use omena_evidence_graph::{GuaranteeFamilyV0, GuaranteeKindV0};
     use omena_parser::{
-        ClosedWorldBundleV0, ClosedWorldLinkedModuleV0, ConfigurationHashV0, ModuleIdV0,
-        ModuleInstanceKeyV0,
+        ClosedWorldBundleV0, ClosedWorldLinkedModuleV0, ConfigurationHashV0, ModuleInstanceKeyV0,
     };
     use std::collections::{BTreeMap, BTreeSet};
 
@@ -2881,7 +2924,7 @@ mod tests {
         );
 
         let instance = ModuleInstanceKeyV0::new(
-            ModuleIdV0::new("verified-rewrite.css"),
+            crate::fixture_module_id("verified-rewrite.css"),
             ConfigurationHashV0::none(),
         );
         let bundle = ClosedWorldBundleV0::try_from_linked_modules(
@@ -3286,7 +3329,7 @@ mod stable_node_key_tests {
             let retried = key(&other);
             assert_eq!(retried.as_u64(), 17);
             let value = serde_json::to_value(&other).expect("retry serialization");
-            assert_eq!(value["nodeKeyU64"], 17);
+            assert_eq!(value["nodeKeyU64"], "17");
             drop(retried);
             assert_eq!(
                 occupancy(&issuer),
@@ -3612,7 +3655,7 @@ mod stable_node_key_tests {
     }
 
     #[test]
-    fn stable_node_key_preserves_original_numeric_wire() {
+    fn stable_node_key_preserves_lossless_decimal_wire() {
         let summary = build_stable_transform_ir_from_source(
             ".button { color: red; } .button { color: blue; } .card { color: red; }",
             StyleDialect::Css,
@@ -3644,10 +3687,10 @@ mod stable_node_key_tests {
             );
             assert_eq!(
                 serde_json::to_string(&key).expect("numeric key wire"),
-                numeric.to_string()
+                format!("\"{numeric}\"")
             );
             let value = serde_json::to_value(node).expect("normal node wire");
-            assert_eq!(value["nodeKeyU64"], numeric);
+            assert_eq!(value["nodeKeyU64"], numeric.to_string());
             assert!(
                 value.get("nodeKey").is_none(),
                 "retired string arm must not serialize"

@@ -83,6 +83,17 @@ use serde::{Deserialize, Serialize};
 mod cache_equivalence;
 mod cascade_driver_conformance;
 mod deletion_stale_reuse;
+#[expect(
+    clippy::expect_used,
+    reason = "each fixture supplies a concrete snapshot member"
+)]
+fn fixture_module_id(path: impl AsRef<str>) -> omena_parser::ModuleIdV0 {
+    let path = path.as_ref();
+    omena_resolver::SnapshotModuleV0::from_source(path, "")
+        .resolve(&[])
+        .expect("valid module fixture")
+}
+
 #[cfg(test)]
 mod dialect_cycle_refusal;
 mod external_corpus_envelope_idl_generated;

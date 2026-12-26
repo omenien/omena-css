@@ -1,7 +1,14 @@
 //! Closed-world contract types: module identity, instance keys, linked-module
 //! facts, reachability, and the sealed bundle exposed to consumers.
 
-use std::{collections::BTreeMap, fmt::Formatter};
+use sha2::{Digest, Sha256};
+use std::{
+    cmp::Ordering,
+    collections::BTreeMap,
+    fmt::Formatter,
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
 
 use omena_syntax::ident::AuthoredPropertyTextV0;
 use serde::{Deserialize, Deserializer, Serialize, de};
@@ -115,16 +122,7 @@ impl std::fmt::Display for AttestedModuleIdErrorV0 {
 impl std::error::Error for AttestedModuleIdErrorV0 {}
 
 pub fn compute_canonical_module_id_digest_v0(canonical_id: &str) -> String {
-    const FNV_OFFSET: u64 = 0xcbf29ce484222325;
-    const FNV_PRIME: u64 = 0x00000100000001b3;
-    let mut hash = FNV_OFFSET;
-    for byte in b"omena-resolver.module-id.v0:"
-        .iter()
-        .chain(canonical_id.as_bytes())
-    {
-        hash = (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME);
-    }
-    format!("fnv64:{hash:016x}")
+    module_identity_digest("omena-resolver.module.v0", &[canonical_id, "", "", ""])
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -147,7 +145,7 @@ impl AttestedModuleIdV0 {
 
     pub fn verify_parts(
         issuer: &str,
-        raw_canonical_id: &str,
+        canonical_id: ModuleIdV0,
         provided_digest: &str,
     ) -> Result<Self, AttestedModuleIdErrorV0> {
         if issuer != ATTESTED_MODULE_ID_ISSUER_V0 {
@@ -155,8 +153,6 @@ impl AttestedModuleIdV0 {
                 actual: issuer.to_string(),
             });
         }
-        let canonical_id = ModuleIdV0::try_parse_canonical(raw_canonical_id)
-            .map_err(AttestedModuleIdErrorV0::InvalidModuleId)?;
         let expected = canonical_id.canonical_digest();
         if provided_digest != expected.as_str() {
             return Err(AttestedModuleIdErrorV0::ForgedDigest {
@@ -194,109 +190,187 @@ impl<'de> Deserialize<'de> for AttestedModuleIdV0 {
         #[serde(rename_all = "camelCase")]
         struct RawAttestedModuleId {
             issuer: String,
-            canonical_id: String,
+            canonical_id: ModuleIdV0,
             canonical_digest: String,
         }
         let raw = RawAttestedModuleId::deserialize(deserializer)?;
         Self::verify_parts(
             raw.issuer.as_str(),
-            raw.canonical_id.as_str(),
+            raw.canonical_id,
             raw.canonical_digest.as_str(),
         )
         .map_err(de::Error::custom)
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone)]
+pub struct ModuleIdV0(Arc<ModuleIdentityWireV0>);
+
+impl Serialize for ModuleIdV0 {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.as_ref().serialize(serializer)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ModuleIdV0(String);
+#[serde(deny_unknown_fields)]
+struct ModuleIdentityWireV0 {
+    schema_version: String,
+    issuer: String,
+    canonical_id: String,
+    canonical_path: String,
+    source_path: String,
+    source_digest: String,
+    package_root: Option<String>,
+    package_name: Option<String>,
+    export_name: Option<String>,
+}
 
 impl ModuleIdV0 {
-    pub fn try_new(value: impl Into<String>) -> Result<Self, ModuleIdErrorV0> {
-        let raw = value.into();
-        if raw.is_empty() {
-            return Err(ModuleIdErrorV0::Empty);
-        }
-        if raw.bytes().any(|byte| byte == 0) {
-            return Err(ModuleIdErrorV0::ContainsNullByte);
-        }
-        let canonical = canonicalize_module_id_str_v0(raw.as_str());
-        if canonical.is_empty() {
-            return Err(ModuleIdErrorV0::Empty);
-        }
-        Ok(Self(canonical))
-    }
-
-    #[expect(
-        clippy::expect_used,
-        reason = "ModuleIdV0::new enforces symmetric non-empty NUL-free invariant with Deserialize; use try_new for fallible parsing"
-    )]
-    pub fn new(value: impl Into<String>) -> Self {
-        Self::try_new(value)
-            .expect("ModuleIdV0::new requires a non-empty, NUL-free canonicalizable module path")
-    }
-
-    pub fn from_resolved_canonical(canonical_path: impl Into<String>) -> Self {
-        Self::new(canonical_path)
-    }
-
-    pub fn try_parse_canonical(raw: &str) -> Result<Self, ModuleIdErrorV0> {
-        if raw.is_empty() {
-            return Err(ModuleIdErrorV0::Empty);
-        }
-        if raw.bytes().any(|byte| byte == 0) {
-            return Err(ModuleIdErrorV0::ContainsNullByte);
-        }
-        let canonical = canonicalize_module_id_str_v0(raw);
-        if canonical.is_empty() {
-            return Err(ModuleIdErrorV0::Empty);
-        }
-        if canonical.as_str() != raw {
-            return Err(ModuleIdErrorV0::NotCanonical {
-                raw: raw.to_string(),
-                canonical,
-            });
-        }
-        Ok(Self(canonical))
-    }
-
-    pub fn is_canonical_str(raw: &str) -> bool {
-        Self::try_parse_canonical(raw).is_ok()
-    }
-
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.0.canonical_path
     }
-
     pub fn canonical_digest(&self) -> String {
-        compute_canonical_module_id_digest_v0(self.0.as_str())
+        self.0.canonical_id.clone()
     }
-
     pub fn to_attested(&self) -> AttestedModuleIdV0 {
         AttestedModuleIdV0::from_module_id(self.clone())
+    }
+    pub fn is_canonical_str(raw: &str) -> bool {
+        is_normalized_module_path(raw)
+    }
+    /// Legacy display projection, never a way to deserialize an identity.
+    pub fn serialize_path<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+
+    pub fn source_path(&self) -> &str {
+        &self.0.source_path
+    }
+
+    pub fn canonical_path(&self) -> &str {
+        &self.0.canonical_path
+    }
+
+    fn identity_parts(&self) -> (&str, Option<&str>, Option<&str>, Option<&str>) {
+        (
+            &self.0.canonical_path,
+            self.0.package_root.as_deref(),
+            self.0.package_name.as_deref(),
+            self.0.export_name.as_deref(),
+        )
+    }
+}
+
+impl PartialEq for ModuleIdV0 {
+    fn eq(&self, other: &Self) -> bool {
+        self.identity_parts() == other.identity_parts()
+    }
+}
+
+impl Eq for ModuleIdV0 {}
+
+impl PartialOrd for ModuleIdV0 {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for ModuleIdV0 {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.identity_parts().cmp(&other.identity_parts())
+    }
+}
+
+impl Hash for ModuleIdV0 {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.identity_parts().hash(state);
     }
 }
 
 impl<'de> Deserialize<'de> for ModuleIdV0 {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let raw = String::deserialize(deserializer)?;
-        Self::try_parse_canonical(raw.as_str()).map_err(de::Error::custom)
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = ModuleIdentityWireV0::deserialize(deserializer)?;
+        if wire.schema_version != "0" || wire.issuer != "omena-resolver" {
+            return Err(serde::de::Error::custom(
+                "unknown module identity schema or issuer",
+            ));
+        }
+        if !is_normalized_module_path(&wire.canonical_path)
+            || wire.source_path.is_empty()
+            || wire.source_path.contains('\0')
+        {
+            return Err(serde::de::Error::custom(
+                "module identity has a non-normalized path",
+            ));
+        }
+        match (&wire.package_root, &wire.package_name, &wire.export_name) {
+            (None, None, None) => {}
+            (Some(root), Some(name), Some(export))
+                if (is_normalized_module_path(root) || root == "/" || root == ".")
+                    && !name.is_empty()
+                    && !name.contains('\0')
+                    && is_normalized_module_path(export)
+                    && !export.starts_with('/')
+                    && !export.starts_with("../")
+                    && export != ".."
+                    && wire.canonical_path
+                        == match root.as_str() {
+                            "/" => format!("/{export}"),
+                            "." => export.clone(),
+                            _ => format!("{root}/{export}"),
+                        } => {}
+            _ => {
+                return Err(serde::de::Error::custom(
+                    "invalid normalized package identity",
+                ));
+            }
+        }
+        let expected = module_identity_digest(
+            "omena-resolver.module.v0",
+            &[
+                &wire.canonical_path,
+                wire.package_root.as_deref().unwrap_or(""),
+                wire.package_name.as_deref().unwrap_or(""),
+                wire.export_name.as_deref().unwrap_or(""),
+            ],
+        );
+        if wire.canonical_id != expected {
+            return Err(serde::de::Error::custom("module identity digest mismatch"));
+        }
+        if wire.source_digest
+            != module_identity_digest(
+                "omena-resolver.source.v0",
+                &[&wire.canonical_id, &wire.source_path],
+            )
+        {
+            return Err(serde::de::Error::custom("module source digest mismatch"));
+        }
+        Ok(Self(Arc::new(wire)))
     }
 }
 
-impl From<&str> for ModuleIdV0 {
-    fn from(value: &str) -> Self {
-        Self::new(value)
-    }
+fn is_normalized_module_path(path: &str) -> bool {
+    !path.trim_matches('/').is_empty()
+        && !path.contains('\0')
+        && !path.ends_with('/')
+        && canonicalize_module_id_str_v0(path) == path
 }
 
-impl From<String> for ModuleIdV0 {
-    fn from(value: String) -> Self {
-        Self::new(value)
+fn module_identity_digest(domain: &str, parts: &[&str]) -> String {
+    let mut hash = Sha256::new();
+    for part in std::iter::once(domain).chain(parts.iter().copied()) {
+        hash.update((part.len() as u64).to_le_bytes());
+        hash.update(part.as_bytes());
     }
+    format!(
+        "sha256:{}",
+        hash.finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
@@ -339,18 +413,61 @@ impl Default for ConfigurationHashV0 {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModuleInstanceKeyV0 {
     module: ModuleIdV0,
     configuration: ConfigurationHashV0,
+    canonical_id: String,
+}
+
+// The legacy SDK wire projects a path. Never deserialize it as authority.
+#[derive(Serialize)]
+struct InstancePath<'a> {
+    module: &'a str,
+    configuration: &'a str,
+}
+
+fn serialize_instance_paths<S: serde::Serializer>(
+    instances: &[ModuleInstanceKeyV0],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(instances.iter().map(ModuleInstanceKeyV0::display_path))
 }
 
 impl ModuleInstanceKeyV0 {
+    fn display_path(&self) -> InstancePath<'_> {
+        InstancePath {
+            module: self.module.as_str(),
+            configuration: self.configuration.as_str(),
+        }
+    }
+
+    pub fn serialize_paths<S: serde::Serializer>(
+        paths: &[Self],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serialize_instance_paths(paths, serializer)
+    }
+    pub fn serialize_optional_path<S: serde::Serializer>(
+        path: &Option<Self>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        path.as_ref().map(Self::display_path).serialize(serializer)
+    }
+    pub fn serialize_path<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.display_path().serialize(serializer)
+    }
+
     pub fn new(module: ModuleIdV0, configuration: ConfigurationHashV0) -> Self {
+        let canonical_id = module_identity_digest(
+            "omena-resolver.module-instance.v0",
+            &[&module.0.canonical_id, configuration.as_str()],
+        );
         Self {
             module,
             configuration,
+            canonical_id,
         }
     }
 
@@ -364,6 +481,28 @@ impl ModuleInstanceKeyV0 {
 
     pub fn configuration(&self) -> &ConfigurationHashV0 {
         &self.configuration
+    }
+
+    pub fn canonical_id(&self) -> &str {
+        &self.canonical_id
+    }
+}
+
+impl<'de> Deserialize<'de> for ModuleInstanceKeyV0 {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Wire {
+            module: ModuleIdV0,
+            configuration: ConfigurationHashV0,
+            canonical_id: String,
+        }
+        let wire = Wire::deserialize(deserializer)?;
+        let instance = Self::new(wire.module, wire.configuration);
+        if instance.canonical_id != wire.canonical_id {
+            return Err(serde::de::Error::custom("module instance digest mismatch"));
+        }
+        Ok(instance)
     }
 }
 
@@ -537,8 +676,10 @@ pub struct ImportOccurrenceDependencyV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClosedWorldComposesEdgeV0 {
+    #[serde(serialize_with = "ModuleInstanceKeyV0::serialize_path")]
     pub from_module: ModuleInstanceKeyV0,
     pub from_symbol: String,
+    #[serde(serialize_with = "ModuleInstanceKeyV0::serialize_path")]
     pub to_module: ModuleInstanceKeyV0,
     pub to_symbol: String,
 }
@@ -745,6 +886,7 @@ pub enum ClosedWorldInterfaceHashAvailabilityV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClosedWorldInterfaceHashEntryV0 {
+    #[serde(serialize_with = "ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     pub availability: ClosedWorldInterfaceHashAvailabilityV0,
 }
@@ -777,6 +919,7 @@ impl ClosedWorldInterfaceHashSetV0 {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModuleQualifiedSymbolSetV0 {
+    #[serde(serialize_with = "ModuleInstanceKeyV0::serialize_path")]
     module_instance: ModuleInstanceKeyV0,
     reachable: bool,
     class_names: Vec<String>,
@@ -848,6 +991,7 @@ impl ModuleQualifiedSymbolSetV0 {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReachabilityIndexV0 {
+    #[serde(serialize_with = "serialize_instance_paths")]
     module_instances: Vec<ModuleInstanceKeyV0>,
     module_qualified_symbols: Vec<ModuleQualifiedSymbolSetV0>,
     class_names: Vec<String>,
@@ -938,11 +1082,30 @@ fn authored_custom_property_sequences_same(
 }
 
 #[cfg(test)]
+impl ModuleIdV0 {
+    #[expect(
+        clippy::expect_used,
+        reason = "unit fixtures exercise the validating decoder"
+    )]
+    pub(super) fn fixture(path: impl AsRef<str>) -> Self {
+        let original = path.as_ref();
+        let canonical = canonicalize_module_id_str_v0(original);
+        let id = compute_canonical_module_id_digest_v0(&canonical);
+        let source = module_identity_digest("omena-resolver.source.v0", &[&id, original]);
+        serde_json::from_value(serde_json::json!({
+          "schemaVersion":"0", "issuer":"omena-resolver", "canonicalId": id,
+          "canonicalPath": canonical, "sourcePath": original, "sourceDigest": source
+        }))
+        .expect("valid identity fixture")
+    }
+}
+
+#[cfg(test)]
 mod identity_tests {
     use super::*;
 
     fn instance() -> ModuleInstanceKeyV0 {
-        ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("/workspace/app.module.css"))
+        ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("/workspace/app.module.css"))
     }
 
     #[test]
@@ -1019,7 +1182,9 @@ pub struct ClosedWorldReachabilityBitsetParityReportV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClosedWorldBundleV0 {
+    #[serde(serialize_with = "serialize_instance_paths")]
     entrypoints: Vec<ModuleInstanceKeyV0>,
+    #[serde(serialize_with = "serialize_instance_paths")]
     linked_modules: Vec<ModuleInstanceKeyV0>,
     reachability: ReachabilityIndexV0,
     closure_hash: String,
@@ -1259,9 +1424,9 @@ mod module_id_tests {
     #[test]
     fn module_id_normalizes_equivalent_spellings_and_rejects_uncanonical_deserialization()
     -> Result<(), Box<dyn std::error::Error>> {
-        let canonical = ModuleIdV0::new("src/styles/app.module.css");
-        let dotted = ModuleIdV0::new("./src/other/../styles/./app.module.css");
-        let backslash = ModuleIdV0::new(r"src\styles\app.module.css");
+        let canonical = ModuleIdV0::fixture("src/styles/app.module.css");
+        let dotted = ModuleIdV0::fixture("./src/other/../styles/./app.module.css");
+        let backslash = ModuleIdV0::fixture(r"src\styles\app.module.css");
         assert_eq!(canonical, dotted);
         assert_eq!(canonical, backslash);
         assert_eq!(canonical.as_str(), "src/styles/app.module.css");
@@ -1280,19 +1445,11 @@ mod module_id_tests {
         assert!(!ModuleIdV0::is_canonical_str(
             "file:///workspace/sub/../a.module.css"
         ));
-        assert_eq!(ModuleIdV0::try_new(""), Err(ModuleIdErrorV0::Empty));
-        assert_eq!(ModuleIdV0::try_new("./"), Err(ModuleIdErrorV0::Empty));
-        assert_eq!(
-            ModuleIdV0::try_new("src/a\0b.css"),
-            Err(ModuleIdErrorV0::ContainsNullByte)
-        );
+        assert!(serde_json::from_str::<ModuleIdV0>(r#""src/styles/app.module.css""#).is_err());
+        let mut forged = serde_json::to_value(&canonical)?;
+        forged["sourcePath"] = "unobserved.css".into();
+        assert!(serde_json::from_value::<ModuleIdV0>(forged).is_err());
         Ok(())
-    }
-
-    #[test]
-    #[should_panic(expected = "ModuleIdV0::new requires a non-empty")]
-    fn module_id_new_rejects_empty_string_symmetrically_with_deserialize() {
-        let _ = ModuleIdV0::new("");
     }
 }
 
@@ -1303,14 +1460,14 @@ mod identity_wire_checks {
     fn wire_requires_real_paths_configurations_and_ordered_spans() -> Result<(), serde_json::Error>
     {
         for path in ["pkg:", "sass:", "file://", "file:///", "pkg:a/..", "."] {
-            assert!(ModuleIdV0::try_new(path).is_err());
+            assert!(!ModuleIdV0::is_canonical_str(path));
             assert!(serde_json::from_value::<ModuleIdV0>(serde_json::json!(path)).is_err());
         }
         for key in ["", " ", "with:\0"] {
             assert!(serde_json::from_value::<ConfigurationHashV0>(serde_json::json!(key)).is_err());
         }
         let occ = ImportOccurrenceIdV0::new(
-            ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("file:///root.css")),
+            ModuleInstanceKeyV0::unconfigured(ModuleIdV0::fixture("file:///root.css")),
             2,
             4,
             0,
@@ -1318,7 +1475,10 @@ mod identity_wire_checks {
             ImportOccurrenceContextV0::default(),
         );
         let mut wire = serde_json::to_value(&occ)?;
-        assert_eq!(wire["importer"]["module"], "file:///root.css");
+        assert_eq!(
+            wire["importer"]["module"]["canonicalPath"],
+            "file:///root.css"
+        );
         assert_eq!(
             serde_json::from_value::<ImportOccurrenceIdV0>(wire.clone())?,
             occ

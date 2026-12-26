@@ -219,6 +219,7 @@ pub(in crate::style) fn collect_omena_query_unused_selector_shared(
     });
     let composition = crate::style::module_interface::CompositionOrder::new(
         &style_fact_entries.iter().collect::<Vec<_>>(),
+        package_manifests,
         |from, source| {
             crate::style::resolve_style_module_source_with_path_mappings_and_identity_index(
                 from,

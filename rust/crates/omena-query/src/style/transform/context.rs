@@ -389,6 +389,7 @@ impl<'a> TransformWorkspace<'a> {
                 .with_resolver_identity_index(self.identities.as_ref());
             crate::style::module_interface::CompositionOrder::new(
                 &self.entries.iter().collect::<Vec<_>>(),
+                resolution.package_manifests,
                 |path, source| resolution.resolve_style_module_source(path, source, &self.paths),
             )
             .into_usage(1, self.entries)
@@ -724,7 +725,8 @@ pub(super) fn derive_omena_query_transform_context_from_engine_input(
                 resolve_omena_query_style_path_against_known(path, &known_style_paths).is_some_and(
                     |path| {
                         projection.selector_names.iter().any(|name| {
-                            usage_key(&path, name).is_some_and(|key| upstream.contains(&key))
+                            usage_key(&composition.graph, &path, name)
+                                .is_some_and(|key| upstream.contains(&key))
                         })
                     },
                 )
@@ -1107,7 +1109,7 @@ mod tests {
         rewritten_name: &str,
     ) -> TransformModuleCssModuleContextV0 {
         TransformModuleCssModuleContextV0::new(omena_parser::ModuleInstanceKeyV0::unconfigured(
-            omena_parser::ModuleIdV0::new(module),
+            crate::fixture_module_id(module),
         ))
         .with_class_name_rewrites(vec![class_rewrite(original_name, rewritten_name)])
     }

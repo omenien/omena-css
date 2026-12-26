@@ -26,6 +26,7 @@ lawvere-trace = ["transform-catalog-trace"]
 smt-z3 = ["dep:omena-smt", "omena-smt/smt-z3"]
 
 [dependencies]
+omena-resolver = { path = "../omena-resolver", version = "=0.5.0" }
 blake3.workspace = true
 cstree.workspace = true
 omena-abstract-value = { path = "../omena-abstract-value", version = "=0.5.0" }

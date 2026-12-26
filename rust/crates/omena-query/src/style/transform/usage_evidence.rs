@@ -16,7 +16,7 @@ pub(super) fn checked_class_surface(doc: &ResidentStyleV0) -> Option<BTreeSet<St
     if !entry.compositions_complete {
         return None;
     }
-    let bindings = doc.declaration().public_bindings();
+    let bindings = doc.declaration()?.public_bindings();
     let classes = bindings
         .into_iter()
         .filter(|b| b.kind == Kind::Class)

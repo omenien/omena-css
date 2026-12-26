@@ -185,7 +185,7 @@ pub(super) fn analyze_scss_control_flow_values_with_truthiness_consumer(
         })
         .collect::<Vec<_>>();
     Ok(Some(OmenaScssEvalControlFlowValueAnalysisV0 {
-        schema_version: "0",
+        schema_version: "1",
         product: "omena-scss-eval.control-flow-value-analysis",
         mode: "oracleOnly",
         dialect: dialect_label(dialect),
@@ -254,7 +254,7 @@ pub(crate) fn summarize_scss_control_flow_propagation_depth_witness() -> Result<
         .count();
 
     Ok(OmenaScssEvalControlFlowPropagationDepthWitnessV0 {
-        schema_version: "0",
+        schema_version: "1",
         product: "omena-scss-eval.control-flow-propagation-depth-witness",
         mode: "oracleOnly",
         value_type: "AbstractCssValueV0",
@@ -321,7 +321,7 @@ pub(crate) fn summarize_scss_control_flow_ascending_chain_witness()
         .count();
 
     OmenaScssEvalControlFlowAscendingChainWitnessV0 {
-        schema_version: "0",
+        schema_version: "1",
         product: "omena-scss-eval.control-flow-ascending-chain-witness",
         mode: "oracleOnly",
         value_type: "AbstractClassValueV0",

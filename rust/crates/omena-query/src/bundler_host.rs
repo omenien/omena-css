@@ -215,7 +215,13 @@ pub(crate) fn project_with_workspace(
                 "Local declarations require .module.css input.".into(),
             );
         }
-        document().declaration()
+        let Some(module) = document().declaration() else {
+            return unavailable(
+                "invalidModuleIdentity",
+                "Missing or invalid module identity".into(),
+            );
+        };
+        module
     } else {
         let (bundle, failures, values) = match crate::style::projected_css_modules(
             request.workspace_root.as_str(),

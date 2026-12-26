@@ -709,9 +709,8 @@ mod tests {
         default_token: &str,
         linked_token: &str,
     ) -> CssModuleTokenPreimageV0 {
-        let module_instance = omena_parser::ModuleInstanceKeyV0::unconfigured(
-            omena_parser::ModuleIdV0::new(module_path),
-        );
+        let module_instance =
+            omena_parser::ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(module_path));
         CssModuleTokenPreimageV0 {
             module_instance,
             module_path: module_path.to_string(),
@@ -765,7 +764,7 @@ mod tests {
     #[test]
     fn selected_interface_token_detects_unrewritten_output() {
         let module_instance = omena_parser::ModuleInstanceKeyV0::unconfigured(
-            omena_parser::ModuleIdV0::new("src/card.module.css"),
+            crate::fixture_module_id("src/card.module.css"),
         );
         let preimages = vec![CssModuleTokenPreimageV0 {
             module_instance,
@@ -841,13 +840,13 @@ mod tests {
             collect_omena_query_style_fact_entry("/filesystem/card.module.css", ".card {}");
         let entry_b = collect_omena_query_style_fact_entry("memory/card.module.css", ".card {}");
         let module_instance_a = super::super::css_modules::module_instance_key_relative_to_root(
-            &omena_parser::ModuleInstanceKeyV0::unconfigured(omena_parser::ModuleIdV0::new(
+            &omena_parser::ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(
                 "/workspace-a/src/card.module.css",
             )),
             "/workspace-a",
         )?;
         let module_instance_b = super::super::css_modules::module_instance_key_relative_to_root(
-            &omena_parser::ModuleInstanceKeyV0::unconfigured(omena_parser::ModuleIdV0::new(
+            &omena_parser::ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(
                 "/workspace-b/src/card.module.css",
             )),
             "/workspace-b",
@@ -859,7 +858,7 @@ mod tests {
         );
         assert!(
             super::super::css_modules::module_instance_key_relative_to_root(
-                &omena_parser::ModuleInstanceKeyV0::unconfigured(omena_parser::ModuleIdV0::new(
+                &omena_parser::ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(
                     "/outside/card.module.css"
                 ),),
                 "/workspace-a",

@@ -33,6 +33,7 @@ interface ScssEvaluatorControlFlowSummaryV0 {
   readonly controlFlowBlockCount: number;
   readonly controlFlowBranchBlockCount: number;
   readonly valueAnalysis?: {
+    readonly schemaVersion: string;
     readonly blocks: readonly {
       readonly nodeKey: string;
       readonly kind: string;
@@ -40,6 +41,7 @@ interface ScssEvaluatorControlFlowSummaryV0 {
     }[];
   } | null;
   readonly controlFlowIr?: {
+    readonly schemaVersion: string;
     readonly blocks: readonly {
       readonly nodeKey: string;
       readonly atRuleName: string;
@@ -165,6 +167,20 @@ assert.equal(
 assert.equal(nativeControlFlow.flatCssCfgBuilt, true);
 assert.ok(nativeControlFlow.controlFlowBlockCount >= 2);
 assert.ok(nativeControlFlow.controlFlowBranchBlockCount >= 2);
+// Equal rounded numbers on both sides can otherwise pass a key join in JavaScript.
+for (const plane of [nativeControlFlow.controlFlowIr, nativeControlFlow.valueAnalysis]) {
+  assert.ok(plane);
+  assert.equal(plane.schemaVersion, "1");
+  let unsafeAsNumber = false;
+  for (const { nodeKey } of plane.blocks) {
+    assert.equal(typeof nodeKey, "string");
+    assert.match(nodeKey, /^(0|[1-9][0-9]*)$/u);
+    const exact = BigInt(nodeKey);
+    assert.equal(BigInt.asUintN(64, exact).toString(), nodeKey);
+    unsafeAsNumber ||= BigInt(Number(exact)) !== exact;
+  }
+  assert.ok(unsafeAsNumber, "fixture must exercise a key that a JS number would corrupt");
+}
 assert.ok(
   nativeControlFlow.controlFlowIr?.blocks.some(
     (block) => block.atRuleName === "@when" && block.kind === "branchIf",

@@ -1132,9 +1132,9 @@ fn strict_css_module_token_integrity_uses_module_qualified_preimages() -> Result
     .into_iter()
     .map(|(style_path, rewritten_name)| {
         OmenaQueryTransformModuleCssModuleContextV0::new(
-            omena_parser::ModuleInstanceKeyV0::unconfigured(omena_parser::ModuleIdV0::new(
-                format!("/workspace/{style_path}"),
-            )),
+            omena_parser::ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(format!(
+                "/workspace/{style_path}"
+            ))),
         )
         .with_class_name_rewrites(vec![OmenaQueryTransformClassNameRewriteV0 {
             original_name: "shared".to_string(),
@@ -1175,9 +1175,10 @@ fn strict_css_module_token_integrity_uses_module_qualified_preimages() -> Result
         .iter()
         .map(|source| {
             OmenaQueryTransformModuleCssModuleContextV0::new(
-                omena_parser::ModuleInstanceKeyV0::unconfigured(omena_parser::ModuleIdV0::new(
-                    format!("/workspace/{}", source.style_path),
-                )),
+                omena_parser::ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(format!(
+                    "/workspace/{}",
+                    source.style_path
+                ))),
             )
             .with_class_name_rewrites(vec![OmenaQueryTransformClassNameRewriteV0 {
                 original_name: "shared".to_string(),
@@ -1316,7 +1317,7 @@ fn strict_css_module_token_integrity_accepts_the_selected_module_context() -> Re
     run(OmenaQueryBundleEmissionPathV0::LinkedOrder)?;
     let forced_context = vec![
         OmenaQueryTransformModuleCssModuleContextV0::new(
-            omena_parser::ModuleInstanceKeyV0::unconfigured(omena_parser::ModuleIdV0::new(
+            omena_parser::ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(
                 "src/dependency.module.css",
             )),
         )

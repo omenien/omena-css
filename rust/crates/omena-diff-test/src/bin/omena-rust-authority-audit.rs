@@ -4,6 +4,8 @@
 //! V8 heap OOM) with a fast, exact, AST-backed Rust verifier that resolves
 //! `use ... as ...` aliases and UFCS paths across `rust/crates/*/src/**` in <1s.
 
+#[path = "authority/identity.rs"]
+mod identity;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -26,6 +28,7 @@ struct RustAuthorityAuditReportV0 {
     product: &'static str,
     audited_file_count: usize,
     identity_spine_violation_count: usize,
+    identity_carriers: Vec<identity::IdentityRow>,
     aliased_write_violation_count: usize,
     precision_authority_violation_count: usize,
     passed: bool,
@@ -33,6 +36,13 @@ struct RustAuthorityAuditReportV0 {
 }
 
 const SEALED_MODULE_ID_CRATES: &[&str] = &[
+    "omena-transform-cst",
+    "omena-transform-passes",
+    "omena-cascade-proof",
+    "omena-diff-test",
+    "omena-testkit",
+    "omena-bridge",
+    "omena-napi",
     "omena-bundler",
     "omena-query",
     "omena-semantic",
@@ -63,10 +73,8 @@ fn has_cfg_test_attr(attrs: &[Attribute]) -> bool {
         let Ok(meta) = attr.meta.require_list() else {
             return false;
         };
-        let tokens = meta.tokens.to_string();
-        tokens
-            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-            .any(|part| part == "test")
+        let tokens = meta.tokens.to_string().replace(' ', "");
+        tokens == "test" || tokens.starts_with("all(test,")
     })
 }
 
@@ -158,7 +166,18 @@ impl<'a> FileAuthorityVisitor<'a> {
         let resolved = resolve_aliased_path(&segments, &self.aliases);
 
         if self.check_module_id_new
-            && (resolved == "ModuleIdV0::new" || resolved.ends_with("::ModuleIdV0::new"))
+            && [
+                "new",
+                "try_new",
+                "from_resolved_canonical",
+                "try_parse_canonical",
+                "from",
+            ]
+            .iter()
+            .any(|method| {
+                let path = format!("ModuleIdV0::{method}");
+                resolved == path || resolved.ends_with(&format!("::{path}"))
+            })
         {
             let Self {
                 file_label,
@@ -169,11 +188,42 @@ impl<'a> FileAuthorityVisitor<'a> {
                 rule: "g141.sealed-module-id-new",
                 file: (*file_label).to_string(),
                 detail: format!(
-                    "non-test call to `{resolved}` (must use canonical resolver + ModuleIdV0::from_resolved_canonical)"
+                    "non-test call to `{resolved}` (must use resolver-confirmed identity)"
                 ),
             });
         }
 
+        // A recomputed digest checks portability, never snapshot membership.
+        // Catch typed decodes in consumer code as well as aliases of the
+        // previous path-only shortcut. Decoder tests live behind cfg(test).
+        if self.check_module_id_new {
+            let decoder = resolved.rsplit("::").next().is_some_and(|s| {
+                matches!(
+                    s,
+                    "from_value" | "from_str" | "from_slice" | "from_reader" | "deserialize"
+                )
+            });
+            let raw = resolved.ends_with("resolve_snapshot_module_id_v0");
+            let typed = expr_path.path.segments.iter().any(|segment| {
+                let syn::PathArguments::AngleBracketed(args) = &segment.arguments else {
+                    return false;
+                };
+                args.args.iter().any(|argument| {
+                    let syn::GenericArgument::Type(syn::Type::Path(ty)) = argument else {
+                        return false;
+                    };
+                    let name = resolve_aliased_path(&path_to_segments(&ty.path), &self.aliases);
+                    name.rsplit("::").next() == Some("ModuleIdV0")
+                })
+            });
+            if raw || (decoder && (typed || resolved.ends_with("ModuleIdV0::deserialize"))) {
+                self.violations.push(AuthorityViolationV0 {
+                    rule: "g141.identity-issuance",
+                    file: self.file_label.to_string(),
+                    detail: format!("unbound identity projection in {resolved}"),
+                });
+            }
+        }
         if self.check_aliased_fs_writes {
             let forbidden_fs_targets = [
                 "fs::write",
@@ -260,7 +310,7 @@ impl<'ast> Visit<'ast> for FileAuthorityVisitor<'_> {
     }
 
     fn visit_item_mod(&mut self, module: &'ast ItemMod) {
-        if has_cfg_test_attr(&module.attrs) || module.ident == "tests" {
+        if has_cfg_test_attr(&module.attrs) {
             return;
         }
         let mut saved = self.aliases.clone();
@@ -400,9 +450,10 @@ fn audit_workspace(repo_root: &Path) -> Result<RustAuthorityAuditReportV0, Strin
         }
     }
 
+    let identity_carriers = identity::audit(repo_root, &mut violations)?;
     let identity_spine_violation_count = violations
         .iter()
-        .filter(|v| v.rule == "g141.sealed-module-id-new")
+        .filter(|v| v.rule.starts_with("g141."))
         .count();
     let aliased_write_violation_count = violations
         .iter()
@@ -419,6 +470,7 @@ fn audit_workspace(repo_root: &Path) -> Result<RustAuthorityAuditReportV0, Strin
         product: "omena-diff-test.rust-authority-audit",
         audited_file_count,
         identity_spine_violation_count,
+        identity_carriers,
         aliased_write_violation_count,
         precision_authority_violation_count,
         passed,
@@ -522,6 +574,24 @@ mod unit_tests {
         Ok(())
     }
 
+    #[test]
+    fn rejects_path_only_reissuance_and_unbound_decoders() -> Result<(), String> {
+        let src = r#"
+use omena_parser::ModuleIdV0 as Carrier;
+use omena_resolver::resolve_snapshot_module_id_v0 as issue;
+#[cfg(not(test))]
+fn bad(){
+    let _=issue(path, &BTreeSet::from([path]));
+    let _=serde_json::from_value::<Carrier>(wire);
+    let _=Carrier::deserialize(input);
+}
+#[cfg(test)]
+fn good(){let _=serde_json::from_str::<Carrier>(fixture);}"#;
+        let issues = audit_rust_source("synthetic.rs", src, true, false, false)?;
+        assert_eq!(issues.len(), 3);
+        assert!(issues.iter().all(|v| v.rule == "g141.identity-issuance"));
+        Ok(())
+    }
     #[test]
     fn catches_aliased_fs_write_bypass() -> Result<(), String> {
         let src = r#"

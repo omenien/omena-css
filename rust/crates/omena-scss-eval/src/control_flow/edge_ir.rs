@@ -62,7 +62,7 @@ pub fn build_scss_control_flow_graph(
         .count();
 
     Ok(Some(OmenaScssEvalControlFlowGraphV0 {
-        schema_version: "0",
+        schema_version: "1",
         product: "omena-scss-eval.control-flow-edge-ir",
         mode: "oracleOnly",
         dialect: dialect_label(dialect),

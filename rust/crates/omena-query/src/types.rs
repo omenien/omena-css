@@ -798,10 +798,13 @@ pub enum OmenaQueryClosedWorldBlockerV0 {
         import_source: String,
     },
     MissingModuleInstance {
+        #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
         module: omena_parser::ModuleInstanceKeyV0,
     },
     MissingModuleDependency {
+        #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
         module: omena_parser::ModuleInstanceKeyV0,
+        #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
         dependency: omena_parser::ModuleInstanceKeyV0,
     },
     ClosedWorldPassUnavailable {
@@ -918,6 +921,7 @@ pub struct OmenaQueryExecutionFieldScopeV0 {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct OmenaQueryBundleModuleExecutionByteFactsV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: omena_parser::ModuleInstanceKeyV0,
     pub input_byte_len: usize,
     pub output_byte_len: usize,
@@ -948,6 +952,7 @@ pub enum OmenaQueryLinkedSourceMapGranularityV0 {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct OmenaQueryLinkedSourceMapDispositionV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: omena_parser::ModuleInstanceKeyV0,
     pub granularity: OmenaQueryLinkedSourceMapGranularityV0,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -963,6 +968,7 @@ pub struct OmenaQueryLinkedSourceMapDispositionV0 {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct BundleModuleExecutionV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: omena_parser::ModuleInstanceKeyV0,
     pub execution: TransformExecutionSummaryV0,
 }
@@ -1001,6 +1007,7 @@ pub struct BundleEmissionExecutionV0 {
 pub struct BundleExecutionSummaryV0 {
     pub schema_version: &'static str,
     pub product: &'static str,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub entry_module_instance: omena_parser::ModuleInstanceKeyV0,
     pub module_executions: Vec<BundleModuleExecutionV0>,
     pub emission_execution: BundleEmissionExecutionV0,
@@ -1020,6 +1027,7 @@ pub struct BundleExecutionSummaryV0 {
 pub struct OmenaQueryBundleExecutionScopeEvidenceV0 {
     pub schema_version: &'static str,
     pub product: &'static str,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub entry_module_instance: omena_parser::ModuleInstanceKeyV0,
     pub field_scopes: Vec<OmenaQueryExecutionFieldScopeV0>,
     pub module_executions: Vec<OmenaQueryBundleModuleExecutionByteFactsV0>,
@@ -1091,6 +1099,7 @@ pub struct OmenaQueryBundleEvidenceGateV0 {
 pub struct OmenaQueryBundleReachabilityEvidenceV0 {
     pub guarantee: GuaranteeKindV0,
     pub interpretation: &'static str,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_paths")]
     pub module_instances: Vec<omena_parser::ModuleInstanceKeyV0>,
     pub closure_hash: String,
 }
@@ -3310,9 +3319,6 @@ fn workspace_occurrence_name_cmp(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OmenaWorkspaceOccurrenceKindV0 {
-    SourceModuleImportShorthand,
-    SourceModuleShorthand,
-    SourceModuleComputedKey,
     SourceSelectorReference,
     SourceSelectorPrefixReference,
     CustomPropertyDeclaration,
@@ -3327,6 +3333,9 @@ pub enum OmenaWorkspaceOccurrenceKindV0 {
     SassFunctionReference,
     SassSymbolDeclaration,
     SassSymbolReference,
+    SourceModuleImportShorthand,
+    SourceModuleShorthand,
+    SourceModuleComputedKey,
 }
 
 impl OmenaWorkspaceOccurrenceKindV0 {

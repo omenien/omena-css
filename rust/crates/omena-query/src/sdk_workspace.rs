@@ -817,10 +817,15 @@ impl OmenaSdkWorkspaceV0 {
                     )
                 })?;
                 let graph = &self.semantic_view().graph;
-                let canonical = omena_resolver::canonicalize_module_id_v0(style_path);
-                let module_id =
-                    omena_parser::ModuleIdV0::from_resolved_canonical(canonical.canonical_id());
-                let ownership = graph.explain_class_tree_shake_ownership(&module_id, target_symbol);
+                let module_id = graph.module_for_path(style_path).ok_or_else(|| {
+                    sdk_error(
+                        OmenaErrorClassV0::Input,
+                        "Unregistered or ambiguous module in semantic graph",
+                        "query.invalid-module-identity",
+                        OmenaErrorRecoverabilityV0::UserAction,
+                    )
+                })?;
+                let ownership = graph.explain_class_tree_shake_ownership(module_id, target_symbol);
                 serde_json::to_value(ownership).map_err(serialize_error)?
             }
             "renamePlan" => {

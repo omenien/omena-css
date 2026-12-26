@@ -732,6 +732,7 @@ impl CssModuleTokenCollisionPathScopeV0 {
 #[non_exhaustive]
 pub struct CssModuleTokenOwnershipV0 {
     pub emitted_token: String,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_paths")]
     pub module_instances: Vec<ModuleInstanceKeyV0>,
     pub module_paths: Vec<String>,
     pub original_names: Vec<String>,
@@ -758,6 +759,7 @@ impl CssModuleTokenOwnershipV0 {
 #[non_exhaustive]
 pub struct CssModuleTokenCollisionV0 {
     pub emitted_token: String,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_paths")]
     pub module_instances: Vec<ModuleInstanceKeyV0>,
     pub module_paths: Vec<String>,
     pub original_names: Vec<String>,
@@ -786,6 +788,7 @@ impl CssModuleTokenCollisionV0 {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct CssModuleTokenInterfaceMismatchV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     pub module_path: String,
     pub original_name: String,
@@ -934,6 +937,7 @@ pub struct ClosedWorldAdmissionTierV0;
 #[serde(rename_all = "camelCase")]
 pub struct TransformClosedWorldAdmissionEventV0 {
     pub pass_id: String,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_optional_path")]
     pub module_instance: Option<ModuleInstanceKeyV0>,
     pub reasons: Vec<TransformStrictPolicyReasonV0>,
 }
@@ -1279,6 +1283,7 @@ pub struct TransformDischargeLedgerTelemetryV0 {
 #[serde(rename_all = "camelCase")]
 pub struct TransformModuleExportPreservationEvidenceV0 {
     pub pass_id: &'static str,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     pub before_premise_digest: String,
     pub after_premise_digest: String,
@@ -1345,6 +1350,7 @@ pub struct TransformExecutionSummaryV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransformModuleQualifiedShakeSummaryV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     pub removed_count: usize,
 }

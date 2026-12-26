@@ -15,6 +15,7 @@ use crate::{
 #[serde(rename_all = "camelCase")]
 /// Identifies one emitted rule by module instance and source order within that module.
 pub struct EmissionOrderKeyV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     pub intra_module_ordinal: u32,
 }
@@ -23,7 +24,9 @@ pub struct EmissionOrderKeyV0 {
 #[serde(rename_all = "camelCase")]
 /// Records an order-bearing dependency used to construct a bundle emission plan.
 pub struct EmissionDependencyFactV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub from_module: ModuleInstanceKeyV0,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub to_module: ModuleInstanceKeyV0,
     pub edge_kind: TransformBundleEdgeKind,
     pub import_ordinal: u32,
@@ -100,7 +103,9 @@ impl EmissionOrderingPolicyV0 {
 #[serde(rename_all = "camelCase")]
 /// Describes a strongly connected dependency group and its deterministic member order.
 pub struct EmissionCycleGroupV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_paths")]
     pub members: Vec<ModuleInstanceKeyV0>,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_paths")]
     pub chosen_order: Vec<ModuleInstanceKeyV0>,
     pub class: EmissionCycleClassV0,
     pub dialect: EmissionCycleDialectV0,

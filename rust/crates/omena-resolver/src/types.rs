@@ -175,6 +175,9 @@ pub struct OmenaResolverStyleModuleConfirmationIdentityIndexV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OmenaResolverStyleModuleCandidateConfirmationV0 {
+    // Only resolver-confirmed candidates may be converted into identities.
+    // Keep exact-path lookups free of filesystem work until demanded.
+    pub(crate) confirmed_identity: Option<(String, &'static str)>,
     pub resolved_style_path: Option<String>,
     pub confirmation_kind: &'static str,
     pub disk_candidate_count: usize,
@@ -184,6 +187,8 @@ pub struct OmenaResolverStyleModuleCandidateConfirmationV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OmenaResolverStyleModuleResolutionV0 {
+    #[serde(skip)]
+    pub(crate) confirmation: Option<OmenaResolverStyleModuleCandidateConfirmationV0>,
     pub schema_version: &'static str,
     pub product: &'static str,
     pub from_style_path: String,
@@ -236,4 +241,21 @@ pub struct OmenaResolverSpecifierResolutionRuntimeEntryV0 {
     pub candidate_count: usize,
     pub resolution_kind: &'static str,
     pub status: &'static str,
+}
+
+impl OmenaResolverStyleModuleResolutionV0 {
+    /// Demand physical identity explicitly; merely routing an in-graph exact
+    /// match must neither observe the filesystem nor parse any manifests.
+    pub fn canonical_module_id(
+        &self,
+        manifests: &[OmenaResolverStylePackageManifestV0],
+        configuration: omena_parser::ConfigurationHashV0,
+    ) -> Result<crate::ModuleCanonicalIdV0, crate::ModuleIdentityIssuanceErrorV0> {
+        let confirmation = self
+            .confirmation
+            .as_ref()
+            .filter(|c| c.resolved_style_path == self.resolved_style_path)
+            .ok_or(crate::ModuleIdentityIssuanceErrorV0::UnconfirmedCandidate)?;
+        crate::canonicalize_module_id_v0(confirmation, manifests, configuration)
+    }
 }

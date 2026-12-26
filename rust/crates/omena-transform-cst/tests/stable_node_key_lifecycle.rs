@@ -143,10 +143,10 @@ fn nodes(family: &str, count: usize) -> Vec<StableTransformIrNodeV0> {
                 StyleDialect::Css,
                 "semantic:allocation-lifecycle",
             )
-            .nodes
+            .into_nodes()
             .into_iter()
             .find(|node| {
-                node.kind == StableTransformIrNodeKindV0::ClassSelector && node.label == name
+                node.kind() == StableTransformIrNodeKindV0::ClassSelector && node.label() == name
             })
             .expect("parser class node")
         })

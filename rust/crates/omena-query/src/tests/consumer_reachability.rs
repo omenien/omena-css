@@ -20,7 +20,7 @@ use crate::{
     run_omena_query_bundle_with_module_reachability_and_options,
     summarize_omena_query_expression_domain_selector_projection_with_precision,
 };
-use omena_parser::{ModuleIdV0, ModuleInstanceKeyV0};
+use omena_parser::ModuleInstanceKeyV0;
 
 #[allow(deprecated)]
 fn legacy_bundle_options() -> OmenaQueryConsumerBuildOptionsV0 {
@@ -689,8 +689,8 @@ fn module_reachability_preserves_projection_union_without_flattening_ownership()
         .closed_world_outcome
         .bundle()
         .ok_or_else(|| "module-attributed bundle should close".to_string())?;
-    let entry = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new(entry_path));
-    let dependency = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new(dependency_path));
+    let entry = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(entry_path));
+    let dependency = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(dependency_path));
     assert_eq!(
         bundle
             .reachability()
@@ -798,7 +798,7 @@ fn module_reachability_preserves_projection_union_without_flattening_ownership()
 
     let unknown = explain_omena_query_tree_shake_for_module(
         bundle,
-        &ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/unknown.module.css")),
+        &ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("src/unknown.module.css")),
         OmenaQueryExplainSymbolKindV0::Class,
         "shared",
     );

@@ -481,10 +481,10 @@ pub(crate) fn select_rename_plan_from_semantic_graph(
     // overwrite another declaration. Retain read-only navigation in that case.
     let replacement = new_name.trim_start_matches('.');
     let owners = arena.modules_declaring_class(selector_name);
-    let target = target_style_uri.and_then(usage_module);
+    let target = target_style_uri.and_then(|uri| arena.module_for_path(uri));
     if owners
         .iter()
-        .filter(|m| target.as_ref().is_none_or(|t| t == *m))
+        .filter(|m| target.is_none_or(|t| t == *m))
         .any(|m| {
             arena.has_ambiguous_public_spelling(m, selector_name)
                 || (!class_names_match(selector_name, replacement)
@@ -502,8 +502,8 @@ pub(crate) fn select_rename_plan_from_semantic_graph(
         );
     }
     let mut selected_indices = BTreeSet::<usize>::new();
-    if let Some(target_uri) = target_style_uri {
-        let Some(target_module_id) = usage_module(target_uri) else {
+    if target_style_uri.is_some() {
+        let Some(target_module_id) = target else {
             return summarize_omena_query_rename_plan(
                 selector_name,
                 new_name,
@@ -512,8 +512,7 @@ pub(crate) fn select_rename_plan_from_semantic_graph(
                 &[],
             );
         };
-        for idx in arena.query_class_reference_indices_for_rename(&target_module_id, selector_name)
-        {
+        for idx in arena.query_class_reference_indices_for_rename(target_module_id, selector_name) {
             selected_indices.insert(idx);
         }
     } else {
@@ -576,6 +575,7 @@ pub(crate) fn workspace_graph_from_documents(
     );
     let usage = module_interface::CompositionOrder::new(
         &entries.iter().collect::<Vec<_>>(),
+        manifests,
         |from, spec| {
             if let Some(host) = selected {
                 host.target(from, spec)
@@ -639,19 +639,20 @@ pub(crate) fn workspace_graph_from_documents(
         let Some(uri) = reference.target_style_uri.as_deref() else {
             continue;
         };
-        let Some(mut target) = usage_module(uri) else {
+        let Some(target) = graph
+            .module_for_path(uri)
+            .or_else(|| {
+                let mut matches = paths.iter().filter(|p| file_uri_equivalent(p, uri));
+                let unique = matches.next()?;
+                if matches.next().is_some() {
+                    return None;
+                }
+                graph.module_for_path(unique)
+            })
+            .cloned()
+        else {
             continue;
         };
-        if graph
-            .class_id(&target, &canonical_class_key(&reference.name))
-            .is_none()
-            && let Some(actual) = paths
-                .iter()
-                .find(|p| file_uri_equivalent(p, uri))
-                .and_then(|p| usage_module(p))
-        {
-            target = actual;
-        }
         let Some((text, index)) = texts.get(reference.uri.as_str()) else {
             continue;
         };
@@ -690,7 +691,7 @@ fn index_style_references(
     let text = doc.text();
     let mut index = None;
     let mut add = |target: &str, start: usize, end: usize| {
-        let Some(module) = usage_module(target) else {
+        let Some(module) = graph.module_for_path(target).cloned() else {
             return;
         };
         let Some(raw) = text.get(start..end) else {

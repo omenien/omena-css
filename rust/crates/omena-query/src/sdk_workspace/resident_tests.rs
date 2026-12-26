@@ -1030,10 +1030,7 @@ fn semantic_reference_offsets_are_bytes_of_the_bound_source() -> Result<(), Omen
     assert_eq!(references.len(), 2);
     assert_eq!(references[0].uri, BUTTON);
     assert_eq!(references[1].uri, "/app/index.ts");
-    let ids = graph.query_class_references_for_rename(
-        &omena_parser::ModuleIdV0::from_resolved_canonical(BUTTON),
-        "button",
-    );
+    let ids = graph.query_class_references_for_rename(&crate::fixture_module_id(BUTTON), "button");
     assert_eq!(ids.len(), 1);
     let omena_semantic::SemanticNodeV0::SourceClassSite {
         start_byte,

@@ -60,7 +60,7 @@ pub(crate) fn summarize_scss_control_flow_prune_reachability_with_initial_bindin
 
     if graph.blocks.is_empty() {
         return Ok(Some(OmenaScssEvalControlFlowPruneReachabilityV0 {
-            schema_version: "0",
+            schema_version: "1",
             product: "omena-scss-eval.control-flow-prune-reachability",
             mode: "oracleOnlyPrunedReachability",
             dialect: dialect_label(dialect),
@@ -114,7 +114,7 @@ pub(crate) fn summarize_scss_control_flow_prune_reachability_with_initial_bindin
         || reachable_block_ids != sorted_block_ids(&original_reachable_block_ids);
 
     Ok(Some(OmenaScssEvalControlFlowPruneReachabilityV0 {
-        schema_version: "0",
+        schema_version: "1",
         product: "omena-scss-eval.control-flow-prune-reachability",
         mode: "oracleOnlyPrunedReachability",
         dialect: dialect_label(dialect),

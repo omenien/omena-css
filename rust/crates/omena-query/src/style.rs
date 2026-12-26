@@ -1816,6 +1816,7 @@ impl std::ops::Deref for OmenaQueryStyleFactEntry {
 
 #[derive(Debug, PartialEq, Eq)]
 struct StyleFactData {
+    module_id: Option<omena_parser::ModuleIdV0>,
     compositions_complete: bool,
     style_path: String,
     style_source: String,
@@ -2061,6 +2062,9 @@ fn collect_omena_query_style_fact_entry_from_raw(
     let facts = summarize_omena_query_omena_parser_style_facts_from_facts(raw_facts, dialect);
     let semantic_runtime_index = semantic_runtime_index_from_query_style_facts(style_path, &facts);
     OmenaQueryStyleFactEntry(std::sync::Arc::new(StyleFactData {
+        module_id: omena_resolver::SnapshotModuleV0::from_source(style_path, style_source)
+            .resolve(&[])
+            .ok(),
         compositions_complete,
         style_path: style_path.to_string(),
         style_source: style_source.to_string(),
@@ -2105,7 +2109,9 @@ pub fn summarize_omena_query_module_interface_change_projection(
 
 /// Local text is sufficient to declare class keys and string-valued ICSS exports.
 /// No closure walk, token hashing, source discovery or transform is permitted here.
-fn declaration_from_entry(entry: &OmenaQueryStyleFactEntry) -> OmenaQueryCssModuleInterfaceV0 {
+fn declaration_from_entry(
+    entry: &OmenaQueryStyleFactEntry,
+) -> Option<OmenaQueryCssModuleInterfaceV0> {
     module_interface::module_interface_from_projection(entry, None, &EmittedClassNameIndexV0::new())
 }
 
@@ -2219,18 +2225,20 @@ fn summarize_omena_query_css_modules_interface_bundle_inner<E>(
     entries.sort_by_key(|entry| entry.style_path.as_str());
     let mut emitted_class_names = EmittedClassNameIndexV0::new();
     for entry in &entries {
-        let canonical_module = omena_resolver::canonicalize_module_id_v0(
-            crate::types::normalize_omena_query_style_path(entry.style_path.as_str()).as_str(),
-        );
-        let module_instance = omena_parser::ModuleInstanceKeyV0::unconfigured(
-            omena_parser::ModuleIdV0::from_resolved_canonical(canonical_module.canonical_id()),
-        );
+        // The interface projection records a refusal for invalid inputs.
+        let Some(module) = entry.module_id.clone() else {
+            continue;
+        };
+        let module_instance = omena_parser::ModuleInstanceKeyV0::unconfigured(module);
         let token_module_instance = token_module_instance(&module_instance)?;
         for rewrite in
             transform::derive_class_name_rewrites_for_module_instance(entry, &token_module_instance)
         {
             emitted_class_names.insert(
-                (entry.style_path.clone(), rewrite.original_name),
+                (
+                    module_instance.module().as_str().to_owned(),
+                    rewrite.original_name,
+                ),
                 rewrite.rewritten_name,
             );
         }
@@ -2261,6 +2269,7 @@ fn summarize_omena_query_css_modules_interface_bundle_inner<E>(
     let values = ModuleValues::resolve(entries.iter().copied(), resolve);
     let (bundle, failures) = summarize_css_modules_interface_bundle_from_projections(
         &entries,
+        package_manifests,
         resolve,
         &emitted_class_names,
         target,
@@ -4107,14 +4116,11 @@ type UsageKey = (
     omena_parser::ModuleIdV0,
     omena_syntax::ident::CanonicalClassKeyV0,
 );
-fn usage_module(path: &str) -> Option<omena_parser::ModuleIdV0> {
-    omena_parser::ModuleIdV0::try_new(
-        omena_resolver::canonicalize_module_id_v0(path).canonical_id(),
-    )
-    .ok()
-}
-fn usage_key(path: &str, name: &str) -> Option<UsageKey> {
-    Some((usage_module(path)?, canonical_class_key(name)))
+fn usage_key(graph: &omena_semantic::SemanticGraphV0, path: &str, name: &str) -> Option<UsageKey> {
+    Some((
+        graph.module_for_path(path)?.clone(),
+        canonical_class_key(name),
+    ))
 }
 
 impl CompositionUsage {
@@ -4122,15 +4128,17 @@ impl CompositionUsage {
         let mut paths = self.graph.composed_modules(roots);
         let original = paths
             .iter()
-            .filter_map(|path| self.paths.get(&usage_module(path)?).cloned())
+            .filter_map(|path| self.paths.get(self.graph.module_for_path(path)?).cloned())
             .collect::<Vec<_>>();
         paths.extend(original);
         paths
     }
     fn propagate(&self, used: &mut BTreeMap<String, BTreeSet<String>>) {
-        let roots = used
-            .iter()
-            .flat_map(|(path, names)| names.iter().filter_map(move |name| usage_key(path, name)));
+        let roots = used.iter().flat_map(|(path, names)| {
+            names
+                .iter()
+                .filter_map(move |name| usage_key(&self.graph, path, name))
+        });
         for (module, name) in self.graph.composed_classes(roots) {
             if let Some(path) = self.paths.get(module)
                 && path != module.as_str()
@@ -4145,10 +4153,10 @@ impl CompositionUsage {
         }
     }
     fn upstream(&self, target: &str) -> (BTreeSet<UsageKey>, bool) {
-        let Some(module) = usage_module(target) else {
+        let Some(module) = self.graph.module_for_path(target) else {
             return (BTreeSet::new(), false);
         };
-        let (roots, acyclic) = self.graph.composing_roots(&module);
+        let (roots, acyclic) = self.graph.composing_roots(module);
         (roots, self.incomplete.is_empty() && acyclic)
     }
 }

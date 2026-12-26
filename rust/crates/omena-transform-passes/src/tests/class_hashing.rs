@@ -159,9 +159,9 @@ fn execution_runtime_preserves_global_composes_during_css_module_class_hashing()
             "omena-transform-passes.execution",
         );
         let expected_key = original_ir
-            .nodes
+            .nodes()
             .iter()
-            .find(|node| node.semantic_key == "class-selector:button")
+            .find(|node| node.semantic_key() == "class-selector:button")
             .ok_or("original class selector")?
             .additive_node_key_u64()
             .map_err(Box::new)?

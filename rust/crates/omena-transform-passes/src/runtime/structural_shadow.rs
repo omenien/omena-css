@@ -1027,7 +1027,9 @@ fn string_path_semantic_preservation_allows(
         "omena-transform-passes.structural-shadow.output",
     );
     let closed_bundle = fixture_requires_closed_world_bundle(fixture)
-        .then(|| closed_world_bundle_for_shadow_fixture(fixture.fixture, reachability))
+        .then(|| {
+            closed_world_bundle_for_shadow_fixture(fixture.fixture, fixture.source, reachability)
+        })
         .transpose()
         .ok()
         .flatten();
@@ -1070,7 +1072,8 @@ fn string_path_product_runtime_allows(
     let context = execution_context_for_fixture(reachability, module_context);
     let passes = [fixture.pass];
     let summary = if fixture_requires_closed_world_bundle(fixture) {
-        let Ok(bundle) = closed_world_bundle_for_shadow_fixture(fixture.fixture, reachability)
+        let Ok(bundle) =
+            closed_world_bundle_for_shadow_fixture(fixture.fixture, fixture.source, reachability)
         else {
             return false;
         };
@@ -1105,7 +1108,9 @@ fn string_path_flatten_precondition_allows(
     let context = execution_context_for_fixture(reachability, module_context);
     let closed_bundle = fixture
         .closed_bundle
-        .then(|| closed_world_bundle_for_shadow_fixture(fixture.fixture, reachability))
+        .then(|| {
+            closed_world_bundle_for_shadow_fixture(fixture.fixture, fixture.source, reachability)
+        })
         .transpose()
         .ok()
         .flatten();
@@ -1202,7 +1207,8 @@ fn product_pipeline_execution_summary(
         design_token_routes: module_context.design_token_routes,
         ..TransformExecutionContextV0::default()
     };
-    let bundle = closed_world_bundle_for_shadow_fixture(fixture.fixture, &reachability)?;
+    let bundle =
+        closed_world_bundle_for_shadow_fixture(fixture.fixture, fixture.source, &reachability)?;
     Ok(
         execute_transform_passes_on_source_with_dialect_context_and_closed_world_bundle(
             fixture.source,
@@ -1222,7 +1228,8 @@ fn ir_path_snapshot(
     let context = execution_context_for_fixture(&reachability, &module_context);
     let passes = [fixture.pass];
     let summary = if fixture_requires_closed_world_bundle(fixture) {
-        let bundle = closed_world_bundle_for_shadow_fixture(fixture.fixture, &reachability)?;
+        let bundle =
+            closed_world_bundle_for_shadow_fixture(fixture.fixture, fixture.source, &reachability)?;
         execute_transform_passes_on_source_with_dialect_context_and_closed_world_bundle(
             fixture.source,
             fixture.dialect,
@@ -1467,11 +1474,14 @@ fn fixture_requires_closed_world_bundle(
 
 fn closed_world_bundle_for_shadow_fixture(
     fixture_name: &str,
+    source: &str,
     reachability: &StructuralShadowReachabilityV0,
 ) -> Result<ClosedWorldBundleV0, String> {
     let fixture_path = format!("omena-transform-passes.shadow.{fixture_name}");
     let instance = omena_parser::ModuleInstanceKeyV0::new(
-        omena_parser::ModuleIdV0::try_new(fixture_path).map_err(|e| e.to_string())?,
+        omena_resolver::SnapshotModuleV0::from_source(&fixture_path, source)
+            .resolve(&[])
+            .map_err(|e| e.to_string())?,
         ConfigurationHashV0::none(),
     );
     let mut module = ClosedWorldLinkedModuleV0::new(instance.clone());

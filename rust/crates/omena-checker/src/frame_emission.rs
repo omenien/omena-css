@@ -75,8 +75,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn emits_frame_aware_diagnostic_from_canonical_module_ids() {
-        let module = canonicalize_module_id_v0("file:///workspace/a.module.css");
+    fn emits_frame_aware_diagnostic_from_canonical_module_ids()
+    -> Result<(), omena_resolver::ModuleIdentityIssuanceErrorV0> {
+        let path = "file:///workspace/a.module.css";
+        let confirmation =
+            omena_resolver::confirm_omena_resolver_style_module_candidate_with_options(
+                &[path.into()],
+                &std::collections::BTreeSet::from([path]),
+                &[],
+                Default::default(),
+            );
+        let module = canonicalize_module_id_v0(&confirmation, &[], Default::default())?;
         let diagnostic = emit_frame_aware_diagnostic(
             OmenaCheckerRuleCodeV0::MissingStaticClass,
             "d1",
@@ -88,5 +97,6 @@ mod tests {
         assert_eq!(diagnostic.diagnostic_code_name, "missing-static-class");
         assert_eq!(diagnostic.frame.layer_marker, "frame-rule");
         assert!(diagnostic.frame.conservative);
+        Ok(())
     }
 }

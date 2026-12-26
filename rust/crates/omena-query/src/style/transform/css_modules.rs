@@ -5,130 +5,19 @@ use omena_query_transform_runner::{
 };
 use omena_syntax::ident::decode_css_identifier_escapes;
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    ffi::OsString,
-    path::{Path, PathBuf},
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 const CSS_MODULE_TOKEN_HASH_WIDTH_V0: usize = 6;
 
-pub(in crate::style) fn module_instance_key_relative_to_root(
-    module_instance: &omena_parser::ModuleInstanceKeyV0,
-    workspace_root: &str,
-) -> Result<omena_parser::ModuleInstanceKeyV0, String> {
-    if workspace_root.trim().is_empty() {
-        return Err(
-            "CSS Modules token identity requires a non-empty caller workspace root".to_string(),
-        );
-    }
-    let normalized_root = crate::types::normalize_omena_query_style_path(workspace_root);
-    let normalized_root = if normalized_root.is_empty() {
-        ".".to_string()
-    } else {
-        normalized_root
-    };
-    let normalized_module =
-        crate::types::normalize_omena_query_style_path(module_instance.module().as_str());
-    let module_is_absolute = normalized_module.starts_with('/')
-        || normalized_module
-            .as_bytes()
-            .get(1)
-            .is_some_and(|separator| *separator == b':');
-    let relative_module = if module_is_absolute {
-        let module_path = Path::new(&normalized_module);
-        let relative = module_path
-            .strip_prefix(Path::new(&normalized_root))
-            .ok()
-            .map(Path::to_path_buf)
-            .or_else(|| {
-                workspace_root_link_target(&normalized_root).and_then(|link_target| {
-                    module_path
-                        .strip_prefix(link_target)
-                        .ok()
-                        .map(Path::to_path_buf)
-                })
-            });
-        let relative = if let Some(relative) = relative {
-            relative
-        } else {
-            let canonical_root = canonicalize_path_allowing_missing_tail(&normalized_root)?;
-            let canonical_module = canonicalize_path_allowing_missing_tail(&normalized_module)?;
-            canonical_module
-                .strip_prefix(&canonical_root)
-                .map(Path::to_path_buf)
-                .map_err(|_| {
-                    format!(
-                        "CSS Modules token identity module {normalized_module:?} is outside caller workspace root {normalized_root:?}"
-                    )
-                })?
-        };
-        crate::types::normalize_omena_query_style_path(relative.to_string_lossy().as_ref())
-    } else {
-        if normalized_module == ".." || normalized_module.starts_with("../") {
-            return Err(format!(
-                "CSS Modules token identity module {normalized_module:?} escapes caller workspace root {normalized_root:?}"
-            ));
-        }
-        normalized_module
-    };
-    if relative_module.is_empty() {
-        return Err(format!(
-            "CSS Modules token identity module {:?} resolves to the caller workspace root",
-            module_instance.module().as_str()
-        ));
-    }
-    let canonical = omena_resolver::canonicalize_module_id_v0(relative_module.as_str());
-    Ok(omena_parser::ModuleInstanceKeyV0::new(
-        omena_parser::ModuleIdV0::try_parse_canonical(canonical.canonical_id())
-            .map_err(|error| error.to_string())?,
-        module_instance.configuration().clone(),
-    ))
-}
-
-fn workspace_root_link_target(path: &str) -> Option<PathBuf> {
-    let target = std::fs::read_link(path).ok()?;
-    let target = if target.is_absolute() {
-        target
-    } else {
-        Path::new(path).parent()?.join(target)
-    };
-    Some(PathBuf::from(
-        crate::types::normalize_omena_query_style_path(target.to_string_lossy().as_ref()),
-    ))
-}
-
-fn canonicalize_path_allowing_missing_tail(path: &str) -> Result<PathBuf, String> {
-    let input = Path::new(path);
-    let mut existing = input;
-    let mut missing = Vec::<OsString>::new();
-    while !existing.exists() {
-        let name = existing.file_name().ok_or_else(|| {
-            format!("CSS Modules token identity path {path:?} has no canonical filesystem root")
-        })?;
-        missing.push(name.to_os_string());
-        existing = existing.parent().ok_or_else(|| {
-            format!("CSS Modules token identity path {path:?} has no canonical parent")
-        })?;
-    }
-    let mut canonical = std::fs::canonicalize(existing).map_err(|error| {
-        format!("CSS Modules token identity could not canonicalize {path:?}: {error}")
-    })?;
-    for component in missing.iter().rev() {
-        canonical.push(component);
-    }
-    Ok(canonical)
-}
+pub(in crate::style) use omena_resolver::project_token_instance_v0 as module_instance_key_relative_to_root;
 
 pub(in crate::style) fn derive_class_name_rewrites_for_transform_context(
     entry: &OmenaQueryStyleFactEntry,
 ) -> Vec<TransformClassNameRewriteV0> {
-    let canonical_module = omena_resolver::canonicalize_module_id_v0(
-        crate::types::normalize_omena_query_style_path(entry.style_path.as_str()).as_str(),
-    );
-    let module_instance = omena_parser::ModuleInstanceKeyV0::unconfigured(
-        omena_parser::ModuleIdV0::from_resolved_canonical(canonical_module.canonical_id()),
-    );
+    let Some(module) = entry.module_id.clone() else {
+        return Vec::new();
+    };
+    let module_instance = omena_parser::ModuleInstanceKeyV0::unconfigured(module);
     derive_class_name_rewrites_for_module_instance(entry, &module_instance)
 }
 
@@ -207,7 +96,7 @@ fn css_module_composes_closure_for_context(
     style_path: &str,
     selector_name: &str,
 ) -> BTreeSet<String> {
-    let root = usage_key(style_path, selector_name);
+    let root = usage_key(graph, style_path, selector_name);
     graph
         .composed_exports(root)
         .into_iter()
@@ -255,6 +144,7 @@ fn stable_transform_context_class_rewrite(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use std::{
         fs,
         os::unix::fs as unix_fs,
@@ -264,9 +154,12 @@ mod tests {
     #[test]
     fn caller_relative_projection_preserves_instance_config_and_default_tokens()
     -> Result<(), String> {
-        use omena_parser::{ConfigurationHashV0, ModuleIdV0, ModuleInstanceKeyV0};
+        use omena_parser::{ConfigurationHashV0, ModuleInstanceKeyV0};
         let key = |path: &str, config: &str| {
-            ModuleInstanceKeyV0::new(ModuleIdV0::new(path), ConfigurationHashV0::new(config))
+            ModuleInstanceKeyV0::new(
+                crate::fixture_module_id(path),
+                ConfigurationHashV0::new(config),
+            )
         };
         let token = |k: &ModuleInstanceKeyV0| stable_transform_context_class_rewrite(k, "btn");
         let rel = key("src/a.module.css", "with:blue");
@@ -395,7 +288,7 @@ mod tests {
         let mut observed = BTreeMap::<&str, String>::new();
         for case in cases {
             let actual = module_instance_key_relative_to_root(
-                &omena_parser::ModuleInstanceKeyV0::unconfigured(omena_parser::ModuleIdV0::new(
+                &omena_parser::ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(
                     case.module.to_string_lossy(),
                 )),
                 case.root.to_string_lossy().as_ref(),
@@ -421,12 +314,10 @@ mod tests {
             observed.get("D2 same file through real path"),
         ) {
             (Some(d1), Some(d2)) if d1 != d2 => {
-                let d1 = omena_parser::ModuleInstanceKeyV0::unconfigured(
-                    omena_parser::ModuleIdV0::new(d1),
-                );
-                let d2 = omena_parser::ModuleInstanceKeyV0::unconfigured(
-                    omena_parser::ModuleIdV0::new(d2),
-                );
+                let d1 =
+                    omena_parser::ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(d1));
+                let d2 =
+                    omena_parser::ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(d2));
                 let d1_token = stable_transform_context_class_rewrite(&d1, "card");
                 let d2_token = stable_transform_context_class_rewrite(&d2, "card");
                 println!("D1/D2 same-canonical-file tokens => {d1_token:?} / {d2_token:?}");

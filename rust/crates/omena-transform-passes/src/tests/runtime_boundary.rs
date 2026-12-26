@@ -27,7 +27,7 @@ use omena_parser::{
     ClosedWorldBundleV0, ClosedWorldComposesEdgeV0, ClosedWorldComposesScanStateV0,
     ClosedWorldLinkedModuleV0, ClosedWorldModuleMetadataV0,
     ClosedWorldModuleReachabilityEvidenceV0, ClosedWorldSourcePrecisionSummaryV0,
-    ConfigurationHashV0, ModuleIdV0, ModuleInstanceKeyV0, StyleDialect,
+    ConfigurationHashV0, ModuleInstanceKeyV0, StyleDialect,
 };
 use omena_transform_cst::{
     TRANSFORM_PASS_CATALOG_LEN, TransformPassClassV0, TransformPassKind,
@@ -39,8 +39,9 @@ use super::test_closed_world_bundle;
 
 #[test]
 fn ownership_census_controls_module_qualified_destructive_admission() -> Result<(), String> {
-    let first = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/first.module.css"));
-    let second = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/second.module.css"));
+    let first = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("src/first.module.css"));
+    let second =
+        ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("src/second.module.css"));
     let bundle = test_closed_world_bundle(
         vec![first.clone()],
         vec![
@@ -134,8 +135,9 @@ fn ownership_census_controls_module_qualified_destructive_admission() -> Result<
 
 #[test]
 fn proof_kernel_token_closes_favourable_ownership_count_bypass() -> Result<(), String> {
-    let first = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/first.module.css"));
-    let second = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/second.module.css"));
+    let first = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("src/first.module.css"));
+    let second =
+        ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("src/second.module.css"));
     let bundle = test_closed_world_bundle(
         vec![first.clone()],
         vec![
@@ -232,7 +234,8 @@ fn proof_kernel_token_closes_favourable_ownership_count_bypass() -> Result<(), S
 #[test]
 fn four_export_preserving_passes_construct_checked_tokens_on_the_production_path()
 -> Result<(), String> {
-    let module_instance = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/card.module.css"));
+    let module_instance =
+        ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("src/card.module.css"));
     let bundle = test_closed_world_bundle(
         vec![module_instance.clone()],
         vec![ClosedWorldLinkedModuleV0::new(module_instance.clone()).with_class_name("root")],
@@ -321,7 +324,8 @@ fn four_export_preserving_passes_construct_checked_tokens_on_the_production_path
 #[test]
 fn tree_shake_preservation_premise_keeps_live_exports_without_resurrecting_dead_ones()
 -> Result<(), String> {
-    let module_instance = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/card.module.css"));
+    let module_instance =
+        ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("src/card.module.css"));
     let bundle = test_closed_world_bundle(
         vec![module_instance.clone()],
         vec![ClosedWorldLinkedModuleV0::new(module_instance.clone()).with_class_name("root")],
@@ -380,7 +384,8 @@ fn tree_shake_preservation_premise_keeps_live_exports_without_resurrecting_dead_
 
 #[test]
 fn class_hashing_rolls_back_a_non_bijective_module_export_rotation() -> Result<(), String> {
-    let module_instance = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/card.module.css"));
+    let module_instance =
+        ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("src/card.module.css"));
     let bundle = test_closed_world_bundle(
         vec![module_instance.clone()],
         vec![
@@ -459,8 +464,9 @@ fn ownership_census_admission_matrix_distinguishes_incomplete_and_empty_states()
         Evidence,
     }
 
-    let first = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/first.module.css"));
-    let second = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("src/second.module.css"));
+    let first = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("src/first.module.css"));
+    let second =
+        ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("src/second.module.css"));
     let bundle = test_closed_world_bundle(
         vec![first.clone()],
         vec![
@@ -600,7 +606,8 @@ fn ownership_census_admission_matrix_distinguishes_incomplete_and_empty_states()
 fn fact_consuming_pass_refuses_incomplete_closed_world_evidence_without_dropping_bytes()
 -> Result<(), String> {
     let source = ".used { color: red; } .dead { color: blue; }";
-    let instance = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("admission.module.css"));
+    let instance =
+        ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("admission.module.css"));
     let bundle = ClosedWorldBundleV0::try_from_linked_modules(
         vec![instance.clone()],
         vec![ClosedWorldLinkedModuleV0::new(instance).with_class_name("used")],
@@ -676,8 +683,8 @@ fn closed_world_composes_admission_covers_tri_state_and_independent_producer_mat
         edge_observed: bool,
         scan_state: ClosedWorldComposesScanStateV0,
     ) -> Result<(ClosedWorldBundleV0, ModuleInstanceKeyV0), String> {
-        let entry = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("entry.module.css"));
-        let base = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("base.module.css"));
+        let entry = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("entry.module.css"));
+        let base = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("base.module.css"));
         let mut entry_module = ClosedWorldLinkedModuleV0::new(entry.clone())
             .with_dependency(base.clone())
             .with_class_name("card");
@@ -837,9 +844,9 @@ fn closed_world_composes_admission_covers_tri_state_and_independent_producer_mat
 
 #[test]
 fn closed_world_composes_admission_checks_depth_two_target() -> Result<(), String> {
-    let entry = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("a.module.css"));
-    let middle = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("b.module.css"));
-    let target = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("c.module.css"));
+    let entry = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("a.module.css"));
+    let middle = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("b.module.css"));
+    let target = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("c.module.css"));
     let entry_module = ClosedWorldLinkedModuleV0::new(entry.clone())
         .with_dependency(middle.clone())
         .with_class_name("a")
@@ -1340,7 +1347,9 @@ fn executor_loop_no_longer_threads_output_css_as_interpass_currency() -> Result<
     assert!(!loop_body.contains("pass_input_css = output_css"));
     assert!(!loop_body.contains("output_css = next_css"));
     assert!(loop_body.contains("TransformExecutionDocumentV0::new(source, dialect)"));
-    assert!(loop_body.contains("document.current_ir_mut()"));
+    assert!(loop_body.contains("let mut candidate = document.current_ir.clone();"));
+    assert!(loop_body.contains("std::mem::swap(&mut document.current_ir, &mut candidate);"));
+    assert!(!loop_body.contains("document.current_ir_mut()"));
     assert!(loop_body.contains("document.output_css()"));
     Ok(())
 }
@@ -1488,7 +1497,7 @@ fn structural_cascade_proof_obligations_match_source_and_ir_collectors() -> Resu
         @layer theme { .item { color: red !important; } }\
         @supports (display: grid) { .grid { display: grid; } }";
     let instance = ModuleInstanceKeyV0::new(
-        ModuleIdV0::new("runtime-boundary.css"),
+        crate::fixture_module_id("runtime-boundary.css"),
         ConfigurationHashV0::none(),
     );
     let closed_world_bundle = test_closed_world_bundle(
@@ -1641,7 +1650,7 @@ fn closed_world_structural_gates_read_bundle_witness() -> Result<(), String> {
 #[test]
 fn closed_world_bundle_authority_drives_reachability_transform_families() -> Result<(), String> {
     let instance = ModuleInstanceKeyV0::new(
-        ModuleIdV0::new("bundle-authority.module.css"),
+        crate::fixture_module_id("bundle-authority.module.css"),
         ConfigurationHashV0::none(),
     );
     let bundle = test_closed_world_bundle(
@@ -1741,7 +1750,7 @@ fn closed_world_bundle_authority_drives_reachability_transform_families() -> Res
 #[test]
 fn tree_shake_bundle_driven_matches_reachability_projection_byte_identical() -> Result<(), String> {
     let instance = ModuleInstanceKeyV0::new(
-        ModuleIdV0::new("reachability-projection.module.css"),
+        crate::fixture_module_id("reachability-projection.module.css"),
         ConfigurationHashV0::none(),
     );
     let bundle = test_closed_world_bundle(
@@ -1817,9 +1826,10 @@ fn tree_shake_bundle_driven_matches_reachability_projection_byte_identical() -> 
 
 #[test]
 fn module_qualified_tree_shake_distinguishes_same_name_owners() -> Result<(), String> {
-    let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("app.module.css"));
-    let detached = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("detached.module.css"));
-    let unknown = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("unknown.module.css"));
+    let app = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("app.module.css"));
+    let detached =
+        ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("detached.module.css"));
+    let unknown = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("unknown.module.css"));
     let shared_names = ["shared", "shared-secondary"];
     let app_module = ClosedWorldLinkedModuleV0::new(app.clone())
         .with_class_name(shared_names[0])

@@ -36,6 +36,7 @@ pub enum OmenaQueryCssModulesUnusedExportSkipReasonV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OmenaQueryCssModuleExportUsageV0 {
+    #[serde(serialize_with = "OmenaQueryModuleIdV0::serialize_path")]
     pub module_id: OmenaQueryModuleIdV0,
     pub style_path: String,
     pub export_name: String,
@@ -49,6 +50,7 @@ pub struct OmenaQueryCssModuleExportUsageV0 {
 pub struct OmenaQueryCssModulesUnusedExportDiagnosticV0 {
     pub code: &'static str,
     pub severity: &'static str,
+    #[serde(serialize_with = "OmenaQueryModuleIdV0::serialize_path")]
     pub module_id: OmenaQueryModuleIdV0,
     pub style_path: String,
     pub export_name: String,
@@ -159,12 +161,11 @@ pub fn summarize_omena_query_css_modules_export_usage(
             for reason in &skip_reasons {
                 *skip_reason_counts.entry(*reason).or_insert(0usize) += 1;
             }
-            let canonical_entry =
-                omena_resolver::canonicalize_module_id_v0(entry.style_path.as_str());
+            let Some(module_id) = entry.module_id.clone() else {
+                continue;
+            };
             exports.push(OmenaQueryCssModuleExportUsageV0 {
-                module_id: OmenaQueryModuleIdV0::from_resolved_canonical(
-                    canonical_entry.canonical_id(),
-                ),
+                module_id,
                 style_path: entry.style_path.clone(),
                 export_name,
                 status,

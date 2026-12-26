@@ -9,7 +9,7 @@ use omena_cross_file_summary::{
     UnifiedHypergraphEdgeKindV0, UnifiedHypergraphHyperedgeV0, collect_reachable_node_ids_bitset,
 };
 use omena_parser::{
-    ClosedWorldLinkedModuleV0, ModuleIdV0, ModuleInstanceKeyV0,
+    ClosedWorldLinkedModuleV0, ModuleInstanceKeyV0,
     summarize_closed_world_reachability_bitset_parity_v0,
 };
 use omena_reachability_datalog_lab::{
@@ -535,12 +535,17 @@ fn sass_module_seed_fixture_v0() -> ReachabilityEquivalenceFixtureV0 {
 }
 
 fn closure_hash_bitset_parity_fixtures_v0() -> Vec<ClosureHashBitsetParityFixtureV0> {
-    let app = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("/workspace/App.module.css"));
-    let tokens = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("/workspace/tokens.module.css"));
-    let theme = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("/workspace/theme.module.css"));
-    let owner = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("/workspace/owner.module.css"));
-    let detached =
-        ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("/workspace/detached.module.css"));
+    let app =
+        ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("/workspace/App.module.css"));
+    let tokens =
+        ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("/workspace/tokens.module.css"));
+    let theme =
+        ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("/workspace/theme.module.css"));
+    let owner =
+        ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("/workspace/owner.module.css"));
+    let detached = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(
+        "/workspace/detached.module.css",
+    ));
     vec![
         ClosureHashBitsetParityFixtureV0 {
             id: "closed-world-multi-module-symbols".to_string(),

@@ -15,7 +15,7 @@ use crate::domains::css_modules_classes::local_css_module_composes_resolutions_w
 use omena_parser::{
     ClosedWorldBundleV0, ClosedWorldLinkedModuleV0, ClosedWorldModuleMetadataV0,
     ClosedWorldModuleReachabilityEvidenceV0, ClosedWorldSourcePrecisionSummaryV0,
-    ConfigurationHashV0, ModuleIdV0, ModuleInstanceKeyV0, StyleDialect,
+    ConfigurationHashV0, ModuleInstanceKeyV0, StyleDialect,
 };
 use omena_transform_cst::TransformPassKind;
 use std::collections::BTreeSet;
@@ -46,7 +46,7 @@ fn test_closed_world_bundle_from_context(
     context: &TransformExecutionContextV0,
 ) -> ClosedWorldBundleV0 {
     let instance = ModuleInstanceKeyV0::new(
-        ModuleIdV0::new("omena-transform-passes.test.current"),
+        crate::fixture_module_id("omena-transform-passes.test.current"),
         ConfigurationHashV0::none(),
     );
     let mut class_names = context

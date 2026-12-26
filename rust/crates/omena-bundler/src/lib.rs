@@ -7,6 +7,18 @@
 //! The public types intentionally keep their `V0` suffix during the 0.x line.
 
 #[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "each fixture supplies a concrete snapshot member"
+)]
+fn fixture_module_id(path: impl AsRef<str>) -> omena_parser::ModuleIdV0 {
+    let path = path.as_ref();
+    omena_resolver::SnapshotModuleV0::from_source(path, "")
+        .resolve(&[])
+        .expect("valid module fixture")
+}
+
+#[cfg(test)]
 mod carrier_hygiene_assertions;
 mod emission_items;
 mod emission_order;
@@ -41,7 +53,7 @@ use omena_cross_file_summary::{EdgeOrderRelevanceV0, OmenaCrossFileSummaryRawEdg
 use omena_parser::{
     ClosedWorldBundleBuildErrorV0, ClosedWorldBundleV0, ClosedWorldComposesEdgeV0,
     ClosedWorldLinkedModuleV0, ClosedWorldModuleMetadataV0,
-    ClosedWorldModuleReachabilityEvidenceV0, ConfigurationHashV0, ModuleIdV0, ModuleInstanceKeyV0,
+    ClosedWorldModuleReachabilityEvidenceV0, ConfigurationHashV0, ModuleInstanceKeyV0,
     ParsedAnimationFactKind, ParsedCssModuleComposesEdgeKind, ParsedCssModuleValueFactKind,
     ParsedEmissionSelectorFactsV0, ParsedSassModuleEdgeFactKind, ParsedSelectorFactKind,
     ParsedStyleFacts, ParsedVariableFactKind, StyleDialect,
@@ -257,9 +269,10 @@ impl TransformBundleModuleInputV0 {
 
     pub fn module_instance_key(
         &self,
-    ) -> Result<ModuleInstanceKeyV0, omena_parser::ModuleIdErrorV0> {
+    ) -> Result<ModuleInstanceKeyV0, omena_resolver::ModuleIdentityIssuanceErrorV0> {
         Ok(ModuleInstanceKeyV0::new(
-            ModuleIdV0::try_new(self.source_path.as_str())?,
+            omena_resolver::SnapshotModuleV0::from_source(&self.source_path, &self.source)
+                .resolve(&[])?,
             self.configuration_hash.clone(),
         ))
     }
@@ -268,6 +281,7 @@ impl TransformBundleModuleInputV0 {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransformBundleParsedModuleInputV0 {
+    module_id: Option<omena_parser::ModuleIdV0>,
     source_path: String,
     dialect: StyleDialect,
     facts: ParsedStyleFacts,
@@ -309,8 +323,13 @@ impl TransformBundleParsedModuleInputV0 {
         dialect: StyleDialect,
         facts: ParsedStyleFacts,
     ) -> Self {
+        let source_path = source_path.into();
+        let module_id = omena_resolver::SnapshotModuleV0::from_facts(&source_path, &facts)
+            .resolve(&[])
+            .ok();
         Self {
-            source_path: source_path.into(),
+            module_id,
+            source_path,
             dialect,
             facts,
             emission_selectors: ParsedEmissionSelectorFactsV0::default(),
@@ -351,8 +370,19 @@ impl TransformBundleParsedModuleInputV0 {
         self.configuration_hashes.as_slice()
     }
 
+    pub fn with_package_manifests(
+        mut self,
+        manifests: &[omena_resolver::OmenaResolverStylePackageManifestV0],
+    ) -> Self {
+        self.module_id = self.module_id.as_ref().and_then(|m| {
+            omena_resolver::SnapshotModuleV0::from_admitted(m)
+                .resolve(manifests)
+                .ok()
+        });
+        self
+    }
     pub fn module_instance_keys(&self) -> Vec<ModuleInstanceKeyV0> {
-        let Ok(module) = ModuleIdV0::try_new(self.source_path.as_str()) else {
+        let Some(module) = &self.module_id else {
             return Vec::new();
         };
         self.configuration_hashes
@@ -561,6 +591,7 @@ pub struct LinkerInputV0 {
     pub source_path: String,
     #[serde(serialize_with = "serialize_style_dialect")]
     pub dialect: StyleDialect,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub instance: ModuleInstanceKeyV0,
     pub dependency_edges: Vec<LinkerDependencyEdgeV0>,
     pub class_names: Vec<String>,
@@ -742,6 +773,7 @@ pub struct TransformBundleDependencyResolutionV0 {
     pub policy_step_keys: Vec<&'static str>,
     pub resolution_kind: Option<&'static str>,
     pub candidate_count: usize,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_optional_path")]
     pub target_instance: Option<ModuleInstanceKeyV0>,
 }
 
@@ -776,6 +808,7 @@ impl TransformBundleDependencyResolutionV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransformBundleResolvedDependencyV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub source_instance: ModuleInstanceKeyV0,
     pub edge_kind: TransformBundleEdgeKind,
     pub import_source: String,
@@ -820,6 +853,7 @@ pub enum BundleResolutionAuthorityV0 {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BundleDependencyResolutionDisclosureV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub source_instance: ModuleInstanceKeyV0,
     pub import_source: String,
     pub import_ordinal: Option<u32>,
@@ -868,6 +902,7 @@ impl TransformBundleLinkOptionsV0 {
 #[serde(rename_all = "camelCase")]
 pub struct LinkedStylesheetRuleV0 {
     pub global_order_index: u32,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     pub selector_name: String,
     pub selector_kind: &'static str,
@@ -909,7 +944,9 @@ pub struct GlobalRuleOrderV0 {
 pub struct LinkedStylesheetV0 {
     pub schema_version: &'static str,
     pub product: &'static str,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_paths")]
     pub entrypoints: Vec<ModuleInstanceKeyV0>,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_paths")]
     pub module_instances: Vec<ModuleInstanceKeyV0>,
     #[serde(skip_serializing)]
     pub emission_plan: EmissionPlanV0,
@@ -973,6 +1010,7 @@ impl TransformBundleEmissionAdmissionV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransformBundleTransformedModuleV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     pub output_css: String,
     pub non_empty_import_replacement_count: usize,
@@ -996,6 +1034,7 @@ impl TransformBundleTransformedModuleV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkedEmissionModuleRegionV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     pub first_global_order_index: Option<u32>,
     pub generated_start: usize,
@@ -1006,6 +1045,7 @@ pub struct LinkedEmissionModuleRegionV0 {
 #[serde(rename_all = "camelCase")]
 pub struct LinkedEmissionOrderEntryRegionV0 {
     pub global_order_index: u32,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     pub generated_start: usize,
     pub generated_end: usize,
@@ -1049,8 +1089,10 @@ pub enum LinkedEmissionMaterializationErrorV0 {
 #[serde(rename_all = "camelCase")]
 pub struct EmissionPolicyDifferenceV0 {
     pub output_index: u32,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_optional_path")]
     pub module_id_legacy_module: Option<ModuleInstanceKeyV0>,
     pub module_id_legacy_selector: Option<String>,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_optional_path")]
     pub import_order_module: Option<ModuleInstanceKeyV0>,
     pub import_order_selector: Option<String>,
 }
@@ -1343,7 +1385,7 @@ pub fn project_omena_transform_bundle_linker_inputs_from_parsed_modules_with_ins
     TransformBundleLinkerProjectionV0 {
         invalid_input: modules
             .iter()
-            .find(|m| ModuleIdV0::try_new(m.source_path()).is_err())
+            .find(|m| m.module_id.is_none())
             .map(|m| m.source_path().to_owned()),
         selected_entries: BTreeMap::new(),
         revisions: modules
@@ -3652,14 +3694,14 @@ mod tests {
     };
     use omena_cross_file_summary::EdgeOrderRelevanceV0;
     use omena_parser::{
-        ClosedWorldModuleReachabilityEvidenceV0, ConfigurationHashV0, ModuleIdV0,
-        ModuleInstanceKeyV0, ParsedSelectorFactKind, StyleDialect,
+        ClosedWorldModuleReachabilityEvidenceV0, ConfigurationHashV0, ModuleInstanceKeyV0,
+        ParsedSelectorFactKind, StyleDialect,
     };
     use omena_syntax::ident::AuthoredPropertyTextV0;
 
     fn bundle_test_instance() -> ModuleInstanceKeyV0 {
         ModuleInstanceKeyV0::new(
-            ModuleIdV0::new("/workspace/src/app.module.css"),
+            crate::fixture_module_id("/workspace/src/app.module.css"),
             ConfigurationHashV0::new("default"),
         )
     }
@@ -4151,8 +4193,8 @@ mod tests {
 
     #[test]
     fn emission_plan_is_the_only_rule_order_authority() -> Result<(), String> {
-        let first = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("a.css"));
-        let second = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("b.css"));
+        let first = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("a.css"));
+        let second = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("b.css"));
         let inputs = [
             LinkerInputV0 {
                 source_path: "a.css".to_string(),
@@ -4493,8 +4535,8 @@ mod tests {
 
     #[test]
     fn external_composition_cycles_are_recorded_with_an_explicit_policy() -> Result<(), String> {
-        let first = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("a.css"));
-        let second = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("b.css"));
+        let first = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("a.css"));
+        let second = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("b.css"));
         let input = |source_path: &str,
                      instance: ModuleInstanceKeyV0,
                      import_source: &str,
@@ -4664,8 +4706,8 @@ mod tests {
 
     #[test]
     fn unsupported_module_cycle_edge_fails_closed() {
-        let first = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("a.css"));
-        let second = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("b.css"));
+        let first = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("a.css"));
+        let second = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("b.css"));
         let input =
             |source_path: &str, instance: ModuleInstanceKeyV0, import_source: &str| LinkerInputV0 {
                 source_path: source_path.to_string(),
@@ -4705,7 +4747,9 @@ mod tests {
     fn public_cascade_key_helper_normalizes_the_layer_ordinal() {
         let rule = LinkedStylesheetRuleV0 {
             global_order_index: 7,
-            module_instance: ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("entry.css")),
+            module_instance: ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(
+                "entry.css",
+            )),
             selector_name: "target".to_string(),
             selector_kind: "class",
             range_start: 0,
@@ -4939,9 +4983,9 @@ mod tests {
 
     #[test]
     fn linker_distinguishes_configured_module_instances() {
-        use omena_parser::{ConfigurationHashV0, ModuleIdV0, ModuleInstanceKeyV0};
+        use omena_parser::{ConfigurationHashV0, ModuleInstanceKeyV0};
 
-        let module = ModuleIdV0::new("src/theme.scss");
+        let module = crate::fixture_module_id("src/theme.scss");
         let blue =
             ModuleInstanceKeyV0::new(module.clone(), ConfigurationHashV0::new("with:brand=blue"));
         let red = ModuleInstanceKeyV0::new(module, ConfigurationHashV0::new("with:brand=red"));
@@ -5025,7 +5069,8 @@ mod tests {
             linked.closed_world_bundle.reachability().class_names(),
             &["used".to_string()]
         );
-        let instance = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("Button.module.css"));
+        let instance =
+            ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("Button.module.css"));
         assert_eq!(
             linked
                 .closed_world_bundle
@@ -5048,7 +5093,8 @@ mod tests {
             modules.as_slice(),
             std::slice::from_ref(&reachability),
         );
-        let instance = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("Button.module.css"));
+        let instance =
+            ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("Button.module.css"));
 
         assert_eq!(
             projection.module_reachability_analysis(&instance),
@@ -5095,7 +5141,8 @@ mod tests {
             StyleDialect::Css,
         )];
         let projection = project_omena_transform_bundle_linker_inputs(modules.as_slice(), &[]);
-        let instance = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("Button.module.css"));
+        let instance =
+            ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("Button.module.css"));
 
         assert_eq!(
             projection.module_reachability_analysis(&instance),
@@ -5135,11 +5182,11 @@ mod tests {
     #[test]
     fn instance_reachability_keeps_configured_consumers_distinct() {
         let red = ModuleInstanceKeyV0::new(
-            ModuleIdV0::new("shared.module.css"),
+            crate::fixture_module_id("shared.module.css"),
             ConfigurationHashV0::new("with:red"),
         );
         let blue = ModuleInstanceKeyV0::new(
-            ModuleIdV0::new("shared.module.css"),
+            crate::fixture_module_id("shared.module.css"),
             ConfigurationHashV0::new("with:blue"),
         );
         let mut inputs = vec![
@@ -5193,7 +5240,8 @@ mod tests {
 
     #[test]
     fn instance_reachability_unions_duplicate_rows() {
-        let instance = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("shared.module.css"));
+        let instance =
+            ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("shared.module.css"));
         let mut inputs = vec![LinkerInputV0 {
             source_path: "shared.module.css".to_string(),
             dialect: StyleDialect::Css,
@@ -5225,7 +5273,8 @@ mod tests {
 
     #[test]
     fn instance_reachability_dedupes_custom_property_escapes_without_folding_case() {
-        let instance = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("shared.module.css"));
+        let instance =
+            ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("shared.module.css"));
         let mut inputs = vec![LinkerInputV0 {
             source_path: "shared.module.css".to_string(),
             dialect: StyleDialect::Css,
@@ -5310,8 +5359,9 @@ mod tests {
         ModuleInstanceKeyV0,
         ModuleInstanceKeyV0,
     ) {
-        let source = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("entry.module.css"));
-        let target = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("base.module.css"));
+        let source =
+            ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("entry.module.css"));
+        let target = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("base.module.css"));
         let mut inputs = vec![
             LinkerInputV0 {
                 source_path: "entry.module.css".to_string(),
@@ -5521,8 +5571,8 @@ mod tests {
             &[entry_reachability, base_reachability],
         )
         .map_err(|error| format!("composes reachability fixture should link: {error:?}"))?;
-        let entry = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("entry.module.css"));
-        let base = ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("base.module.css"));
+        let entry = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("entry.module.css"));
+        let base = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("base.module.css"));
 
         assert_eq!(
             linked.closed_world_bundle.linked_modules(),
@@ -5550,11 +5600,11 @@ mod tests {
     #[test]
     fn projection_linker_core_links_without_module_sources() -> Result<(), String> {
         let app = ModuleInstanceKeyV0::new(
-            ModuleIdV0::new("src/app.module.css"),
+            crate::fixture_module_id("src/app.module.css"),
             ConfigurationHashV0::none(),
         );
         let theme = ModuleInstanceKeyV0::new(
-            ModuleIdV0::new("src/theme.css"),
+            crate::fixture_module_id("src/theme.css"),
             ConfigurationHashV0::none(),
         );
         let linked = link_stylesheet_from_projection(

@@ -4468,6 +4468,7 @@ struct TransformBundleDependencyResolutionTemplateV0 {
 
 #[allow(deprecated)]
 fn fan_out_reachability_to_instances(
+    modules: &[TransformBundleParsedModuleInputV0],
     reachability_inputs: &[TransformBundleSemanticReachabilityInputV0],
     configurations_by_source_path: &BTreeMap<String, BTreeSet<omena_parser::ConfigurationHashV0>>,
 ) -> (Vec<TransformBundleInstanceReachabilityInputV0>, usize) {
@@ -4502,23 +4503,28 @@ fn fan_out_reachability_to_instances(
         .filter_map(|source_path| configurations_by_source_path.get(source_path))
         .map(BTreeSet::len)
         .sum();
+    let admitted = modules
+        .iter()
+        .filter_map(|entry| {
+            let instance = entry.module_instance_keys().into_iter().next()?;
+            Some((
+                instance.module().as_str().to_owned(),
+                instance.module().clone(),
+            ))
+        })
+        .collect::<BTreeMap<_, _>>();
     let instance_reachability_inputs = reachability_by_path
         .into_iter()
         .flat_map(|(source_path, reachability)| {
+            let module = admitted.get(&source_path);
             configurations_by_source_path
                 .get(&source_path)
                 .into_iter()
                 .flatten()
-                .map(move |configuration| {
-                    let canonical_module =
-                        omena_resolver::canonicalize_module_id_v0(source_path.as_str());
+                .filter_map(move |configuration| {
+                    let module = module?.clone();
                     let mut input = TransformBundleInstanceReachabilityInputV0::new(
-                        omena_parser::ModuleInstanceKeyV0::new(
-                            omena_parser::ModuleIdV0::from_resolved_canonical(
-                                canonical_module.canonical_id(),
-                            ),
-                            configuration.clone(),
-                        ),
+                        omena_parser::ModuleInstanceKeyV0::new(module, configuration.clone()),
                         InstanceReachabilityDerivationV0::PathUnionNoInstanceDiscriminator,
                     );
                     input.class_names.clone_from(&reachability.class_names);
@@ -4530,7 +4536,7 @@ fn fan_out_reachability_to_instances(
                         .custom_property_names
                         .clone_from(&reachability.custom_property_names);
                     input.analysis = reachability.analysis;
-                    input
+                    Some(input)
                 })
         })
         .collect::<Vec<_>>();
@@ -4586,6 +4592,14 @@ fn configure_linker_projection(
     mut modules: Vec<TransformBundleParsedModuleInputV0>,
     provisional_projection: TransformBundleLinkerProjectionV0,
 ) -> PreparedTransformBundleLinkerProjectionV0 {
+    if !resolution_context.package_manifests.is_empty() {
+        let manifests =
+            super::semantic_package_manifests_for_query(resolution_context.package_manifests);
+        modules = modules
+            .into_iter()
+            .map(|module| module.with_package_manifests(&manifests))
+            .collect();
+    }
     let (templates, mut configurations_by_source_path) =
         resolve_transform_bundle_projection_dependency_templates(
             &provisional_projection,
@@ -4609,7 +4623,11 @@ fn configure_linker_projection(
         }
     }
     let (instance_reachability_inputs, expected_instance_reachability_count) =
-        fan_out_reachability_to_instances(reachability_inputs, &configurations_by_source_path);
+        fan_out_reachability_to_instances(
+            &modules,
+            reachability_inputs,
+            &configurations_by_source_path,
+        );
     let emitted_instance_reachability_count = instance_reachability_inputs.len();
     #[cfg(not(test))]
     let _ = (
@@ -5957,12 +5975,12 @@ mod linked_source_map_tests {
 
     #[test]
     fn equal_injected_tokens_activate_cross_module_retention_guard() -> Result<(), String> {
-        let entry = omena_parser::ModuleInstanceKeyV0::unconfigured(omena_parser::ModuleIdV0::new(
+        let entry = omena_parser::ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(
             "src/entry.module.css",
         ));
-        let dependency = omena_parser::ModuleInstanceKeyV0::unconfigured(
-            omena_parser::ModuleIdV0::new("src/dependency.module.css"),
-        );
+        let dependency = omena_parser::ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id(
+            "src/dependency.module.css",
+        ));
         let sources = vec![
             OmenaQueryStyleSourceInputV0 {
                 style_path: entry.module().as_str().to_string(),
@@ -6689,7 +6707,7 @@ mod linked_source_map_tests {
     #[test]
     fn bundle_execution_scope_wire_matches_typescript_fixture() -> Result<(), String> {
         let module_instance = omena_parser::ModuleInstanceKeyV0::unconfigured(
-            omena_parser::ModuleIdV0::new("src/app.css"),
+            crate::fixture_module_id("src/app.css"),
         );
         let module_source = ".appss { color: red; }\n";
         let execution = execute_omena_query_transform_passes_from_source(

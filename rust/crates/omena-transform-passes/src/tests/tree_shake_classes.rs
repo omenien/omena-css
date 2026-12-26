@@ -13,7 +13,7 @@ use omena_abstract_value::{
     fact_precision_from_analysis_precision,
 };
 use omena_parser::{
-    ClosedWorldLinkedModuleV0, ConfigurationHashV0, ModuleIdV0, ModuleInstanceKeyV0, StyleDialect,
+    ClosedWorldLinkedModuleV0, ConfigurationHashV0, ModuleInstanceKeyV0, StyleDialect,
 };
 use omena_transform_cst::TransformPassKind;
 
@@ -109,7 +109,7 @@ fn tree_shake_requires_explicit_closed_world_bundle() -> Result<(), String> {
         ..TransformExecutionContextV0::default()
     };
     let instance = ModuleInstanceKeyV0::new(
-        ModuleIdV0::new("tree-shake-bundle.css"),
+        crate::fixture_module_id("tree-shake-bundle.css"),
         ConfigurationHashV0::none(),
     );
     let bundle = test_closed_world_bundle(
@@ -185,7 +185,7 @@ fn tree_shake_precision_floor_consumes_the_full_axis_meet() {
         ..TransformExecutionContextV0::default()
     };
     let instance = ModuleInstanceKeyV0::new(
-        ModuleIdV0::new("precision-meet.css"),
+        crate::fixture_module_id("precision-meet.css"),
         ConfigurationHashV0::none(),
     );
     let bundle = test_closed_world_bundle(

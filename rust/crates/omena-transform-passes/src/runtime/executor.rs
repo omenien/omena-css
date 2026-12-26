@@ -375,7 +375,9 @@ impl TransformPassDispatchResultV0 {
             detail,
         );
         let mut result = Self::from_mutation_outcome(None, outcome);
-        result.document_ir_updated = true;
+        if mutation_count != 0 {
+            result.document_ir_updated = true;
+        }
         result
     }
 
@@ -781,10 +783,6 @@ impl TransformExecutionDocumentV0 {
             ),
             dialect,
         }
-    }
-
-    fn current_ir_mut(&mut self) -> &mut TransformIrV0 {
-        &mut self.current_ir
     }
 
     fn current_css(&self) -> &str {
@@ -1855,6 +1853,20 @@ fn dispatch_structural_pass(
         module_reachable_class_names: context.module_reachable_class_names,
     });
     let span_batches = take_structural_ir_transaction_mutation_span_batches();
+    #[cfg(test)]
+    if result.document_ir_updated && REJECT_AFTER_MUTATION.replace(false) {
+        return Some(TransformPassDispatchResultV0::rejected(
+            pass_id,
+            input_byte_len,
+            TransformRejectionReasonV0::IrTransaction { pass: handler.kind },
+            "injected rejection after materialization",
+        ));
+    }
+    if !result.document_ir_updated {
+        // An abandoned intermediate commit is not publication evidence.
+        result.provenance_mutation_spans = None;
+        return Some(result);
+    }
     if let Some(mutation_spans) = compose_ir_transaction_mutation_span_batches(
         input_byte_len,
         current_ir.source_text().len(),
@@ -2526,7 +2538,7 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
     let pass_registry = default_transform_pass_registry();
     let stable_ir =
         build_stable_transform_ir_from_source(source, dialect, "omena-transform-passes.execution");
-    let stable_ir_nodes = stable_ir.nodes;
+    let stable_ir_nodes = stable_ir.into_nodes();
     let mut coordinate_map = TransformSpanCoordinateMapV0::new(source.len());
     let requested_pass_ids = requested.iter().map(|pass| pass.id()).collect::<Vec<_>>();
     let ordered_pass_ids = pass_plan.ordered_pass_ids.clone();
@@ -2587,8 +2599,10 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
             .filter(|_| runtime_policy.token_ownership_census.is_some())
             .filter(|_| runtime_policy.token_ownership_module_instance.is_some())
             .map(|_| document.current_css().to_owned());
-        let semantic_preservation_input_ir = pass
-            .filter(|kind| semantic_preservation_applies(*kind))
+        let structural =
+            dispatch_kind == Some(TransformPassDispatchKindV0::StructuralIrTransaction);
+        let mut semantic_preservation_input_ir = pass
+            .filter(|kind| semantic_preservation_applies(*kind) && !structural)
             .map(|_| document.current_ir.clone());
         let semantic_preservation_projection = pass
             .filter(|kind| semantic_preservation_applies(*kind))
@@ -2754,10 +2768,15 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
                     if should_maintain_document_lex_cache {
                         textual_bridge.materialize_current_css(&document);
                     }
-                    dispatch_structural_pass(
+                    // Commit + print can fail after earlier edits. Keep the original
+                    // arena (and its handles) unmodified until the whole pass is
+                    // admitted. Reuse the candidate as the semantic snapshot on
+                    // success, avoiding a second copy of the graph.
+                    let mut candidate = document.current_ir.clone();
+                    let result = dispatch_structural_pass(
                         pass_id,
                         handler,
-                        document.current_ir_mut(),
+                        &mut candidate,
                         TransformStructuralDispatchContextV0 {
                             dialect,
                             execution: context,
@@ -2766,7 +2785,22 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
                             module_reachable_class_names: module_reachable_class_names.as_deref(),
                             reachability_precision_ceiling,
                         },
-                    )
+                    );
+                    if result.as_ref().is_some_and(|r| r.document_ir_updated) {
+                        std::mem::swap(&mut document.current_ir, &mut candidate);
+                        semantic_preservation_input_ir = Some(candidate);
+                    } else if semantic_preservation_applies(handler.kind)
+                        && result.as_ref().is_some_and(|r| {
+                            matches!(r.decision, TransformDecisionDraftV0::NoChange { .. })
+                        })
+                    {
+                        // A genuine no-op has no mutation scope to discharge.
+                        // The rejected or unchanged working copy is always dropped.
+                        if candidate.ir_epoch() == document.current_ir.ir_epoch() {
+                            semantic_preservation_input_ir = Some(candidate);
+                        }
+                    }
+                    result
                 }
                 Some(TransformRuntimePassImplementationV0::Emission(pass)) => {
                     dispatch_emission_pass(pass_id, pass, input_byte_len)
@@ -2802,6 +2836,7 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
         {
             semantic_preservation_telemetry.record_blocked_before_observation();
         } else if !strict_refused_before_dispatch
+            && pass.is_some_and(semantic_preservation_applies)
             && let (Some(pass_kind), Some(input_ir)) =
                 (pass, semantic_preservation_input_ir.as_ref())
         {
@@ -2902,6 +2937,18 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
                         "module export preservation certificate was rejected before commit",
                     );
                 }
+            }
+        }
+        if structural
+            && !dispatch_result.document_ir_updated
+            && let Some(original) = semantic_preservation_input_ir.take()
+        {
+            // On semantic or module rejection the original owner must survive.
+            if !matches!(
+                dispatch_result.decision,
+                TransformDecisionDraftV0::NoChange { .. }
+            ) {
+                document.current_ir = original;
             }
         }
         // Issue only the keys of actual mutation spans. A collision must reject
@@ -4407,16 +4454,17 @@ fn innermost_stable_node_key_for_span(
     let Some(node) = stable_ir_nodes
         .iter()
         .filter(|node| {
-            let overlap_start = node.source_span_start.max(original_start);
-            let overlap_end = node.source_span_end.min(original_end);
+            let overlap_start = node.source_span_start().max(original_start);
+            let overlap_end = node.source_span_end().min(original_end);
             overlap_start < overlap_end
         })
         .min_by_key(|node| {
-            let contains =
-                node.source_span_start <= original_start && original_end <= node.source_span_end;
+            let contains = node.source_span_start() <= original_start
+                && original_end <= node.source_span_end();
             (
                 usize::from(!contains),
-                node.source_span_end.saturating_sub(node.source_span_start),
+                node.source_span_end()
+                    .saturating_sub(node.source_span_start()),
             )
         })
     else {
@@ -4427,6 +4475,7 @@ fn innermost_stable_node_key_for_span(
 
 #[cfg(test)]
 thread_local! {
+    static REJECT_AFTER_MUTATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static FAIL_STAMP_ON: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -4435,12 +4484,84 @@ mod dispatch_table_tests {
     use super::*;
 
     #[test]
-    fn late_issuance_failure_discards_the_entire_requested_sequence() {
-        let source = "@when true { .a { color: red; } } @else { .b { color: blue; } }";
-        let passes = [
-            TransformPassKind::NativeCssStaticEval,
+    fn dispatch_boundary_noop_keeps_later_provenance() {
+        let css = ".a { color: red; }\n.card { color: #ffffff; }";
+        let alone = execute_transform_passes_on_source(css, &[TransformPassKind::ColorCompression]);
+        let seq = execute_transform_passes_on_source(
+            css,
+            &[
+                TransformPassKind::EmptyRuleRemoval,
+                TransformPassKind::ColorCompression,
+            ],
+        );
+        let spans = &alone.provenance_derivation_forest.nodes[0].mutation_spans;
+        assert!(!spans.is_empty());
+        assert_eq!(seq.output_css, alone.output_css);
+        assert_eq!(seq.outcomes[0].mutation_count, 0);
+        assert!(
+            seq.provenance_derivation_forest.nodes[0]
+                .mutation_spans
+                .is_empty()
+        );
+        assert_eq!(
+            &seq.provenance_derivation_forest.nodes[1].mutation_spans,
+            spans
+        );
+        FAIL_STAMP_ON.set(1);
+        let noop = execute_transform_passes_on_source(css, &[TransformPassKind::EmptyRuleRemoval]);
+        assert_eq!(FAIL_STAMP_ON.replace(0), 1);
+        assert_eq!(noop.output_css, css);
+    }
+
+    #[test]
+    fn dispatch_boundary_rejects_whole_multistep_transaction() {
+        let css = ".a { color: red; } .a { top: 0; } @SUPPORTS{ .b { top: 0; } } @SUPPORTS{ .c { left: 0; } }";
+        let report = execute_transform_passes_on_source(css, &[TransformPassKind::RuleMerging]);
+        assert_eq!(report.output_css, css);
+        assert!(matches!(
+            report.decisions[0],
+            TransformDecision::Rejected { .. }
+        ));
+        assert!(
+            report.provenance_derivation_forest.nodes[0]
+                .mutation_spans
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn dispatch_boundary_failure_restores_deleted_nodes_for_next_pass() {
+        let css = ".dead {} .used {color:blue}";
+        let run = |passes: &[TransformPassKind]| execute_transform_passes_on_source(css, passes);
+        let alone = run(&[TransformPassKind::EmptyRuleRemoval]);
+        assert_ne!(alone.output_css, css);
+        REJECT_AFTER_MUTATION.set(true);
+        let seq = run(&[
+            TransformPassKind::EmptyRuleRemoval,
             TransformPassKind::WhitespaceStrip,
-            TransformPassKind::PrintCss,
+        ]);
+        assert!(!REJECT_AFTER_MUTATION.replace(false));
+        assert!(matches!(
+            seq.decisions[0],
+            TransformDecision::Rejected { .. }
+        ));
+        assert!(
+            seq.provenance_derivation_forest.nodes[0]
+                .mutation_spans
+                .is_empty()
+        );
+        let fresh = run(&[TransformPassKind::WhitespaceStrip]);
+        assert_eq!(seq.output_css, fresh.output_css);
+        assert_eq!(seq.outcomes[1], fresh.outcomes[0]);
+    }
+
+    #[test]
+    fn late_issuance_failure_discards_the_entire_requested_sequence() {
+        let source = ".empty {} .kept { color: #ffffff; }";
+        let passes = [
+            TransformPassKind::EmptyRuleRemoval,
+            TransformPassKind::ColorCompression,
+            TransformPassKind::WhitespaceStrip,
         ];
         let run = || {
             execute_transform_passes_on_source_with_dialect_and_context(
@@ -4451,7 +4572,16 @@ mod dispatch_table_tests {
             )
         };
         let control = run();
-        assert!(control.mutation_count >= 2, "{:?}", control.outcomes);
+        assert!(
+            control
+                .outcomes
+                .iter()
+                .filter(|o| o.mutation_count > 0)
+                .count()
+                >= 2,
+            "{:?}",
+            control.outcomes
+        );
         FAIL_STAMP_ON.set(2);
         let refused = run();
         assert_eq!(FAIL_STAMP_ON.replace(0), 0);
@@ -5593,7 +5723,7 @@ mod dispatch_table_tests {
 
     fn structural_dispatch_fixture_bundle() -> Result<ClosedWorldBundleV0, String> {
         let instance = ModuleInstanceKeyV0::new(
-            omena_parser::ModuleIdV0::new("omena-transform-passes.structural-dispatch-fixture"),
+            crate::fixture_module_id("omena-transform-passes.structural-dispatch-fixture"),
             ConfigurationHashV0::none(),
         );
         let module = ClosedWorldLinkedModuleV0::new(instance.clone())

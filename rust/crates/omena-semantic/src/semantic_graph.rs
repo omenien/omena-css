@@ -143,11 +143,13 @@ pub struct SemanticEdgeV0 {
 #[serde(rename_all = "camelCase")]
 pub struct SemanticGraphClassOwnershipViewV0 {
     pub snapshot_id: u64,
+    #[serde(serialize_with = "ModuleIdV0::serialize_path")]
     pub module_id: ModuleIdV0,
     #[serde(rename = "className")]
     pub symbol: String,
     pub declared: bool,
     pub direct_source_reference_count: usize,
+    #[serde(serialize_with = "serialize_owners")]
     pub composing_classes: Vec<(ModuleIdV0, String)>,
     pub reachable_via_graph: bool,
 }
@@ -163,6 +165,9 @@ pub struct SemanticGraphV0 {
     outgoing_by_node: Vec<Vec<u32>>,
     incoming_by_node: Vec<Vec<u32>>,
     module_nodes: BTreeMap<ModuleIdV0, u32>,
+    // Path lookup is a projection of issued ids. Conflicting package
+    // identities have no unqualified answer, even if their paths match.
+    modules_by_path: BTreeMap<String, Option<ModuleIdV0>>,
     class_nodes: BTreeMap<(ModuleIdV0, CanonicalClassKeyV0), u32>,
     source_reference_payload_indices: BTreeMap<u32, usize>,
     // Extra public spellings of one semantic class. Most classes have one.
@@ -171,9 +176,15 @@ pub struct SemanticGraphV0 {
     derived_summary_view: Option<StyleSemanticGraphSummaryV0>,
 }
 
-fn canonical_module_id(raw_path: &str) -> ModuleIdV0 {
-    let resolved = omena_resolver::canonicalize_module_id_v0(raw_path);
-    ModuleIdV0::from_resolved_canonical(resolved.canonical_id())
+fn serialize_owners<S: serde::Serializer>(
+    owners: &[(ModuleIdV0, String)],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(
+        owners
+            .iter()
+            .map(|(module, symbol)| (module.as_str(), symbol)),
+    )
 }
 
 impl Clone for SemanticGraphV0 {
@@ -194,6 +205,7 @@ impl SemanticGraphV0 {
             outgoing_by_node: Vec::new(),
             incoming_by_node: Vec::new(),
             module_nodes: BTreeMap::new(),
+            modules_by_path: BTreeMap::new(),
             class_nodes: BTreeMap::new(),
             source_reference_payload_indices: BTreeMap::new(),
             aliases: BTreeMap::new(),
@@ -231,6 +243,7 @@ impl SemanticGraphV0 {
             outgoing_by_node: self.outgoing_by_node.clone(),
             incoming_by_node: self.incoming_by_node.clone(),
             module_nodes: self.module_nodes.clone(),
+            modules_by_path: self.modules_by_path.clone(),
             class_nodes: self.class_nodes.clone(),
             source_reference_payload_indices: self.source_reference_payload_indices.clone(),
             aliases: self.aliases.clone(),
@@ -449,7 +462,32 @@ impl SemanticGraphV0 {
         <[SemanticEdgeV0]>::get(&self.edges, id.index()).ok_or(SemanticGraphErrorV0::OutOfBounds)
     }
 
+    /// Look up only admitted graph members. Never manufacture an id from
+    /// an untrusted reference or discard package identity at a use site.
+    pub fn module_for_path(&self, path: &str) -> Option<&ModuleIdV0> {
+        self.modules_by_path
+            .get(path)
+            .or_else(|| {
+                self.modules_by_path
+                    .get(&omena_parser::canonicalize_module_id_str_v0(path))
+            })?
+            .as_ref()
+    }
+
     pub fn intern_module(&mut self, module_id: ModuleIdV0) -> SemanticNodeIdV0 {
+        for path in [module_id.as_str(), module_id.source_path()] {
+            if let Some(previous) = self.modules_by_path.get_mut(path) {
+                if previous.as_ref() != Some(&module_id) {
+                    *previous = None;
+                }
+            } else {
+                self.modules_by_path
+                    .insert(path.to_owned(), Some(module_id.clone()));
+            }
+            if module_id.source_path() == module_id.as_str() {
+                break;
+            }
+        }
         let Self {
             arena,
             snapshot_id,
@@ -700,7 +738,9 @@ impl SemanticGraphV0 {
     ) -> Option<Self> {
         let summary = summarize_style_semantic_graph_from_source(style_path, style_source, input)?;
         let mut graph = Self::new(snapshot_id);
-        let module_id = canonical_module_id(style_path);
+        let module_id = omena_resolver::SnapshotModuleV0::from_source(style_path, style_source)
+            .resolve(&[])
+            .ok()?;
         let _ = graph.intern_module(module_id.clone());
         for class_name in &summary.parser_facts.selectors.names {
             let _ = graph.intern_class_symbol(module_id.clone(), class_name.clone());
@@ -717,8 +757,28 @@ impl SemanticGraphV0 {
         sass_edges: &[SassModuleGraphEdgeFactV0],
     ) -> Self {
         let mut graph = Self::new(snapshot_id);
+        let available = css_modules
+            .iter()
+            .map(|f| f.style_path.as_str())
+            .chain(sass_edges.iter().flat_map(|edge| {
+                std::iter::once(edge.from_style_path.as_str())
+                    .chain(edge.resolved_style_path.as_deref())
+            }))
+            .collect::<BTreeSet<_>>();
+        let canonical_module_id = |path: &str| {
+            let candidate =
+                omena_resolver::confirm_omena_resolver_style_module_candidate_with_options(
+                    &[path.to_owned()],
+                    &available,
+                    &[],
+                    Default::default(),
+                );
+            candidate.snapshot_module_id(&[]).ok()
+        };
         for file in css_modules {
-            let from_module = canonical_module_id(file.style_path.as_str());
+            let Some(from_module) = canonical_module_id(file.style_path.as_str()) else {
+                continue;
+            };
             let _ = graph.intern_module(from_module.clone());
             for class_name in &file.class_selector_names {
                 let _ = graph.intern_class_symbol(from_module.clone(), class_name.clone());
@@ -742,9 +802,16 @@ impl SemanticGraphV0 {
             }
         }
         for edge in sass_edges {
-            let from_node = graph.intern_module(canonical_module_id(edge.from_style_path.as_str()));
-            if let Some(target_path) = edge.resolved_style_path.as_deref() {
-                let to_node = graph.intern_module(canonical_module_id(target_path));
+            let Some(from) = canonical_module_id(&edge.from_style_path) else {
+                continue;
+            };
+            let from_node = graph.intern_module(from);
+            if let Some(target) = edge
+                .resolved_style_path
+                .as_deref()
+                .and_then(canonical_module_id)
+            {
+                let to_node = graph.intern_module(target);
                 let _ = graph.add_edge(
                     from_node,
                     to_node,
@@ -873,14 +940,16 @@ impl SemanticGraphV0 {
     /// A dynamic use of one module conservatively covers every class it
     /// transitively composes. Preserve intra-module declaration boundaries.
     pub fn composed_modules(&self, mut modules: BTreeSet<String>) -> BTreeSet<String> {
-        let mut pending = modules.iter().cloned().collect::<Vec<_>>();
-        while let Some(path) = pending.pop() {
-            let Ok(module) = ModuleIdV0::try_new(
-                omena_resolver::canonicalize_module_id_v0(&path).canonical_id(),
-            ) else {
+        let mut pending = modules
+            .iter()
+            .filter_map(|path| self.module_for_path(path))
+            .collect::<Vec<_>>();
+        let mut visited = BTreeSet::new();
+        while let Some(module) = pending.pop() {
+            if !visited.insert(module) {
                 continue;
-            };
-            let Some(&index) = self.module_nodes.get(&module) else {
+            }
+            let Some(&index) = self.module_nodes.get(module) else {
                 continue;
             };
             for &i in &self.outgoing_by_node[index as usize] {
@@ -893,9 +962,9 @@ impl SemanticGraphV0 {
                     if edge.kind == SemanticEdgeKindV0::ComposesClass
                         && let SemanticNodeV0::ClassSymbol { module_id, .. } =
                             &self.nodes[edge.to.index()]
-                        && modules.insert(module_id.as_str().to_owned())
                     {
-                        pending.push(module_id.as_str().to_owned());
+                        modules.insert(module_id.as_str().to_owned());
+                        pending.push(module_id);
                     }
                 }
             }
@@ -1052,7 +1121,7 @@ mod tests {
     #[test]
     fn composition_preserves_selected_spelling_and_protects_all_aliases() -> Result<(), String> {
         let mut graph = SemanticGraphV0::new(9);
-        let module = canonical_module_id("src/a.module.css");
+        let module = crate::fixture_module_id("src/a.module.css");
         let owner = graph.intern_class_symbol(module.clone(), "owner");
         let node = graph.intern_class_symbol(module.clone(), "a");
         assert_eq!(node, graph.intern_class_symbol(module.clone(), r"\61 "));
@@ -1075,7 +1144,7 @@ mod tests {
     #[test]
     fn same_revision_forks_and_retired_edges_cannot_alias() -> Result<(), String> {
         let mut graph = SemanticGraphV0::new(1);
-        let module = canonical_module_id("src/a.module.css");
+        let module = crate::fixture_module_id("src/a.module.css");
         let owner = graph.intern_class_symbol(module.clone(), "owner");
         let token = graph.intern_class_symbol(module.clone(), r"\61 ");
         assert_eq!(graph.class_id(&module, &class_key("a")), Some(token));
@@ -1158,8 +1227,8 @@ mod tests {
     fn arena_handles_cross_language_rename_query_and_tier_a_composes_projection()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut graph = SemanticGraphV0::new(7);
-        let base_mod = ModuleIdV0::new("src/base.module.css");
-        let btn_mod = ModuleIdV0::new("src/btn.module.css");
+        let base_mod = crate::fixture_module_id("src/base.module.css");
+        let btn_mod = crate::fixture_module_id("src/btn.module.css");
         let base_cls = graph.intern_class_symbol(base_mod.clone(), "root");
         let btn_cls = graph.intern_class_symbol(btn_mod.clone(), "primary");
         graph
@@ -1201,7 +1270,7 @@ mod tests {
         );
         assert_eq!(before.selector_identity_engine.canonical_id_count, 2);
 
-        let module_id = canonical_module_id("src/button.module.css");
+        let module_id = crate::fixture_module_id("src/button.module.css");
         assert!(arena.prune_class_symbol(&module_id, "button"));
 
         let after = arena.derive_summary_view().ok_or("after derived view")?;
@@ -1219,8 +1288,8 @@ mod tests {
     #[test]
     fn class_tree_shake_ownership_follows_transitive_composes_and_source_references() {
         let mut graph = SemanticGraphV0::new(42);
-        let base_mod = canonical_module_id("src/base.module.css");
-        let btn_mod = canonical_module_id("src/btn.module.css");
+        let base_mod = crate::fixture_module_id("src/base.module.css");
+        let btn_mod = crate::fixture_module_id("src/btn.module.css");
         let base_node = graph.intern_class_symbol(base_mod.clone(), "root".to_string());
         let btn_node = graph.intern_class_symbol(btn_mod.clone(), "primary".to_string());
         let _ = graph.add_edge(btn_node, base_node, SemanticEdgeKindV0::ComposesClass);

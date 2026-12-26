@@ -97,6 +97,7 @@ pub struct EmissionItemProjectionDisclosureV0 {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct EmissionItemInputV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     pub items: Vec<EmissionItemV0>,
     pub disclosure: Vec<EmissionItemProjectionDisclosureV0>,
@@ -106,6 +107,7 @@ pub struct EmissionItemInputV0 {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct EmissionItemOrderKeyV0 {
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     pub intra_module_ordinal: u32,
 }
@@ -123,6 +125,7 @@ pub struct EmissionItemPlanV0 {
 #[non_exhaustive]
 pub struct LinkedEmissionItemV0 {
     pub global_order_index: u32,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     pub kind: EmissionItemKindV0,
     pub name: String,

@@ -2031,4 +2031,16 @@ fn omena_parser_dialect_label(dialect: StyleDialect) -> &'static str {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "each fixture supplies a concrete snapshot member"
+)]
+fn fixture_module_id(path: impl AsRef<str>) -> omena_parser::ModuleIdV0 {
+    let path = path.as_ref();
+    omena_resolver::SnapshotModuleV0::from_source(path, "")
+        .resolve(&[])
+        .expect("valid module fixture")
+}
+
+#[cfg(test)]
 mod tests;

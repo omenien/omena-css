@@ -300,6 +300,7 @@ impl OmenaQueryExplainResponseV0 {
 pub struct OmenaQueryModuleTreeShakeExplanationV0 {
     schema_version: &'static str,
     product: &'static str,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     module_instance: ModuleInstanceKeyV0,
     symbol_kind: OmenaQueryExplainSymbolKindV0,
     symbol_name: String,

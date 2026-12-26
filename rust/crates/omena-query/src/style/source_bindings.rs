@@ -22,7 +22,9 @@ pub(super) enum Target<'a> {
 
 impl Table {
     pub(super) fn from_entry(entry: &OmenaQueryStyleFactEntry) -> Self {
-        let mut bindings = declaration_from_entry(entry).public_bindings();
+        let mut bindings = declaration_from_entry(entry)
+            .map(|m| m.public_bindings())
+            .unwrap_or_default();
         for binding in &mut bindings {
             binding.origins = Vec::new()
         }

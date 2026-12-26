@@ -419,6 +419,19 @@ impl OmenaSdkWorkspaceV0 {
         }
     }
 
+    pub(crate) fn owns_style_revision(&self, id: &omena_parser::ModuleIdV0, bytes: &str) -> bool {
+        self.snapshot
+            .style_sources
+            .get_key_value(id.source_path())
+            .is_some_and(|(path, source)| {
+                omena_resolver::SnapshotModuleV0::from_source(path, source).confirms_source(
+                    id,
+                    bytes,
+                    &[],
+                )
+            })
+    }
+
     pub(crate) fn has_single_style_source(&self) -> bool {
         self.snapshot.style_sources.len() == 1
     }

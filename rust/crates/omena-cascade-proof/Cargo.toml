@@ -31,3 +31,4 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+omena-resolver = { path = "../omena-resolver" }

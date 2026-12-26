@@ -1028,31 +1028,38 @@ fn resident_workspace_clone_shares_memo_cache_and_invalidates_on_revision_bump()
 
 #[test]
 fn five_carrier_identity_spine_enforces_sealing_and_canonical_collapse()
--> Result<(), serde_json::Error> {
-    // 1. ModuleCanonicalIdV0 (sealed resolver canonical identity with lexical normalization)
-    let resolved_a =
-        omena_resolver::canonicalize_module_id_v0("/workspace/src/./styles/../styles/a.module.css");
-    let resolved_b =
-        omena_resolver::canonicalize_module_id_v0("/workspace/src/styles/a.module.css");
+-> Result<(), Box<dyn std::error::Error>> {
+    let first = "/workspace/src/./styles/../styles/a.module.css";
+    let second = "/workspace/src/styles/a.module.css";
+    let available = std::collections::BTreeSet::from([first, second]);
+    let resolve = |path: &str| {
+        omena_resolver::canonicalize_module_id_v0(
+            &omena_resolver::confirm_omena_resolver_style_module_candidate_with_options(
+                &[path.to_string()],
+                &available,
+                &[],
+                Default::default(),
+            ),
+            &[],
+            Default::default(),
+        )
+    };
+    let resolved_a = resolve(first)?;
+    let resolved_b = resolve(second)?;
     assert_eq!(resolved_a.canonical_id(), resolved_b.canonical_id());
-    assert_eq!(
-        resolved_a.canonical_id(),
-        "/workspace/src/styles/a.module.css"
+    let mod_from_resolver = resolved_a.module_id().clone();
+    assert_eq!(mod_from_resolver.as_str(), second);
+    assert_eq!(&mod_from_resolver, resolved_b.module_id());
+    assert!(
+        serde_json::from_str::<omena_parser::ModuleIdV0>(r#""src/styles/a.module.css""#).is_err()
     );
-
-    // 2. ModuleIdV0 & ModuleInstanceKeyV0 (validated canonical construction + serde rejection)
-    let mod_from_resolver =
-        omena_parser::ModuleIdV0::from_resolved_canonical(resolved_a.canonical_id());
-    let mod_from_raw =
-        omena_parser::ModuleIdV0::new("/workspace/src/./styles/../styles/a.module.css");
-    assert_eq!(mod_from_resolver, mod_from_raw);
     assert!(serde_json::from_str::<omena_parser::ModuleIdV0>(r#""src/../escape.css""#).is_err());
     assert!(serde_json::from_str::<omena_parser::ModuleIdV0>(r#""a\\b.css""#).is_err());
     assert!(serde_json::from_str::<omena_parser::ModuleIdV0>(r#""""#).is_err());
     let instance_key = omena_parser::ModuleInstanceKeyV0::unconfigured(mod_from_resolver.clone());
     assert_eq!(instance_key.module(), &mod_from_resolver);
 
-    // 2b. AttestedModuleIdV0 (issuer + FNV64 canonical digest verification on deserialization)
+    // 2b. AttestedModuleIdV0 (issuer + SHA-256 canonical digest verification on deserialization)
     let attested = mod_from_resolver.to_attested();
     assert_eq!(
         attested.issuer(),
@@ -1062,19 +1069,11 @@ fn five_carrier_identity_spine_enforces_sealing_and_canonical_collapse()
     let attested_roundtrip: omena_parser::AttestedModuleIdV0 =
         serde_json::from_str(&attested_json)?;
     assert_eq!(attested_roundtrip, attested);
-    let forged_digest = format!(
-        r#"{{"canonicalId":"{}","issuer":"{}","canonicalDigest":"fnv64:0000000000000000"}}"#,
-        mod_from_resolver.as_str(),
-        omena_parser::ATTESTED_MODULE_ID_ISSUER_V0
-    );
-    assert!(serde_json::from_str::<omena_parser::AttestedModuleIdV0>(&forged_digest).is_err());
-    let forged_issuer = format!(
-        r#"{{"canonicalId":"{}","issuer":"untrusted.v0","canonicalDigest":"{}"}}"#,
-        mod_from_resolver.as_str(),
-        attested.canonical_digest()
-    );
-    assert!(serde_json::from_str::<omena_parser::AttestedModuleIdV0>(&forged_issuer).is_err());
-
+    for key in ["issuer", "canonicalDigest"] {
+        let mut forged = serde_json::to_value(&attested)?;
+        forged[key] = "forged".into();
+        assert!(serde_json::from_value::<omena_parser::AttestedModuleIdV0>(forged).is_err());
+    }
     // 3. SelectorCanonicalIdentityV0 (sealed semantic class identity)
     let boundary = omena_semantic::summarize_omena_parser_style_semantic_boundary_from_source(
         "src/button.module.css",

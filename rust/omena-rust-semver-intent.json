@@ -30,6 +30,137 @@
       ]
     },
     {
+      "crate": "omena-bundler",
+      "releaseClass": "pre1MinorBreaking",
+      "reason": "Bind each emission decision to the original import and parser occurrence. Construction through raw struct literals can bypass the linker and is retired. Existing linked stylesheet JSON retains its module path projection.",
+      "expectedFailures": [
+        {
+          "lint": "constructible_struct_adds_private_field",
+          "evidenceNeedles": [
+            "field EmissionDependencyFactV0.import_source in ",
+            "field EmissionDependencyFactV0.occurrence in "
+          ]
+        }
+      ]
+    },
+    {
+      "crate": "omena-parser",
+      "releaseClass": "pre1MinorBreaking",
+      "reason": "Retire raw module path constructors. Import occurrence facts are additive. Authority-bearing module and instance decoders require a normalized resolver identity, a recomputed digest and configuration. SDK output projections retain V0 paths.",
+      "expectedFailures": [
+        {
+          "lint": "inherent_method_missing",
+          "evidenceNeedles": ["ModuleIdV0::new, previously in file"],
+          "witnessLinePrefix": "  ",
+          "expectedWitnesses": ["ModuleIdV0::new"]
+        }
+      ],
+      "expectedRuntimeValueChanges": [
+        {
+          "id": "portable-module-and-instance",
+          "kind": "wire-order-changing",
+          "surface": "ModuleIdV0 and ModuleInstanceKeyV0 authority wire",
+          "reason": "An unqualified path cannot issue a configured module identity. Rebuild caches from the snapshot after migration.",
+          "evidence": [
+            {
+              "sourcePath": "rust/crates/omena-parser/src/closed_world/contract.rs",
+              "needles": [
+                "pub struct ModuleIdV0(Arc<ModuleIdentityWireV0>);",
+                "if instance.canonical_id != wire.canonical_id",
+                "if wire.canonical_id != expected"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "crate": "omena-resolver",
+      "releaseClass": "pre1MinorBreaking",
+      "reason": "Require confirmed, immutable resolution evidence for physical identity and exact membership for snapshots. Canonical module identifiers include the normalized package export and configuration.",
+      "expectedFailures": [
+        {
+          "lint": "constructible_struct_adds_private_field",
+          "evidenceNeedles": [
+            "field ModuleCanonicalIdV0.module_instance in",
+            "field OmenaResolverStyleModuleResolutionV0.confirmation in",
+            "field OmenaResolverStyleModuleCandidateConfirmationV0.confirmed_identity in"
+          ]
+        },
+        {
+          "lint": "function_parameter_count_changed",
+          "evidenceNeedles": [
+            "omena_resolver::canonicalize_module_id_v0 now takes 3 parameters instead of 1, in"
+          ]
+        },
+        {
+          "lint": "struct_pub_field_missing",
+          "evidenceNeedles": [
+            "field schema_version of struct ModuleCanonicalIdV0, previously in file",
+            "field product of struct ModuleCanonicalIdV0, previously in file",
+            "field feature_gate of struct ModuleCanonicalIdV0, previously in file",
+            "field canonical_id of struct ModuleCanonicalIdV0, previously in file",
+            "field source_uri of struct ModuleCanonicalIdV0, previously in file",
+            "field package_name of struct ModuleCanonicalIdV0, previously in file",
+            "field export_name of struct ModuleCanonicalIdV0, previously in file",
+            "field layer_marker of struct ModuleCanonicalIdV0, previously in file"
+          ],
+          "witnessLinePrefix": "  ",
+          "expectedWitnesses": [
+            "field canonical_id of struct ModuleCanonicalIdV0",
+            "field export_name of struct ModuleCanonicalIdV0",
+            "field feature_gate of struct ModuleCanonicalIdV0",
+            "field layer_marker of struct ModuleCanonicalIdV0",
+            "field package_name of struct ModuleCanonicalIdV0",
+            "field product of struct ModuleCanonicalIdV0",
+            "field schema_version of struct ModuleCanonicalIdV0",
+            "field source_uri of struct ModuleCanonicalIdV0"
+          ]
+        },
+        {
+          "lint": "struct_pub_field_now_doc_hidden",
+          "evidenceNeedles": [
+            "field ModuleCanonicalIdV0.schema_version in file",
+            "field ModuleCanonicalIdV0.product in file",
+            "field ModuleCanonicalIdV0.feature_gate in file",
+            "field ModuleCanonicalIdV0.canonical_id in file",
+            "field ModuleCanonicalIdV0.source_uri in file",
+            "field ModuleCanonicalIdV0.package_name in file",
+            "field ModuleCanonicalIdV0.export_name in file",
+            "field ModuleCanonicalIdV0.layer_marker in file"
+          ],
+          "witnessLinePrefix": "  ",
+          "expectedWitnesses": [
+            "field ModuleCanonicalIdV0.canonical_id",
+            "field ModuleCanonicalIdV0.export_name",
+            "field ModuleCanonicalIdV0.feature_gate",
+            "field ModuleCanonicalIdV0.layer_marker",
+            "field ModuleCanonicalIdV0.package_name",
+            "field ModuleCanonicalIdV0.product",
+            "field ModuleCanonicalIdV0.schema_version",
+            "field ModuleCanonicalIdV0.source_uri"
+          ]
+        }
+      ],
+      "expectedRuntimeValueChanges": [
+        {
+          "id": "resolver-confirmed-module-identity",
+          "kind": "selection-outcome-changing",
+          "surface": "canonicalize_module_id_v0",
+          "reason": "Resolve URI escapes before physical lookup, preserve literal native paths, reject fabricated index candidates and separate configured instances.",
+          "evidence": [
+            {
+              "sourcePath": "rust/crates/omena-resolver/src/module_id.rs",
+              "needles": [
+                "let (source_path, kind) = confirmation.checked_source()?",
+                "normalized_package_identity(canonical_path, package_manifests, snapshot)?"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
       "crate": "omena-evidence-graph",
       "releaseClass": "pre1MinorBreaking",
       "reason": "The next pre-1.0 minor replaces four public string fields with an evidence-owned typed six-axis precision value and changes the public constructor to accept that value as one argument. Closed-world axis projection is owned by the abstract-value witness boundary rather than an evidence-graph raiser.",
@@ -129,12 +260,24 @@
     {
       "crate": "omena-bridge",
       "releaseClass": "pre1MinorBreaking",
-      "reason": "The next pre-1.0 minor makes unavailable offline SIF attestation verification an explicit refusal instead of silently retaining the former host-only trust closure on every consumer.",
+      "reason": "The next pre-1.0 minor makes unavailable offline SIF attestation verification an explicit refusal instead of silently retaining the former host-only trust closure on every consumer. The syntax index now carries binding-specific reads and accesses.",
       "expectedFailures": [
         {
           "lint": "enum_variant_added",
           "evidenceNeedles": [
             "variant OmenaBridgeExternalSifShardRefusalV1:AttestationVerificationUnavailable"
+          ]
+        },
+        {
+          "lint": "constructible_struct_adds_field",
+          "evidenceNeedles": [
+            "field SourceSyntaxIndexV0.module_accesses in",
+            "field SourceSyntaxIndexV0.module_reads in"
+          ],
+          "witnessLinePrefix": "  field ",
+          "expectedWitnesses": [
+            "SourceSyntaxIndexV0.module_accesses",
+            "SourceSyntaxIndexV0.module_reads"
           ]
         }
       ]
@@ -164,7 +307,7 @@
     {
       "crate": "omena-query",
       "releaseClass": "pre1MinorBreaking",
-      "reason": "The next pre-1.0 minor removes a parse-reuse cache surface whose only non-test caller created a fresh cache for every call, narrows 276 query-facade items to crate visibility plus 44 items in the default feature set, and deprecates 115 unused re-exports while retaining two existing deprecations and restoring three published compatibility constants. Workspace snapshot admission also adds two constructible Rust provenance fields and makes SDK resolver replacement fallible; contextual selection, skipped-metadata equality and checked replacement revisions require the explicit migrations recorded below.",
+      "reason": "The next pre-1.0 minor removes a parse-reuse cache surface whose only non-test caller created a fresh cache for every call, narrows 276 query-facade items to crate visibility plus 44 items in the default feature set, and deprecates 115 unused re-exports while retaining two existing deprecations and restoring three published compatibility constants. Workspace snapshot admission also adds two constructible Rust provenance fields and makes SDK resolver replacement fallible; contextual selection, skipped-metadata equality and checked replacement revisions require the explicit migrations recorded below. Rename occurrences distinguish shorthand imports, shorthand reads and computed keys. The new variants follow all previously published variants.",
       "expectedFailures": [
         {
           "lint": "enum_missing",
@@ -490,7 +633,6 @@
               "OmenaQueryStaticStylesheetEvaluatorOracleCorpusSummaryV0",
               "OmenaQueryStaticStylesheetEvaluatorSummaryV0",
               "OmenaQueryStyleCompletionConsumerDecisionV0",
-              "OmenaQueryStyleDocumentSummaryV0",
               "OmenaQueryStyleFrameRefreshFactsV0",
               "OmenaQueryStyleFrameRefreshParseCacheV0",
               "OmenaQueryStyleInsightsV0",
@@ -619,7 +761,6 @@
               "OmenaQueryStaticStylesheetEvaluatorSummaryV0",
               "OmenaQueryStyleCompletionConsumerDecisionV0",
               "OmenaQueryStyleDiagnosticsWithSelectorV0",
-              "OmenaQueryStyleDocumentSummaryV0",
               "OmenaQueryStyleFileInputV0",
               "OmenaQueryStyleFrameRefreshFactsV0",
               "OmenaQueryStyleFrameRefreshParseCacheV0",
@@ -664,6 +805,14 @@
               "OmenaQueryBridgeExternalSifTrustedResolutionV1.resolution_edges"
             ]
           }
+        },
+        {
+          "lint": "enum_variant_added",
+          "evidenceNeedles": [
+            "variant OmenaWorkspaceOccurrenceKindV0:SourceModuleImportShorthand in",
+            "variant OmenaWorkspaceOccurrenceKindV0:SourceModuleShorthand in",
+            "variant OmenaWorkspaceOccurrenceKindV0:SourceModuleComputedKey in"
+          ]
         }
       ],
       "expectedRuntimeValueChanges": [
@@ -822,8 +971,27 @@
     {
       "crate": "omena-engine-input-producers",
       "releaseClass": "pre1MinorBreaking",
-      "reason": "The next pre-1.0 minor replaces opaque EngineInput document/binding payloads and selector composition JSON values with IDL-generated Rust types. Rust callers constructing these fields must migrate to typed values; valid existing corpus inputs retain their engine outputs. cargo-semver-checks currently reports no diagnostic for this field-type migration, which is not a claim of constructor compatibility.",
-      "expectedFailures": [],
+      "reason": "The next pre-1.0 minor replaces opaque EngineInput document/binding payloads and selector composition JSON values with IDL-generated Rust types. Rust callers constructing these fields must migrate to typed values; valid existing corpus inputs retain their engine outputs. cargo-semver-checks currently reports no diagnostic for this field-type migration, which is not a claim of constructor compatibility. The producer retains document paths, import sites and workspace scope for matching usage evidence.",
+      "expectedFailures": [
+        {
+          "lint": "constructible_struct_adds_field",
+          "evidenceNeedles": [
+            "field SourceDocumentV2.file_path in",
+            "field SourceDocumentV2.style_imports in",
+            "field SourceAnalysisInputV2.file_path in",
+            "field StyleDocumentV2.file_path in",
+            "field EngineInputV2.workspace in"
+          ],
+          "witnessLinePrefix": "  field ",
+          "expectedWitnesses": [
+            "EngineInputV2.workspace",
+            "SourceAnalysisInputV2.file_path",
+            "SourceDocumentV2.file_path",
+            "SourceDocumentV2.style_imports",
+            "StyleDocumentV2.file_path"
+          ]
+        }
+      ],
       "expectedRuntimeValueChanges": [
         {
           "id": "engine-input-typed-document-admission",
@@ -856,8 +1024,140 @@
     {
       "crate": "omena-transform-cst",
       "releaseClass": "pre1MinorBreaking",
-      "reason": "Retire the expired semantic-string node-key compatibility API and migrate all consumers to exact u64 identities. Affected wire payloads explicitly advance to schema 1 and serialize keys as lossless decimal strings; consumers must rebuild old identity caches. Publish only in the declared pre-1.0 breaking minor release.",
-      "expectedFailures": [],
+      "reason": "Retire the expired semantic-string node-key compatibility API and migrate all consumers to exact u64 identities. Affected wire payloads explicitly advance to schema 1 and serialize keys as lossless decimal strings; consumers must rebuild old identity caches. Publish only in the declared pre-1.0 breaking minor release. Keys and IR handles retain non-copyable live ownership evidence. Read-only accessors replace direct mutation of issued nodes and target construction.",
+      "expectedFailures": [
+        {
+          "lint": "derive_trait_impl_removed",
+          "evidenceNeedles": [
+            "type IrNodeIdV0 no longer derives Copy, in",
+            "type StableNodeKeyU64V0 no longer derives Copy, in",
+            "type IrTargetV0 no longer derives Copy, in"
+          ]
+        },
+        {
+          "lint": "enum_changed_kind",
+          "evidenceNeedles": ["enum omena_transform_cst::IrTargetV0 became struct in"]
+        },
+        {
+          "lint": "enum_variant_added",
+          "evidenceNeedles": [
+            "variant IrTransactionErrorV0:ForeignGraph in",
+            "variant IrTransactionErrorV0:StaleTarget in"
+          ]
+        },
+        {
+          "lint": "inherent_method_const_removed",
+          "evidenceNeedles": [
+            "IrNodeIdV0::index in",
+            "StableNodeKeyU64V0::as_u64 in",
+            "IrTargetV0::node_id in"
+          ]
+        },
+        {
+          "lint": "inherent_method_missing",
+          "evidenceNeedles": [
+            "StableTransformIrNodeV0::additive_node_key, previously in file",
+            "StableTransformIrV0::identity_key_for_node, previously in file",
+            "StableTransformIrV0::identity_key_at, previously in file",
+            "IrTargetV0::node, previously in file"
+          ],
+          "witnessLinePrefix": "  ",
+          "expectedWitnesses": [
+            "IrTargetV0::node",
+            "StableTransformIrNodeV0::additive_node_key",
+            "StableTransformIrV0::identity_key_at",
+            "StableTransformIrV0::identity_key_for_node"
+          ]
+        },
+        {
+          "lint": "pub_module_level_const_missing",
+          "evidenceNeedles": ["STABLE_NODE_KEY_STRING_ARM_EXPIRY_UTC_DATE_V0 in file"],
+          "witnessLinePrefix": "  ",
+          "expectedWitnesses": ["STABLE_NODE_KEY_STRING_ARM_EXPIRY_UTC_DATE_V0"]
+        },
+        {
+          "lint": "struct_missing",
+          "evidenceNeedles": ["struct omena_transform_cst::StableNodeKeyV0, previously in file"],
+          "witnessLinePrefix": "  ",
+          "expectedWitnesses": ["struct omena_transform_cst::StableNodeKeyV0"]
+        },
+        {
+          "lint": "struct_pub_field_missing",
+          "evidenceNeedles": [
+            "field node_id of struct StableTransformIrNodeV0, previously in file",
+            "field kind of struct StableTransformIrNodeV0, previously in file",
+            "field kind_id of struct StableTransformIrNodeV0, previously in file",
+            "field label of struct StableTransformIrNodeV0, previously in file",
+            "field semantic_key of struct StableTransformIrNodeV0, previously in file",
+            "field source_span_start of struct StableTransformIrNodeV0, previously in file",
+            "field source_span_end of struct StableTransformIrNodeV0, previously in file",
+            "field provenance_anchor_index of struct StableTransformIrNodeV0, previously in file",
+            "field nodes of struct StableTransformIrV0, previously in file",
+            "field provenance_anchors of struct StableTransformIrV0, previously in file",
+            "field root_nodes of struct TransformIrV0, previously in file",
+            "field nodes of struct TransformIrV0, previously in file",
+            "field origins of struct TransformIrV0, previously in file",
+            "field indexes of struct TransformIrV0, previously in file"
+          ],
+          "witnessLinePrefix": "  ",
+          "expectedWitnesses": [
+            "field indexes of struct TransformIrV0",
+            "field kind of struct StableTransformIrNodeV0",
+            "field kind_id of struct StableTransformIrNodeV0",
+            "field label of struct StableTransformIrNodeV0",
+            "field node_id of struct StableTransformIrNodeV0",
+            "field nodes of struct StableTransformIrV0",
+            "field nodes of struct TransformIrV0",
+            "field origins of struct TransformIrV0",
+            "field provenance_anchor_index of struct StableTransformIrNodeV0",
+            "field provenance_anchors of struct StableTransformIrV0",
+            "field root_nodes of struct TransformIrV0",
+            "field semantic_key of struct StableTransformIrNodeV0",
+            "field source_span_end of struct StableTransformIrNodeV0",
+            "field source_span_start of struct StableTransformIrNodeV0"
+          ]
+        },
+        {
+          "lint": "struct_pub_field_now_doc_hidden",
+          "evidenceNeedles": [
+            "field StableTransformIrNodeV0.node_id in file",
+            "field StableTransformIrNodeV0.kind in file",
+            "field StableTransformIrNodeV0.kind_id in file",
+            "field StableTransformIrNodeV0.label in file",
+            "field StableTransformIrNodeV0.semantic_key in file",
+            "field StableTransformIrNodeV0.source_span_start in file",
+            "field StableTransformIrNodeV0.source_span_end in file",
+            "field StableTransformIrNodeV0.provenance_anchor_index in file",
+            "field StableTransformIrV0.nodes in file",
+            "field StableTransformIrV0.provenance_anchors in file",
+            "field TransformIrV0.root_nodes in file",
+            "field TransformIrV0.nodes in file",
+            "field TransformIrV0.origins in file",
+            "field TransformIrV0.indexes in file"
+          ],
+          "witnessLinePrefix": "  ",
+          "expectedWitnesses": [
+            "field StableTransformIrNodeV0.kind",
+            "field StableTransformIrNodeV0.kind_id",
+            "field StableTransformIrNodeV0.label",
+            "field StableTransformIrNodeV0.node_id",
+            "field StableTransformIrNodeV0.provenance_anchor_index",
+            "field StableTransformIrNodeV0.semantic_key",
+            "field StableTransformIrNodeV0.source_span_end",
+            "field StableTransformIrNodeV0.source_span_start",
+            "field StableTransformIrV0.nodes",
+            "field StableTransformIrV0.provenance_anchors",
+            "field TransformIrV0.indexes",
+            "field TransformIrV0.nodes",
+            "field TransformIrV0.origins",
+            "field TransformIrV0.root_nodes"
+          ]
+        },
+        {
+          "lint": "tuple_struct_to_plain_struct",
+          "evidenceNeedles": ["struct IrNodeIdV0 in", "struct StableNodeKeyU64V0 in"]
+        }
+      ],
       "expectedRuntimeValueChanges": [
         {
           "id": "stable-node-key-u64-schema-migration",
@@ -868,8 +1168,8 @@
             {
               "sourcePath": "rust/crates/omena-transform-cst/src/lib.rs",
               "needles": [
-                "pub struct StableNodeKeyU64V0(pub u64);",
-                "serializer.collect_str(&self.0)",
+                "pub struct StableNodeKeyU64V0 {",
+                "serializer.collect_str(&self.as_u64())",
                 "STABLE_TRANSFORM_IR_SCHEMA_VERSION_V0: &str = \"1\""
               ]
             }
@@ -880,8 +1180,34 @@
     {
       "crate": "omena-transform-passes",
       "releaseClass": "pre1MinorBreaking",
-      "reason": "Retire the expired semantic-string node-key compatibility API and migrate all consumers to exact u64 identities. Affected wire payloads explicitly advance to schema 1 and serialize keys as lossless decimal strings; consumers must rebuild old identity caches. Publish only in the declared pre-1.0 breaking minor release.",
-      "expectedFailures": [],
+      "reason": "Retire the expired semantic-string node-key compatibility API and migrate all consumers to exact u64 identities. Affected wire payloads explicitly advance to schema 1 and serialize keys as lossless decimal strings; consumers must rebuild old identity caches. Publish only in the declared pre-1.0 breaking minor release. The execution contract records closure, root, preprocessing stage, module output and key issuance refusal.",
+      "expectedFailures": [
+        {
+          "lint": "constructible_struct_adds_field",
+          "evidenceNeedles": [
+            "field TransformExecutionContextV0.closed_style_world in",
+            "field TransformExecutionContextV0.node_key_issuance_error in",
+            "field TransformExecutionContextV0.bundle_workspace_root in",
+            "field TransformExecutionContextV0.emit_module_css in",
+            "field TransformExecutionContextV0.preprocessed_css_paths in"
+          ],
+          "witnessLinePrefix": "  field ",
+          "expectedWitnesses": [
+            "TransformExecutionContextV0.bundle_workspace_root",
+            "TransformExecutionContextV0.closed_style_world",
+            "TransformExecutionContextV0.emit_module_css",
+            "TransformExecutionContextV0.node_key_issuance_error",
+            "TransformExecutionContextV0.preprocessed_css_paths"
+          ]
+        },
+        {
+          "lint": "enum_variant_added",
+          "evidenceNeedles": [
+            "variant TransformBlockedReasonV0:NodeKeyIssuance in",
+            "variant TransformRejectionReasonV0:NodeKeyIssuance in"
+          ]
+        }
+      ],
       "expectedRuntimeValueChanges": [
         {
           "id": "stable-node-key-u64-schema-migration",

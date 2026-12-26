@@ -210,7 +210,7 @@ fn analysis_catalog_key_scope_is_per_source_and_seed_wire_is_preserved() {
     assert_eq!(keys[0], keys[2]);
     assert_eq!(
         serde_json::to_value(&keys[0]).unwrap(),
-        serde_json::json!(keys[0].as_u64())
+        serde_json::json!(keys[0].as_u64().to_string())
     );
     let ir = build_stable_transform_ir_from_source(
         ".button { color: red; }",
@@ -218,9 +218,9 @@ fn analysis_catalog_key_scope_is_per_source_and_seed_wire_is_preserved() {
         "key-wire-control",
     );
     let selector = ir
-        .nodes
+        .nodes()
         .iter()
-        .find(|node| node.semantic_key == "class-selector:button")
+        .find(|node| node.semantic_key() == "class-selector:button")
         .unwrap();
     assert_eq!(
         selector

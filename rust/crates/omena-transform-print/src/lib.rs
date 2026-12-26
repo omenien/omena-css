@@ -306,16 +306,16 @@ fn source_map_integrity_fixture_report(
     let surviving_nodes = artifact
         .cst_artifact
         .stable_ir
-        .nodes
+        .nodes()
         .iter()
-        .filter(|node| node.source_span_start < node.source_span_end)
+        .filter(|node| node.source_span_start() < node.source_span_end())
         .collect::<Vec<_>>();
     let mapped_surviving_node_count = surviving_nodes
         .iter()
         .filter(|node| {
             artifact.source_map_segments.iter().any(|segment| {
-                segment.generated_start <= node.source_span_start
-                    && segment.generated_end >= node.source_span_end
+                segment.generated_start <= node.source_span_start()
+                    && segment.generated_end >= node.source_span_end()
             })
         })
         .count();
@@ -738,7 +738,7 @@ fn compose_identity_source_map_segments(
 ) -> Vec<TransformSourceMapSegmentV0> {
     let anchor_segments = cst_artifact
         .stable_ir
-        .provenance_anchors
+        .provenance_anchors()
         .iter()
         .filter(|anchor| anchor.source_span_start <= anchor.source_span_end)
         .map(|anchor| {
@@ -1803,14 +1803,14 @@ mod tests {
         if artifact
             .cst_artifact
             .stable_ir
-            .provenance_anchors
+            .provenance_anchors()
             .is_empty()
         {
             assert!(artifact.source_map_segments.len() > 1);
         } else {
             assert_eq!(
                 artifact.source_map_segments.len(),
-                artifact.cst_artifact.stable_ir.provenance_anchors.len()
+                artifact.cst_artifact.stable_ir.provenance_anchors().len()
             );
         }
         assert!(
@@ -1822,7 +1822,7 @@ mod tests {
         let expected_last_original_end = artifact
             .cst_artifact
             .stable_ir
-            .provenance_anchors
+            .provenance_anchors()
             .last()
             .map(|anchor| anchor.source_span_end)
             .unwrap_or(source.len());

@@ -170,6 +170,7 @@ pub enum LinkedEmissionSegmentRefusalReasonV0 {
 #[serde(rename_all = "camelCase")]
 pub struct LinkedEmissionSegmentV0 {
     pub segment_index: usize,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub occurrence: Option<ImportOccurrenceIdV0>,
@@ -212,6 +213,7 @@ impl LinkedEmissionSegmentV0 {
 #[serde(rename_all = "camelCase")]
 pub struct LinkedEmissionSegmentSourceMapEntryV0 {
     pub segment_index: usize,
+    #[serde(serialize_with = "omena_parser::ModuleInstanceKeyV0::serialize_path")]
     pub module_instance: ModuleInstanceKeyV0,
     pub source_range_start: usize,
     pub source_range_end: usize,
