@@ -618,18 +618,17 @@ fn summarize_omena_query_source_selector_reference_cross_file_summary_with_defin
     package_manifests: &[OmenaQueryStylePackageManifestV0],
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     definitions: &[OmenaQueryStyleSelectorDefinitionV0],
-    modules:Option<&[OmenaQueryModuleInterfaceProjectionV0]>,
+    modules: Option<&[OmenaQueryModuleInterfaceProjectionV0]>,
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
 ) -> OmenaQueryCrossFileSummaryV0 {
-    let references =
-        super::source_refs::references_on_interface(
-            style_sources,
-            source_documents,
-            package_manifests,
-            resolution_inputs,
-            resolver_identity_index,
-            modules,
-        );
+    let references = super::source_refs::references_on_interface(
+        style_sources,
+        source_documents,
+        package_manifests,
+        resolution_inputs,
+        resolver_identity_index,
+        modules,
+    );
     let mut edges = references
         .into_iter()
         .map(|reference| {
@@ -660,7 +659,11 @@ fn summarize_omena_query_source_selector_reference_cross_file_summary_with_defin
                 "resolved"
             };
             build_omena_query_cross_file_summary_edge(OmenaQueryCrossFileSummaryEdgeInput {
-                edge_kind: if candidate.kind=="sourceSelectorPrefixReference" {candidate.kind} else {"sourceSelectorReference"},
+                edge_kind: if candidate.kind == "sourceSelectorPrefixReference" {
+                    candidate.kind
+                } else {
+                    "sourceSelectorReference"
+                },
                 from_kind: "source",
                 from_path: candidate.uri,
                 target_kind: candidate.target_style_uri.as_ref().map(|_| "style"),

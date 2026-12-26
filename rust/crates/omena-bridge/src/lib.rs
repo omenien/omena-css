@@ -79,8 +79,8 @@ pub use source_syntax::{
     SourceDeclaresUtilityBindingFactV0, SourceDocumentAnalysisV0, SourceDomainClassReferenceFactV0,
     SourceElementFactV0, SourceElementIdentityFactV0, SourceElementParentFactV0,
     SourceExpressionTargetsModuleFactV0, SourceGuardedClassTokenFactV0,
-    SourceImportedStyleBindingV0, SourceInlineStyleDeclarationFactV0, SourceModuleAccessV0, SourceKeySyntaxV0,
-    SourceModuleNamespaceV0, SourceModuleSpecifierFactV0, SourceReadSetV0,
+    SourceImportedStyleBindingV0, SourceInlineStyleDeclarationFactV0, SourceKeySyntaxV0,
+    SourceModuleAccessV0, SourceModuleNamespaceV0, SourceModuleSpecifierFactV0, SourceReadSetV0,
     SourceScopeContainsDeclFactV0, SourceScopeParentFactV0, SourceSelectorReferenceFactV0,
     SourceSelectorReferenceMatchKindV0, SourceSelectorReferenceSurfaceV0,
     SourceStyleAccessUsesStyleImportFactV0, SourceStyleImportResolvesModuleFactV0,
@@ -1063,10 +1063,14 @@ const lazy = import("./ignored.module.scss");
 
     fn sample_engine_input() -> EngineInputV2 {
         EngineInputV2 {
-            workspace: None, version: "2".to_string(),
+            workspace: None,
+            version: "2".to_string(),
             sources: vec![SourceAnalysisInputV2 {
-                file_path: "/tmp/Component.tsx".to_string(), document: SourceDocumentV2 {
-                    file_path:None,style_imports:None, class_expressions: vec![ClassExpressionInputV2 {
+                file_path: "/tmp/Component.tsx".to_string(),
+                document: SourceDocumentV2 {
+                    file_path: None,
+                    style_imports: None,
+                    class_expressions: vec![ClassExpressionInputV2 {
                         id: "expr-literal".to_string(),
                         kind: "literal".to_string(),
                         scss_module_path: "/tmp/Component.module.scss".to_string(),
@@ -1081,7 +1085,8 @@ const lazy = import("./ignored.module.scss");
                 file_path: "/tmp/Component.module.scss".to_string(),
                 source: None,
                 document: StyleDocumentV2 {
-                    file_path:None, selectors: vec![StyleSelectorV2 {
+                    file_path: None,
+                    selectors: vec![StyleSelectorV2 {
                         name: "button".to_string(),
                         view_kind: "canonical".to_string(),
                         canonical_name: Some("button".to_string()),

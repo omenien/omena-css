@@ -21,12 +21,18 @@ impl EngineInputV2 {
         let mut index = ExpressionIndex::default();
         for source in &self.sources {
             for expression in &source.document.class_expressions {
-                let entry = index.entries.entry((&source.file_path, &expression.id)).or_default();
+                let entry = index
+                    .entries
+                    .entry((&source.file_path, &expression.id))
+                    .or_default();
                 entry.ambiguous |= entry.declaration.replace(expression).is_some();
             }
         }
         for fact in &self.type_facts {
-            let entry = index.entries.entry((&fact.file_path, &fact.expression_id)).or_default();
+            let entry = index
+                .entries
+                .entry((&fact.file_path, &fact.expression_id))
+                .or_default();
             entry.ambiguous |= entry.observation.replace(fact).is_some();
         }
         index
@@ -35,17 +41,34 @@ impl EngineInputV2 {
 
 impl<'a> ExpressionIndex<'a> {
     pub fn get(&self, owner: &str, id: &str) -> Option<&'a ClassExpressionInputV2> {
-        self.entries.get(&(owner, id)).filter(|entry| !entry.ambiguous)?.declaration
+        self.entries
+            .get(&(owner, id))
+            .filter(|entry| !entry.ambiguous)?
+            .declaration
     }
 
-    pub fn pair(&self, owner: &str, id: &str) -> Option<(&'a ClassExpressionInputV2, &'a TypeFactEntryV2)> {
-        let entry = self.entries.get(&(owner, id)).filter(|entry| !entry.ambiguous)?;
+    pub fn pair(
+        &self,
+        owner: &str,
+        id: &str,
+    ) -> Option<(&'a ClassExpressionInputV2, &'a TypeFactEntryV2)> {
+        let entry = self
+            .entries
+            .get(&(owner, id))
+            .filter(|entry| !entry.ambiguous)?;
         Some((entry.declaration?, entry.observation?))
     }
 
     pub fn unresolved_count(&self) -> usize {
-        self.entries.iter().filter(|((path, id), e)| {
-            path.trim().is_empty() || id.trim().is_empty() || e.ambiguous || e.declaration.is_none() || e.observation.is_none()
-        }).count()
+        self.entries
+            .iter()
+            .filter(|((path, id), e)| {
+                path.trim().is_empty()
+                    || id.trim().is_empty()
+                    || e.ambiguous
+                    || e.declaration.is_none()
+                    || e.observation.is_none()
+            })
+            .count()
     }
 }

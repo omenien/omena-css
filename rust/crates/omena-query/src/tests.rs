@@ -2942,7 +2942,8 @@ fn style_semantic_graph_batch_direct_api_uses_expected_execution_path() -> Resul
         },
     ];
     let input = EngineInputV2 {
-        workspace: None, version: "2".to_string(),
+        workspace: None,
+        version: "2".to_string(),
         sources: Vec::new(),
         styles: Vec::new(),
         type_facts: Vec::new(),

@@ -5993,8 +5993,7 @@ console.log(b,m.default.button,m.classExports.button,m.valueExports.brand,s.butt
 
 #[test]
 fn class_table_access_rename_preserves_js_bindings() -> TestResult {
-    let root =
-        std::env::temp_dir().join(format!("omena-lsp-module-access-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("omena-lsp-module-access-{}", std::process::id()));
     std::fs::create_dir_all(&root)?;
     let uri = format!("file://{}", root.display());
     let style = format!("{uri}/button.module.css");
@@ -6026,24 +6025,36 @@ console.log(button, alias.button, s[key]);"#;
                  character: i32| {
         handle_lsp_message(state,json!({"jsonrpc":"2.0","id":id,"method":method,"params":{"textDocument":{"uri":target},"position":{"line":line,"character":character},"context":{"includeDeclaration":false},"newName":"action"}})).unwrap_or(Value::Null)
     };
-    let refs = query(&mut state,2,"textDocument/references",&style,0,2);
-    let definition = query(&mut state,3,"textDocument/definition",&source,4,13);
-    let rename=query(&mut state,4,"textDocument/rename",&style,0,2);
+    let refs = query(&mut state, 2, "textDocument/references", &style, 0, 2);
+    let definition = query(&mut state, 3, "textDocument/definition", &source, 4, 13);
+    let rename = query(&mut state, 4, "textDocument/rename", &style, 0, 2);
     std::fs::remove_dir_all(&root)?;
-    assert_eq!(refs["result"].as_array().map(Vec::len),Some(4),"{refs}");
-    assert!(definition["result"].to_string().contains("button.module.css"),"{definition}");
-    let changes=rename["result"]["changes"].as_object().and_then(|c|c.iter().find(|(uri,_)|file_uri_equivalent(uri,&source))).and_then(|(_,list)|list.as_array()).ok_or_else(||format!("missing edits {rename}"))?;
-    assert_eq!(changes.len(),3,"{rename}");
-    let mut lines=text.lines().map(str::to_string).collect::<Vec<_>>();
-    for e in changes.iter().rev(){
-        let start=&e["range"]["start"];
-        let line=start["line"].as_u64().ok_or("line")? as usize;
-        let offset=start["character"].as_u64().ok_or("offset")? as usize;
-        let end=e["range"]["end"]["character"].as_u64().ok_or("end")? as usize;
-        lines[line].replace_range(offset..end,e["newText"].as_str().ok_or("text")?);
+    assert_eq!(refs["result"].as_array().map(Vec::len), Some(4), "{refs}");
+    assert!(
+        definition["result"]
+            .to_string()
+            .contains("button.module.css"),
+        "{definition}"
+    );
+    let changes = rename["result"]["changes"]
+        .as_object()
+        .and_then(|c| c.iter().find(|(uri, _)| file_uri_equivalent(uri, &source)))
+        .and_then(|(_, list)| list.as_array())
+        .ok_or_else(|| format!("missing edits {rename}"))?;
+    assert_eq!(changes.len(), 3, "{rename}");
+    let mut lines = text.lines().map(str::to_string).collect::<Vec<_>>();
+    for e in changes.iter().rev() {
+        let start = &e["range"]["start"];
+        let line = start["line"].as_u64().ok_or("line")? as usize;
+        let offset = start["character"].as_u64().ok_or("offset")? as usize;
+        let end = e["range"]["end"]["character"].as_u64().ok_or("end")? as usize;
+        lines[line].replace_range(offset..end, e["newText"].as_str().ok_or("text")?);
     }
-    assert_eq!(lines[1],"const {action: button} = s;");
-    assert_eq!(lines[3],r#"const key = "button" as const;"#);
-    assert_eq!(lines[4],r#"console.log(button, alias.action, s["action"]);"#);
+    assert_eq!(lines[1], "const {action: button} = s;");
+    assert_eq!(lines[3], r#"const key = "button" as const;"#);
+    assert_eq!(
+        lines[4],
+        r#"console.log(button, alias.action, s["action"]);"#
+    );
     Ok(())
 }

@@ -4179,10 +4179,18 @@ mod tests {
         for property in ["marker", "marker-start", "marker-mid", "marker-end"] {
             for value in ["none", "url(#arrow)", "url(\"#arrow\")"] {
                 let result = validate_standard_property_value_v0(property, value);
-                assert_ne!(result.class, CssValueValidationClassV0::Invalid, "{property}: {value}");
+                assert_ne!(
+                    result.class,
+                    CssValueValidationClassV0::Invalid,
+                    "{property}: {value}"
+                );
             }
             let result = validate_standard_property_value_v0(property, "made-up-marker");
-            assert_eq!(result.class, CssValueValidationClassV0::Invalid, "{property}");
+            assert_eq!(
+                result.class,
+                CssValueValidationClassV0::Invalid,
+                "{property}"
+            );
         }
     }
 

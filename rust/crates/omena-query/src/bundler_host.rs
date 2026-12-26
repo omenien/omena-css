@@ -206,7 +206,7 @@ pub(crate) fn project_with_workspace(
             );
         }
     }
-    let standalone=runtime_values.is_none();
+    let standalone = runtime_values.is_none();
     let declaration_only = request.view == Some(OmenaBundlerHostViewV0::Declaration);
     let module = if declaration_only {
         if !target.style_path.ends_with(".module.css") {
@@ -480,8 +480,19 @@ pub(crate) fn project_with_workspace(
             });
         }
     }
-    if standalone && !declaration_only && !has_blocking_diagnostic && let Err(message)=crate::style::verify_projected_tokens(&request.style_path,&emissions,&request.style_sources,staged,&request.workspace_root,workspace){
-        return unavailable("invalidTokenOwnership",message)
+    if standalone
+        && !declaration_only
+        && !has_blocking_diagnostic
+        && let Err(message) = crate::style::verify_projected_tokens(
+            &request.style_path,
+            &emissions,
+            &request.style_sources,
+            staged,
+            &request.workspace_root,
+            workspace,
+        )
+    {
+        return unavailable("invalidTokenOwnership", message);
     }
     named_exports.sort_by(|left, right| {
         (&left.exported_name, left.kind).cmp(&(&right.exported_name, right.kind))

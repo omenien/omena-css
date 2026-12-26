@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     SelectorBranch, Token, css_module_block_scope_marker_in_header, matches_ignore_ascii_case,
-    next_non_trivia_token_index_until, previous_non_trivia_token_index,
-    skip_trivia_tokens, top_level_token_kind_index, top_level_token_text_index,
+    next_non_trivia_token_index_until, previous_non_trivia_token_index, skip_trivia_tokens,
+    top_level_token_kind_index, top_level_token_text_index,
 };
 
 use super::{StyleFactNodeEvent, StyleFactSink};
@@ -886,7 +886,8 @@ fn css_module_composes_owner_branches_from_sink(
                 if effective_scope == Some("global") {
                     branches.clear();
                 } else {
-                    branches = super::selectors::composition_owners(tokens, header_start, open, &branches);
+                    branches =
+                        super::selectors::composition_owners(tokens, header_start, open, &branches);
                 }
                 css_module_scope = effective_scope;
             }

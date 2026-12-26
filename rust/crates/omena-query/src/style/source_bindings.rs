@@ -8,7 +8,7 @@ use crate::{
     OmenaQuerySourceModuleAccessV0 as Access, OmenaQuerySourceModuleNamespaceV0 as Namespace,
 };
 
-#[derive(Debug,Clone,PartialEq,Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Table {
     bindings: Vec<Binding>,
 }
@@ -22,9 +22,11 @@ pub(super) enum Target<'a> {
 
 impl Table {
     pub(super) fn from_entry(entry: &OmenaQueryStyleFactEntry) -> Self {
-        let mut bindings=declaration_from_entry(entry).public_bindings();
-        for binding in &mut bindings {binding.origins=Vec::new()}
-        Self {bindings}
+        let mut bindings = declaration_from_entry(entry).public_bindings();
+        for binding in &mut bindings {
+            binding.origins = Vec::new()
+        }
+        Self { bindings }
     }
     pub(super) fn from_source(path: &str, text: &str) -> Self {
         let style = ResidentStyleV0::new(path, text, input_dialect(path, &[]));
@@ -57,47 +59,60 @@ pub fn project_omena_query_module_references(
     index: &OmenaQuerySourceSyntaxIndexV0,
     styles: &[OmenaQueryStyleSourceInputV0],
 ) -> Vec<OmenaQuerySourceSelectorReferenceFactV0> {
-    projected_references(index,styles,None)
+    projected_references(index, styles, None)
 }
 
 pub(super) fn projected_references(
-    index:&OmenaQuerySourceSyntaxIndexV0,
-    styles:&[OmenaQueryStyleSourceInputV0],
-    modules:Option<&[OmenaQueryModuleInterfaceProjectionV0]>,
-)->Vec<OmenaQuerySourceSelectorReferenceFactV0>{
-    let mut refs=Vec::new();
-    let mut from_sources=BTreeMap::new();
+    index: &OmenaQuerySourceSyntaxIndexV0,
+    styles: &[OmenaQueryStyleSourceInputV0],
+    modules: Option<&[OmenaQueryModuleInterfaceProjectionV0]>,
+) -> Vec<OmenaQuerySourceSelectorReferenceFactV0> {
+    let mut refs = Vec::new();
+    let mut from_sources = BTreeMap::new();
     for a in &index.module_accesses {
         // Missing keys are still source references. Keep the authored key
         // for suggestions and navigation. Only a successful lookup can
         // establish a read of a public binding or allow its mutation.
-        let name=if a.namespace==Namespace::Class {
-            let Some(name)=a.name.as_deref() else {continue};
+        let name = if a.namespace == Namespace::Class {
+            let Some(name) = a.name.as_deref() else {
+                continue;
+            };
             name
         } else {
-            if a.namespace==Namespace::Value {continue}
-            let uri=&a.target_style_uri;
-            let table=if let Some(modules)=modules {
-                modules.iter().find(|m|super::source_refs::file_uri_equivalent(uri,&m.style_path)).map(|m|&m.public_bindings)
-            }else{
-                from_sources.entry(uri).or_insert_with(||{
-                    let style=styles.iter().find(|s|super::source_refs::file_uri_equivalent(uri,&s.style_path))?;
-                    Some(Table::from_source(&style.style_path,&style.style_source))
-                }).as_ref()
+            if a.namespace == Namespace::Value {
+                continue;
+            }
+            let uri = &a.target_style_uri;
+            let table = if let Some(modules) = modules {
+                modules
+                    .iter()
+                    .find(|m| super::source_refs::file_uri_equivalent(uri, &m.style_path))
+                    .map(|m| &m.public_bindings)
+            } else {
+                from_sources
+                    .entry(uri)
+                    .or_insert_with(|| {
+                        let style = styles.iter().find(|s| {
+                            super::source_refs::file_uri_equivalent(uri, &s.style_path)
+                        })?;
+                        Some(Table::from_source(&style.style_path, &style.style_source))
+                    })
+                    .as_ref()
             };
-            let Some(Target::Class(name))=table.map(|t|t.resolve(a)) else {continue};
+            let Some(Target::Class(name)) = table.map(|t| t.resolve(a)) else {
+                continue;
+            };
             name
         };
-            for span in std::iter::once(a.key_span).chain(a.reads.iter().copied()) {
-                refs.push(OmenaQuerySourceSelectorReferenceFactV0 {
-                    byte_span: span,
-                    selector_name: Some(name.to_owned()),
-                    match_kind: OmenaQuerySourceSelectorReferenceMatchKindV0::Exact,
-                    target_style_uri: Some(a.target_style_uri.clone()),
-                    surface:
-                        OmenaQuerySourceSelectorReferenceSurfaceV0::OmenaQuerySourceSyntaxIndex,
-                });
-            }
+        for span in std::iter::once(a.key_span).chain(a.reads.iter().copied()) {
+            refs.push(OmenaQuerySourceSelectorReferenceFactV0 {
+                byte_span: span,
+                selector_name: Some(name.to_owned()),
+                match_kind: OmenaQuerySourceSelectorReferenceMatchKindV0::Exact,
+                target_style_uri: Some(a.target_style_uri.clone()),
+                surface: OmenaQuerySourceSelectorReferenceSurfaceV0::OmenaQuerySourceSyntaxIndex,
+            });
+        }
     }
     canonicalize_omena_query_source_selector_references(&mut refs);
     refs

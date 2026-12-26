@@ -51,7 +51,10 @@ pub fn summarize_omena_resolver_module_graph_index(
     }
 
     for type_fact in &input.type_facts {
-        if let Some(style_file_path) = expressions.get(&type_fact.file_path,&type_fact.expression_id).map(|expression| &expression.scss_module_path) {
+        if let Some(style_file_path) = expressions
+            .get(&type_fact.file_path, &type_fact.expression_id)
+            .map(|expression| &expression.scss_module_path)
+        {
             type_fact_edge_count += 1;
             let module = modules.entry(style_file_path.clone()).or_default();
             module.has_type_fact_input = true;

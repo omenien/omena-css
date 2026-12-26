@@ -3018,7 +3018,8 @@ fn control_flow_exit_value<'a>(
 
 fn source_cfg_refinement_input(include_source_cfg: bool) -> EngineInputV2 {
     EngineInputV2 {
-        workspace: None, version: "2".to_string(),
+        workspace: None,
+        version: "2".to_string(),
         sources: Vec::new(),
         styles: Vec::new(),
         type_facts: vec![

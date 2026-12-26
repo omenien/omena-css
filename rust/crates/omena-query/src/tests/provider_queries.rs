@@ -932,7 +932,7 @@ fn rename_plan_is_query_owned_and_workspace_scoped() {
         },
     };
     let reference = OmenaQuerySourceSelectorReferenceEditTargetV0 {
-                syntax:Default::default(),
+        syntax: Default::default(),
         uri: "file:///workspace/src/App.tsx".to_string(),
         name: "root".to_string(),
         range: ParserRangeV0 {

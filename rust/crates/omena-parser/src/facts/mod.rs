@@ -259,7 +259,8 @@ pub(crate) use sass::{
 };
 pub use selectors::{
     CssClassSiteV0, CssModuleSelectorSiteV0, CssSelectorBranchV0, ParsedSelectorFact,
-    ParsedSelectorFactKind, css_module_selector_sites, css_selector_branches, css_module_composition_owners, css_module_scope_header,
+    ParsedSelectorFactKind, css_module_composition_owners, css_module_scope_header,
+    css_module_selector_sites, css_selector_branches,
 };
 pub(crate) use selectors::{
     SelectorBranch, collect_class_selector_names_from_header, collect_selector_facts_from_sink,

@@ -59,7 +59,7 @@ fn collect_source_resolution_input_rows_with_flow_hedges(
     let mut evaluator_candidates = Vec::new();
 
     for entry in &input.type_facts {
-        let Some(expression) = expression_index.get(&entry.file_path,&entry.expression_id) else {
+        let Some(expression) = expression_index.get(&entry.file_path, &entry.expression_id) else {
             continue;
         };
         let Some(style) = style_index.get(&expression.scss_module_path) else {

@@ -1962,15 +1962,19 @@ fn module_reachability_for_fixture_v0(
     };
     let range = fixture_range_v0();
     let mut input = EngineInputV2 {
-        workspace: None, version: "2".to_string(),
+        workspace: None,
+        version: "2".to_string(),
         sources: fixture
             .reachability_references
             .iter()
             .map(|reference| {
                 let module = workspace_modules[reference.module_index];
                 SourceAnalysisInputV2 {
-                    file_path: "linked-byte/references.tsx".to_string(), document: SourceDocumentV2 {
-                        file_path:None,style_imports:None, class_expressions: vec![ClassExpressionInputV2 {
+                    file_path: "linked-byte/references.tsx".to_string(),
+                    document: SourceDocumentV2 {
+                        file_path: None,
+                        style_imports: None,
+                        class_expressions: vec![ClassExpressionInputV2 {
                             id: reference.id.to_string(),
                             kind: "styleAccess".to_string(),
                             scss_module_path: engine_style_path(
@@ -1996,7 +2000,8 @@ fn module_reachability_for_fixture_v0(
                     file_path: engine_style_path(module_index, module.path.as_str()),
                     source: Some(module.source.clone()),
                     document: StyleDocumentV2 {
-                        file_path:None, selectors: collection
+                        file_path: None,
+                        selectors: collection
                             .facts
                             .selectors
                             .iter()
@@ -2037,7 +2042,8 @@ fn module_reachability_for_fixture_v0(
                 control_flow_graph: None,
             })
             .collect(),
-    }.with_workspace_root("/workspace");
+    }
+    .with_workspace_root("/workspace");
     if perturbation == LinkedEmissionByteDifferentialPerturbationV0::DropComposesReachability
         && fixture.id == "module-qualified-composes-reachability"
     {
@@ -2047,8 +2053,11 @@ fn module_reachability_for_fixture_v0(
         == LinkedEmissionByteDifferentialPerturbationV0::AddUnattributedReachabilityReference
     {
         input.sources.push(SourceAnalysisInputV2 {
-            file_path: "linked-byte/references.tsx".to_string(), document: SourceDocumentV2 {
-                file_path:None,style_imports:None, class_expressions: vec![ClassExpressionInputV2 {
+            file_path: "linked-byte/references.tsx".to_string(),
+            document: SourceDocumentV2 {
+                file_path: None,
+                style_imports: None,
+                class_expressions: vec![ClassExpressionInputV2 {
                     id: "unattributed-dependency-dead-reference".to_string(),
                     kind: "styleAccess".to_string(),
                     scss_module_path: "linked-byte/no-target.module.css".to_string(),

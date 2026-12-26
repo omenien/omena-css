@@ -248,7 +248,7 @@ struct ExpressionDomainSelectorCertaintyFlowHedgeV0 {
 #[derive(Default)]
 pub struct OmenaQueryExpressionDomainFlowRuntimeV0 {
     revision: u64,
-    artifacts_by_graph_id: BTreeMap<(String,String), SealedClassValueFlowAnalysisArtifactV0>,
+    artifacts_by_graph_id: BTreeMap<(String, String), SealedClassValueFlowAnalysisArtifactV0>,
     read_set_digest_check_count: usize,
     analysis_rebuild_count: usize,
     artifact_refusal_count: usize,
@@ -309,7 +309,7 @@ impl OmenaQueryExpressionDomainFlowRuntimeV0 {
         let flow_graphs = collect_expression_domain_flow_graphs(input);
         let live_graph_ids = flow_graphs
             .iter()
-            .map(|entry| (entry.file_path.clone(),entry.graph_id.clone()))
+            .map(|entry| (entry.file_path.clone(), entry.graph_id.clone()))
             .collect::<BTreeSet<_>>();
 
         self.artifacts_by_graph_id
@@ -318,7 +318,7 @@ impl OmenaQueryExpressionDomainFlowRuntimeV0 {
         let analyses = flow_graphs
             .into_iter()
             .map(|entry| {
-                let identity=(entry.file_path.clone(),entry.graph_id.clone());
+                let identity = (entry.file_path.clone(), entry.graph_id.clone());
                 let previous_artifact = self.artifacts_by_graph_id.get(&identity);
                 let sealed_analysis = analyze_artifact(&entry.graph, previous_artifact, revision);
                 let (analysis, next_artifact) = match sealed_analysis {
@@ -350,8 +350,7 @@ impl OmenaQueryExpressionDomainFlowRuntimeV0 {
                     }
                 };
                 if let Some(next_artifact) = next_artifact {
-                    self.artifacts_by_graph_id
-                        .insert(identity, next_artifact);
+                    self.artifacts_by_graph_id.insert(identity, next_artifact);
                 } else {
                     self.artifacts_by_graph_id.remove(&identity);
                 }
@@ -593,7 +592,8 @@ where
     for graph in flow_analysis.analyses {
         for node in graph.analysis.nodes {
             let target_style_paths = target_style_paths_for_flow_node(
-                &graph.file_path, node.id.as_str(),
+                &graph.file_path,
+                node.id.as_str(),
                 node.predecessor_ids.as_slice(),
                 &expression_targets,
             );
@@ -697,9 +697,13 @@ fn bind_expression_domain_selector_certainty_flow_hedges(
         // Duplicate provider observations cannot establish convergence. Never
         // let input order choose a winner or let untrusted wire data panic.
         if previous.is_some() {
-            hedges.insert(key, ExpressionDomainSelectorCertaintyFlowHedgeV0 {
-                graph_converged: false, contains_flow_iteration_limit: false,
-            });
+            hedges.insert(
+                key,
+                ExpressionDomainSelectorCertaintyFlowHedgeV0 {
+                    graph_converged: false,
+                    contains_flow_iteration_limit: false,
+                },
+            );
         }
     }
 
@@ -772,16 +776,23 @@ fn style_selector_universe_by_path(input: &EngineInputV2) -> BTreeMap<String, Ve
 }
 
 fn target_style_paths_for_flow_node(
-    owner:&str,node_id: &str,
+    owner: &str,
+    node_id: &str,
     predecessor_ids: &[String],
-    expression_targets:&engine_input_producers::ExpressionIndex<'_>,
+    expression_targets: &engine_input_producers::ExpressionIndex<'_>,
 ) -> Vec<String> {
     let mut targets = BTreeSet::new();
-    if let Some(target) = expression_targets.get(owner,node_id).map(|e| &e.scss_module_path) {
+    if let Some(target) = expression_targets
+        .get(owner, node_id)
+        .map(|e| &e.scss_module_path)
+    {
         targets.insert(target.clone());
     }
     for predecessor_id in predecessor_ids {
-        if let Some(target) = expression_targets.get(owner,predecessor_id).map(|e| &e.scss_module_path) {
+        if let Some(target) = expression_targets
+            .get(owner, predecessor_id)
+            .map(|e| &e.scss_module_path)
+        {
             targets.insert(target.clone());
         }
     }
@@ -866,10 +877,14 @@ mod tests {
             },
         };
         EngineInputV2 {
-            workspace: None, version: "selector-certainty-product".to_string(),
+            workspace: None,
+            version: "selector-certainty-product".to_string(),
             sources: vec![SourceAnalysisInputV2 {
-                file_path: "/tmp/App.tsx".to_string(), document: SourceDocumentV2 {
-                    file_path:None,style_imports:None, class_expressions: vec![ClassExpressionInputV2 {
+                file_path: "/tmp/App.tsx".to_string(),
+                document: SourceDocumentV2 {
+                    file_path: None,
+                    style_imports: None,
+                    class_expressions: vec![ClassExpressionInputV2 {
                         id: "expr-certainty".to_string(),
                         kind: "styleAccess".to_string(),
                         scss_module_path: "/tmp/App.module.scss".to_string(),
@@ -884,7 +899,8 @@ mod tests {
                 file_path: "/tmp/App.module.scss".to_string(),
                 source: None,
                 document: StyleDocumentV2 {
-                    file_path:None, selectors: vec![StyleSelectorV2 {
+                    file_path: None,
+                    selectors: vec![StyleSelectorV2 {
                         name: "x".to_string(),
                         view_kind: "canonical".to_string(),
                         canonical_name: Some("x".to_string()),
@@ -969,7 +985,15 @@ mod tests {
             root_binding_decl_id: None,
             access_path: Some(vec!["styles".to_string(), "y".to_string()]),
         };
-        input.sources[0].file_path="/tmp/A".into(); input.sources.push(SourceAnalysisInputV2{file_path:"/tmp/A:b".into(),document:SourceDocumentV2{file_path:None,style_imports:None,class_expressions:vec![second_expression]}});
+        input.sources[0].file_path = "/tmp/A".into();
+        input.sources.push(SourceAnalysisInputV2 {
+            file_path: "/tmp/A:b".into(),
+            document: SourceDocumentV2 {
+                file_path: None,
+                style_imports: None,
+                class_expressions: vec![second_expression],
+            },
+        });
 
         let second_selector = StyleSelectorV2 {
             name: "y".to_string(),
@@ -1000,7 +1024,8 @@ mod tests {
     #[test]
     fn expression_domain_runtime_reuses_graph_databases_across_revisions() {
         let input = EngineInputV2 {
-            workspace: None, version: "core-runtime".to_string(),
+            workspace: None,
+            version: "core-runtime".to_string(),
             sources: Vec::new(),
             styles: Vec::new(),
             type_facts: Vec::new(),
@@ -1294,7 +1319,7 @@ mod tests {
         let mut input = selector_certainty_product_input();
         input.type_facts.push(input.type_facts[0].clone());
 
-        assert_eq!(input.expression_index().unresolved_count(),1);
+        assert_eq!(input.expression_index().unresolved_count(), 1);
         let hedges = expression_domain_selector_certainty_flow_hedges(&input);
         assert!(hedges.values().any(|entry| !entry.graph_converged));
     }

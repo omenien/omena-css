@@ -850,8 +850,6 @@ fn semantic_layer_blocks(
     )
 }
 
-
-
 /// Resolve `layer_name` to its cascade rank, registering it in appearance order
 /// when first seen. Returns the index in the precedence order (higher wins).
 fn layer_rank_for(layer_ranks: &mut Vec<String>, layer_name: &str) -> usize {

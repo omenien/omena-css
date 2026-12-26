@@ -408,9 +408,13 @@ pub(crate) fn collect_expression_domain_selector_certainty_flow_hedges(
         // Duplicate provider observations cannot establish convergence. Never
         // let input order choose a winner or let untrusted wire data panic.
         if previous.is_some() {
-            hedges.insert(key, ExpressionDomainSelectorCertaintyFlowHedgeV0 {
-                graph_converged: false, contains_flow_iteration_limit: false,
-            });
+            hedges.insert(
+                key,
+                ExpressionDomainSelectorCertaintyFlowHedgeV0 {
+                    graph_converged: false,
+                    contains_flow_iteration_limit: false,
+                },
+            );
         }
     }
 
@@ -952,7 +956,7 @@ mod tests {
         configure_nonconvergent_selector_certainty_fixture(&mut input.type_facts[0], "x");
         input.type_facts.push(input.type_facts[0].clone());
 
-        assert_eq!(input.expression_index().unresolved_count(),1);
+        assert_eq!(input.expression_index().unresolved_count(), 1);
         let hedges = collect_expression_domain_selector_certainty_flow_hedges(&input);
         assert!(hedges.values().any(|entry| !entry.graph_converged));
     }

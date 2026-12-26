@@ -26,7 +26,7 @@ use oxc_span::{GetSpan, Span};
 use serde::Serialize;
 mod module_access;
 pub use module_access::{
-    SourceModuleAccessV0, SourceModuleNamespaceV0, SourceKeySyntaxV0, observe_isolated_module_reads,
+    SourceKeySyntaxV0, SourceModuleAccessV0, SourceModuleNamespaceV0, observe_isolated_module_reads,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -2379,8 +2379,15 @@ fn collect_source_syntax_ast_facts_from_program<'a>(
     let scoping = semantic.scoping();
     let style_targets = source_style_targets_with_symbols(style_targets, program);
     // Vue and template-only bindings still need the generic AST collector.
-    let property_targets=style_targets.iter().filter(|target|!public.iter()
-        .any(|(b,_)|b.local.declaration_id==target.declaration_id)).cloned().collect::<Vec<_>>();
+    let property_targets = style_targets
+        .iter()
+        .filter(|target| {
+            !public
+                .iter()
+                .any(|(b, _)| b.local.declaration_id == target.declaration_id)
+        })
+        .cloned()
+        .collect::<Vec<_>>();
     let classnames_bind_import_symbols =
         classnames_bind_import_symbol_ids(program, classnames_bind_imports);
     let variant_recipe_bindings = collect_variant_recipe_bindings(source, program, scoping);
@@ -2415,16 +2422,36 @@ fn collect_source_syntax_ast_facts_from_program<'a>(
         trusted_source_byte_end,
     };
     collector.collect_program(program);
-    let utilities=collector.classnames_bind_utility_bindings.iter().map(|b|b.binding_symbol_id).collect();
-    let module_accesses=module_access::collect(&semantic,program,public,trusted_source_byte_end,&utilities);
+    let utilities = collector
+        .classnames_bind_utility_bindings
+        .iter()
+        .map(|b| b.binding_symbol_id)
+        .collect();
+    let module_accesses = module_access::collect(
+        &semantic,
+        program,
+        public,
+        trusted_source_byte_end,
+        &utilities,
+    );
     // V0 property spans are views of the symbol reads. Do not scan the
     // default import a second time or project the container as a class key.
     for a in &module_accesses {
-        if a.namespace!=SourceModuleNamespaceV0::Class || a.syntax!=SourceKeySyntaxV0::Direct {continue}
-        let Some(key)=a.name.as_ref() else {continue};
-        let target=Some(a.target_style_uri.clone());
-        collector.style_property_access_selector_names.insert((a.key_span.start,a.key_span.end,target.clone()),key.clone());
-        collector.style_property_accesses.push(SourceStylePropertyAccessFactV0{byte_span:a.key_span,target_style_uri:target});
+        if a.namespace != SourceModuleNamespaceV0::Class || a.syntax != SourceKeySyntaxV0::Direct {
+            continue;
+        }
+        let Some(key) = a.name.as_ref() else { continue };
+        let target = Some(a.target_style_uri.clone());
+        collector.style_property_access_selector_names.insert(
+            (a.key_span.start, a.key_span.end, target.clone()),
+            key.clone(),
+        );
+        collector
+            .style_property_accesses
+            .push(SourceStylePropertyAccessFactV0 {
+                byte_span: a.key_span,
+                target_style_uri: target,
+            });
     }
     collector.canonicalize();
     SourceSyntaxAstFacts {

@@ -92,11 +92,14 @@ pub(crate) fn resolve_source_provider_candidates(
             .collect::<Vec<_>>();
         let lines = omena_syntax::OmenaLineIndexV0::new(&document.text);
         for reference in omena_query::project_omena_query_module_references(index, &styles) {
-            if index.selector_references.contains(&reference){continue}
+            if index.selector_references.contains(&reference) {
+                continue;
+            }
             let mut candidate = crate::source_syntax_index::source_reference_candidate(
                 document, &lines, &reference,
             );
-            candidate.kind=index.module_reference_kind(reference.byte_span,reference.target_style_uri.as_deref());
+            candidate.kind = index
+                .module_reference_kind(reference.byte_span, reference.target_style_uri.as_deref());
             source_candidates.push(candidate);
         }
     }

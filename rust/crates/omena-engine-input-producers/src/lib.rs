@@ -65,9 +65,9 @@ impl EngineInputV2 {
     /// Typed callers may provide an explicit root to relate absolute and
     /// workspace-relative spellings. Never infer one from a common suffix.
     pub fn with_workspace_root(mut self, root: &str) -> Self {
-        if let Some(workspace)=self.workspace.as_mut() {
-            workspace.root=root.to_owned();
-            return self
+        if let Some(workspace) = self.workspace.as_mut() {
+            workspace.root = root.to_owned();
+            return self;
         }
         self.workspace = Some(EngineWorkspace {
             root: root.to_owned(),
@@ -78,9 +78,10 @@ impl EngineInputV2 {
     }
 
     pub fn untransformed_bindings(&self) -> bool {
-        self.workspace.as_ref().is_none_or(|w|
-            w.classname_transform == engine_contract_v2_idl_generated::ClassnameTransformModeJson::AsIs
-        )
+        self.workspace.as_ref().is_none_or(|w| {
+            w.classname_transform
+                == engine_contract_v2_idl_generated::ClassnameTransformModeJson::AsIs
+        })
     }
 }
 pub type EngineInputWireV2 = engine_contract_v2_idl_generated::EngineInputV2Json;
@@ -177,7 +178,8 @@ impl TryFrom<engine_contract_v2_idl_generated::SourceAnalysisInputV2Json>
 #[serde(rename_all = "camelCase")]
 pub struct SourceDocumentV2 {
     pub file_path: Option<String>,
-    pub style_imports: Option<Vec<engine_contract_v2_idl_generated::EngineStyleImportBindingV2Json>>,
+    pub style_imports:
+        Option<Vec<engine_contract_v2_idl_generated::EngineStyleImportBindingV2Json>>,
     pub class_expressions: Vec<ClassExpressionInputV2>,
 }
 

@@ -218,7 +218,9 @@ fn collect_token_preimages(
         };
         // Ordinary CSS has global selectors. It contributes collision
         // witnesses, never evidence for a module-local deletion.
-        if !super::css_modules::style_path_is_css_module_path(&module_path){continue}
+        if !super::css_modules::style_path_is_css_module_path(&module_path) {
+            continue;
+        }
         let derived_rewrites =
             derive_class_name_rewrites_for_module_instance(entry, &token_module_instance);
         for raw_name in &entry.facts.class_selector_names {
@@ -505,14 +507,21 @@ impl<'a> TokenOwners<'a> {
     }
 
     pub fn linked(
-        modules:&'a [LinkedModuleExecutionV0],
-        document:impl Fn(&omena_parser::ModuleInstanceKeyV0)->Option<&'a omena_parser::ParsedStyleDocumentV0>,
-    )->Result<Self,String>{
-        let mut owners=Self::default();
+        modules: &'a [LinkedModuleExecutionV0],
+        document: impl Fn(
+            &omena_parser::ModuleInstanceKeyV0,
+        ) -> Option<&'a omena_parser::ParsedStyleDocumentV0>,
+    ) -> Result<Self, String> {
+        let mut owners = Self::default();
         for item in modules {
-            let path=item.module_instance.module().as_str();
-            let doc=document(&item.module_instance).ok_or_else(||format!("Unattested module {path}"))?;
-            owners.record(Origin::linked(&item.module_instance),doc,&item.class_name_rewrites)?;
+            let path = item.module_instance.module().as_str();
+            let doc = document(&item.module_instance)
+                .ok_or_else(|| format!("Unattested module {path}"))?;
+            owners.record(
+                Origin::linked(&item.module_instance),
+                doc,
+                &item.class_name_rewrites,
+            )?;
         }
         Ok(owners)
     }
@@ -520,24 +529,34 @@ impl<'a> TokenOwners<'a> {
     /// Only classify globals after verifying *all* selector origins. An
     /// unknown origin or a conflicting claim must not mint deletion authority.
     pub fn attest_census(
-        result:Result<Self,String>,
-        census:&mut CssModuleTokenOwnershipCensusV0,
-        candidate:&EmittedSelectors,
-        artifact:&super::LinkedEmissionArtifactV0,
-    ){
-        let checked=result.and_then(|owners|{
-            owners.verify_output(candidate,OutputRegions::Linked(artifact))?;
+        result: Result<Self, String>,
+        census: &mut CssModuleTokenOwnershipCensusV0,
+        candidate: &EmittedSelectors,
+        artifact: &super::LinkedEmissionArtifactV0,
+    ) {
+        let checked = result.and_then(|owners| {
+            owners.verify_output(candidate, OutputRegions::Linked(artifact))?;
             Ok(owners)
         });
-        match checked{
-            Ok(owners)=>{
-                let globals=owners.by_token.iter().filter_map(|(key,owner)|matches!(owner,Owner::Global{..}).then_some(key.as_str())).collect::<BTreeSet<_>>();
-                census.unattributed_emitted_tokens.retain(|token|!globals.contains(token.as_str()));
-                census.emitted_token_count=census.token_ownerships.len()+census.unattributed_emitted_tokens.len();
-                census.complete=census.unavailable_reasons.is_empty() && census.unattributed_emitted_tokens.is_empty();
+        match checked {
+            Ok(owners) => {
+                let globals = owners
+                    .by_token
+                    .iter()
+                    .filter_map(|(key, owner)| {
+                        matches!(owner, Owner::Global { .. }).then_some(key.as_str())
+                    })
+                    .collect::<BTreeSet<_>>();
+                census
+                    .unattributed_emitted_tokens
+                    .retain(|token| !globals.contains(token.as_str()));
+                census.emitted_token_count =
+                    census.token_ownerships.len() + census.unattributed_emitted_tokens.len();
+                census.complete = census.unavailable_reasons.is_empty()
+                    && census.unattributed_emitted_tokens.is_empty();
             }
-            Err(reason)=>{
-                census.complete=false;
+            Err(reason) => {
+                census.complete = false;
                 census.unavailable_reasons.push(reason)
             }
         }
@@ -605,8 +624,12 @@ impl<'a> TokenOwners<'a> {
     ) -> Result<(), String> {
         // A global runtime token is already decoded, while the spelling
         // from the composition is still CSS. Decode exactly once.
-        let key=canonical_name(if global {raw} else {name});
-        if global && key.as_str()!=name {return Err(format!("Global composition spelling disagrees with token {name:?}"))}
+        let key = canonical_name(if global { raw } else { name });
+        if global && key.as_str() != name {
+            return Err(format!(
+                "Global composition spelling disagrees with token {name:?}"
+            ));
+        }
         match self.by_token.get(&key) {
             Some(Owner::Local {
                 source,

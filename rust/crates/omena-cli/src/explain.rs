@@ -193,7 +193,8 @@ fn explain_symbol_kind(kind: ExplainSymbolKind) -> OmenaQueryExplainSymbolKindV0
 
 fn empty_engine_input() -> OmenaQueryEngineInputV2 {
     OmenaQueryEngineInputV2 {
-        workspace: None, version: "2".to_string(),
+        workspace: None,
+        version: "2".to_string(),
         sources: Vec::new(),
         styles: Vec::new(),
         type_facts: Vec::new(),

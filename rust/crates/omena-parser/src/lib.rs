@@ -70,7 +70,8 @@ pub use facts::{
     collect_emission_selector_facts_from_cst, collect_icss_export_values_from_cst,
     collect_import_occurrence_facts_from_cst, collect_style_fact_collection_from_parsed,
     collect_style_fact_collection_with_extension, collect_style_facts_with_extension,
-    css_module_facts_from_cst, css_module_selector_sites, css_selector_branches, css_module_composition_owners, css_module_scope_header, facts_from_cst,
+    css_module_composition_owners, css_module_facts_from_cst, css_module_scope_header,
+    css_module_selector_sites, css_selector_branches, facts_from_cst,
 };
 pub(crate) use facts::{
     SelectorBranch, collect_class_selector_names_from_header,
