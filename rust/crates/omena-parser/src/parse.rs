@@ -363,7 +363,7 @@ pub fn hir_id_for_syntax_node(node: &SyntaxNode<SyntaxKind>) -> HirId {
 /// even when consumers request them at different times.
 #[derive(Debug)]
 pub struct ParsedStyleDocumentV0 {
-    text: String,
+    text: std::sync::Arc<String>,
     dialect: StyleDialect,
     parse: OnceLock<ParseResult>,
     facts: OnceLock<(ParsedStyleFacts, Vec<crate::CssClassSiteV0>)>,
@@ -373,7 +373,7 @@ pub struct ParsedStyleDocumentV0 {
 impl ParsedStyleDocumentV0 {
     pub fn new(text: impl Into<String>, dialect: StyleDialect) -> Self {
         Self {
-            text: text.into(),
+            text: std::sync::Arc::new(text.into()),
             dialect,
             parse: OnceLock::new(),
             facts: OnceLock::new(),
@@ -401,6 +401,10 @@ impl ParsedStyleDocumentV0 {
     }
     pub fn facts(&self) -> &ParsedStyleFacts {
         &self.document_facts().0
+    }
+    /// Retain the exact revision across projection and emission without copying source bytes.
+    pub fn shared_text(&self) -> std::sync::Arc<String> {
+        self.text.clone()
     }
     pub fn class_sites(&self) -> &[crate::CssClassSiteV0] {
         &self.document_facts().1

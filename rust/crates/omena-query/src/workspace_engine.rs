@@ -267,7 +267,8 @@ mod tests {
     }
 
     #[test]
-    fn history_is_bounded_by_path_and_total_capacity_without_clearing_hot_entries() {
+    fn history_is_bounded_by_path_and_total_capacity_without_clearing_hot_entries()
+    -> Result<(), String> {
         let engine = OmenaWorkspaceEngineV0::default();
         let get = |path: &str, text: &str| {
             engine.document(
@@ -286,7 +287,10 @@ mod tests {
         let recent = get("edits.css", ".a18{}");
         let _ = get("edits.css", ".final{}");
         assert!(Arc::ptr_eq(&recent, &get("edits.css", ".a18{}")));
-        assert_eq!(engine.0.lock().unwrap().documents.len(), 2);
+        assert_eq!(
+            engine.0.lock().map_err(|e| e.to_string())?.documents.len(),
+            2
+        );
         for n in 0..MAX_CONTENT_ADDRESSED_MEMO_ENTRIES {
             let _ = get(&format!("{n}.css"), ".test{}");
             if n % 128 == 0 {
@@ -294,7 +298,7 @@ mod tests {
             }
         }
         assert!(Arc::ptr_eq(&recent, &get("edits.css", ".a18{}")));
-        let cache = engine.0.lock().unwrap();
+        let cache = engine.0.lock().map_err(|e| e.to_string())?;
         assert_eq!(cache.documents.len(), MAX_CONTENT_ADDRESSED_MEMO_ENTRIES);
         assert_eq!(cache.documents.len(), cache.recency.len());
         assert_eq!(
@@ -305,5 +309,6 @@ mod tests {
                 .map(|((path, _), x)| path.len() + x.document.len())
                 .sum::<usize>()
         );
+        Ok(())
     }
 }

@@ -310,7 +310,9 @@ fn partial_resolution_supply_discloses_only_the_unmatched_edge() -> Result<(), S
     let modules = partial_supply_fixture_inputs();
     let projections = project_omena_transform_bundle_linker_and_emission_items(&modules, &[]);
     let resolved_tokens = TransformBundleResolvedDependencyV0::new(
-        modules[0].module_instance_key(),
+        modules[0]
+            .module_instance_key()
+            .map_err(|e| e.to_string())?,
         TransformBundleEdgeKind::CssImport,
         "./tokens.css",
         Some(0),
@@ -318,7 +320,11 @@ fn partial_resolution_supply_discloses_only_the_unmatched_edge() -> Result<(), S
             vec!["fileRelativeOrAbsolute"],
             "fileRelative",
             1,
-            Some(modules[1].module_instance_key()),
+            Some(
+                modules[1]
+                    .module_instance_key()
+                    .map_err(|e| e.to_string())?,
+            ),
         ),
     );
     let legacy = link_legacy_path_inferred_bundle(

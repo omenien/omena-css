@@ -214,13 +214,14 @@ fn css_module_scope_block_from_ir(
     node: &IrNodeV0,
 ) -> Option<CssModuleScopeBlock> {
     let selector = style_rule_selector_from_ir(ir, node)?;
-    let kind =
-        match omena_parser::css_module_scope_header(&selector, dialect_from_ir_label(ir.dialect)?)?
-        {
-            "local" => CssModuleScopeBlockKind::Local,
-            "global" => CssModuleScopeBlockKind::Global,
-            _ => return None,
-        };
+    let kind = match omena_parser::css_module_scope_header(
+        selector,
+        dialect_from_ir_label(ir.dialect)?,
+    )? {
+        "local" => CssModuleScopeBlockKind::Local,
+        "global" => CssModuleScopeBlockKind::Global,
+        _ => return None,
+    };
     let (body_start, body_end) = style_rule_body_bounds_from_ir(ir.source_text(), node)?;
     Some(CssModuleScopeBlock {
         start: node.source_span_start,

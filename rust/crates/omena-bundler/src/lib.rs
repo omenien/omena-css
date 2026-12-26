@@ -44,7 +44,7 @@ use omena_parser::{
     ClosedWorldModuleReachabilityEvidenceV0, ConfigurationHashV0, ModuleIdV0, ModuleInstanceKeyV0,
     ParsedAnimationFactKind, ParsedCssModuleComposesEdgeKind, ParsedCssModuleValueFactKind,
     ParsedEmissionSelectorFactsV0, ParsedSassModuleEdgeFactKind, ParsedSelectorFactKind,
-    ParsedStyleFacts, ParsedVariableFactKind, StyleDialect, collect_style_facts,
+    ParsedStyleFacts, ParsedVariableFactKind, StyleDialect,
 };
 use omena_syntax::ident::{AuthoredPropertyTextV0, CanonicalCustomPropertyNameV0};
 use omena_transform_cst::{
@@ -255,13 +255,13 @@ impl TransformBundleModuleInputV0 {
         self
     }
 
-    pub fn module_instance_key(&self) -> ModuleInstanceKeyV0 {
-        ModuleInstanceKeyV0::new(
-            ModuleIdV0::from_resolved_canonical(normalize_bundle_path(PathBuf::from(
-                &self.source_path,
-            ))),
+    pub fn module_instance_key(
+        &self,
+    ) -> Result<ModuleInstanceKeyV0, omena_parser::ModuleIdErrorV0> {
+        Ok(ModuleInstanceKeyV0::new(
+            ModuleIdV0::try_new(self.source_path.as_str())?,
             self.configuration_hash.clone(),
-        )
+        ))
     }
 }
 
@@ -272,6 +272,7 @@ pub struct TransformBundleParsedModuleInputV0 {
     dialect: StyleDialect,
     facts: ParsedStyleFacts,
     emission_selectors: ParsedEmissionSelectorFactsV0,
+    revision: Option<std::sync::Arc<String>>,
     occurrences: Vec<omena_parser::ParsedImportOccurrenceFactV0>,
     configuration_hashes: Vec<ConfigurationHashV0>,
 }
@@ -283,15 +284,20 @@ impl TransformBundleParsedModuleInputV0 {
                 document.text(),
                 document.parsed(),
             ))
-            .with_imports(document.text(), document.parsed())
+            .with_imports(document.shared_text(), document.parsed())
     }
-    fn with_imports(mut self, source: &str, parsed: &omena_parser::ParseResult) -> Self {
+    fn with_imports(
+        mut self,
+        source: std::sync::Arc<String>,
+        parsed: &omena_parser::ParseResult,
+    ) -> Self {
         if source.contains('@')
             && let Some(importer) = self.module_instance_keys().first()
         {
             self.occurrences =
-                omena_parser::collect_import_occurrence_facts_from_cst(source, parsed, importer);
+                omena_parser::collect_import_occurrence_facts_from_cst(&source, parsed, importer);
         }
+        self.revision = Some(source);
         self
     }
     pub fn bundle_edges(&self) -> Vec<TransformBundleEdgeV0> {
@@ -308,6 +314,7 @@ impl TransformBundleParsedModuleInputV0 {
             dialect,
             facts,
             emission_selectors: ParsedEmissionSelectorFactsV0::default(),
+            revision: None,
             occurrences: Vec::new(),
             configuration_hashes: vec![ConfigurationHashV0::none()],
         }
@@ -345,9 +352,9 @@ impl TransformBundleParsedModuleInputV0 {
     }
 
     pub fn module_instance_keys(&self) -> Vec<ModuleInstanceKeyV0> {
-        let module = ModuleIdV0::from_resolved_canonical(normalize_bundle_path(PathBuf::from(
-            &self.source_path,
-        )));
+        let Ok(module) = ModuleIdV0::try_new(self.source_path.as_str()) else {
+            return Vec::new();
+        };
         self.configuration_hashes
             .iter()
             .cloned()
@@ -582,9 +589,14 @@ impl PartialEq for LinkerInputV0 {
 
 impl Eq for LinkerInputV0 {}
 
+type RevisionTable = BTreeMap<ModuleInstanceKeyV0, (StyleDialect, std::sync::Arc<String>)>;
+
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransformBundleLinkerProjectionV0 {
+    invalid_input: Option<String>,
+    selected_entries: BTreeMap<String, ModuleInstanceKeyV0>,
+    revisions: RevisionTable,
     imports: BTreeMap<ModuleInstanceKeyV0, Vec<omena_parser::ParsedImportOccurrenceFactV0>>,
     inputs: Vec<LinkerInputV0>,
     module_reachability_evidence:
@@ -618,6 +630,51 @@ impl TransformBundleLinkProjectionSetV0 {
 }
 
 impl TransformBundleLinkerProjectionV0 {
+    /// A host that actually instantiated the entry may select it explicitly.
+    /// A path alone cannot select a configuration when several exist.
+    pub fn select_entry(
+        &mut self,
+        entry: &ModuleInstanceKeyV0,
+    ) -> Result<(), TransformBundleLinkErrorV0> {
+        let path = entry.module().as_str();
+        if !self.inputs.iter().any(|i| &i.instance == entry) {
+            return Err(TransformBundleLinkErrorV0::MissingEntrypoint {
+                source_path: path.into(),
+            });
+        }
+        if self
+            .selected_entries
+            .get(path)
+            .is_some_and(|id| id != entry)
+        {
+            return Err(TransformBundleLinkErrorV0::AmbiguousModulePath {
+                source_path: path.into(),
+            });
+        }
+        self.selected_entries.insert(path.into(), entry.clone());
+        Ok(())
+    }
+
+    /// Attach only the default instances actually requested as roots by the host.
+    pub fn select_default_entries(&mut self, roots: &BTreeSet<&str>) {
+        for input in &self.inputs {
+            if roots.contains(input.source_path.as_str())
+                && input.instance.configuration().as_str() == ConfigurationHashV0::NONE
+            {
+                self.selected_entries
+                    .entry(input.source_path.clone())
+                    .or_insert_with(|| input.instance.clone());
+            }
+        }
+    }
+
+    fn entries<'a>(&'a self, paths: &'a [&'a str]) -> EntryRequests<'a> {
+        EntryRequests {
+            paths,
+            selected: Some(&self.selected_entries),
+            invalid: self.invalid_input.as_deref(),
+        }
+    }
     pub fn inputs(&self) -> &[LinkerInputV0] {
         &self.inputs
     }
@@ -864,6 +921,8 @@ pub struct LinkedStylesheetV0 {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct LinkedStylesheetWithEmissionItemsV0 {
+    #[serde(skip)]
+    revisions: RevisionTable,
     pub linked_stylesheet: LinkedStylesheetV0,
     pub emission_item_plan: EmissionItemPlanV0,
     pub emission_item_order: LinkedEmissionItemOrderV0,
@@ -1196,10 +1255,9 @@ pub fn project_omena_transform_bundle_linker_inputs(
     let parsed_modules = modules
         .iter()
         .map(|module| {
-            TransformBundleParsedModuleInputV0::new(
+            TransformBundleParsedModuleInputV0::from_document(
                 module.source_path.as_str(),
-                module.dialect,
-                collect_style_facts(module.source.as_str(), module.dialect),
+                &omena_parser::ParsedStyleDocumentV0::new(module.source.clone(), module.dialect),
             )
             .with_configuration_hashes(vec![module.configuration_hash.clone()])
         })
@@ -1235,7 +1293,7 @@ pub fn project_omena_transform_bundle_linker_and_emission_items(
                 collection.facts,
             )
             .with_emission_selectors(collection.emission_selectors)
-            .with_imports(&module.source, parsed)
+            .with_imports(std::sync::Arc::new(module.source.clone()), parsed)
             .with_configuration_hashes(vec![module.configuration_hash.clone()])
         })
         .collect::<Vec<_>>();
@@ -1283,6 +1341,21 @@ pub fn project_omena_transform_bundle_linker_inputs_from_parsed_modules_with_ins
         module_reachability_analysis,
     ) = apply_semantic_reachability_to_linker_inputs(inputs.as_mut_slice(), reachability_inputs);
     TransformBundleLinkerProjectionV0 {
+        invalid_input: modules
+            .iter()
+            .find(|m| ModuleIdV0::try_new(m.source_path()).is_err())
+            .map(|m| m.source_path().to_owned()),
+        selected_entries: BTreeMap::new(),
+        revisions: modules
+            .iter()
+            .flat_map(|m| {
+                m.module_instance_keys().into_iter().filter_map(|id| {
+                    m.revision
+                        .as_ref()
+                        .map(|text| (id, (m.dialect, text.clone())))
+                })
+            })
+            .collect(),
         imports: modules
             .iter()
             .flat_map(|m| {
@@ -1370,7 +1443,7 @@ pub fn link_omena_transform_bundle_projection_with_resolved_dependencies_and_opt
         .collect::<Vec<_>>();
 
     link_stylesheet_from_projection_with_metadata_and_options(
-        entrypoint_paths.as_slice(),
+        projection.entries(&entrypoint_paths),
         projection.inputs(),
         resolved_dependencies,
         module_metadata,
@@ -1416,7 +1489,7 @@ pub fn link_omena_transform_bundle_projection_with_emission_items_and_resolved_d
         .collect::<Vec<_>>();
 
     let linked = link_stylesheet_from_projection_with_emission_items_and_metadata_and_options(
-        entrypoint_paths.as_slice(),
+        linker_projection.entries(&entrypoint_paths),
         linker_projection.inputs(),
         emission_item_projection.inputs(),
         resolved_dependencies,
@@ -1488,7 +1561,7 @@ pub fn evaluate_omena_transform_bundle_projection_emission_admission_with_resolv
         .collect::<Vec<_>>();
 
     let mut admission = evaluate_stylesheet_emission_admission_from_projection(
-        entrypoint_paths.as_slice(),
+        linker_projection.entries(&entrypoint_paths),
         linker_projection.inputs(),
         emission_item_projection.inputs(),
         resolved_dependencies,
@@ -1895,7 +1968,11 @@ pub fn link_stylesheet_from_projection_with_resolved_dependencies_and_options(
     options: TransformBundleLinkOptionsV0,
 ) -> Result<LinkedStylesheetV0, TransformBundleLinkErrorV0> {
     link_stylesheet_from_projection_with_metadata_and_options(
-        entrypoint_paths,
+        EntryRequests {
+            paths: entrypoint_paths,
+            selected: None,
+            invalid: None,
+        },
         inputs,
         resolved_dependencies,
         &[],
@@ -1904,8 +1981,14 @@ pub fn link_stylesheet_from_projection_with_resolved_dependencies_and_options(
     )
 }
 
+struct EntryRequests<'a> {
+    paths: &'a [&'a str],
+    selected: Option<&'a BTreeMap<String, ModuleInstanceKeyV0>>,
+    invalid: Option<&'a str>,
+}
+
 fn link_stylesheet_from_projection_with_metadata_and_options(
-    entrypoint_paths: &[&str],
+    entrypoint_paths: EntryRequests<'_>,
     inputs: &[LinkerInputV0],
     resolved_dependencies: &[TransformBundleResolvedDependencyV0],
     module_metadata: &[ClosedWorldModuleMetadataV0],
@@ -1975,7 +2058,7 @@ struct PreparedLinkedStylesheetContextV0 {
 }
 
 fn prepare_linked_stylesheet_context(
-    entrypoint_paths: &[&str],
+    entrypoint_paths: EntryRequests<'_>,
     inputs: &[LinkerInputV0],
     resolved_dependencies: &[TransformBundleResolvedDependencyV0],
     module_metadata: &[ClosedWorldModuleMetadataV0],
@@ -1985,10 +2068,22 @@ fn prepare_linked_stylesheet_context(
     >,
     resolution_authority: BundleResolutionAuthorityV0,
 ) -> Result<PreparedLinkedStylesheetContextV0, TransformBundleLinkErrorV0> {
+    if let Some(path) = entrypoint_paths.invalid {
+        return Err(TransformBundleLinkErrorV0::InvalidEmissionPlan {
+            reason: format!("invalid module path {path:?}"),
+        });
+    }
     let instances_by_path = module_instances_by_linker_path(inputs);
     let entrypoints = entrypoint_paths
+        .paths
         .iter()
         .map(|path| {
+            if let Some(id) = entrypoint_paths
+                .selected
+                .and_then(|s| s.get(&normalize_bundle_path(PathBuf::from(*path))))
+            {
+                return Ok(id.clone());
+            }
             resolve_entrypoint_module_instance_by_path(path, &instances_by_path)?.ok_or_else(|| {
                 TransformBundleLinkErrorV0::MissingEntrypoint {
                     source_path: normalize_bundle_path(PathBuf::from(*path)),
@@ -1996,13 +2091,14 @@ fn prepare_linked_stylesheet_context(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let (linked_modules, dependency_resolution_disclosures) =
+    let (mut linked_modules, dependency_resolution_disclosures) =
         collect_closed_world_linked_modules_from_projection(
             inputs,
             resolved_dependencies,
             &instances_by_path,
             resolution_authority,
         )?;
+    close_resolved_compositions(&mut linked_modules);
     let module_metadata =
         module_metadata_with_reachability_evidence(module_metadata, module_reachability_evidence);
     let closed_world_bundle = ClosedWorldBundleV0::try_from_linked_modules_with_metadata(
@@ -2019,7 +2115,7 @@ fn prepare_linked_stylesheet_context(
 }
 
 fn link_stylesheet_from_projection_with_emission_items_and_metadata_and_options(
-    entrypoint_paths: &[&str],
+    entrypoint_paths: EntryRequests<'_>,
     linker_inputs: &[LinkerInputV0],
     emission_item_inputs: &[EmissionItemInputV0],
     resolved_dependencies: &[TransformBundleResolvedDependencyV0],
@@ -2048,7 +2144,7 @@ fn link_stylesheet_from_projection_with_emission_items_and_metadata_and_options(
 }
 
 fn evaluate_stylesheet_emission_admission_from_projection(
-    entrypoint_paths: &[&str],
+    entrypoint_paths: EntryRequests<'_>,
     linker_inputs: &[LinkerInputV0],
     emission_item_inputs: &[EmissionItemInputV0],
     resolved_dependencies: &[TransformBundleResolvedDependencyV0],
@@ -2150,6 +2246,7 @@ fn link_stylesheet_from_prepared_context_with_emission_items(
         closed_world_bundle: prepared.closed_world_bundle,
     };
     Ok(LinkedStylesheetWithEmissionItemsV0 {
+        revisions: RevisionTable::new(),
         linked_stylesheet,
         emission_item_plan,
         emission_item_order,
@@ -2432,7 +2529,7 @@ fn apply_semantic_reachability_to_linker_inputs(
     BTreeMap<ModuleInstanceKeyV0, TransformBundleReachabilityAnalysisV0>,
 ) {
     let (reachability_inputs, incomplete_composes_target_instances) =
-        instance_reachability_inputs_closed_over_composes(inputs, reachability_inputs);
+        merge_instance_reachability_inputs(inputs, reachability_inputs);
     let module_index_by_instance = inputs
         .iter()
         .enumerate()
@@ -2514,7 +2611,7 @@ fn apply_semantic_reachability_to_linker_inputs(
     )
 }
 
-fn instance_reachability_inputs_closed_over_composes(
+fn merge_instance_reachability_inputs(
     inputs: &[LinkerInputV0],
     reachability_inputs: &[TransformBundleInstanceReachabilityInputV0],
 ) -> (
@@ -2553,75 +2650,64 @@ fn instance_reachability_inputs_closed_over_composes(
             dedupe_custom_property_names(merged.custom_property_names.drain(..));
     }
 
-    loop {
-        let snapshot = by_instance.clone();
-        let mut additions = BTreeMap::<ModuleInstanceKeyV0, Vec<String>>::new();
-        for input in inputs {
-            let Some(source_reachability) = snapshot.get(&input.instance) else {
-                continue;
-            };
-            if !source_reachability.analysis.is_analyzed() {
-                continue;
+    // No positive inference by path. A malformed legacy carrier can only
+    // withdraw authority here. All propagation happens on selected edges.
+    for input in inputs {
+        for edge in input.dependency_edges.iter().filter(|edge| {
+            edge.kind == TransformBundleEdgeKind::CssModuleComposesExternal
+                && (edge.local_names.is_empty() || edge.remote_names.is_empty())
+        }) {
+            for path in import_path_candidates(&input.source_path, &edge.import_source) {
+                incomplete_composes_target_instances
+                    .extend(instances_by_path.get(&path).into_iter().flatten().cloned());
             }
-            for edge in input
-                .dependency_edges
-                .iter()
-                .filter(|edge| edge.kind == TransformBundleEdgeKind::CssModuleComposesExternal)
-            {
-                let target_path =
-                    import_path_candidates(input.source_path.as_str(), edge.import_source.as_str())
-                        .into_iter()
-                        .find(|candidate| instances_by_path.contains_key(candidate));
-                let Some(target_path) = target_path else {
-                    continue;
-                };
-                let Some(target_instances) = instances_by_path.get(&target_path) else {
-                    continue;
-                };
-                if edge.local_names.is_empty() || edge.remote_names.is_empty() {
-                    incomplete_composes_target_instances.extend(target_instances.iter().cloned());
-                    continue;
-                }
-                for local_name in &edge.local_names {
-                    if !source_reachability
-                        .class_names
-                        .iter()
-                        .any(|reachable| reachable == local_name)
-                    {
-                        continue;
-                    }
-                    for remote_name in &edge.remote_names {
-                        for target_instance in target_instances {
-                            additions
-                                .entry(target_instance.clone())
-                                .or_default()
-                                .push(remote_name.clone());
-                        }
-                    }
-                }
-            }
-        }
-        let mut changed = false;
-        for (target_instance, class_names) in additions {
-            let target = by_instance
-                .entry(target_instance.clone())
-                .or_insert_with(|| {
-                    TransformBundleInstanceReachabilityInputV0::new(
-                        target_instance,
-                        InstanceReachabilityDerivationV0::PathUnionNoInstanceDiscriminator,
-                    )
-                });
-            target.derivation = InstanceReachabilityDerivationV0::PathUnionNoInstanceDiscriminator;
-            let before = target.class_names.len();
-            target.class_names.extend(class_names);
-            target.class_names = dedupe_names(target.class_names.drain(..));
-            changed |= target.class_names.len() != before;
-        }
-        if !changed {
-            break;
         }
     }
     (by_instance, incomplete_composes_target_instances)
+}
+
+/// Composition can add a live name, never manufacture a complete usage
+/// analysis. Missing input keeps every declaration of that instance.
+/// Traverse the exact same instance edges used by the closure and writer.
+fn close_resolved_compositions(modules: &mut [ClosedWorldLinkedModuleV0]) {
+    if modules.iter().all(|m| m.composes_edges.is_empty()) {
+        return;
+    }
+    let mut outgoing = BTreeMap::<_, Vec<_>>::new();
+    let mut live = BTreeSet::new();
+    let mut queue = std::collections::VecDeque::new();
+    for module in modules.iter() {
+        for edge in &module.composes_edges {
+            outgoing
+                .entry((&edge.from_module, &edge.from_symbol))
+                .or_default()
+                .push((&edge.to_module, &edge.to_symbol));
+        }
+        for name in &module.class_names {
+            let key = (&module.instance, name);
+            if live.insert(key) {
+                queue.push_back(key);
+            }
+        }
+    }
+    let mut additions = BTreeMap::<ModuleInstanceKeyV0, Vec<String>>::new();
+    while let Some(key) = queue.pop_front() {
+        for &target in outgoing.get(&key).into_iter().flatten() {
+            if live.insert(target) {
+                additions
+                    .entry(target.0.clone())
+                    .or_default()
+                    .push(target.1.clone());
+                queue.push_back(target);
+            }
+        }
+    }
+    for module in modules {
+        if let Some(names) = additions.remove(&module.instance) {
+            module.class_names.extend(names);
+            module.class_names = dedupe_names(module.class_names.drain(..));
+        }
+    }
 }
 
 fn merge_reachability_analysis(
@@ -2689,20 +2775,9 @@ fn resolve_entrypoint_module_instance_by_path(
     };
     match instances.as_slice() {
         [instance] => Ok(Some(instance.clone())),
-        instances => {
-            let unconfigured = omena_parser::ConfigurationHashV0::none();
-            let mut matches = instances
-                .iter()
-                .filter(|instance| instance.configuration() == &unconfigured);
-            let selected = matches.next().cloned();
-            if selected.is_some() && matches.next().is_none() {
-                Ok(selected)
-            } else {
-                Err(TransformBundleLinkErrorV0::AmbiguousModulePath {
-                    source_path: normalized,
-                })
-            }
-        }
+        _ => Err(TransformBundleLinkErrorV0::AmbiguousModulePath {
+            source_path: normalized,
+        }),
     }
 }
 
@@ -2744,6 +2819,11 @@ fn collect_closed_world_linked_modules_from_projection(
                     authority: resolution.authority,
                 });
                 if edge.kind == TransformBundleEdgeKind::CssModuleComposesExternal {
+                    if edge.local_names.is_empty() != edge.remote_names.is_empty() {
+                        return Err(TransformBundleLinkErrorV0::InvalidEmissionPlan {
+                            reason: format!("incomplete composition in {}", input.source_path),
+                        });
+                    }
                     for local_name in &edge.local_names {
                         for remote_name in &edge.remote_names {
                             linked = linked.with_composes_edge(ClosedWorldComposesEdgeV0 {
@@ -2879,6 +2959,16 @@ pub(crate) fn resolve_imported_module_instance_for_edge(
                     edge.import_source,
                     input.instance.module().as_str()
                 ),
+            });
+        }
+        if resolved.resolution.attempt_state != "attempted"
+            || resolved.resolution.candidate_count == 0
+                && resolved.resolution.target_instance.is_some()
+        {
+            return Err(TransformBundleLinkErrorV0::UnresolvedDependencyEdge {
+                source_path: input.source_path.clone(),
+                import_source: edge.import_source.clone(),
+                import_ordinal: edge.import_ordinal,
             });
         }
         return Ok(DependencyResolutionOutcomeV0 {
@@ -3529,6 +3619,14 @@ fn dialect_label(dialect: StyleDialect) -> &'static str {
 #[cfg(test)]
 #[allow(deprecated)]
 mod tests {
+    #[allow(clippy::expect_used, reason = "fixed module paths in test fixtures")]
+    fn fixture_key(
+        input: &crate::TransformBundleModuleInputV0,
+    ) -> omena_parser::ModuleInstanceKeyV0 {
+        input
+            .module_instance_key()
+            .expect("fixture has a canonical path")
+    }
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::{
@@ -4854,7 +4952,7 @@ mod tests {
     }
 
     #[test]
-    fn entrypoint_prefers_the_unconfigured_instance() -> Result<(), String> {
+    fn path_alone_does_not_choose_between_default_and_configured_instances() {
         let modules = vec![
             TransformBundleModuleInputV0::new(
                 "src/theme.scss",
@@ -4875,14 +4973,10 @@ mod tests {
             .with_configuration_hash(ConfigurationHashV0::new("with|5:brand=3:red")),
         ];
 
-        let linked = link_omena_transform_bundle_modules(&["src/theme.scss"], &modules)
-            .map_err(|error| format!("unconfigured entrypoint should be selected: {error:?}"))?;
-        assert_eq!(linked.entrypoints.len(), 1);
-        assert_eq!(
-            linked.entrypoints[0].configuration(),
-            &ConfigurationHashV0::none()
-        );
-        Ok(())
+        assert!(matches!(
+            link_omena_transform_bundle_modules(&["src/theme.scss"], &modules),
+            Err(super::TransformBundleLinkErrorV0::AmbiguousModulePath { .. })
+        ));
     }
 
     #[test]
@@ -5284,6 +5378,97 @@ mod tests {
     }
 
     #[test]
+    fn composition_adds_only_the_selected_instance_without_granting_authority() -> Result<(), String>
+    {
+        use super::*;
+        let first = TransformBundleParsedModuleInputV0::from_document(
+            "btn.module.css",
+            &omena_parser::ParsedStyleDocumentV0::new(
+                r#".btn { composes: used from "alias"; }"#,
+                StyleDialect::Css,
+            ),
+        );
+        let target = TransformBundleParsedModuleInputV0::from_document(
+            "theme.module.css",
+            &omena_parser::ParsedStyleDocumentV0::new(".used {} .red_only {}", StyleDialect::Css),
+        )
+        .with_configuration_hashes(vec![
+            ConfigurationHashV0::new("blue"),
+            ConfigurationHashV0::new("red"),
+        ]);
+        let origin = first.module_instance_keys()[0].clone();
+        let ids = target.module_instance_keys();
+        let row = |instance, name: &str| {
+            let mut r = TransformBundleInstanceReachabilityInputV0::new(
+                instance,
+                InstanceReachabilityDerivationV0::InstanceAttributed,
+            );
+            r.class_names.push(name.into());
+            r
+        };
+        let mut projection = project_omena_transform_bundle_linker_inputs_from_parsed_modules_with_instance_reachability(
+            &[first,target], &[row(origin.clone(),"btn"),row(ids[0].clone(),"direct")]);
+        projection
+            .select_entry(&ids[0])
+            .map_err(|e| format!("{e:?}"))?;
+        let decision = TransformBundleResolvedDependencyV0::new(
+            origin,
+            TransformBundleEdgeKind::CssModuleComposesExternal,
+            "alias",
+            Some(0),
+            TransformBundleDependencyResolutionV0::attempted(
+                vec!["alias"],
+                "inGraphExact",
+                1,
+                Some(ids[0].clone()),
+            ),
+        );
+        let link = |p: &TransformBundleLinkerProjectionV0| {
+            link_omena_transform_bundle_projection_with_resolved_dependencies_and_options(
+                &["theme.module.css"],
+                p,
+                std::slice::from_ref(&decision),
+                &[],
+                TransformBundleLinkOptionsV0::default(),
+            )
+            .map_err(|e| format!("{e:?}"))
+        };
+        let blue = link(&projection)?;
+        assert_eq!(
+            blue.closed_world_bundle
+                .reachability()
+                .symbols_for_module(&ids[0])
+                .map(|v| v.class_names()),
+            Some(&["direct".to_owned(), "used".to_owned()][..])
+        );
+        projection.selected_entries.clear();
+        projection
+            .select_entry(&ids[1])
+            .map_err(|e| format!("{e:?}"))?;
+        let red = link(&projection)?;
+        assert_eq!(
+            red.closed_world_bundle
+                .module_reachability_evidence(&ids[1]),
+            ClosedWorldModuleReachabilityEvidenceV0::ModuleReachabilityInputAbsent
+        );
+        assert!(
+            red.closed_world_bundle
+                .reachability()
+                .symbols_for_module(&ids[1])
+                .is_some_and(|v| v.class_names().iter().any(|s| s == "red_only"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_path_cannot_disappear_from_a_successful_projection() {
+        let malformed = TransformBundleModuleInputV0::new(".", "", StyleDialect::Css);
+        assert!(malformed.module_instance_key().is_err());
+        let entry = TransformBundleModuleInputV0::new("entry.css", ".ok{}", StyleDialect::Css);
+        assert!(link_omena_transform_bundle_modules(&["entry.css"], &[entry, malformed]).is_err());
+    }
+
+    #[test]
     fn external_composes_names_reach_the_sealed_closed_world_bundle() -> Result<(), String> {
         let modules = vec![
             TransformBundleModuleInputV0::new(
@@ -5474,7 +5659,7 @@ mod tests {
         ];
         let projection = project_omena_transform_bundle_linker_inputs(&modules, &[]);
         let resolved = TransformBundleResolvedDependencyV0::new(
-            modules[0].module_instance_key(),
+            fixture_key(&modules[0]),
             TransformBundleEdgeKind::CssImport,
             "@acme/theme/tokens.css",
             Some(0),
@@ -5491,7 +5676,7 @@ mod tests {
                 ],
                 "packageStyleModule",
                 1,
-                Some(modules[1].module_instance_key()),
+                Some(fixture_key(&modules[1])),
             ),
         );
 
@@ -5505,11 +5690,7 @@ mod tests {
         .map_err(|error| format!("resolved package export should link: {error:?}"))?;
 
         assert_eq!(linked.module_instances.len(), 2);
-        assert!(
-            linked
-                .module_instances
-                .contains(&modules[1].module_instance_key())
-        );
+        assert!(linked.module_instances.contains(&fixture_key(&modules[1])));
         assert_eq!(resolved.resolution.attempt_state, "attempted");
         assert_eq!(
             resolved.resolution.resolution_kind,
@@ -5541,7 +5722,7 @@ mod tests {
         let projections =
             super::project_omena_transform_bundle_linker_and_emission_items(&modules, &[]);
         let resolved_tokens = TransformBundleResolvedDependencyV0::new(
-            modules[0].module_instance_key(),
+            fixture_key(&modules[0]),
             TransformBundleEdgeKind::CssImport,
             "./tokens.css",
             Some(0),
@@ -5549,11 +5730,11 @@ mod tests {
                 vec!["fileRelativeOrAbsolute"],
                 "fileRelative",
                 1,
-                Some(modules[1].module_instance_key()),
+                Some(fixture_key(&modules[1])),
             ),
         );
         let resolved_theme = TransformBundleResolvedDependencyV0::new(
-            modules[0].module_instance_key(),
+            fixture_key(&modules[0]),
             TransformBundleEdgeKind::CssImport,
             "./theme",
             Some(1),
@@ -5561,7 +5742,7 @@ mod tests {
                 vec!["fileRelativeOrAbsolute"],
                 "fileRelative",
                 1,
-                Some(modules[2].module_instance_key()),
+                Some(fixture_key(&modules[2])),
             ),
         );
 
@@ -5778,7 +5959,7 @@ mod tests {
                     .find(|module| module.source_path == *source_path)
                     .ok_or_else(|| format!("missing module input for {source_path}"))?;
                 Ok(TransformBundleTransformedModuleV0::new(
-                    module.module_instance_key(),
+                    fixture_key(module),
                     *css,
                 ))
             })
@@ -5977,10 +6158,7 @@ mod tests {
                     "src/license.css" => "/* license */",
                     _ => "",
                 };
-                TransformBundleTransformedModuleV0::new(
-                    module.module_instance_key(),
-                    output_css.to_string(),
-                )
+                TransformBundleTransformedModuleV0::new(fixture_key(module), output_css.to_string())
             })
             .collect::<Vec<_>>();
 
@@ -6026,7 +6204,7 @@ mod tests {
             &[],
         )
         .map_err(|error| format!("emission-item link failed: {error:?}"))?;
-        let missing_module = modules[1].module_instance_key();
+        let missing_module = fixture_key(&modules[1]);
         linked
             .emission_item_order
             .items
@@ -6038,10 +6216,7 @@ mod tests {
         let transformed = modules
             .iter()
             .map(|module| {
-                TransformBundleTransformedModuleV0::new(
-                    module.module_instance_key(),
-                    module.source.clone(),
-                )
+                TransformBundleTransformedModuleV0::new(fixture_key(module), module.source.clone())
             })
             .collect::<Vec<_>>();
 

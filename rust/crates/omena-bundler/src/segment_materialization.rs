@@ -409,9 +409,10 @@ pub fn materialize_linked_emission_segments_for_bundle_v0(
         .collect::<BTreeMap<_, _>>();
     if transformed_by_instance.len() != transformed_modules.len()
         || modules.len() != transformed_by_instance.len()
-        || modules
-            .iter()
-            .any(|m| !transformed_by_instance.contains_key(&m.module_instance_key()))
+        || modules.iter().any(|m| {
+            !m.module_instance_key()
+                .is_ok_and(|id| transformed_by_instance.contains_key(&id))
+        })
     {
         return Err(Refusal::InvalidOccurrenceTarget);
     }
@@ -455,6 +456,14 @@ impl crate::LinkedStylesheetWithEmissionItemsV0 {
         }
         let mut nodes = BTreeMap::new();
         for (id, doc) in documents {
+            if !self.revisions.get(id).is_some_and(|(dialect, text)| {
+                *dialect == doc.dialect()
+                    && (std::ptr::eq(text.as_str(), doc.text()) || text.as_str() == doc.text())
+            }) {
+                return Err(SegmentRefused {
+                    reason: Refusal::InvalidOccurrenceTarget,
+                });
+            }
             let deps = edges.get(id).map(Vec::as_slice).unwrap_or_default();
             let node = SegmentInput::prepare(
                 id,
@@ -592,7 +601,9 @@ fn materialize_linked_emission_segments_inner(
 ) -> Result<LinkedEmissionSegmentPlanV0, LinkedEmissionSegmentRefusalReasonV0> {
     let mut by_canonical = BTreeMap::new();
     for module in modules {
-        let instance = module.module_instance_key();
+        let instance = module
+            .module_instance_key()
+            .map_err(|_| Refusal::InvalidOccurrenceTarget)?;
         if by_canonical
             .insert(instance.module().as_str().to_string(), vec![instance])
             .is_some()
@@ -602,7 +613,9 @@ fn materialize_linked_emission_segments_inner(
     }
     let mut nodes = BTreeMap::new();
     for module in modules {
-        let id = module.module_instance_key();
+        let id = module
+            .module_instance_key()
+            .map_err(|_| Refusal::InvalidOccurrenceTarget)?;
         let parsed = parse(&module.source, module.dialect);
         let transformed = transformed_by_instance.and_then(|map| map.get(&id).copied());
         let node = SegmentInput::prepare(
@@ -679,7 +692,7 @@ impl<'a> SegmentInput<'a> {
                 if edge
                     .occurrence
                     .as_ref()
-                    .is_some_and(|expected| *expected != occ)
+                    .is_none_or(|expected| *expected != occ)
                     || edge.from_module != *instance
                     || edge.import_source != fact.source
                     || !crate::occurrence_adjacency::matches_dialect(edge.edge_kind, occ.dialect())
@@ -1295,6 +1308,14 @@ fn count_interleaved_module_transitions(segments: &[LinkedEmissionSegmentV0]) ->
 
 #[cfg(test)]
 mod tests {
+    #[allow(clippy::expect_used, reason = "fixed module paths in test fixtures")]
+    fn fixture_key(
+        input: &crate::TransformBundleModuleInputV0,
+    ) -> omena_parser::ModuleInstanceKeyV0 {
+        input
+            .module_instance_key()
+            .expect("fixture has a canonical path")
+    }
     use super::*;
     use crate::StyleDialect;
     use omena_parser::ConfigurationHashV0;
@@ -1314,6 +1335,55 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
+    fn ordered_emission_requires_the_same_source_and_cst_occurrences() -> Result<(), String> {
+        use crate::{
+            TransformBundleParsedModuleInputV0 as M,
+            link_omena_transform_bundle_projection_with_emission_items as link,
+            project_omena_transform_bundle_linker_and_emission_items_from_parsed_modules as project,
+        };
+        use omena_parser::ParsedStyleDocumentV0 as Doc;
+        let doc = |s: &str| Doc::new(s, StyleDialect::Css);
+        let entry = doc(r#"@import "./base.css" layer(a); .root{}"#);
+        let base = doc(".old{}");
+        let main = M::from_document("entry.css", &entry);
+        let child = M::from_document("base.css", &base);
+        let root = main.module_instance_keys()[0].clone();
+        let id = child.module_instance_keys()[0].clone();
+        let outputs = [
+            TransformBundleTransformedModuleV0::new(root.clone(), ".root{}"),
+            TransformBundleTransformedModuleV0::new(id.clone(), ".old{}"),
+        ];
+        let bind = |a: M| {
+            let p = project(&[a, child.clone()], &[]);
+            link(
+                &["entry.css"],
+                p.linker_projection(),
+                p.emission_item_projection(),
+                &[],
+            )
+            .map_err(|e| format!("{e:?}"))
+        };
+        let plan = bind(main)?;
+        let docs = BTreeMap::from([(root.clone(), &entry), (id.clone(), &base)]);
+        plan.materialize_ordered(&root, &docs, &outputs)
+            .map_err(|e| format!("{e:?}"))?;
+        let changed = doc(".new{}");
+        let wrapped = doc(r#"@import "./base.css" layer(b); .root{}"#);
+        for (a, b) in [(&entry, &changed), (&wrapped, &base)] {
+            let newer = BTreeMap::from([(root.clone(), a), (id.clone(), b)]);
+            assert!(plan.materialize_ordered(&root, &newer, &outputs).is_err());
+        }
+        let unbound = bind(M::new(
+            "entry.css",
+            StyleDialect::Css,
+            entry.facts().clone(),
+        ))?;
+        assert!(unbound.materialize_ordered(&root, &docs, &outputs).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn materializes_interleaved_segments_with_exact_non_overlapping_spans()
     -> Result<(), Box<dyn std::error::Error>> {
         let entry = module_input(
@@ -1330,25 +1400,16 @@ mod tests {
         );
 
         let plan = materialize_linked_emission_segments_v0(
-            &entry.module_instance_key(),
+            &fixture_key(&entry),
             &[entry.clone(), imported.clone()],
         )
         .map_err(|err| format!("{err:?}"))?;
 
         assert_eq!(plan.segments.len(), 3);
         assert_eq!(plan.interleaved_module_transition_count, 1);
-        assert_eq!(
-            plan.segments[0].module_instance,
-            entry.module_instance_key()
-        );
-        assert_eq!(
-            plan.segments[1].module_instance,
-            imported.module_instance_key()
-        );
-        assert_eq!(
-            plan.segments[2].module_instance,
-            entry.module_instance_key()
-        );
+        assert_eq!(plan.segments[0].module_instance, fixture_key(&entry));
+        assert_eq!(plan.segments[1].module_instance, fixture_key(&imported));
+        assert_eq!(plan.segments[2].module_instance, fixture_key(&entry));
 
         let a1_pos = plan.output_css.find(".a1").ok_or("a1 present")?;
         let b1_pos = plan.output_css.find(".b1").ok_or("b1 present")?;
@@ -1382,9 +1443,8 @@ mod tests {
             false,
         );
 
-        let plan =
-            materialize_linked_emission_segments_v0(&entry.module_instance_key(), &[entry, card])
-                .map_err(|err| format!("{err:?}"))?;
+        let plan = materialize_linked_emission_segments_v0(&fixture_key(&entry), &[entry, card])
+            .map_err(|err| format!("{err:?}"))?;
 
         assert_eq!(plan.segments.len(), 2);
         assert_eq!(
@@ -1417,7 +1477,7 @@ mod tests {
             false,
         );
 
-        let result = materialize_linked_emission_segments_v0(&a.module_instance_key(), &[a, b]);
+        let result = materialize_linked_emission_segments_v0(&fixture_key(&a), &[a, b]);
         assert_eq!(
             result,
             Err(LinkedEmissionSegmentRefusalReasonV0::UnresolvedOccurrenceCycle)
@@ -1440,7 +1500,7 @@ mod tests {
             false,
         );
         let plan = materialize_linked_emission_segments_v0(
-            &entry.module_instance_key(),
+            &fixture_key(&entry),
             &[entry.clone(), tokens.clone()],
         )
         .map_err(|err| format!("{err:?}"))?;
@@ -1448,18 +1508,9 @@ mod tests {
         // Second @use "./tokens.scss" must collapse (Once semantics), yielding 3 segments:
         // tokens -> entry(.before) -> entry(.after).
         assert_eq!(plan.segments.len(), 3);
-        assert_eq!(
-            plan.segments[0].module_instance,
-            tokens.module_instance_key()
-        );
-        assert_eq!(
-            plan.segments[1].module_instance,
-            entry.module_instance_key()
-        );
-        assert_eq!(
-            plan.segments[2].module_instance,
-            entry.module_instance_key()
-        );
+        assert_eq!(plan.segments[0].module_instance, fixture_key(&tokens));
+        assert_eq!(plan.segments[1].module_instance, fixture_key(&entry));
+        assert_eq!(plan.segments[2].module_instance, fixture_key(&entry));
 
         let maps = plan.source_map_entries();
         assert_eq!(maps.len(), 3);
@@ -1484,7 +1535,7 @@ mod tests {
             false,
         );
         assert_eq!(
-            materialize_linked_emission_segments_v0(&entry.module_instance_key(), &[entry, b]),
+            materialize_linked_emission_segments_v0(&fixture_key(&entry), &[entry, b]),
             Err(LinkedEmissionSegmentRefusalReasonV0::AnonymousLayerReopen)
         );
     }
@@ -1510,10 +1561,7 @@ mod tests {
             false,
         );
         assert_eq!(
-            materialize_linked_emission_segments_v0(
-                &entry.module_instance_key(),
-                &[entry, mid, leaf]
-            ),
+            materialize_linked_emission_segments_v0(&fixture_key(&entry), &[entry, mid, leaf]),
             Err(LinkedEmissionSegmentRefusalReasonV0::AnonymousLayerReopen)
         );
     }
@@ -1533,7 +1581,7 @@ mod tests {
             false,
         );
         assert_eq!(
-            materialize_linked_emission_segments_v0(&entry.module_instance_key(), &[entry, child]),
+            materialize_linked_emission_segments_v0(&fixture_key(&entry), &[entry, child]),
             Err(LinkedEmissionSegmentRefusalReasonV0::NamespaceSensitiveRule)
         );
     }
@@ -1554,14 +1602,14 @@ mod tests {
             false,
         );
         let plan = materialize_linked_emission_segments_v0(
-            &entry.module_instance_key(),
+            &fixture_key(&entry),
             &[entry.clone(), b.clone()],
         )
         .map_err(|err| format!("{err:?}"))?;
 
         let mut sources = BTreeMap::new();
-        sources.insert(entry.module_instance_key(), entry.source.clone());
-        sources.insert(b.module_instance_key(), b.source.clone());
+        sources.insert(fixture_key(&entry), entry.source.clone());
+        sources.insert(fixture_key(&b), b.source.clone());
 
         let default_map = plan
             .source_map_with_options(&sources, LinkedEmissionSegmentSourceMapOptionsV0::default());
@@ -1601,16 +1649,16 @@ mod tests {
         );
         let transformed = vec![
             TransformBundleTransformedModuleV0::new(
-                entry.module_instance_key(),
+                fixture_key(&entry),
                 ".entry_hash1 { color: black; }".to_string(),
             ),
             TransformBundleTransformedModuleV0::new(
-                theme.module_instance_key(),
+                fixture_key(&theme),
                 ".theme_hash2 { color: blue; }".to_string(),
             ),
         ];
         let plan = materialize_linked_emission_segments_for_bundle_v0(
-            &entry.module_instance_key(),
+            &fixture_key(&entry),
             &[entry, theme],
             &transformed,
         )
@@ -1645,7 +1693,7 @@ mod tests {
             StyleDialect::Css,
             false,
         );
-        let plan = materialize_linked_emission_segments_v0(&a.module_instance_key(), &[a, b, c])
+        let plan = materialize_linked_emission_segments_v0(&fixture_key(&a), &[a, b, c])
             .map_err(|err| format!("{err:?}"))?;
 
         let c_segment = plan
@@ -1705,9 +1753,8 @@ mod tests {
             "/* header */\n@LAYER first, second;\n@import \"./b.css\";\n@layer first { .x { color: red; } }\n",
         ] {
             let a = module_input("src/a.css", entry_src, StyleDialect::Css, true);
-            let plan =
-                materialize_linked_emission_segments_v0(&a.module_instance_key(), &[a, b.clone()])
-                    .map_err(|err| format!("{err:?}"))?;
+            let plan = materialize_linked_emission_segments_v0(&fixture_key(&a), &[a, b.clone()])
+                .map_err(|err| format!("{err:?}"))?;
             assert!(
                 plan.has_interleaved_or_repeated_occurrences(),
                 "expected CST-classified spec-valid interleaving for:\n{entry_src}"
@@ -1747,7 +1794,7 @@ mod tests {
             false,
         );
         let css_plan =
-            materialize_linked_emission_segments_v0(&a_css.module_instance_key(), &[a_css, b_css])
+            materialize_linked_emission_segments_v0(&fixture_key(&a_css), &[a_css, b_css])
                 .map_err(|err| format!("{err:?}"))?;
         assert!(
             css_plan.has_interleaved_or_repeated_occurrences(),
@@ -1776,11 +1823,9 @@ mod tests {
             StyleDialect::Scss,
             false,
         );
-        let scss_plan = materialize_linked_emission_segments_v0(
-            &a_scss.module_instance_key(),
-            &[a_scss, b_scss],
-        )
-        .map_err(|err| format!("{err:?}"))?;
+        let scss_plan =
+            materialize_linked_emission_segments_v0(&fixture_key(&a_scss), &[a_scss, b_scss])
+                .map_err(|err| format!("{err:?}"))?;
         assert!(!scss_plan.has_interleaved_or_repeated_occurrences());
         assert_eq!(scss_plan.segments.len(), 1);
         Ok(())
@@ -1800,9 +1845,8 @@ mod tests {
             "/* header */\n@layer first, second;\n@import \"./b.css\";\n",
         ] {
             let a = module_input("src/a.css", entry_src, StyleDialect::Css, true);
-            let plan =
-                materialize_linked_emission_segments_v0(&a.module_instance_key(), &[a, b.clone()])
-                    .map_err(|err| format!("{err:?}"))?;
+            let plan = materialize_linked_emission_segments_v0(&fixture_key(&a), &[a, b.clone()])
+                .map_err(|err| format!("{err:?}"))?;
             assert!(
                 plan.has_interleaved_or_repeated_occurrences(),
                 "parent ending at @import after @layer order must activate segment emission:\n{entry_src}"
@@ -1852,7 +1896,7 @@ mod tests {
             false,
         );
         let plan = materialize_linked_emission_segments_v0(
-            &entry.module_instance_key(),
+            &fixture_key(&entry),
             &[entry, left, right, blue],
         )
         .map_err(|err| format!("{err:?}"))?;

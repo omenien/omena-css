@@ -68,7 +68,9 @@ pub fn canonicalize_module_id_str_v0(raw: &str) -> String {
     } else {
         joined
     };
-    if scheme.is_empty() {
+    if !scheme.is_empty() && body.trim_matches('/').trim().is_empty() {
+        String::new()
+    } else if scheme.is_empty() {
         body
     } else {
         format!("{scheme}{body}")
@@ -298,13 +300,28 @@ impl From<String> for ModuleIdV0 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", try_from = "String")]
 pub struct ConfigurationHashV0(String);
+
+impl TryFrom<String> for ConfigurationHashV0 {
+    type Error = &'static str;
+    fn try_from(raw: String) -> Result<Self, Self::Error> {
+        if raw.trim().is_empty() || raw.contains('\0') {
+            return Err("configuration must be non-empty and NUL-free");
+        }
+        Ok(Self(raw))
+    }
+}
 
 impl ConfigurationHashV0 {
     pub const NONE: &'static str = "with:none";
+    /// Use TryFrom for untrusted configuration keys.
+    #[expect(
+        clippy::expect_used,
+        reason = "infallible construction is for known configuration signatures only"
+    )]
     pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
+        Self::try_from(value.into()).expect("invalid configuration signature")
     }
 
     pub fn none() -> Self {
@@ -409,7 +426,7 @@ impl ImportOccurrenceContextV0 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", try_from = "OccurrenceWire")]
 pub struct ImportOccurrenceIdV0 {
     importer: ModuleInstanceKeyV0,
     range_start: u32,
@@ -419,7 +436,56 @@ pub struct ImportOccurrenceIdV0 {
     context: ImportOccurrenceContextV0,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OccurrenceWire {
+    importer: ModuleInstanceKeyV0,
+    range_start: u32,
+    range_end: u32,
+    ordinal: u32,
+    dialect: ImportOccurrenceDialectV0,
+    context: ImportOccurrenceContextV0,
+}
+
+impl TryFrom<OccurrenceWire> for ImportOccurrenceIdV0 {
+    type Error = &'static str;
+    fn try_from(w: OccurrenceWire) -> Result<Self, Self::Error> {
+        Self::try_new(
+            w.importer,
+            w.range_start,
+            w.range_end,
+            w.ordinal,
+            w.dialect,
+            w.context,
+        )
+    }
+}
+
 impl ImportOccurrenceIdV0 {
+    pub fn try_new(
+        importer: ModuleInstanceKeyV0,
+        range_start: u32,
+        range_end: u32,
+        ordinal: u32,
+        dialect: ImportOccurrenceDialectV0,
+        context: ImportOccurrenceContextV0,
+    ) -> Result<Self, &'static str> {
+        if range_start > range_end {
+            return Err("import occurrence has a reversed range");
+        }
+        Ok(Self {
+            importer,
+            range_start,
+            range_end,
+            ordinal,
+            dialect,
+            context,
+        })
+    }
+    #[expect(
+        clippy::expect_used,
+        reason = "parser-owned CST ranges are ordered, wire input uses try_new"
+    )]
     pub fn new(
         importer: ModuleInstanceKeyV0,
         range_start: u32,
@@ -428,14 +494,8 @@ impl ImportOccurrenceIdV0 {
         dialect: ImportOccurrenceDialectV0,
         context: ImportOccurrenceContextV0,
     ) -> Self {
-        Self {
-            importer,
-            range_start,
-            range_end,
-            ordinal,
-            dialect,
-            context,
-        }
+        Self::try_new(importer, range_start, range_end, ordinal, dialect, context)
+            .expect("ordered CST import range")
     }
 
     pub fn importer(&self) -> &ModuleInstanceKeyV0 {
@@ -1233,5 +1293,38 @@ mod module_id_tests {
     #[should_panic(expected = "ModuleIdV0::new requires a non-empty")]
     fn module_id_new_rejects_empty_string_symmetrically_with_deserialize() {
         let _ = ModuleIdV0::new("");
+    }
+}
+
+#[cfg(test)]
+mod identity_wire_checks {
+    use super::*;
+    #[test]
+    fn wire_requires_real_paths_configurations_and_ordered_spans() -> Result<(), serde_json::Error>
+    {
+        for path in ["pkg:", "sass:", "file://", "file:///", "pkg:a/..", "."] {
+            assert!(ModuleIdV0::try_new(path).is_err());
+            assert!(serde_json::from_value::<ModuleIdV0>(serde_json::json!(path)).is_err());
+        }
+        for key in ["", " ", "with:\0"] {
+            assert!(serde_json::from_value::<ConfigurationHashV0>(serde_json::json!(key)).is_err());
+        }
+        let occ = ImportOccurrenceIdV0::new(
+            ModuleInstanceKeyV0::unconfigured(ModuleIdV0::new("file:///root.css")),
+            2,
+            4,
+            0,
+            ImportOccurrenceDialectV0::CssImport,
+            ImportOccurrenceContextV0::default(),
+        );
+        let mut wire = serde_json::to_value(&occ)?;
+        assert_eq!(wire["importer"]["module"], "file:///root.css");
+        assert_eq!(
+            serde_json::from_value::<ImportOccurrenceIdV0>(wire.clone())?,
+            occ
+        );
+        wire["rangeEnd"] = 1.into();
+        assert!(serde_json::from_value::<ImportOccurrenceIdV0>(wire).is_err());
+        Ok(())
     }
 }

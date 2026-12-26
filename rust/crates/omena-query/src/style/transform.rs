@@ -4638,7 +4638,18 @@ fn configure_linker_projection(
             modules.as_slice(),
             instance_reachability_inputs.as_slice(),
         );
-    let projection = projections.linker_projection().clone();
+    let mut projection = projections.linker_projection().clone();
+    // These roots were instantiated with the default configuration above.
+    // Selecting one is justified by the request, never by its path alone.
+    let roots = entrypoint_paths
+        .iter()
+        .filter_map(|path| {
+            projection_path_by_source_path
+                .get(*path)
+                .map(String::as_str)
+        })
+        .collect::<BTreeSet<_>>();
+    projection.select_default_entries(&roots);
     let resolved_dependencies =
         materialize_transform_bundle_resolved_dependencies(&projection, templates);
     PreparedTransformBundleLinkerProjectionV0 {

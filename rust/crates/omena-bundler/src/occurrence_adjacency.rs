@@ -37,13 +37,18 @@ pub fn build_occurrence_aware_adjacency_v0(
     let parsed = modules
         .iter()
         .map(|input| {
-            let importer = input.module_instance_key();
+            let importer = input.module_instance_key().ok()?;
             let tree = parse(&input.source, input.dialect);
             let facts = collect_import_occurrence_facts_from_cst(&input.source, &tree, &importer);
-            (importer, facts)
+            Some((importer, facts))
         })
-        .collect::<Vec<_>>();
-    project_adjacency(parsed.iter().map(|(k, v)| (k.clone(), v.as_slice())), None)
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default();
+    project_adjacency(
+        parsed.iter().map(|(k, v)| (k.clone(), v.as_slice())),
+        None,
+        &[],
+    )
 }
 
 impl crate::TransformBundleLinkerProjectionV0 {
@@ -54,6 +59,7 @@ impl crate::TransformBundleLinkerProjectionV0 {
         project_adjacency(
             self.imports.iter().map(|(k, v)| (k.clone(), v.as_slice())),
             decisions,
+            self.inputs(),
         )
     }
     /// Projects only recorded decisions. Missing or ambiguous requests keep
@@ -70,6 +76,8 @@ impl crate::TransformBundleLinkerProjectionV0 {
         &self,
         mut linked: crate::LinkedStylesheetWithEmissionItemsV0,
     ) -> Result<crate::LinkedStylesheetWithEmissionItemsV0, crate::TransformBundleLinkErrorV0> {
+        linked.revisions.clone_from(&self.revisions);
+        let expected = import_edges(self.inputs());
         let mut grouped = BTreeMap::<_, Vec<_>>::new();
         for edge in &mut linked.linked_stylesheet.emission_plan.dependency_facts {
             if is_import(edge.edge_kind) {
@@ -80,11 +88,16 @@ impl crate::TransformBundleLinkerProjectionV0 {
             }
         }
         for (id, mut selected) in grouped {
-            let Some(facts) = self.imports.get(&id).filter(|facts| !facts.is_empty()) else {
+            let facts = self.imports.get(&id).map_or(&[][..], Vec::as_slice);
+            let current = expected.get(&id).map_or(&[][..], Vec::as_slice);
+            if !self.revisions.contains_key(&id) {
+                // A legacy projection has no source evidence. It can still link,
+                // but cannot authorize an ordered writer.
                 continue;
-            };
+            }
             selected.sort_by_key(|e| e.import_ordinal);
             if facts.len() != selected.len()
+                || current.len() != facts.len()
                 || selected
                     .windows(2)
                     .any(|pair| pair[0].import_ordinal == pair[1].import_ordinal)
@@ -96,8 +109,10 @@ impl crate::TransformBundleLinkerProjectionV0 {
                     ),
                 });
             }
-            for (edge, fact) in selected.into_iter().zip(facts) {
-                if edge.import_source != fact.source
+            for ((edge, fact), request) in selected.into_iter().zip(facts).zip(current) {
+                if request.import_ordinal != Some(edge.import_ordinal)
+                    || request.kind != edge.edge_kind
+                    || edge.import_source != fact.source
                     || !matches_dialect(edge.edge_kind, fact.occurrence.dialect())
                 {
                     return Err(crate::TransformBundleLinkErrorV0::InvalidEmissionPlan {
@@ -114,11 +129,29 @@ impl crate::TransformBundleLinkerProjectionV0 {
     }
 }
 
+fn import_edges(
+    inputs: &[crate::LinkerInputV0],
+) -> BTreeMap<&ModuleInstanceKeyV0, Vec<&crate::LinkerDependencyEdgeV0>> {
+    inputs
+        .iter()
+        .map(|input| {
+            let mut imports = input
+                .dependency_edges
+                .iter()
+                .filter(|e| is_import(e.kind))
+                .collect::<Vec<_>>();
+            imports.sort_by_key(|e| e.import_ordinal);
+            (&input.instance, imports)
+        })
+        .collect()
+}
+
 /// The CST owns import spans and dialect. Rebase only the importer when the
 /// same parsed document is instantiated under multiple Sass configurations.
 pub(crate) fn project_adjacency<'a>(
     modules: impl Iterator<Item = (ModuleInstanceKeyV0, &'a [ParsedImportOccurrenceFactV0])> + Clone,
     decisions: Option<&[crate::TransformBundleResolvedDependencyV0]>,
+    inputs: &[crate::LinkerInputV0],
 ) -> OccurrenceAdjacencyGraphV0 {
     let mut known = BTreeMap::<String, Vec<ModuleInstanceKeyV0>>::new();
     for (id, _) in modules.clone() {
@@ -127,6 +160,7 @@ pub(crate) fn project_adjacency<'a>(
             .or_default()
             .push(id);
     }
+    let expected = import_edges(inputs);
     let mut per_importer = BTreeMap::<_, Vec<_>>::new();
     for decision in decisions
         .unwrap_or_default()
@@ -146,8 +180,15 @@ pub(crate) fn project_adjacency<'a>(
         // parser order among import edges, then validate spelling and kind.
         let mut selected = per_importer.remove(&importer).unwrap_or_default();
         selected.sort_by_key(|edge| edge.import_ordinal);
+        let current = expected.get(&importer).map_or(&[][..], Vec::as_slice);
         let ordered = selected.len() == facts.len()
-            && selected.iter().all(|edge| edge.import_ordinal.is_some())
+            && current.len() == facts.len()
+            && selected.iter().zip(current).all(|(edge, request)| {
+                edge.import_ordinal.is_some()
+                    && edge.import_ordinal == request.import_ordinal
+                    && edge.edge_kind == request.kind
+                    && edge.import_source == request.import_source
+            })
             && selected
                 .windows(2)
                 .all(|pair| pair[0].import_ordinal != pair[1].import_ordinal);
@@ -161,6 +202,7 @@ pub(crate) fn project_adjacency<'a>(
                             && edge.import_source == fact.source
                             && matches_dialect(edge.edge_kind, occ.dialect())
                             && edge.resolution.attempt_state == "attempted"
+                            && edge.resolution.candidate_count > 0
                     })
                     .and_then(|edge| edge.resolution.target_instance.as_ref())
                     .filter(|id| {
@@ -240,6 +282,14 @@ pub(crate) fn resolve_target_instance(
 
 #[cfg(test)]
 mod tests {
+    #[allow(clippy::expect_used, reason = "fixed module paths in test fixtures")]
+    fn fixture_key(
+        input: &crate::TransformBundleModuleInputV0,
+    ) -> omena_parser::ModuleInstanceKeyV0 {
+        input
+            .module_instance_key()
+            .expect("fixture has a canonical path")
+    }
     use super::*;
     use crate::StyleDialect;
     use omena_parser::{ConfigurationHashV0, ImportOccurrenceDialectV0};
@@ -276,7 +326,7 @@ mod tests {
             vec![entry.clone()],
         ] {
             let graph = build_occurrence_aware_adjacency_v0(&files);
-            let edges = graph.edges_for(&entry.module_instance_key());
+            let edges = graph.edges_for(&fixture_key(&entry));
             assert_eq!(edges.len(), 2);
             assert!(edges.iter().all(|e| e.target.is_none()));
             assert_eq!(graph.collapsed_once_edge_count, 0);
@@ -292,7 +342,7 @@ mod tests {
         );
         let theme = module_input("theme.css", ".t{}", StyleDialect::Css);
         let graph = build_occurrence_aware_adjacency_v0(&[entry.clone(), theme]);
-        let edges = graph.edges_for(&entry.module_instance_key());
+        let edges = graph.edges_for(&fixture_key(&entry));
         assert_eq!(edges.len(), 2);
         assert!(edges.iter().all(|e| e.target.is_none()));
         for specifier in ["", ".", "..", "./", "../", "broken\0.css"] {
@@ -308,8 +358,8 @@ mod tests {
         let target = module_input("file:///theme.css", ".t{}", StyleDialect::Css);
         let graph = build_occurrence_aware_adjacency_v0(&[root.clone(), target.clone()]);
         assert_eq!(
-            graph.edges_for(&root.module_instance_key())[0].target,
-            Some(target.module_instance_key())
+            graph.edges_for(&fixture_key(&root))[0].target,
+            Some(fixture_key(&target))
         );
     }
 
@@ -358,6 +408,15 @@ mod tests {
             edges[1].occurrence.context().media.as_deref(),
             Some("screen")
         );
+        let stale = projection
+            .linker_projection()
+            .resolved_occurrence_adjacency(&[decide(1, 0), decide(2, 1)]);
+        assert!(
+            stale
+                .edges_for(&importer)
+                .iter()
+                .all(|e| e.target.is_none())
+        );
         let duplicate = projection
             .linker_projection()
             .resolved_occurrence_adjacency(&[decide(0, 0), decide(0, 1)]);
@@ -381,14 +440,14 @@ mod tests {
         let theme = module_input("src/theme.css", ".t { color: blue; }", StyleDialect::Css);
 
         let graph = build_occurrence_aware_adjacency_v0(&[entry.clone(), theme.clone()]);
-        let edges = graph.edges_for(&entry.module_instance_key());
+        let edges = graph.edges_for(&fixture_key(&entry));
         assert_eq!(edges.len(), 2);
         assert_eq!(graph.preserved_occurrence_edge_count, 2);
         assert_eq!(graph.collapsed_once_edge_count, 0);
 
         assert_eq!(edges[0].occurrence.ordinal(), 0);
         assert_eq!(edges[0].occurrence.context().layer.as_deref(), Some("base"));
-        assert_eq!(edges[0].target, Some(theme.module_instance_key()));
+        assert_eq!(edges[0].target, Some(fixture_key(&theme)));
 
         assert_eq!(edges[1].occurrence.ordinal(), 1);
         assert_eq!(
@@ -403,7 +462,7 @@ mod tests {
             edges[1].occurrence.context().media.as_deref(),
             Some("screen")
         );
-        assert_eq!(edges[1].target, Some(theme.module_instance_key()));
+        assert_eq!(edges[1].target, Some(fixture_key(&theme)));
     }
 
     #[test]
@@ -417,12 +476,7 @@ mod tests {
         );
         let tokens = module_input("src/tokens.scss", "$c: red;", StyleDialect::Scss);
         let scss_graph = build_occurrence_aware_adjacency_v0(&[scss_entry.clone(), tokens]);
-        assert_eq!(
-            scss_graph
-                .edges_for(&scss_entry.module_instance_key())
-                .len(),
-            1
-        );
+        assert_eq!(scss_graph.edges_for(&fixture_key(&scss_entry)).len(), 1);
         assert_eq!(scss_graph.collapsed_once_edge_count, 1);
 
         let less_entry = module_input(
@@ -434,7 +488,7 @@ mod tests {
         );
         let part = module_input("src/part.less", ".p { margin: 0; }", StyleDialect::Less);
         let less_graph = build_occurrence_aware_adjacency_v0(&[less_entry.clone(), part]);
-        let less_edges = less_graph.edges_for(&less_entry.module_instance_key());
+        let less_edges = less_graph.edges_for(&fixture_key(&less_entry));
         assert_eq!(less_edges.len(), 2);
         assert_eq!(
             less_edges[0].occurrence.dialect(),
@@ -459,7 +513,7 @@ mod tests {
         );
         let edges = projection
             .occurrence_adjacency()
-            .edges_for(&entry.module_instance_key());
+            .edges_for(&fixture_key(&entry));
         assert_eq!(edges.len(), 2);
         assert_eq!(edges[0].occurrence.context().layer.as_deref(), Some("base"));
         assert_eq!(

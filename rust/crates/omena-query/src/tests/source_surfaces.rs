@@ -1440,7 +1440,7 @@ fn module_public_names_resolve_reads_and_rename_separately_from_lexical_aliases(
 }
 
 #[test]
-fn class_table_read_sites_share_one_symbol_projection() {
+fn class_table_read_sites_share_one_symbol_projection() -> Result<(), String> {
     use crate::OmenaQueryCssModuleExportUsageStatusV0 as Status;
     let path = "/workspace/button.module.css";
     let styles = [crate::OmenaQueryStyleSourceInputV0 {
@@ -1511,7 +1511,7 @@ fn class_table_read_sites_share_one_symbol_projection() {
             let edit = edits
                 .iter()
                 .find(|e| e.uri == doc.source_path)
-                .expect("source edit");
+                .ok_or_else(|| format!("source edit missing for {text}"))?;
             let span = &text[edit.range.start.character..edit.range.end.character];
             let (old, new) = if text.contains("s[k]") {
                 ("k", "\"action\"")
@@ -1562,6 +1562,7 @@ fn class_table_read_sites_share_one_symbol_projection() {
             "{key}"
         );
     }
+    Ok(())
 }
 
 #[test]
