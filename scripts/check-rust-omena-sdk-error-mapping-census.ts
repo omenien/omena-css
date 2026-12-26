@@ -272,6 +272,7 @@ function classifySite(site: DiscoveredSite): ErrorClass {
   if (text.includes("serialize") || text.includes("to_json") || text.includes("to_js_value")) {
     return "internal";
   }
+  if (/invalid (?:bundler host |source )request:/u.test(text)) return "input";
   if (text.includes("parse") || text.includes("from_value")) return "input";
   if (text.includes("diagnostic") || text.includes("analy")) return "analysis";
   if (text.includes("resolve") || text.includes("resolution")) return "resolution";
