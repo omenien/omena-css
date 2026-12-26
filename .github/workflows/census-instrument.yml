@@ -1,6 +1,7 @@
 name: Census Instrument Proofs
 
 on:
+  workflow_dispatch:
   schedule:
     - cron: "23 17 * * *"
 
@@ -43,7 +44,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
       - name: Escalate scheduled failure
-        if: ${{ failure() }}
+        if: ${{ failure() && github.event_name == 'schedule' }}
         uses: ./.github/actions/escalate-ci-failure
         with:
           title: "CI failure: census instrument proofs"

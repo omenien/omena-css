@@ -244,6 +244,40 @@ describe("check orchestrator manifest", () => {
     expect(mixedGate?.commandParts).toBeUndefined();
   });
 
+  it("plans the same ordered cascade and LSP actions that the runner invokes", () => {
+    const plan = buildCheckPlan(manifest, resolveGateTarget(manifest, "rust/closure-fast")!);
+    for (const [scope, children] of [
+      [
+        "rust/omena-cascade",
+        [
+          "tests",
+          "rust/omena-custom-property-fixed-point-formalization",
+          "design-token",
+          "property-metadata",
+          "parser-consumer",
+          "frustration-measure",
+          "stability-score",
+          "ultrametricity-test",
+        ],
+      ],
+      ["rust/omena-lsp-server", ["tests", "scanner", "parser-consumer"]],
+    ] as const) {
+      const id = scope + "/boundary";
+      const target = resolveGateTarget(manifest, id)!;
+      const expected = children.map((name) =>
+        name.startsWith("rust/") ? name : scope + "/" + name,
+      );
+      expect(target.executor).toBe("dependencies");
+      expect(target.referencedTargets).toEqual(expected);
+      expect(
+        buildCheckPlan(manifest, target)
+          .steps.filter((step) => step.depth === 1)
+          .map((step) => step.id),
+      ).toEqual(expected);
+      for (const child of expected) expect(plan.steps.some((step) => step.id === child)).toBe(true);
+    }
+  });
+
   it("renders the declared closure-fast bundle plan over workflow gate deps", () => {
     const closureFast = resolveGateTarget(manifest, "rust/closure-fast");
     expect(closureFast).toMatchObject({

@@ -97,7 +97,17 @@ export function loadCheckManifest(
   const retainedPackageGates = metadataAppliedPackageGates.filter(
     (gate) => !replacedPackageIds.has(gate.id),
   );
-  const gates = [...retainedPackageGates, ...declaredGates];
+  const allGates = [...retainedPackageGates, ...declaredGates];
+  // The package-only pass cannot see declared commands. Resolve dependency
+  // edges against the same complete registry and in the same order as run.
+  const gates = allGates.map((gate) => {
+    if (gate.executor !== "dependencies" || !gate.referencedTargetSpecs) return gate;
+    const referencedScripts = gate.referencedTargetSpecs.flatMap(({ target }) => {
+      const resolved = resolveGateTarget({ gates: allGates }, target);
+      return resolved ? [resolved.scriptName] : [];
+    });
+    return { ...gate, referencedScripts };
+  });
 
   diagnostics.push(...findDuplicateGateIds(gates));
   diagnostics.push(...findAliasChainDiagnostics(gates));

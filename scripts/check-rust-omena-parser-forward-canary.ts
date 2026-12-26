@@ -52,7 +52,18 @@ assert.ok(
       "rust/omena-query/consumer-facade",
     ) &&
     releaseBundleDryRun.includes("check:rust-omena-bridge-boundary") &&
-    releaseBundleDryRun.includes("check:rust-omena-cascade-boundary") &&
+    releaseBundleDryRun.includes(
+      "cargo test --manifest-path rust/Cargo.toml --locked -p omena-cascade",
+    ) &&
+    releaseBundleDryRun.includes(
+      "node --import tsx ./scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
+    ) &&
+    releaseBundleDryRun.includes(
+      "cargo test --manifest-path rust/Cargo.toml --locked -p omena-semantic design_token",
+    ) &&
+    releaseBundleDryRun.includes(
+      "node --import tsx ./scripts/check-rust-omena-cascade-parser-consumer.ts",
+    ) &&
     releaseBundleDryRun.includes(
       "node --import tsx ./scripts/check-rust-gate-evidence.ts --variant tsgo --repeat 1 --json",
     ),

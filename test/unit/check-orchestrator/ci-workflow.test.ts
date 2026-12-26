@@ -79,6 +79,54 @@ jobs:
       - run: node ./scripts/check-ci-required-results.mjs
 `;
 
+describe("nightly custom property coverage", () => {
+  it("runs every deferred action exactly once with the same schedule and full failure semantics", () => {
+    const nightly = parseYaml(
+      readFileSync(path.join(repoRoot, ".github/workflows/nightly-soak.yml"), "utf8"),
+    );
+    expect(nightly.on.schedule).toEqual([{ cron: "0 6 * * *" }]);
+    const jobs = Object.entries(nightly.jobs).filter(
+      ([name]) => name === "meta-mutations-nightly" || /^cascade-.*-nightly$/.test(name),
+    );
+    expect(jobs.length).toBe(4);
+    const actions: string[] = [];
+    for (const [, job] of jobs as [
+      string,
+      {
+        if?: string;
+        steps: { if?: string; run?: string; env?: Record<string, string>; uses?: string }[];
+      },
+    ][]) {
+      expect(job.if).toBeUndefined();
+      expect(job).not.toHaveProperty("continue-on-error");
+      expect(job.steps.some((step) => step.uses?.startsWith("actions/upload-artifact@"))).toBe(
+        true,
+      );
+      for (const step of job.steps) {
+        if (!step.run) continue;
+        expect(step.if).toBeUndefined();
+        expect(step).not.toHaveProperty("continue-on-error");
+        expect(step.run).toMatch(/^pnpm omena-check run rust\/[^ ]+ --summary$/);
+        actions.push(step.run.split(" ")[3]!);
+        expect(step.env?.OMENA_CUSTOM_PROPERTY_SKIP_MUTATIONS).toBe(
+          step.run.includes("/boundary ") ? "1" : undefined,
+        );
+      }
+    }
+    expect(actions.sort()).toEqual(
+      [
+        "rust/precision-exercise",
+        ...[
+          "boundary",
+          "formalization-history",
+          "formalization-cli",
+          "formalization-mutations",
+        ].map((name) => "rust/omena-cascade/" + name),
+      ].sort(),
+    );
+  });
+});
+
 describe("scheduled census compute condition", () => {
   it("uses the push workflow compiler-cache policy without changing cadence", () => {
     const scheduled = parseYaml(
