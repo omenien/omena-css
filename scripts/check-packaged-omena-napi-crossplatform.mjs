@@ -1,54 +1,15 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
+import { PLATFORM_PACKAGES, currentPlatformPackage } from "./omena-napi-host-packages.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const pkgDir = path.join(repoRoot, "rust", "crates", "omena-napi", "pkg");
 const platformRoot = path.join(pkgDir, "npm");
 const mainPackageJsonPath = path.join(pkgDir, "package.json");
 const loaderPath = path.join(pkgDir, "index.js");
-
-const PLATFORM_PACKAGES = [
-  {
-    name: "@omena/napi-linux-x64-gnu",
-    dir: "napi-linux-x64-gnu",
-    nodeFile: "index.linux-x64-gnu.node",
-    os: ["linux"],
-    cpu: ["x64"],
-    libc: ["glibc"],
-  },
-  {
-    name: "@omena/napi-linux-arm64-gnu",
-    dir: "napi-linux-arm64-gnu",
-    nodeFile: "index.linux-arm64-gnu.node",
-    os: ["linux"],
-    cpu: ["arm64"],
-    libc: ["glibc"],
-  },
-  {
-    name: "@omena/napi-darwin-x64",
-    dir: "napi-darwin-x64",
-    nodeFile: "index.darwin-x64.node",
-    os: ["darwin"],
-    cpu: ["x64"],
-  },
-  {
-    name: "@omena/napi-darwin-arm64",
-    dir: "napi-darwin-arm64",
-    nodeFile: "index.darwin-arm64.node",
-    os: ["darwin"],
-    cpu: ["arm64"],
-  },
-  {
-    name: "@omena/napi-win32-x64-msvc",
-    dir: "napi-win32-x64-msvc",
-    nodeFile: "index.win32-x64-msvc.node",
-    os: ["win32"],
-    cpu: ["x64"],
-  },
-];
 
 const packageByName = new Map(
   PLATFORM_PACKAGES.map((platformPackage) => [platformPackage.name, platformPackage]),
@@ -163,6 +124,14 @@ function assertPlatformPackage(expectedVersion, platformPackage) {
 
 function runPackedInstallSmoke(platformPackage) {
   const tempRoot = mkdtempSync(path.join(tmpdir(), "omena-napi-pack-"));
+  try {
+    verifyLocalInstall(platformPackage, tempRoot);
+  } finally {
+    rmSync(tempRoot, { force: true, recursive: true });
+  }
+}
+
+function verifyLocalInstall(platformPackage, tempRoot) {
   const packDir = path.join(tempRoot, "pack");
   const consumerDir = path.join(tempRoot, "consumer");
   mkdirSync(packDir, { recursive: true });
@@ -190,7 +159,13 @@ function runPackedInstallSmoke(platformPackage) {
   );
 
   const smoke = `
+const fs = require("node:fs");
+const resolved = require.resolve(${JSON.stringify(platformPackage.name)});
 const binding = require('@omena/napi');
+if(!require.cache[resolved] || !resolved.startsWith(fs.realpathSync(process.cwd())+require('node:path').sep) ||
+    !fs.readFileSync(resolved).equals(fs.readFileSync(${JSON.stringify(path.join(platformRoot, platformPackage.dir, platformPackage.nodeFile))}))) {
+  throw new Error("installed loader did not consume the local platform package");
+}
 if (typeof binding.buildStyleSourcesWithContextJson !== 'function') {
   throw new Error('missing buildStyleSourcesWithContextJson');
 }
@@ -242,25 +217,6 @@ function parseRequiredPackageNames() {
       .filter(Boolean);
   }
   return [currentPlatformPackage().name];
-}
-
-function currentPlatformPackage() {
-  if (process.platform === "linux" && process.arch === "x64") {
-    return packageByName.get("@omena/napi-linux-x64-gnu");
-  }
-  if (process.platform === "linux" && process.arch === "arm64") {
-    return packageByName.get("@omena/napi-linux-arm64-gnu");
-  }
-  if (process.platform === "darwin" && process.arch === "x64") {
-    return packageByName.get("@omena/napi-darwin-x64");
-  }
-  if (process.platform === "darwin" && process.arch === "arm64") {
-    return packageByName.get("@omena/napi-darwin-arm64");
-  }
-  if (process.platform === "win32" && process.arch === "x64") {
-    return packageByName.get("@omena/napi-win32-x64-msvc");
-  }
-  throw new Error(`No @omena/napi package mapping for ${process.platform}-${process.arch}`);
 }
 
 function run(command, args, options) {

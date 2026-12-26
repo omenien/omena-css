@@ -6,7 +6,6 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -14,6 +13,7 @@ import {
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { currentPlatformPackage } from "./omena-napi-host-packages.mjs";
 
 const repoRoot = process.cwd();
 const workspaceRequire = createRequire(import.meta.url);
@@ -118,15 +118,15 @@ try {
   // Exercise the actual host packages on this platform. A registry fallback
   // carrying the same version number must never qualify a local candidate.
   const nativeRoot = path.join(repoRoot, "rust/crates/omena-napi/pkg");
-  const nativeDir = path.join(nativeRoot, "npm");
-  const platforms = readdirSync(nativeDir)
-    .map((dir) => path.join(nativeDir, dir))
-    .filter((dir) => {
-      const manifest = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
-      return manifest.cpu.includes(process.arch) && manifest.os.includes(process.platform);
-    });
-  assert.equal(platforms.length, 1, "Build @omena/napi for this host before testing packages.");
-  for (const dir of [nativeRoot, ...platforms]) {
+  const host = currentPlatformPackage();
+  const platformRoot = path.join(nativeRoot, "npm", host.dir);
+  const native = JSON.parse(readFileSync(path.join(platformRoot, "package.json"), "utf8"));
+  assert.equal(native.name, host.name);
+  assert.equal(native.main, host.nodeFile);
+  assert.deepEqual(native.os, host.os);
+  assert.deepEqual(native.cpu, host.cpu);
+  assert.deepEqual(native.libc, host.libc);
+  for (const dir of [nativeRoot, platformRoot]) {
     const [{ filename, version }] = JSON.parse(
       run("npm", ["pack", "--json", "--pack-destination", packRoot], { cwd: dir }).stdout,
     );
@@ -159,14 +159,13 @@ try {
     }
   }
 
-  const native = JSON.parse(readFileSync(path.join(platforms[0], "package.json"), "utf8"));
   const installedBinary = consumerRequire.resolve(native.name);
   assert.ok(
     installedBinary.startsWith(consumerRoot + path.sep) ||
       installedBinary.startsWith(realpathSync(consumerRoot) + path.sep),
   );
   assert.ok(
-    readFileSync(installedBinary).equals(readFileSync(path.join(platforms[0], native.main))),
+    readFileSync(installedBinary).equals(readFileSync(path.join(platformRoot, native.main))),
   );
   consumerRequire("@omena/napi");
   assert.ok(
