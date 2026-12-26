@@ -52,8 +52,8 @@
     {
       "name": "dart-sass",
       "package": "sass",
-      "version": "2.2.0",
-      "tarball": "https://registry.npmjs.org/sass/-/sass-2.2.0.tgz",
+      "version": "2.3.0",
+      "tarball": "https://registry.npmjs.org/sass/-/sass-2.3.0.tgz",
       "declaredVersionSource": "package.json#devDependencies.sass",
       "role": "external-sass-oracle"
     },

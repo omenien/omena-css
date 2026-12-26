@@ -15,13 +15,13 @@
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.1",
-    "@tanstack/react-router": "1.171.0",
-    "@tanstack/react-start": "1.170.1",
-    "@tanstack/start-static-server-functions": "1.167.45",
-    "fumadocs-core": "17.0.3",
+    "@tanstack/react-router": "1.172.1",
+    "@tanstack/react-start": "1.170.3",
+    "@tanstack/start-static-server-functions": "1.167.47",
+    "fumadocs-core": "17.0.6",
     "fumadocs-mdx": "16.1.6",
-    "fumadocs-ui": "17.0.3",
-    "lucide-react": "^1.94.0",
+    "fumadocs-ui": "17.0.6",
+    "lucide-react": "^1.96.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "^4.6.7"
@@ -32,12 +32,12 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
-    "nitro": "3.0.261211-rc",
+    "@vitejs/plugin-react": "^6.4.0",
+    "nitro": "3.0.26122300",
     "serve": "^14.2.8",
     "srvx": "^1.0.11",
     "tailwindcss": "^4.3.5",
     "typescript": "7.1.2",
-    "vite": "^8.4.4"
+    "vite": "^8.4.6"
   }
 }

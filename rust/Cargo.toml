@@ -91,11 +91,11 @@ cstree = "0.15.0"
 browserslist = { package = "oxc-browserslist", version = "5.0.2" }
 egg = "0.11.0"
 iai-callgrind = "0.16.2"
-napi = { version = "3.17.0", features = ["serde-json"] }
-napi-derive = "3.8.0"
+napi = { version = "3.18.0", features = ["serde-json"] }
+napi-derive = "3.9.0"
 smol_str = "0.3.7"
 serde-wasm-bindgen = "0.6.5"
-wasm-bindgen = "0.2.130"
+wasm-bindgen = "0.2.131"
 blake3 = "1.8.9"
 base64 = "0.23.1"
 proptest = "1.12.0"

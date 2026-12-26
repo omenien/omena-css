@@ -2,19 +2,19 @@ diff --git a/dist/esm/staticFunctionMiddleware.js b/dist/esm/staticFunctionMiddl
 --- a/dist/esm/staticFunctionMiddleware.js
 +++ b/dist/esm/staticFunctionMiddleware.js
 @@ -27,3 +27,9 @@
--var getStaticCacheUrl = async (opts) => {
+-const getStaticCacheUrl = async (opts) => {
 -	return `/__tsr/staticServerFnCache/${await sha1Hash(`${opts.functionId}__${opts.hash}`)}.json`;
 -};
-+var getStaticCachePath = async (opts) => {
++const getStaticCachePath = async (opts) => {
 +	return `/__tsr/staticServerFnCache/${await sha1Hash(`${opts.functionId}__${opts.hash}`)}.json`;
 +};
-+var getStaticCacheUrl = async (opts) => {
++const getStaticCacheUrl = async (opts) => {
 +	const cachePath = await getStaticCachePath(opts);
 +	const routerBasePath = process.env.TSS_ROUTER_BASEPATH;
 +	if (!routerBasePath || routerBasePath === "/") return cachePath;
 +	return `/${routerBasePath.replace(/^\/+|\/+$/g, "")}${cachePath}`;
 +};
-@@ -38 +44 @@
+@@ -39 +45 @@
 -	const url = await getStaticCacheUrl({
 +	const url = await getStaticCachePath({
 diff --git a/src/staticFunctionMiddleware.ts b/src/staticFunctionMiddleware.ts

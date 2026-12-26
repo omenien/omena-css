@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@omena/css-build-adapter": "workspace:*",
-    "magic-string": "^1.4.5",
+    "magic-string": "^1.5.3",
     "source-map-js": "^1.3.0"
   },
   "peerDependencies": {

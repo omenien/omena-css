@@ -19,8 +19,8 @@ allowBuilds:
 overrides:
   # Both hosts still declare a Sass 1 peer. Keep this exception tied to the
   # versions exercised by the real Sass serve/build fixture.
-  "vite@8.4.4>sass:peer": "^1.70.0 || 2.2.0"
-  "@voidzero-dev/vite-plus-core@8.4.4001>sass:peer": "^1.70.0 || 2.2.0"
+  "vite@8.4.6>sass:peer": "^1.70.0 || 2.3.0"
+  "@voidzero-dev/vite-plus-core@8.4.5000>sass:peer": "^1.70.0 || 2.3.0"
   "@types/node": "26.6.12"
   "@vitest/mocker@>=4.0.0 <4.1.12": ">=4.1.12"
   "brace-expansion@>=4.0.0 <5.0.12": ">=5.0.12"
@@ -49,4 +49,4 @@ overrides:
 
 patchedDependencies:
   # Keep static server-function cache requests inside the configured router base path.
-  "@tanstack/start-static-server-functions@1.167.45": patches/@tanstack__start-static-server-functions@1.167.45.patch
+  "@tanstack/start-static-server-functions@1.167.47": patches/@tanstack__start-static-server-functions@1.167.47.patch

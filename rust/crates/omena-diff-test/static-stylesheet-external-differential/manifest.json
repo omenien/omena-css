@@ -5,7 +5,7 @@
   "lastVerified": "2026-12-21",
   "compilers": {
     "dartSassPackage": "sass",
-    "dartSassVersion": "2.2.0",
+    "dartSassVersion": "2.3.0",
     "lesscPackage": "less",
     "lesscVersion": "4.9.1"
   },
