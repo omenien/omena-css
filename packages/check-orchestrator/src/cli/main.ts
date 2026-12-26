@@ -37,6 +37,17 @@ import {
   writeFileSync,
 } from "node:fs";
 import { availableParallelism } from "node:os";
+import { randomUUID } from "node:crypto";
+import {
+  actionScope,
+  sourceRevision,
+  planActions,
+  executeActions,
+  checkCoverage,
+  type ActionPlan,
+  type AttemptReceipt,
+  type PlannedAction,
+} from "../manifest/actions";
 import path from "node:path";
 import { buildAffectedCheckPlan } from "../affected";
 import {
@@ -160,7 +171,7 @@ async function runProbeCommand(parsed: ParsedArgs): Promise<void> {
     console.log(renderGateCommands(gate, []).map(formatCommandDisplay).join("\n"));
     return;
   }
-  process.exitCode = await executeGate(gate, [], new Set<string>(), new Set<string>());
+  process.exitCode = await executeGate(gate, [], new Set<string>());
 }
 
 async function printAffectedChecks(parsed: ParsedArgs): Promise<void> {
@@ -253,14 +264,7 @@ async function printAffectedEvidence(
       manifest,
       ledger,
       executeGate: async (gateId) =>
-        executeGate(
-          resolveTarget(gateId),
-          [],
-          new Set<string>(),
-          new Set<string>(),
-          null,
-          parsed.json,
-        ),
+        executeGate(resolveTarget(gateId), [], new Set<string>(), null, parsed.json),
     });
     if (changedPaths.length === 0 && performance.now() > EVIDENCE_PREVIEW_EMPTY_BUDGET_MS) {
       fail(
@@ -524,15 +528,11 @@ async function runTarget(parsed: ParsedArgs, bundleOnly: boolean): Promise<void>
     return;
   }
 
-  process.exitCode = await executeGate(
-    gate,
-    parsed.extraArgs,
-    new Set<string>(),
-    new Set<string>(),
-  );
+  process.exitCode = await executeGate(gate, parsed.extraArgs, new Set<string>());
 }
 
 interface CheckResult {
+  readonly attempts: readonly AttemptReceipt[];
   readonly status: "pass" | "fail";
   readonly title: string;
   readonly durationMs: number;
@@ -596,7 +596,6 @@ async function runWithSummary(
     childEnv.CARGO_TERM_COLOR ??= "always";
   }
 
-  const results: Array<CheckResult | undefined> = Array.from({ length: members.length });
   const maxGateOutputBytes = resolvePositiveIntegerEnv(
     "OMENA_CHECK_SUMMARY_MAX_OUTPUT_BYTES",
     1_048_576,
@@ -605,14 +604,28 @@ async function runWithSummary(
     "OMENA_CHECK_SUMMARY_CONCURRENCY",
     isCI || shard !== null ? Math.min(4, Math.max(1, availableParallelism())) : 1,
   );
-  // Reuse only dependencies from fully successful members so a failed gate is never
-  // hidden by the summary runner's cross-member deduplication.
-  const completed = new Set<string>();
-
-  const runMemberCommands = async (
-    member: CheckGate,
-    commands: readonly RenderedCommand[],
-  ): Promise<CheckResult> => {
+  // Every summary member is a distinct obligation. In particular, a
+  // benchmark, writer or mutation is never discharged by a prior exit code.
+  const entries = members.map((spec) => {
+    const member = resolveTarget(spec.target);
+    const args = resolveSummaryMemberArgs(gate, spec, extraArgs);
+    return { member, commands: renderGateCommands(member, args) };
+  });
+  const scope = actionScope(manifest.rootDir, childEnv);
+  const cpu = Math.min(summaryConcurrency, availableParallelism(), 4);
+  const memoryMiB = Math.min(
+    resolvePositiveIntegerEnv("OMENA_CHECK_SUMMARY_MEMORY_MIB", cpu * 384),
+    Math.max(1, Math.floor((process.availableMemory() * 0.75) / (1024 * 1024))),
+  );
+  const plan = planActions(
+    entries,
+    scope,
+    { bundle: gate.id, shard, partition: summaryRunnerPartition() },
+    { cpu, memoryMiB },
+  );
+  const runMemberCommands = async (action: PlannedAction): Promise<CheckResult> => {
+    const { member, commands } = entries[action.index]!;
+    const attempts: AttemptReceipt[] = [];
     const start = performance.now();
     let status: "pass" | "fail" = "pass";
     let output = "";
@@ -626,8 +639,21 @@ async function runWithSummary(
       Math.floor(maxGateOutputBytes / Math.max(1, commands.length)),
     );
     for (const [commandIndex, command] of commands.entries()) {
+      const commandStart = performance.now();
+      const record = (outcome: AttemptReceipt["outcome"], code: number | null) => {
+        attempts.push({
+          invocation: plan.invocation,
+          identity: action.identity,
+          commandId: action.commandIds[commandIndex]!,
+          execution: randomUUID(),
+          outcome,
+          code,
+          durationMs: Math.round(performance.now() - commandStart),
+        });
+      };
       const runnableCommand = commandWithDeadline(command, memberDeadlineMs);
       if (!runnableCommand) {
+        record("deadline", null);
         output += `\nGate timeout expired before command ${commandIndex + 1} started.\n`;
         status = "fail";
         timedOut = true;
@@ -641,7 +667,17 @@ async function runWithSummary(
         member.id,
         isCI,
         perCommandOutputBytes,
-        summaryOutputPath(gate.id, shard, member.id, commandIndex),
+        summaryOutputPath(gate.id, shard, plan.invocation, action.outputs[commandIndex]!),
+      );
+      record(
+        run.error
+          ? "launch-error"
+          : run.timedOut
+            ? "timeout"
+            : run.code === 0
+              ? "success"
+              : "failure",
+        run.code,
       );
       output += run.output;
       outputBytes += run.outputBytes;
@@ -668,6 +704,7 @@ async function runWithSummary(
     return {
       status,
       title: member.id,
+      attempts,
       durationMs: Math.round(performance.now() - start),
       output,
       outputBytes,
@@ -677,66 +714,19 @@ async function runWithSummary(
     };
   };
 
-  interface ParallelReadOnlyEntry {
-    readonly index: number;
-    readonly member: CheckGate;
-    readonly commands: readonly RenderedCommand[];
-  }
-  const parallelReadOnlyQueue: ParallelReadOnlyEntry[] = [];
-
-  for (const [index, targetSpec] of members.entries()) {
-    const member = resolveTarget(targetSpec.target);
-    const memberArgs = resolveSummaryMemberArgs(gate, targetSpec, extraArgs);
-    const memberCompleted = new Set(completed);
-    const commands = renderGateCommands(member, memberArgs, memberCompleted);
-    if (summaryConcurrency > 1 && isParallelizableReadOnlySummaryMember(member, commands)) {
-      parallelReadOnlyQueue.push({ index, member, commands });
-      continue;
-    }
-    // Sequential members run in exact manifest order and propagate completed deps.
-    // oxlint-disable-next-line eslint/no-await-in-loop
-    const result = await runMemberCommands(member, commands);
-    if (result.status === "pass") {
-      for (const executionKey of memberCompleted) {
-        completed.add(executionKey);
-      }
-    }
-    results[index] = result;
-    emitGateOutput(result, isGitHub);
-  }
-
-  if (parallelReadOnlyQueue.length > 0) {
-    const workerCount = Math.min(summaryConcurrency, parallelReadOnlyQueue.length);
-    console.log(
-      dim(
-        `Running ${parallelReadOnlyQueue.length} independent read-only gate(s) with concurrency ${workerCount}.`,
-      ),
-    );
-    let cursor = 0;
-    const workers = Array.from({ length: workerCount }, async () => {
-      while (cursor < parallelReadOnlyQueue.length) {
-        const nextIndex = cursor;
-        cursor += 1;
-        const entry = parallelReadOnlyQueue[nextIndex];
-        if (!entry) break;
-        // Bounded worker loop deliberately awaits one independent gate at a time.
-        // oxlint-disable-next-line eslint/no-await-in-loop
-        const result = await runMemberCommands(entry.member, entry.commands);
-        results[entry.index] = result;
-      }
-    });
-    await Promise.all(workers);
-    for (const entry of parallelReadOnlyQueue) {
-      const result = results[entry.index];
-      if (result) {
-        emitGateOutput(result, isGitHub);
-      }
-    }
-  }
-
-  const orderedResults = results.filter((entry): entry is CheckResult => entry !== undefined);
+  const orderedResults = await executeActions(
+    plan,
+    async (action) => {
+      const result = await runMemberCommands(action);
+      emitGateOutput(result, isGitHub);
+      return result;
+    },
+    () => sourceRevision(manifest.rootDir),
+  );
+  checkCoverage(plan, orderedResults);
   renderSummaryTable(gate.id, orderedResults);
   writeSummaryArtifact(
+    plan,
     gate.id,
     shard,
     orderedResults,
@@ -762,53 +752,6 @@ async function runWithSummary(
 }
 
 type RenderedCommand = ReturnType<typeof renderGateCommands>[number];
-
-function isParallelizableReadOnlySummaryMember(
-  member: CheckGate,
-  commands: readonly RenderedCommand[],
-): boolean {
-  if (member.kind !== "gate") return false;
-  if ((member.referencedTargets?.length ?? 0) > 0) return false;
-  if (commands.length !== 1) return false;
-  const command = commands[0];
-  if (!command) return false;
-  const executable = path.basename(command.executable).toLowerCase();
-  if (executable !== "node" && executable !== "tsx") {
-    return false;
-  }
-  const display = command.display.join(" ").toLowerCase();
-  if (
-    display.includes("--write") ||
-    display.includes("cargo") ||
-    display.includes("selftest") ||
-    display.includes("mutation") ||
-    display.includes("exercise") ||
-    display.includes("soak") ||
-    display.includes("instrument-s0") ||
-    display.includes("build-omena-napi") ||
-    display.includes("writer") ||
-    display.includes("sync-") ||
-    display.includes("public-surface")
-  ) {
-    return false;
-  }
-  // Never run scripts that internally invoke cargo/rustup/pnpm in parallel:
-  // they share ~/.rustup toolchains and rust/target build locks.
-  const scriptArg = command.args.find(
-    (arg) => /\.(?:[cm]?ts|[cm]?js)$/iu.test(arg) && !arg.startsWith("-"),
-  );
-  if (!scriptArg) return false;
-  const scriptPath = path.resolve(manifest.rootDir, scriptArg);
-  try {
-    const source = readFileSync(scriptPath, "utf8");
-    if (/\b(?:cargo|rustup|rustc|public-api|pnpm)\b/u.test(source)) {
-      return false;
-    }
-  } catch {
-    return false;
-  }
-  return true;
-}
 
 function runCommandWithCapturedOutput(
   command: RenderedCommand,
@@ -899,6 +842,7 @@ function renderSummaryTable(bundleId: string, results: readonly CheckResult[]): 
 }
 
 function writeSummaryArtifact(
+  plan: ActionPlan,
   bundleId: string,
   shard: string | null,
   results: readonly CheckResult[],
@@ -919,6 +863,7 @@ function writeSummaryArtifact(
   mkdirSync(path.dirname(artifactPath), { recursive: true });
   const payload = {
     schemaVersion: "2",
+    actionPlan: plan,
     bundle: bundleId,
     shard,
     runnerPartition: summaryRunnerPartition(),
@@ -930,8 +875,18 @@ function writeSummaryArtifact(
     passedCount: results.filter((result) => result.status === "pass").length,
     failedCount: results.filter((result) => result.status === "fail").length,
     results: results.map(
-      ({ status, title, durationMs, outputBytes, outputTruncated, outputPaths, timedOut }) => ({
+      ({
         status,
+        title,
+        durationMs,
+        outputBytes,
+        outputTruncated,
+        outputPaths,
+        timedOut,
+        attempts,
+      }) => ({
+        status,
+        attempts,
         title,
         durationMs,
         outputBytes,
@@ -1059,15 +1014,10 @@ async function executeGate(
   gate: CheckGate,
   extraArgs: readonly string[],
   stack: Set<string>,
-  completed: Set<string>,
   parentDeadlineMs: number | null = null,
   captureOutput = false,
 ): Promise<number> {
   const deadlineMs = gateDeadlineMs(parentDeadlineMs, gate.timeoutMinutes);
-  const executionKey = gateExecutionKey(gate, extraArgs);
-  if (completed.has(executionKey)) {
-    return 0;
-  }
   if (stack.has(gate.id)) {
     fail(`Declared gate dependency cycle reached "${gate.id}".`);
   }
@@ -1118,7 +1068,6 @@ async function executeGate(
         return status;
       }
     }
-    completed.add(executionKey);
     return 0;
   }
 
@@ -1140,7 +1089,6 @@ async function executeGate(
       resolveTarget(targetSpec.target),
       getDepExtraArgs(gate, targetSpec.args ?? [], extraArgs),
       stack,
-      completed,
       deadlineMs,
       captureOutput,
     );
@@ -1150,31 +1098,23 @@ async function executeGate(
     }
   }
   stack.delete(gate.id);
-  completed.add(executionKey);
   return 0;
 }
 
 function renderGateCommands(
   gate: CheckGate,
   extraArgs: readonly string[],
-  completed: Set<string> = new Set<string>(),
   stack: Set<string> = new Set<string>(),
 ): readonly RunnableCommand[] {
-  const executionKey = gateExecutionKey(gate, extraArgs);
-  if (completed.has(executionKey)) {
-    return [];
-  }
   if (stack.has(gate.id)) {
     fail(`Declared gate dependency cycle reached "${gate.id}".`);
   }
 
   if (gate.executor === "direct") {
-    completed.add(executionKey);
     return directCommandsForGate(gate, extraArgs);
   }
 
   if (gate.executor === "package-script") {
-    completed.add(executionKey);
     return [withGateTimeout(pnpmRunCommand(gate.scriptName, extraArgs), gate.timeoutMinutes)];
   }
 
@@ -1189,17 +1129,11 @@ function renderGateCommands(
     renderGateCommands(
       resolveTarget(targetSpec.target),
       getDepExtraArgs(gate, targetSpec.args ?? [], extraArgs),
-      completed,
       stack,
     ),
   );
   stack.delete(gate.id);
-  completed.add(executionKey);
   return commands;
-}
-
-function gateExecutionKey(gate: CheckGate, extraArgs: readonly string[]): string {
-  return `${gate.id}\0${JSON.stringify(extraArgs)}`;
 }
 
 function getReferencedTargetSpecs(gate: CheckGate): readonly CheckTargetRef[] {
@@ -1299,15 +1233,16 @@ function commandWithDeadline(
 function summaryOutputPath(
   bundleId: string,
   shard: string | null,
-  memberId: string,
-  commandIndex: number,
+  invocation: string,
+  output: string,
 ): string {
   return path.join(
     manifest.rootDir,
     ".omena-ci",
     "check-output",
     `${sanitizeArtifactSegment(bundleId)}${shard ? `-${sanitizeArtifactSegment(shard)}` : ""}`,
-    `${sanitizeArtifactSegment(memberId)}-${commandIndex + 1}.log`,
+    invocation,
+    output,
   );
 }
 

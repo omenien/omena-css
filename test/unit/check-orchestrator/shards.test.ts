@@ -41,3 +41,12 @@ describe("check orchestrator bundle shards", () => {
     );
   });
 });
+
+it("rejects duplicate bundle members, empty complements and inherited shard names", () => {
+  const gate = resolveGateTarget(loadCheckManifest(), "rust/contracts")!;
+  const deps = gate.referencedTargets!;
+  const named = [...resolveShardMembers(gate.id, "public-surface", deps)];
+  expect(() => resolveShardMembers(gate.id, "rest", [...deps, deps[0]!])).toThrow(/duplicate/);
+  expect(() => resolveShardMembers(gate.id, "rest", named)).toThrow(/Empty rest/);
+  expect(() => resolveShardMembers(gate.id, "constructor", deps)).toThrow(/Unknown shard/);
+}, 5000);

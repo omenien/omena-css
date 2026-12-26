@@ -88,8 +88,12 @@ export function resolveShardMembers(
     throw new Error(`Bundle "${bundleId}" has no resolvable deps for sharding.`);
   }
   const depSet = new Set(bundleDeps);
+  if (depSet.size !== bundleDeps.length)
+    throw new Error(`Bundle "${bundleId}" contains duplicate deps`);
   const named = new Set<string>();
   for (const [name, members] of Object.entries(table)) {
+    if (!members.length || name === REST_SHARD_NAME)
+      throw new Error(`Empty or reserved shard "${name}" in "${bundleId}"`);
     for (const member of members) {
       if (!depSet.has(member)) {
         throw new Error(
@@ -104,11 +108,12 @@ export function resolveShardMembers(
       named.add(member);
     }
   }
+  if (named.size === depSet.size) throw new Error(`Empty rest shard in "${bundleId}"`);
   if (shardName === REST_SHARD_NAME) {
     return new Set(bundleDeps.filter((dep) => !named.has(dep)));
   }
   const members = table[shardName];
-  if (!members) {
+  if (!Object.hasOwn(table, shardName) || !members) {
     throw new Error(
       `Unknown shard "${shardName}" for bundle "${bundleId}". Known: ${bundleShardNames(bundleId).join(", ")}.`,
     );
