@@ -165,6 +165,21 @@ function checkoutSassSpec(manifest: ExternalCorpusEnvelopeV1): string {
       sourceSha(manifest.source.pin),
       "configured sass-spec checkout pin mismatch",
     );
+    assert.equal(
+      runGit(
+        [
+          "status",
+          "--porcelain=v1",
+          "--untracked-files=all",
+          "--ignored=matching",
+          "--",
+          ...manifest.source.sparsePaths,
+        ],
+        configuredRoot,
+      ).trim(),
+      "",
+      "configured sass-spec inputs differ from the pinned checkout",
+    );
     return configuredRoot;
   }
 

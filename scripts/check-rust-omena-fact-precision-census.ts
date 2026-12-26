@@ -55,6 +55,27 @@ const precisionPattern = /FactPrecision::(Exact|Conservative|Heuristic|Unknown)/
 
 const expectedSites: readonly PrecisionSiteDispositionRecord[] = [
   site(
+    "rust/crates/omena-query/src/style/transform.rs",
+    "fn build_from_engine_input",
+    { Heuristic: 1, Unknown: 1 },
+    "consumer",
+    "reject destructive transforms when a projected usage fact is below the conservative floor",
+  ),
+  site(
+    "rust/crates/omena-query/src/style/transform/usage_evidence.rs",
+    "fn admit",
+    { Conservative: 1, Exact: 1 },
+    "consumer",
+    "grant per-binding reachability only to an exact or conservative observed read",
+  ),
+  site(
+    "rust/crates/omena-transform-passes/src/runtime/executor.rs",
+    "fn dispatch_text_local_pass",
+    { Exact: 1, Unknown: 1 },
+    "consumer",
+    "report the required and unavailable proof levels when no safe variable substitution was found",
+  ),
+  site(
     "rust/crates/omena-abstract-value/src/domain.rs",
     "fn fact_precision_from_analysis_precision",
     { Exact: 1, Conservative: 1, Heuristic: 1, Unknown: 1 },

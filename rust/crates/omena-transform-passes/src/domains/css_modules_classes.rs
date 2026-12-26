@@ -25,7 +25,7 @@ use crate::helpers::{
     identifiers::{css_identifier_names_match, css_identifier_text_is_plain},
     ir_transaction::{
         TransformIrReplacementKindV0, TransformIrSourceReplacementErrorV0,
-        TransformIrSourceReplacementV0, delete_ir_nodes_in_ir, replace_ir_node_spans_in_ir,
+        TransformIrSourceReplacementV0, delete_ir_nodes_in_ir, edit_ir_nodes_in_ir,
     },
     rules::{SimpleRuleSlice, collect_declaration_ordinary_rule_slices},
     selectors::css_class_selector_name_end,
@@ -80,10 +80,12 @@ pub(crate) fn tree_shake_css_class_rules_with_ir_transaction_on_ir(
                 && replacement.replacement.is_empty()
         });
     let rule_deletion_node_ids = style_rule_deletion_node_ids(ir, rule_deletions.as_slice())?;
-    replace_ir_node_spans_in_ir(ir, "tree-shake-class", selector_replacements.as_slice())?;
-    if !rule_deletion_node_ids.is_empty() {
-        delete_ir_nodes_in_ir(ir, "tree-shake-class", rule_deletion_node_ids.as_slice())?;
-    }
+    edit_ir_nodes_in_ir(
+        ir,
+        "tree-shake-class",
+        &selector_replacements,
+        &rule_deletion_node_ids,
+    )?;
     Ok(removals)
 }
 
@@ -625,36 +627,32 @@ pub(crate) fn rewrite_css_module_class_names_with_ir_transaction_on_ir(
     rewrites: &[TransformClassNameRewriteV0],
     emit_module_css: bool,
 ) -> Result<usize, TransformIrSourceReplacementErrorV0> {
-    let mut replacements =
+    let replacements =
         collect_css_module_class_name_rewrite_replacements_from_ir(ir, dialect, rewrites);
-    if emit_module_css {
-        // The module metadata and its local selectors are consumed by one
-        // transaction. In particular, never erase :export in arbitrary CSS.
-        replacements.extend(
-            ir.nodes()
-                .iter()
-                .filter(|node| {
-                    !node.deleted
-                        && node.kind == IrNodeKindV0::StyleRule
-                        && node.parent.is_none()
-                        && style_rule_selector_from_ir(ir, node).is_some_and(|s| {
-                            s.eq_ignore_ascii_case(":export")
-                                || (s
-                                    .get(..8)
-                                    .is_some_and(|start| start.eq_ignore_ascii_case(":import("))
-                                    && s.ends_with(')'))
-                        })
-                })
-                .map(|node| TransformIrSourceReplacementV0 {
-                    source_span_start: node.source_span_start,
-                    source_span_end: node.source_span_end,
-                    replacement: String::new(),
-                    kind: TransformIrReplacementKindV0::StyleRule,
-                }),
-        );
-    }
+    // Metadata has a distinct owner, even when its text matches another
+    // rule. Keep the parser's node identity until the joint commit.
+    let metadata = if emit_module_css {
+        ir.nodes()
+            .iter()
+            .filter(|node| {
+                !node.deleted
+                    && node.kind == IrNodeKindV0::StyleRule
+                    && node.parent.is_none()
+                    && style_rule_selector_from_ir(ir, node).is_some_and(|s| {
+                        s.eq_ignore_ascii_case(":export")
+                            || (s
+                                .get(..8)
+                                .is_some_and(|start| start.eq_ignore_ascii_case(":import("))
+                                && s.ends_with(')'))
+                    })
+            })
+            .map(|node| node.node_id.clone())
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
     let replacements = css_module_class_name_rewrite_node_replacements(replacements.as_slice())?;
-    replace_ir_node_spans_in_ir(ir, "css-modules-class-hashing", replacements.as_slice())
+    edit_ir_nodes_in_ir(ir, "css-modules-class-hashing", &replacements, &metadata)
 }
 
 fn css_module_class_name_rewrite_node_replacements(
@@ -1525,4 +1523,74 @@ fn rewritten_class_name_for<'a>(
                 css_identifier_names_match(original_name, class_name).then_some(rewritten_name)
             })
         })
+}
+
+#[cfg(test)]
+mod module_transactions {
+    use super::*;
+    use omena_transform_cst::{lower_transform_ir_from_source, print_transform_ir_css};
+
+    #[test]
+    fn removing_the_owner_of_a_planned_edit_aborts_the_whole_batch() -> Result<(), String> {
+        let css = ".a{color:red}.b{color:blue}";
+        let mut ir = lower_transform_ir_from_source(css, StyleDialect::Css, "overlap");
+        let epoch = ir.ir_epoch();
+        let before = print_transform_ir_css(&ir).map_err(|e| format!("{e:?}"))?;
+        let ids = ir
+            .nodes()
+            .iter()
+            .filter(|node| node.kind == IrNodeKindV0::StyleRule)
+            .map(|node| node.node_id.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(ids.len(), 2);
+        let replacements = collect_css_module_class_name_rewrite_replacements_from_ir(
+            &ir,
+            StyleDialect::Css,
+            &[TransformClassNameRewriteV0 {
+                original_name: "a".into(),
+                rewritten_name: "_a".into(),
+            }],
+        );
+        assert_eq!(replacements.len(), 1);
+        let result = edit_ir_nodes_in_ir(&mut ir, "class-hash", &replacements, &ids);
+        assert!(
+            matches!(
+                result,
+                Err(TransformIrSourceReplacementErrorV0::IncompatibleNodeSpan { .. })
+            ),
+            "{result:?}"
+        );
+        assert_eq!(ir.ir_epoch(), epoch);
+        assert_eq!(
+            print_transform_ir_css(&ir).map_err(|e| format!("{e:?}"))?,
+            before
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn metadata_and_selector_edits_commit_once() -> Result<(), String> {
+        let source = ":export { brand: blue; } .a {color:red} :export { other: black; }";
+        let mut ir = lower_transform_ir_from_source(source, StyleDialect::Css, "class-hash");
+        let epoch = ir.ir_epoch();
+        let rewrites = [TransformClassNameRewriteV0 {
+            original_name: "a".into(),
+            rewritten_name: "_a".into(),
+        }];
+        let changed = rewrite_css_module_class_names_with_ir_transaction_on_ir(
+            &mut ir,
+            StyleDialect::Css,
+            &rewrites,
+            true,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        assert_eq!(ir.ir_epoch(), epoch + 1);
+        assert_eq!(changed, 3);
+        let css = print_transform_ir_css(&ir).map_err(|e| format!("{e:?}"))?;
+        assert!(
+            css.contains("._a") && css.contains("red") && !css.contains(":export"),
+            "{css}"
+        );
+        Ok(())
+    }
 }

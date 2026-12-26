@@ -337,8 +337,19 @@ pub(crate) fn replace_ir_node_spans_in_ir(
     pass_id: &str,
     replacements: &[TransformIrSourceReplacementV0],
 ) -> Result<usize, TransformIrSourceReplacementErrorV0> {
+    edit_ir_nodes_in_ir(ir, pass_id, replacements, &[])
+}
+
+/// Bind complete-node removals and any remaining token edits to one pre-edit
+/// epoch. Reject an overlapping plan before the first observable mutation.
+pub(crate) fn edit_ir_nodes_in_ir(
+    ir: &mut TransformIrV0,
+    pass_id: &str,
+    replacements: &[TransformIrSourceReplacementV0],
+    deletions: &[IrNodeIdV0],
+) -> Result<usize, TransformIrSourceReplacementErrorV0> {
     let source = ir.source_text();
-    if replacements.is_empty() {
+    if replacements.is_empty() && deletions.is_empty() {
         return Ok(0);
     }
 
@@ -360,8 +371,54 @@ pub(crate) fn replace_ir_node_spans_in_ir(
         .into_iter()
         .flatten()
         .collect::<Vec<_>>();
-    let targets = coalesce_repeated_replacement_targets(source, targets.as_slice());
-    commit_ir_replacement_targets(ir, pass_id, targets.as_slice(), replacements.len())
+    let mut targets = coalesce_repeated_replacement_targets(source, targets.as_slice());
+    let mut deleted = deletions.to_vec();
+    deleted.sort_unstable();
+    deleted.dedup();
+    for node_id in &deleted {
+        let ir_target = observe_ir_node_target(ir, node_id)?;
+        let node = &ir.nodes()[node_id.index()];
+        let (start, end) = (node.source_span_start, node.source_span_end);
+        targets.push(TransformIrReplacementTargetV0 {
+            ir_target,
+            node_id: node_id.clone(),
+            source_span_start: start,
+            source_span_end: end,
+            replacement_source_span_start: start,
+            replacement_source_span_end: end,
+            replacement_text: String::new(),
+            canonical_text: String::new(),
+            action: TransformIrReplacementTargetActionV0::DeleteNode,
+        });
+    }
+    if !deleted.is_empty() {
+        // Node allocation order need not follow source order. The region
+        // and the conflict check must cover deletions before the first edit.
+        targets.sort_by_key(|target| (target.source_span_start, target.source_span_end));
+        let mut covered_until = 0;
+        let mut deleted_until = 0;
+        for target in &targets {
+            let deleting = deleted.binary_search(&target.node_id).is_ok();
+            let boundary = if deleting {
+                covered_until
+            } else {
+                deleted_until
+            };
+            if target.source_span_start < boundary {
+                return Err(TransformIrSourceReplacementErrorV0::IncompatibleNodeSpan {
+                    source_span_start: target.replacement_source_span_start,
+                    source_span_end: target.replacement_source_span_end,
+                    node_span_start: target.source_span_start,
+                    node_span_end: boundary,
+                });
+            }
+            covered_until = covered_until.max(target.source_span_end);
+            if deleting {
+                deleted_until = target.source_span_end;
+            }
+        }
+    }
+    commit_ir_replacement_targets(ir, pass_id, &targets, replacements.len() + deleted.len())
 }
 
 pub(crate) fn replace_ir_node_with_inserted_nodes_in_ir(

@@ -187,23 +187,45 @@ for (const match of defaultAdapterBuilders) {
 }
 assert.equal(countOccurrences(adapter, "async buildBundleSourcesLegacy(input)"), 2);
 assert.match(adapterTypes, /@deprecated Legacy import-inline (?:bundle )?emission/u);
+// Both the direct transform and the runtime/HMR owner have to forward
+// the same resolved options. Staging and provenance belong to the last argument.
 assert.match(
   vite,
-  /async transform\(code, id\) \{[\s\S]*?const effectiveOptions = await resolveEffectiveOptions\(options, state\);[\s\S]*?const output = await rebuildViteSource\(\s*fileId,\s*code,\s*diskSource,\s*upstreamMap,\s*effectiveOptions,\s*state,\s*\);/u,
+  /async transform\(code, id\) \{[\s\S]*?const effectiveOptions = await resolveEffectiveOptions\(options, state\);[\s\S]*?const output = await rebuildViteSource\(\s*fileId,\s*code,\s*diskSource,\s*upstreamMap,\s*effectiveOptions,\s*state,\s*\{\s*isCurrent:/u,
   "Vite transform must delegate the resolved emission option through the provenance-aware build path",
+);
+const runtimeCalls = [...vite.matchAll(/await buildRuntimeInput\(\s*([^;]*?)\);/gu)];
+assert.equal(runtimeCalls.length, 2, "the initial runtime build and HMR must be checked");
+for (const call of runtimeCalls) {
+  assert.match(
+    call[1] ?? "",
+    /,\s*disk,\s*effectiveOptions,\s*state,\s*(?:inputContext|context),/u,
+    "Vite runtime and HMR must preserve resolved options",
+  );
+}
+assert.match(
+  vite,
+  /async function buildRuntimeInput\(\s*fileId,\s*source,\s*disk,\s*options,\s*state,[\s\S]*?await rebuildViteSource\(fileId, target\.code, disk, target\.map, options, state, \{\s*readDependency,[\s\S]*?inputStages,/u,
+  "Vite must preserve resolved options, dependency reads and current stages",
 );
 assert.match(
   vite,
-  /async function rebuildViteSource\(fileId, source, diskSource, upstreamMap, effectiveOptions, state\) \{[\s\S]*?const identityContext = isDiskBacked[\s\S]*?const output = await rebuildAndCache\(fileId, source, effectiveOptions, state, identityContext\);/u,
+  /async function rebuildViteSource\(\s*fileId,\s*source,\s*diskSource,\s*upstreamMap,\s*effectiveOptions,\s*state,\s*host = \{\},\s*\) \{[\s\S]*?const identityContext = isDiskBacked[\s\S]*?const output = await rebuildAndCache\(fileId, source, effectiveOptions, state, \{\s*\.\.\.identityContext,\s*\.\.\.host,\s*\}\);/u,
   "Vite provenance-aware builds must preserve resolved emission options at the shared adapter boundary",
 );
 assert.match(viteTypes, /@deprecated Legacy import-inline (?:bundle )?emission/u);
 assert.match(
   postcss,
-  /const effectiveOptions = \{[\s\S]*?\.\.\.\(await resolveEffectiveOptions\(options, state\)\)[\s\S]*?const output = await rebuildAndCache\(filePath, source, effectiveOptions, state\);/u,
+  /const effectiveOptions = \{[\s\S]*?\.\.\.\(await resolveEffectiveOptions\(options, state\)\)[\s\S]*?const output = await rebuildAndCache\(filePath, source, effectiveOptions, state, \{\s*inputStages,\s*\}\);/u,
   "PostCSS must delegate the resolved emission option to the shared adapter build",
 );
 assert.match(postcssTypes, /@deprecated Legacy import-inline (?:bundle )?emission/u);
+
+assert.match(
+  readSource("rust/crates/omena-query/src/style/transform/module_build.rs"),
+  /if build\.linked && build\.legacy_emission == Some\(true\) \{\s*#\[allow\(deprecated\)\]\s*\{\s*options\.bundle_emission_path = OmenaQueryBundleEmissionPathV0::legacy_compatibility\(\);/u,
+  "the unified module executor may only request legacy emission for an explicit opt-in",
+);
 
 const productionRustFiles = gitFiles("rust/crates/**/*.rs").filter(
   (sourcePath) => !sourcePath.includes("/tests/"),
@@ -313,8 +335,8 @@ function readSource(sourcePath: string): string {
   }
   if (injectViteEffectiveOptionsDrop && sourcePath === "packages/vite-plugin/index.cjs") {
     const mutated = source.replace(
-      "        effectiveOptions,\n        state,\n      );",
-      "        {},\n        state,\n      );",
+      "        effectiveOptions,\n        state,\n        {\n          isCurrent:",
+      "        {},\n        state,\n        {\n          isCurrent:",
     );
     assert.notEqual(mutated, source, "Vite effective-options mutation did not match the source");
     source = mutated;

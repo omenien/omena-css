@@ -57,10 +57,10 @@
   },
   "current": {
     "qualifiedExecutor": {
-      "totalOccurrences": 23,
+      "totalOccurrences": 24,
       "definitionOccurrences": 3,
       "reexportOccurrences": 6,
-      "testOccurrences": 10,
+      "testOccurrences": 11,
       "otherProductionOccurrences": 2,
       "productOccurrencesByCrate": {
         "omena-query": 2,
@@ -83,11 +83,11 @@
       ]
     },
     "moduleQualifiedSymbols": {
-      "totalOccurrences": 60,
+      "totalOccurrences": 62,
       "definitionOccurrences": 1,
       "reexportOccurrences": 0,
       "testOccurrences": 7,
-      "otherProductionOccurrences": 52,
+      "otherProductionOccurrences": 54,
       "productOccurrencesByCrate": {
         "omena-query": 0,
         "omena-cli": 0,

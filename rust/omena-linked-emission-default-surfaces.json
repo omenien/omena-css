@@ -80,7 +80,10 @@
       "defaultNeedles": [
         "const effectiveOptions = await resolveEffectiveOptions(options, state);",
         "const output = await rebuildViteSource(",
-        "fileId,\n        code,\n        diskSource,\n        upstreamMap,\n        effectiveOptions,\n        state,\n      );"
+        "const output = await rebuildAndCache(fileId, source, effectiveOptions, state, {",
+        "await rebuildViteSource(fileId, target.code, disk, target.map, options, state, {",
+        "...identityContext,",
+        "...host,"
       ],
       "legacyOptIn": "OmenaVitePluginOptions.legacyEmission"
     },
@@ -90,7 +93,8 @@
       "defaultNeedles": [
         "const effectiveOptions = {",
         "...(await resolveEffectiveOptions(options, state)),",
-        "const output = await rebuildAndCache(filePath, source, effectiveOptions, state);"
+        "const output = await rebuildAndCache(filePath, source, effectiveOptions, state, {",
+        "inputStages,"
       ],
       "legacyOptIn": "OmenaPostcssPluginOptions.legacyEmission"
     }
@@ -113,6 +117,11 @@
     },
     {
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
+      "constructor": "OmenaQueryBundleEmissionPathV0::legacy_compatibility()",
+      "occurrenceCount": 1
+    },
+    {
+      "sourcePath": "rust/crates/omena-query/src/style/transform/module_build.rs",
       "constructor": "OmenaQueryBundleEmissionPathV0::legacy_compatibility()",
       "occurrenceCount": 1
     },

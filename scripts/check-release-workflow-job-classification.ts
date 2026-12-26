@@ -89,7 +89,11 @@ if (mutation === "--inject-registry-token-env") {
 
 assert.equal(allowlist.schemaVersion, "0");
 assert.equal(allowlist.product, "release.non-publishing-workflow-jobs");
-assert.equal(typeof allowlist.expectedEnvironmentProtection, "boolean");
+assert.equal(
+  allowlist.expectedEnvironmentProtection,
+  true,
+  "release protection is a required baseline",
+);
 assert.equal(
   allowlist.entryCount,
   allowlist.entries.length,

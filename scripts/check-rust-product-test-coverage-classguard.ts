@@ -30,7 +30,7 @@ assert.equal(
 const orchestratorMain = readFileSync("packages/check-orchestrator/src/cli/main.ts", "utf8");
 assert.match(
   orchestratorMain,
-  /const memberArgs = resolveSummaryMemberArgs\(gate, targetSpec, extraArgs\);/u,
+  /const entries = members\.map\(\(spec\) => \{\s*const member = resolveTarget\(spec\.target\);\s*const args = resolveSummaryMemberArgs\(gate, spec, extraArgs\);\s*return \{ member, commands: renderGateCommands\(member, args\) \};/u,
   "summary execution must route member arguments through the tested resolver",
 );
 assert.deepEqual(

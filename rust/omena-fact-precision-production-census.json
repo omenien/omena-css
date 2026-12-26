@@ -1,7 +1,7 @@
 {
   "schemaVersion": "0",
   "product": "omena.fact-precision-production-census",
-  "rawReferenceCount": 138,
+  "rawReferenceCount": 146,
   "productionSiteCount": 11,
   "productionOverrideCount": 8,
   "classifiedSites": [
@@ -397,6 +397,21 @@
     },
     {
       "sourcePath": "rust/crates/omena-query-transform-runner/src/plugin_api.rs",
+      "owner": "fn exercise_scoped_plugin",
+      "lexicalContext": "code",
+      "testOnly": true,
+      "variantCounts": {
+        "Exact": 1,
+        "Conservative": 0,
+        "Heuristic": 0,
+        "Unknown": 0
+      },
+      "occurrenceCount": 1,
+      "disposition": "test",
+      "authority": "test-only precision expectation or mutation fixture"
+    },
+    {
+      "sourcePath": "rust/crates/omena-query-transform-runner/src/plugin_api.rs",
       "owner": "fn hover_at_offset",
       "lexicalContext": "comment",
       "testOnly": false,
@@ -446,12 +461,12 @@
       "lexicalContext": "code",
       "testOnly": true,
       "variantCounts": {
-        "Exact": 1,
+        "Exact": 2,
         "Conservative": 0,
         "Heuristic": 0,
         "Unknown": 0
       },
-      "occurrenceCount": 1,
+      "occurrenceCount": 2,
       "disposition": "test",
       "authority": "test-only precision expectation or mutation fixture"
     },
@@ -592,6 +607,21 @@
     },
     {
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
+      "owner": "fn build_from_engine_input",
+      "lexicalContext": "code",
+      "testOnly": false,
+      "variantCounts": {
+        "Exact": 0,
+        "Conservative": 0,
+        "Heuristic": 1,
+        "Unknown": 1
+      },
+      "occurrenceCount": 2,
+      "disposition": "consumer",
+      "authority": "reject destructive transforms when a projected usage fact is below the conservative floor"
+    },
+    {
+      "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
       "owner": "fn closed_world_bound_reachability_precision",
       "lexicalContext": "code",
       "testOnly": false,
@@ -649,6 +679,21 @@
       "occurrenceCount": 7,
       "disposition": "test",
       "authority": "test-only precision expectation or mutation fixture"
+    },
+    {
+      "sourcePath": "rust/crates/omena-query/src/style/transform/usage_evidence.rs",
+      "owner": "fn admit",
+      "lexicalContext": "code",
+      "testOnly": false,
+      "variantCounts": {
+        "Exact": 1,
+        "Conservative": 1,
+        "Heuristic": 0,
+        "Unknown": 0
+      },
+      "occurrenceCount": 2,
+      "disposition": "consumer",
+      "authority": "grant per-binding reachability only to an exact or conservative observed read"
     },
     {
       "sourcePath": "rust/crates/omena-query/src/tests.rs",
@@ -814,6 +859,21 @@
       "occurrenceCount": 5,
       "disposition": "derivationRule",
       "authority": "the runtime derives observed reachability rank from bundle presence, context, and the upstream ceiling"
+    },
+    {
+      "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
+      "owner": "fn dispatch_text_local_pass",
+      "lexicalContext": "code",
+      "testOnly": false,
+      "variantCounts": {
+        "Exact": 1,
+        "Conservative": 0,
+        "Heuristic": 0,
+        "Unknown": 1
+      },
+      "occurrenceCount": 2,
+      "disposition": "consumer",
+      "authority": "report the required and unavailable proof levels when no safe variable substitution was found"
     },
     {
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/executor.rs",

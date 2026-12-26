@@ -612,20 +612,50 @@
   },
   "exit": {
     "sourceRef": "WORKTREE",
-    "sourceFileSha256": "d7e98e0d5914af62908eeaa3e39d11759067e71acb913cbbf6a2c09b9523c8cd",
-    "rowCount": 17,
+    "sourceFileSha256": "a5e91d72120ae79a8b2d1a0d0132995c1cce0f04bd55a523e95bcc5c7fdc1b8a",
+    "rowCount": 15,
     "planeCounts": {
-      "cascadeObligation": 12,
+      "cascadeObligation": 10,
       "eGraph": 4,
       "evidenceMint": 1
     },
     "rows": [
       {
+        "siteKey": "cascadeObligation:collect_cascade_proof_obligations_for_ir_pass_input:coverage_refusal:1",
+        "site": {
+          "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
+          "symbol": "collect_cascade_proof_obligations_for_ir_pass_input -> coverage_refusal",
+          "lineHint": 186,
+          "lineSha256": "5cc68f6d79d45d271aef4cdf8f335d4738eee69d06100f0248becf376bae20cf"
+        },
+        "plane": "cascadeObligation",
+        "decidingValue": "producer-owned cascade obligation value",
+        "independentlyRecheckedBy": "NONE",
+        "owner": "omena-transform-passes maintainers",
+        "reentryCondition": "add a certificate or independently produced ledger cell for this obligation before strengthening its acceptance claim",
+        "entryStateObservation": "the producer emitted an accepted/provenance value before any census field named an outside recheck"
+      },
+      {
+        "siteKey": "cascadeObligation:collect_cascade_proof_obligations_for_ir_pass_input:coverage_refusal:2",
+        "site": {
+          "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
+          "symbol": "collect_cascade_proof_obligations_for_ir_pass_input -> coverage_refusal",
+          "lineHint": 214,
+          "lineSha256": "5cc68f6d79d45d271aef4cdf8f335d4738eee69d06100f0248becf376bae20cf"
+        },
+        "plane": "cascadeObligation",
+        "decidingValue": "producer-owned cascade obligation value",
+        "independentlyRecheckedBy": "NONE",
+        "owner": "omena-transform-passes maintainers",
+        "reentryCondition": "add a certificate or independently produced ledger cell for this obligation before strengthening its acceptance claim",
+        "entryStateObservation": "the producer emitted an accepted/provenance value before any census field named an outside recheck"
+      },
+      {
         "siteKey": "cascadeObligation:collect_cascade_proof_obligations_for_ir_pass_input:layer_flatten_missing_bundle_obligation:1",
         "site": {
           "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
           "symbol": "collect_cascade_proof_obligations_for_ir_pass_input -> layer_flatten_missing_bundle_obligation",
-          "lineHint": 240,
+          "lineHint": 218,
           "lineSha256": "0d3b497242424774e6249775bb4b69b3b05a4a98de9abe4a3e8b1926024e9f94"
         },
         "plane": "cascadeObligation",
@@ -640,7 +670,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
           "symbol": "collect_cascade_proof_obligations_for_ir_pass_input -> layer_inversion_obligation",
-          "lineHint": 230,
+          "lineHint": 206,
           "lineSha256": "a88af79dd1855e2e0ee699765b9fe179e4983f16324a4e5a209a9d92687666d8"
         },
         "plane": "cascadeObligation",
@@ -655,7 +685,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
           "symbol": "collect_cascade_proof_obligations_for_ir_pass_input -> layer_obligation",
-          "lineHint": 219,
+          "lineHint": 196,
           "lineSha256": "86cd35de895b5f9e3e64339c67ff24bc2dbf3cb0b0c8bbb8fb6e78004142a338"
         },
         "plane": "cascadeObligation",
@@ -670,8 +700,8 @@
         "site": {
           "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
           "symbol": "collect_cascade_proof_obligations_for_ir_pass_input -> scope_obligation",
-          "lineHint": 205,
-          "lineSha256": "24705189d912903d9a225f1fafc969e187563a35e64605ccce2283ac5faa71cb"
+          "lineHint": 176,
+          "lineSha256": "f57b19f4f1bab9ec32a46b7583a437c09bd4bebbc9a527213eb0125ba0e3047b"
         },
         "plane": "cascadeObligation",
         "decidingValue": "accepted from producer-authored require:<name>=<bool> strings",
@@ -685,8 +715,8 @@
         "site": {
           "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
           "symbol": "collect_cascade_proof_obligations_for_ir_pass_input -> supports_obligation",
-          "lineHint": 249,
-          "lineSha256": "e4b1251c87c9737b06e77f34d47392c43410e1b5a2a0614b6a3240f49d444f8f"
+          "lineHint": 224,
+          "lineSha256": "019848d49e6b5490cc38dcd44f561342fe448d94ab7b6bb981d4f8c59b7de38e"
         },
         "plane": "cascadeObligation",
         "decidingValue": "accepted from producer-owned static-supports verdict",
@@ -696,71 +726,11 @@
         "entryStateObservation": "the producer emitted an accepted/provenance value before any census field named an outside recheck"
       },
       {
-        "siteKey": "cascadeObligation:collect_cascade_proof_obligations_for_pass_input:layer_flatten_missing_bundle_obligation:1",
-        "site": {
-          "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
-          "symbol": "collect_cascade_proof_obligations_for_pass_input -> layer_flatten_missing_bundle_obligation",
-          "lineHint": 119,
-          "lineSha256": "0d3b497242424774e6249775bb4b69b3b05a4a98de9abe4a3e8b1926024e9f94"
-        },
-        "plane": "cascadeObligation",
-        "decidingValue": "literal rejected missing-bundle obligation",
-        "independentlyRecheckedBy": "NONE",
-        "owner": "omena-transform-passes maintainers",
-        "reentryCondition": "add a certificate or independently produced ledger cell for this obligation before strengthening its acceptance claim",
-        "entryStateObservation": "the producer emitted an accepted/provenance value before any census field named an outside recheck"
-      },
-      {
-        "siteKey": "cascadeObligation:collect_cascade_proof_obligations_for_pass_input:layer_inversion_obligation:1",
-        "site": {
-          "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
-          "symbol": "collect_cascade_proof_obligations_for_pass_input -> layer_inversion_obligation",
-          "lineHint": 109,
-          "lineSha256": "a88af79dd1855e2e0ee699765b9fe179e4983f16324a4e5a209a9d92687666d8"
-        },
-        "plane": "cascadeObligation",
-        "decidingValue": "accepted from inversion backend verdict plus ledger-backed evidence",
-        "independentlyRecheckedBy": "omena_transform_passes::runtime::executor::has_matching_discharge_evidence",
-        "owner": null,
-        "reentryCondition": null,
-        "entryStateObservation": "the producer emitted an accepted/provenance value before any census field named an outside recheck"
-      },
-      {
-        "siteKey": "cascadeObligation:collect_cascade_proof_obligations_for_pass_input:layer_obligation:1",
-        "site": {
-          "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
-          "symbol": "collect_cascade_proof_obligations_for_pass_input -> layer_obligation",
-          "lineHint": 94,
-          "lineSha256": "86cd35de895b5f9e3e64339c67ff24bc2dbf3cb0b0c8bbb8fb6e78004142a338"
-        },
-        "plane": "cascadeObligation",
-        "decidingValue": "accepted from producer-authored require:<name>=<bool> strings",
-        "independentlyRecheckedBy": "omena_transform_passes::runtime::executor::has_matching_discharge_evidence",
-        "owner": null,
-        "reentryCondition": null,
-        "entryStateObservation": "the producer emitted an accepted/provenance value before any census field named an outside recheck"
-      },
-      {
-        "siteKey": "cascadeObligation:collect_cascade_proof_obligations_for_pass_input:scope_obligation:1",
-        "site": {
-          "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
-          "symbol": "collect_cascade_proof_obligations_for_pass_input -> scope_obligation",
-          "lineHint": 79,
-          "lineSha256": "f57b19f4f1bab9ec32a46b7583a437c09bd4bebbc9a527213eb0125ba0e3047b"
-        },
-        "plane": "cascadeObligation",
-        "decidingValue": "accepted from producer-authored require:<name>=<bool> strings",
-        "independentlyRecheckedBy": "omena_transform_passes::runtime::executor::has_matching_discharge_evidence",
-        "owner": null,
-        "reentryCondition": null,
-        "entryStateObservation": "the producer emitted an accepted/provenance value before any census field named an outside recheck"
-      },
-      {
         "siteKey": "cascadeObligation:collect_cascade_proof_obligations_for_pass_input:shorthand_obligation:1",
         "site": {
           "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
           "symbol": "collect_cascade_proof_obligations_for_pass_input -> shorthand_obligation",
-          "lineHint": 63,
+          "lineHint": 59,
           "lineSha256": "93d5cf2b0a68d2f6dfee19c364044ce83d4ca75f6f29fce36116b208cd51f35d"
         },
         "plane": "cascadeObligation",
@@ -775,8 +745,8 @@
         "site": {
           "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
           "symbol": "collect_cascade_proof_obligations_for_pass_input -> stale_prefix_removal_obligation",
-          "lineHint": 141,
-          "lineSha256": "72cadfd68151093e0a064f91675db699fc790adb750001adce808b3d18f0ea96"
+          "lineHint": 110,
+          "lineSha256": "5cfbb94787bc60a6bb680db15e9dbee43767ae43aa0560246fcef2350b29fecc"
         },
         "plane": "cascadeObligation",
         "decidingValue": "literal accepted producer-owned structural obligation",
@@ -790,7 +760,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-transform-passes/src/runtime/cascade_proof.rs",
           "symbol": "collect_cascade_proof_obligations_for_pass_input -> supports_obligation",
-          "lineHint": 129,
+          "lineHint": 94,
           "lineSha256": "e4b1251c87c9737b06e77f34d47392c43410e1b5a2a0614b6a3240f49d444f8f"
         },
         "plane": "cascadeObligation",
@@ -897,7 +867,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_box_shorthand_combination_input_v0:adjacent-source-order",
-          "lineHint": 593,
+          "lineHint": 596,
           "lineSha256": "77dd513870e8bec35913c6319d1496108e981a37461e9ac0dcb6b39e1909b862"
         }
       },
@@ -908,7 +878,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_box_shorthand_combination_input_v0:canonical-longhand-quartet",
-          "lineHint": 584,
+          "lineHint": 587,
           "lineSha256": "18b3cd44421452e6273864b1ef096559d92ebe48794e74276279f2e28c514ad3"
         }
       },
@@ -919,7 +889,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_box_shorthand_combination_input_v0:no-empty-longhand-value",
-          "lineHint": 589,
+          "lineHint": 592,
           "lineSha256": "77dd513870e8bec35913c6319d1496108e981a37461e9ac0dcb6b39e1909b862"
         }
       },
@@ -930,7 +900,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_box_shorthand_combination_input_v0:no-important-longhand",
-          "lineHint": 585,
+          "lineHint": 588,
           "lineSha256": "77dd513870e8bec35913c6319d1496108e981a37461e9ac0dcb6b39e1909b862"
         }
       },
@@ -941,7 +911,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_box_shorthand_combination_input_v0:supported-shorthand-property",
-          "lineHint": 583,
+          "lineHint": 586,
           "lineSha256": "6001e9298287a3de0b15aab090b59c226ce54158da5fdde1057599ec7500bf1b"
         }
       },
@@ -952,7 +922,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_layer_flatten_candidate_input_v0:closed-bundle",
-          "lineHint": 670,
+          "lineHint": 673,
           "lineSha256": "458737241bd2789c10c8472f0b4cc507589f3fdc9ed3a61343d7f4e2d9b3379f"
         }
       },
@@ -963,7 +933,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_layer_flatten_candidate_input_v0:no-important-declaration",
-          "lineHint": 673,
+          "lineHint": 676,
           "lineSha256": "77dd513870e8bec35913c6319d1496108e981a37461e9ac0dcb6b39e1909b862"
         }
       },
@@ -974,7 +944,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_layer_flatten_candidate_input_v0:no-peer-layer",
-          "lineHint": 671,
+          "lineHint": 674,
           "lineSha256": "0b49d91ea12b50b284f1ce9f07c6fb0288390cc92613043aa0d67e6044d79734"
         }
       },
@@ -985,7 +955,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_layer_flatten_candidate_input_v0:no-unlayered-rule",
-          "lineHint": 672,
+          "lineHint": 675,
           "lineSha256": "686ef49c1eff33e1e1a353a14b916b10a9346aef5fbf7bcb70a9e6854a732839"
         }
       },
@@ -996,7 +966,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_longhand_merge_input_v0:adjacent-source-order",
-          "lineHint": 637,
+          "lineHint": 640,
           "lineSha256": "77dd513870e8bec35913c6319d1496108e981a37461e9ac0dcb6b39e1909b862"
         }
       },
@@ -1007,7 +977,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_longhand_merge_input_v0:canonical-longhand-order",
-          "lineHint": 628,
+          "lineHint": 631,
           "lineSha256": "6c69d88989d4ec35459177ed3ac7bed425003bbfecb6449c1413b63d60bf97be"
         }
       },
@@ -1018,7 +988,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_longhand_merge_input_v0:no-empty-longhand-value",
-          "lineHint": 633,
+          "lineHint": 636,
           "lineSha256": "77dd513870e8bec35913c6319d1496108e981a37461e9ac0dcb6b39e1909b862"
         }
       },
@@ -1029,7 +999,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_longhand_merge_input_v0:no-important-longhand",
-          "lineHint": 629,
+          "lineHint": 632,
           "lineSha256": "77dd513870e8bec35913c6319d1496108e981a37461e9ac0dcb6b39e1909b862"
         }
       },
@@ -1040,7 +1010,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_longhand_merge_input_v0:supported-merge-family",
-          "lineHint": 624,
+          "lineHint": 627,
           "lineSha256": "77dd513870e8bec35913c6319d1496108e981a37461e9ac0dcb6b39e1909b862"
         }
       },
@@ -1051,7 +1021,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_scope_flatten_candidate_input_v0:no-competing-unscoped-rule",
-          "lineHint": 656,
+          "lineHint": 659,
           "lineSha256": "77dd513870e8bec35913c6319d1496108e981a37461e9ac0dcb6b39e1909b862"
         }
       },
@@ -1062,7 +1032,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_scope_flatten_candidate_input_v0:no-limit-selector",
-          "lineHint": 653,
+          "lineHint": 656,
           "lineSha256": "d684ea745b46abf9e970f059bae56ee449714c990ca60d36a96ea123fc96ede1"
         }
       },
@@ -1073,7 +1043,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_scope_flatten_candidate_input_v0:no-peer-scope",
-          "lineHint": 655,
+          "lineHint": 658,
           "lineSha256": "61beccbcbf7b934245ab875199b1e15b49b9b5a98249babda1b574552310b103"
         }
       },
@@ -1084,7 +1054,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_scope_flatten_candidate_input_v0:not-inside-layer",
-          "lineHint": 660,
+          "lineHint": 663,
           "lineSha256": "4e6cf49ef0bafff765058a6ef82cdd6b25a0019c847fea2f31552f95782f8721"
         }
       },
@@ -1095,7 +1065,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_scope_flatten_candidate_input_v0:root-scope",
-          "lineHint": 654,
+          "lineHint": 657,
           "lineSha256": "ac82a272ae83fddfa37b03e73687f97d5dbe061ebfc68b51c320eb3bdff672a2"
         }
       },
@@ -1106,7 +1076,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_static_supports_condition_input_v0:supports-condition-known-true",
-          "lineHint": 686,
+          "lineHint": 689,
           "lineSha256": "a14165a6c429d1e7dcef92e57e11f0415b24344cbf3bbdfec37c5ebddd37435a"
         }
       },
@@ -1117,7 +1087,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_static_supports_condition_input_v0:supports-condition-known-true",
-          "lineHint": 692,
+          "lineHint": 695,
           "lineSha256": "a14165a6c429d1e7dcef92e57e11f0415b24344cbf3bbdfec37c5ebddd37435a"
         }
       },
@@ -1128,7 +1098,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_transform_rewrite_candidate_input_v0:cascade-obligation-declared",
-          "lineHint": 714,
+          "lineHint": 717,
           "lineSha256": "85781eb9245b10ac2851a5121699c804a7fbfd0517890df4c5255212c796b179"
         }
       },
@@ -1139,7 +1109,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_transform_rewrite_candidate_input_v0:no-bogus-or-trivia",
-          "lineHint": 720,
+          "lineHint": 723,
           "lineSha256": "f76f0d9e4cd960b4d5e3b12a9da3961b775da26e98f4916d3457b507c7565496"
         }
       },
@@ -1150,7 +1120,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_transform_rewrite_candidate_input_v0:provenance-preserved",
-          "lineHint": 719,
+          "lineHint": 722,
           "lineSha256": "00d82eb152d68b08cc3fe3a257e154a99568939e68666fd90c6e7db74e234855"
         }
       },
@@ -1161,7 +1131,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_transform_rewrite_candidate_input_v0:provenance-recomputed",
-          "lineHint": 718,
+          "lineHint": 721,
           "lineSha256": "53d38124d764da8bfe9b5caaeff240e9bf68ea0af031987c5522d30196639ad9"
         }
       },
@@ -1172,7 +1142,7 @@
         "site": {
           "sourcePath": "rust/crates/omena-cascade-proof/src/lib.rs",
           "symbol": "canonical_transform_rewrite_candidate_input_v0:stable-post-semantic-ir",
-          "lineHint": 721,
+          "lineHint": 724,
           "lineSha256": "77dd513870e8bec35913c6319d1496108e981a37461e9ac0dcb6b39e1909b862"
         }
       }
