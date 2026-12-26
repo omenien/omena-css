@@ -1,4 +1,6 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
 import {
@@ -126,6 +128,14 @@ interface CommandSpec {
 }
 
 interface CommandReceipt {
+  readonly executionId: string;
+  readonly timing: {
+    readonly startedMs: number;
+    readonly elapsedMs: number;
+    readonly cpuSeconds: number | null;
+    readonly maxRssBytes: number | null;
+    readonly reportedLockWait: boolean;
+  };
   readonly argv: readonly string[];
   readonly cwd: ".";
   readonly environment: Readonly<Record<string, string>>;
@@ -536,8 +546,28 @@ function normalizedOutput(value: string, treeRoot: string): string {
   return normalized.replaceAll(os.homedir(), "<USER_HOME>");
 }
 
-function executeCommand(root: string, spec: CommandSpec): CommandReceipt {
-  const cargoTargetDir = path.join(repoRoot, "rust/target");
+const began = performance.now();
+const attempts = new AsyncLocalStorage<{
+  attempt: Record<string, unknown>;
+  lane: "reader" | "writer";
+  target: string;
+}>();
+const phases: Array<{
+  id: string;
+  replay: number;
+  prepareMs: number;
+  runMs: number;
+  cleanupMs: number;
+}> = [];
+const startedMs = () => Math.round(performance.now() - began);
+
+async function executeCommand(root: string, spec: CommandSpec): Promise<CommandReceipt> {
+  const context = attempts.getStore();
+  const cargoTargetDir =
+    context?.target ??
+    path.resolve(process.env.CARGO_TARGET_DIR || path.join(repoRoot, "rust/target"));
+  const executionId = randomUUID();
+  const start = startedMs();
   const childEnvironment = {
     ...process.env,
     CARGO_INCREMENTAL: "0",
@@ -545,16 +575,64 @@ function executeCommand(root: string, spec: CommandSpec): CommandReceipt {
     CARGO_TERM_COLOR: "never",
     NO_COLOR: "1",
   };
-  const result = spawnSync(spec.executable, spec.args, {
-    cwd: root,
-    encoding: "utf8",
-    env: childEnvironment,
-    maxBuffer: 256 * 1024 * 1024,
+  const meter =
+    (process.platform === "darwin" || process.platform === "linux") && existsSync("/usr/bin/time");
+  const directory = mkdtempSync(path.join(os.tmpdir(), "omena-command-"));
+  const stats = path.join(directory, "time");
+  const mac = process.platform === "darwin";
+  const flags = mac
+    ? ["-lp", "-o", stats]
+    : ["-o", stats, "-f", "user %U\nsys %S\n%M maximum resident set size"];
+  const run = async () =>
+    new Promise<{
+      stdout: string;
+      stderr: string;
+      status: number;
+      signal: string | null;
+      error: string | null;
+    }>((resolve) => {
+      execFile(
+        meter ? "/usr/bin/time" : spec.executable,
+        meter ? [...flags, spec.executable, ...spec.args] : spec.args,
+        {
+          cwd: root,
+          encoding: "utf8",
+          env: childEnvironment,
+          maxBuffer: 256 * 1024 * 1024,
+        },
+        (error, stdout, stderr) => {
+          resolve({
+            stdout,
+            stderr,
+            status: error ? (typeof error.code === "number" ? error.code : 127) : 0,
+            signal: error?.signal ?? null,
+            error: error && typeof error.code !== "number" ? error.message : null,
+          });
+        },
+      );
+    });
+  let info = "";
+  const result = await run().finally(() => {
+    try {
+      if (meter) info = readFileSync(stats, "utf8");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
-  const stdout = normalizedOutput(result.stdout ?? "", root);
-  const stderr = normalizedOutput(result.stderr ?? "", root);
-  const exitCode = result.status ?? 127;
+  const cpu = info.match(/^user\s+([0-9.]+)\s+sys\s+([0-9.]+)/mu);
+  const rss = info.match(/^\s*(\d+)\s+maximum resident set size/mu);
+  const stdout = normalizedOutput(result.stdout, root);
+  const stderr = normalizedOutput(result.stderr, root);
+  const exitCode = result.status;
   const receipt: CommandReceipt = {
+    executionId,
+    timing: {
+      startedMs: start,
+      elapsedMs: startedMs() - start,
+      cpuSeconds: cpu ? Number(cpu[1]) + Number(cpu[2]) : null,
+      maxRssBytes: rss ? Number(rss[1]) * (mac ? 1 : 1024) : null,
+      reportedLockWait: stderr.includes("waiting for file lock"),
+    },
     argv: spec.argv,
     cwd: ".",
     // Bind inherited compiler, linker, SDK and cache settings handed to spawn.
@@ -573,7 +651,9 @@ function executeCommand(root: string, spec: CommandSpec): CommandReceipt {
           key,
           /TOKEN|SECRET|PASSWORD|CREDENTIAL|ACCESS_KEY|PRIVATE_KEY/iu.test(key)
             ? `<REDACTED_SHA256:${sha256(value!)}>`
-            : normalizedOutput(value!, root),
+            : key === "CARGO_TARGET_DIR" && context?.lane === "reader"
+              ? "<ISOLATED_METADATA_TARGET>"
+              : normalizedOutput(value!, root),
         ]),
     ),
     exitCode,
@@ -582,7 +662,7 @@ function executeCommand(root: string, spec: CommandSpec): CommandReceipt {
     signal: result.signal,
     spawnError: result.error ? normalizedOutput(String(result.error), root) : null,
   };
-  executionJournal.push({ attempt: currentAttempt, command: receipt });
+  executionJournal.push({ attempt: context?.attempt ?? currentAttempt, command: receipt });
   return receipt;
 }
 
@@ -601,15 +681,15 @@ function callIdentity(site: RegisteredCallSite): string {
   return [site.crate, site.file, site.item, site.member, String(site.ordinal)].join("|");
 }
 
-function familyPopulationReceipt(
+async function familyPopulationReceipt(
   root: string,
   row: S0Row,
   authority: Authority,
-): FamilyPopulationReceipt | null {
+): Promise<FamilyPopulationReceipt | null> {
   if (row.gate.kind !== "precision-family") return null;
 
   const args = ["--import", "tsx", "scripts/check-rust-precision-authority.ts", "--print-baseline"];
-  const command = executeCommand(root, {
+  const command = await executeCommand(root, {
     executable: process.execPath,
     args,
     argv: ["node", ...args],
@@ -743,7 +823,7 @@ function firstAssertion(receipt: CommandReceipt): string | null {
   );
 }
 
-function validateDemotion(): AuthorityValidationReceipt["demotion"] {
+async function validateDemotion(): Promise<AuthorityValidationReceipt["demotion"]> {
   const gateId = "rust/precision-floor" as const;
   const declarations = DECLARED_CHECK_GATES.filter(({ id }) => id === gateId);
   assert.equal(declarations.length, 1, `demotion declared not derived ${gateId}`);
@@ -760,7 +840,7 @@ function validateDemotion(): AuthorityValidationReceipt["demotion"] {
 
   const cli = "packages/check-orchestrator/src/cli/main.ts";
   const listArgs = ["--import", "tsx", cli, "list", "--json"];
-  const listCommand = executeCommand(repoRoot, {
+  const listCommand = await executeCommand(repoRoot, {
     executable: process.execPath,
     args: listArgs,
     argv: ["node", ...listArgs],
@@ -791,7 +871,7 @@ function validateDemotion(): AuthorityValidationReceipt["demotion"] {
   );
 
   const doctorArgs = ["--import", "tsx", cli, "doctor", "--json"];
-  const doctorCommand = executeCommand(repoRoot, {
+  const doctorCommand = await executeCommand(repoRoot, {
     executable: process.execPath,
     args: doctorArgs,
     argv: ["node", ...doctorArgs],
@@ -818,7 +898,7 @@ function validateDemotion(): AuthorityValidationReceipt["demotion"] {
   };
 }
 
-function validateCurrentAuthority(authority: Authority): AuthorityValidationReceipt {
+async function validateCurrentAuthority(authority: Authority): Promise<AuthorityValidationReceipt> {
   assert.equal(
     authority.retiredInstrument.path,
     RETIRED_INSTRUMENT.path,
@@ -861,7 +941,7 @@ function validateCurrentAuthority(authority: Authority): AuthorityValidationRece
   );
 
   const checkerArgs = ["--import", "tsx", authority.retiredInstrument.path];
-  const checkerCommand = executeCommand(repoRoot, {
+  const checkerCommand = await executeCommand(repoRoot, {
     executable: process.execPath,
     args: checkerArgs,
     argv: ["node", ...checkerArgs],
@@ -874,9 +954,9 @@ function validateCurrentAuthority(authority: Authority): AuthorityValidationRece
     "retired instrument first failure witness drifted",
   );
 
-  const demotion = validateDemotion();
+  const demotion = await validateDemotion();
   const precisionArgs = ["--import", "tsx", "scripts/check-rust-precision-authority.ts"];
-  const precisionCommand = executeCommand(repoRoot, {
+  const precisionCommand = await executeCommand(repoRoot, {
     executable: process.execPath,
     args: precisionArgs,
     argv: ["node", ...precisionArgs],
@@ -1042,11 +1122,11 @@ function preflight(authority: Authority, controls: readonly ProofControl[]) {
   };
 }
 
-function baselineReceipt(
+async function baselineReceipt(
   root: string,
   authority: Authority,
   expected: Expected,
-): NonNullable<RowExecutionReceipt["baselineWriteSafety"]> {
+): Promise<NonNullable<RowExecutionReceipt["baselineWriteSafety"]>> {
   const checker = safeRelativeFile(root, authority.baselineWriteSafety.path);
   const current = readFileSync(checker);
   const historical = historicalChecker(authority);
@@ -1068,7 +1148,7 @@ function baselineReceipt(
   try {
     writeFileSync(checker, historical);
     const args = ["--import", "tsx", authority.baselineWriteSafety.path];
-    receipt = executeCommand(root, {
+    receipt = await executeCommand(root, {
       executable: process.execPath,
       args,
       argv: ["node", ...args],
@@ -1104,13 +1184,15 @@ function treeDigest(
   return sha256(`${JSON.stringify(files)}\0${JSON.stringify(argv)}`);
 }
 
-function withScratchMutation<T>(
+async function withScratchMutation<T>(
   label: string,
   replay: number,
   scratchParent: string,
   mutations: readonly Mutation[],
-  run: (root: string, touched: readonly string[]) => T,
-): T {
+  run: (root: string, touched: readonly string[]) => Promise<T>,
+): Promise<T> {
+  const started = startedMs();
+  let ready = started;
   const root = path.join(scratchParent, `${String(replay).padStart(2, "0")}-${label}`);
   assert.ok(prepared, "scratch requires preflight");
   git(repoRoot, ["worktree", "add", "--detach", "--quiet", root, prepared.head]);
@@ -1130,50 +1212,66 @@ function withScratchMutation<T>(
       prepared.recipes.get(label),
       "injected inputs differ from preflight " + label,
     );
-    const result = run(root, touched);
+    ready = startedMs();
+    const result = await run(root, touched);
     assert.deepEqual(changedPaths(root), touched, `control mutated injected file set ${label}`);
     return result;
   } finally {
+    const cleanup = startedMs();
     git(repoRoot, ["worktree", "remove", "--force", root]);
+    assert.ok(!existsSync(root), "scratch checkout retained after cleanup");
+    phases.push({
+      id: label,
+      replay,
+      prepareMs: ready - started,
+      runMs: cleanup - ready,
+      cleanupMs: startedMs() - cleanup,
+    });
   }
 }
 
-function runRow(
+async function runRow(
   row: S0Row,
   replay: number,
   scratchParent: string,
   authority: Authority,
-): RowExecutionReceipt {
-  currentAttempt = { kind: "row", id: row.id, replay };
-  return withScratchMutation(row.id, replay, scratchParent, row.mutations, (root, touched) => {
-    const files = inputFiles(root, touched);
-    const spec = commandFor(root, row);
-    const inputTreeDigest = treeDigest(files, spec.argv);
-    currentAttempt = { ...currentAttempt, inputFiles: files, inputTreeDigest };
-    const familyPopulation = familyPopulationReceipt(root, row, authority);
-    const command = executeCommand(root, spec);
-    const observedSignature = validateExpected(command, row.expected, row.gate);
-    assert.deepEqual(inputFiles(root, touched), files, `gate mutated injected inputs ${row.id}`);
-    const baselineWriteSafety = needsBaselineWriteSafety(row)
-      ? baselineReceipt(root, authority, row.expected)
-      : null;
-    assert.deepEqual(
-      changedPaths(root),
-      touched,
-      `baseline replay mutated injected inputs ${row.id}`,
-    );
-    return {
-      rowId: row.id,
-      replay,
-      home: expectedHome(row.expected),
-      inputFiles: files,
-      inputTreeDigest,
-      familyPopulation,
-      command,
-      observedSignature,
-      baselineWriteSafety,
-    };
-  });
+): Promise<RowExecutionReceipt> {
+  const context = attempts.getStore()!;
+  return withScratchMutation(
+    row.id,
+    replay,
+    scratchParent,
+    row.mutations,
+    async (root, touched) => {
+      const files = inputFiles(root, touched);
+      const spec = commandFor(root, row);
+      const inputTreeDigest = treeDigest(files, spec.argv);
+      context.attempt = { ...context.attempt, inputFiles: files, inputTreeDigest };
+      const familyPopulation = await familyPopulationReceipt(root, row, authority);
+      const command = await executeCommand(root, spec);
+      const observedSignature = validateExpected(command, row.expected, row.gate);
+      assert.deepEqual(inputFiles(root, touched), files, `gate mutated injected inputs ${row.id}`);
+      const baselineWriteSafety = needsBaselineWriteSafety(row)
+        ? await baselineReceipt(root, authority, row.expected)
+        : null;
+      assert.deepEqual(
+        changedPaths(root),
+        touched,
+        `baseline replay mutated injected inputs ${row.id}`,
+      );
+      return {
+        rowId: row.id,
+        replay,
+        home: expectedHome(row.expected),
+        inputFiles: files,
+        inputTreeDigest,
+        familyPopulation,
+        command,
+        observedSignature,
+        baselineWriteSafety,
+      };
+    },
+  );
 }
 
 interface ProofControl {
@@ -1520,41 +1618,48 @@ function proofControls(authority: Authority): ProofControl[] {
 }
 
 function runProofControl(control: ProofControl, scratchParent: string) {
-  currentAttempt = { kind: "control", id: control.id, replay: 0 };
-  return withScratchMutation(control.id, 0, scratchParent, control.mutations, (root, touched) => {
-    const files = inputFiles(root, touched);
-    const compilation = control.mustCompile ? executeCommand(root, control.mustCompile) : null;
-    if (compilation)
+  return withScratchMutation(
+    control.id,
+    0,
+    scratchParent,
+    control.mutations,
+    async (root, touched) => {
+      const files = inputFiles(root, touched);
+      const compilation = control.mustCompile
+        ? await executeCommand(root, control.mustCompile)
+        : null;
+      if (compilation)
+        assert.equal(
+          compilation.exitCode,
+          0,
+          "control stopped compiling " + control.id + "\n" + compilation.stderr,
+        );
+      const command = await executeCommand(root, control.command);
       assert.equal(
-        compilation.exitCode,
-        0,
-        "control stopped compiling " + control.id + "\n" + compilation.stderr,
+        command.exitCode,
+        control.expectedExit,
+        "proof control lost refusal " + control.id + "\n" + command.stdout + command.stderr,
       );
-    const command = executeCommand(root, control.command);
-    assert.equal(
-      command.exitCode,
-      control.expectedExit,
-      "proof control lost refusal " + control.id + "\n" + command.stdout + command.stderr,
-    );
-    assert.ok(
-      (command.stdout + command.stderr).includes(control.expectedText),
-      "proof control signature missing " + control.id + "\n" + command.stdout + command.stderr,
-    );
-    assert.deepEqual(
-      inputFiles(root, touched),
-      files,
-      "proof control mutated its operands " + control.id,
-    );
-    return {
-      id: control.id,
-      inputFiles: files,
-      inputTreeDigest: treeDigest(files, control.command.argv),
-      compilation,
-      command,
-      expectedExit: control.expectedExit,
-      expectedText: control.expectedText,
-    };
-  });
+      assert.ok(
+        (command.stdout + command.stderr).includes(control.expectedText),
+        "proof control signature missing " + control.id + "\n" + command.stdout + command.stderr,
+      );
+      assert.deepEqual(
+        inputFiles(root, touched),
+        files,
+        "proof control mutated its operands " + control.id,
+      );
+      return {
+        id: control.id,
+        inputFiles: files,
+        inputTreeDigest: treeDigest(files, control.command.argv),
+        compilation,
+        command,
+        expectedExit: control.expectedExit,
+        expectedText: control.expectedText,
+      };
+    },
+  );
 }
 
 function argumentValues(name: string): string[] {
@@ -1571,7 +1676,7 @@ function argumentValues(name: string): string[] {
 
 let prepared: ReturnType<typeof preflight> | undefined;
 const receipts: RowExecutionReceipt[] = [];
-const controlReceipts: ReturnType<typeof runProofControl>[] = [];
+const controlReceipts: Awaited<ReturnType<typeof runProofControl>>[] = [];
 let currentAttempt: Record<string, unknown> = { kind: "authority-validation" };
 const executionJournal: { attempt: Record<string, unknown>; command: CommandReceipt }[] = [];
 
@@ -1586,7 +1691,7 @@ function writeReceipt(receipt: unknown, failure = false): void {
   writeFileSync(target, `${JSON.stringify(receipt, null, 2)}\n`);
 }
 
-function main(): void {
+async function main(): Promise<void> {
   assertNoPerRowControlFlow();
   const authorityBytes = readFileSync(authorityPath);
   const authority = JSON.parse(authorityBytes.toString("utf8")) as Authority;
@@ -1606,7 +1711,7 @@ function main(): void {
       return;
     }
   }
-  const authorityValidation = validateCurrentAuthority(authority);
+  const authorityValidation = await validateCurrentAuthority(authority);
   if (process.argv.includes("--authority-only")) {
     process.stdout.write(
       `${JSON.stringify(
@@ -1631,22 +1736,129 @@ function main(): void {
     : authority.s0Rows.filter(({ id }) => requested.size === 0 || requested.has(id));
   assert.ok(controlsOnly || selectedRows.length >= 1, "no S0 rows selected");
   const scratchParent = mkdtempSync(path.join(os.tmpdir(), "omena-census-s0-"));
-  try {
-    if (requested.size === 0) {
-      for (const control of controls) {
-        controlReceipts.push(runProofControl(control, scratchParent));
-        process.stderr.write(
-          `proof control ${control.id} observed declared exit ${control.expectedExit}\n`,
+  const jobs = Number(argumentValues("--jobs")[0] ?? 1);
+  assert.ok(
+    Number.isInteger(jobs) && jobs >= 1 && jobs <= 4,
+    "--jobs must be an integer from 1 to 4",
+  );
+  const tasks: Array<{
+    kind: string;
+    id: string;
+    replay: number;
+    reader: boolean;
+    execute: () => Promise<void>;
+  }> = [];
+  // Only metadata/AST inspectors use the independent lane. Everything that
+  // may compile, including scanners invoking Clippy, shares one writer.
+  if (requested.size === 0)
+    for (const control of controls) {
+      const reader =
+        !control.mustCompile &&
+        control.command.executable === process.execPath &&
+        control.command.args.some((arg) =>
+          [
+            "scripts/check-rust-precision-authority.ts",
+            "scripts/check-rust-precision-exercise.ts",
+            "scripts/check-rust-census-instrument-s0.ts",
+            "scripts/check-rust-release-semver.ts",
+          ].includes(arg),
         );
+      tasks.push({
+        kind: "control",
+        id: control.id,
+        replay: 0,
+        reader,
+        execute: async () => {
+          const result = await runProofControl(control, scratchParent);
+          controlReceipts.push(result);
+          process.stderr.write(
+            "proof control " +
+              control.id +
+              " observed declared exit " +
+              control.expectedExit +
+              "\n",
+          );
+        },
+      });
+    }
+  for (const row of selectedRows)
+    for (const replay of [1, 2]) {
+      const reader =
+        row.gate.kind === "precision-family" || row.gate.kind === "precision-authority";
+      tasks.push({
+        kind: "row",
+        id: row.id,
+        replay,
+        reader,
+        execute: async () => {
+          const result = await runRow(row, replay, scratchParent, authority);
+          receipts.push(result);
+          process.stderr.write(
+            "S0 " + row.id + " replay " + replay + "/2 " + result.observedSignature + "\n",
+          );
+        },
+      });
+    }
+  let stopped = false;
+  const failures: unknown[] = [];
+  const writerTarget = path.resolve(
+    process.env.CARGO_TARGET_DIR || path.join(repoRoot, "rust/target"),
+  );
+  const runLane = async (queue: typeof tasks, index: number) => {
+    while (!stopped) {
+      const task = queue.shift();
+      if (!task) break;
+      const { id, kind, replay, reader } = task;
+      const attempt = { id, kind, replay };
+      try {
+        await attempts.run(
+          {
+            attempt,
+            lane: reader ? "reader" : "writer",
+            target: reader ? path.join(scratchParent, "metadata-" + index) : writerTarget,
+          },
+          task.execute,
+        );
+      } catch (error) {
+        if (!stopped) currentAttempt = attempt;
+        stopped = true;
+        failures.push(error);
       }
     }
-    for (const row of selectedRows) {
-      const first = runRow(row, 1, scratchParent, authority);
-      receipts.push(first);
-      process.stderr.write(`S0 ${row.id} replay 1/2 ${first.observedSignature}\n`);
-      const second = runRow(row, 2, scratchParent, authority);
-      receipts.push(second);
-      process.stderr.write(`S0 ${row.id} replay 2/2 ${second.observedSignature}\n`);
+  };
+  try {
+    const readers = tasks.filter((t) => t.reader);
+    const queues =
+      jobs === 1
+        ? [tasks.slice()]
+        : [tasks.filter((t) => !t.reader), ...Array.from({ length: jobs - 1 }, () => readers)];
+    await Promise.all(queues.map(runLane));
+    if (failures.length) throw failures[0];
+    assert.equal(phases.length, tasks.length, "incomplete scratch cleanup");
+    assert.equal(receipts.length, selectedRows.length * 2, "missed replay");
+    assert.equal(
+      controlReceipts.length,
+      requested.size === 0 ? controls.length : 0,
+      "missed control",
+    );
+    const executionIds = new Set(executionJournal.map((r) => r.command.executionId));
+    assert.equal(executionIds.size, executionJournal.length, "reused execution");
+    controlReceipts.sort(
+      (a, b) => controls.findIndex((c) => c.id === a.id) - controls.findIndex((c) => c.id === b.id),
+    );
+    receipts.sort(
+      (a, b) =>
+        selectedRows.findIndex((row) => row.id === a.rowId) -
+          selectedRows.findIndex((row) => row.id === b.rowId) || a.replay - b.replay,
+    );
+    for (const [ordinal, row] of selectedRows.entries()) {
+      const first = receipts[2 * ordinal]!,
+        second = receipts[2 * ordinal + 1]!;
+      assert.deepEqual(
+        [first.rowId, first.replay, second.rowId, second.replay],
+        [row.id, 1, row.id, 2],
+      );
+      assert.notEqual(first.command.executionId, second.command.executionId, "replayed receipt");
       assert.equal(
         second.inputTreeDigest,
         first.inputTreeDigest,
@@ -1746,6 +1958,17 @@ function main(): void {
     executionReceiptCount: receipts.length,
     cleanReplayCount: receipts.filter(({ replay }) => replay === 2).length,
     authorityValidation,
+    measurement: {
+      jobs,
+      elapsedMs: startedMs(),
+      phases,
+      commands: executionJournal.map(({ attempt, command }) => ({
+        attempt,
+        executionId: command.executionId,
+        argv: command.argv,
+        ...command.timing,
+      })),
+    },
     rows: receipts,
     controls: controlReceipts,
   };
@@ -1784,9 +2007,7 @@ function main(): void {
   );
 }
 
-try {
-  main();
-} catch (error) {
+main().catch((error: unknown) => {
   writeReceipt(
     {
       schemaVersion: "0",
@@ -1803,8 +2024,9 @@ try {
       rows: receipts,
       controls: controlReceipts,
       executionJournal,
+      phases,
     },
     true,
   );
   throw error;
-}
+});
