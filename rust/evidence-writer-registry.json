@@ -3250,7 +3250,8 @@
         "rust/crates/omena-transform-passes/src/domains/static_eval.rs",
         "rust/crates/omena-transform-passes/src/domains/unit_filter.rs",
         "rust/crates/omena-transform-passes/src/domains/unit_transform.rs",
-        "scripts/generated-json.ts"
+        "scripts/generated-json.ts",
+        "scripts/lib/rust-write-authority.ts"
       ],
       "inputScannerPaths": ["scripts/coverage-gap-report.ts"],
       "inputArtifactPaths": ["rust/crates/omena-spec-audit/data/webref-grammar.json"],
