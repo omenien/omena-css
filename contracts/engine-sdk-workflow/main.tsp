@@ -229,7 +229,7 @@ model OmenaSdkModuleBuildResultV0 {
   usage?: OmenaSdkModuleUsageDecisionV0;
   moduleInterface: OmenaBundlerHostResolveModuleResponseV0;
   /** Absent when module diagnostics prevent a runtime build. */
-  summary?: unknown;
+  summary?: Record<unknown>;
 }
 
 model OmenaSdkStyleQueryInputV0 {

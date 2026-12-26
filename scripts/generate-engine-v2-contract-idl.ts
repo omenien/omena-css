@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { typescriptSchemaRenderer } from "./lib/engine-typescript-schema";
 
 import { loadDerivedPropertyMetadataRows } from "./property-metadata-registry";
 import { engineV2ContractIdlGeneratedFiles } from "./engine-v2-contract-idl-files";
@@ -34,6 +35,7 @@ compileTypespecContract("contracts/property-metadata");
 compileTypespecContract("contracts/engine-napi");
 compileTypespecContract("contracts/engine-sdk-workflow");
 
+const renderSchema = typescriptSchemaRenderer(schemaDir, repoRoot);
 const outputs = new Map<string, string>([
   [
     "packages/css-build-adapter/bundler-host-contract.generated.d.ts",
@@ -115,14 +117,6 @@ function run(command: string, args: readonly string[]): void {
   execFileSync(command, [...args], { cwd: repoRoot, stdio: "inherit" });
 }
 
-function output(command: string, args: readonly string[]): string {
-  return execFileSync(command, [...args], {
-    cwd: repoRoot,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-}
-
 function compileTypespecContract(contractDir: string): void {
   run("pnpm", [
     "exec",
@@ -148,17 +142,7 @@ function renderGeneratedTypescript(
   schemaFile: string,
   sourceContract = "contracts/engine-v2/main.tsp",
 ): string {
-  const generated = output("pnpm", [
-    "exec",
-    "json2ts",
-    "-i",
-    path.join(schemaDir, schemaFile),
-    "--cwd",
-    schemaDir,
-    "--unknownAny",
-    "false",
-    "--no-additionalProperties",
-  ]);
+  const generated = renderSchema(schemaFile);
   const body = generated
     .replace(/^\/\* eslint-disable \*\/\n\/\*\*[\s\S]*?\*\/\n\n/u, "")
     .replace(/\bany\[\]/gu, "unknown[]")
@@ -175,17 +159,33 @@ function renderBundlerHostTypescript(): string {
   );
   const renamed = source
     .replaceAll("RecordStringJson", "OmenaBundlerHostStringRecordV0")
+    .replace(/export interface RecordUnknownJson \{\s*\[k: string\]: unknown;\s*\}/u, "")
+    .replace("readonly summary?: RecordUnknownJson;", "summary?: { [k: string]: unknown };")
     .replace(/\b([A-Za-z][A-Za-z0-9]*)Json\b/gu, "$1")
     .replace(
-      "export interface OmenaBundlerHostStringRecordV0 {}",
+      /export interface OmenaBundlerHostStringRecordV0 \{\s*\[k: string\]: string;\s*\}/u,
       "export type OmenaBundlerHostStringRecordV0 = Readonly<Record<string, string>>;",
     );
+  assert.ok(
+    renamed.includes("summary?: { [k: string]: unknown };") && !renamed.includes("RecordUnknown"),
+  );
   assert.ok(renamed !== source, "bundler-host package contract must expose generated public names");
   assert.ok(
     !/\b[A-Za-z][A-Za-z0-9]*Json\b/u.test(renamed),
     "bundler-host package contract must not retain schema transport suffixes",
   );
-  return formatTypescript(renamed);
+  assert.ok(
+    renamed.includes(
+      "export type OmenaBundlerHostStringRecordV0 = Readonly<Record<string, string>>;",
+    ),
+  );
+  // The adapter re-exports every generated name. json2ts 17 now interns
+  // annotated references, so retain the two former declaration names.
+  return formatTypescript(`${renamed}
+// Compatibility names for consumers of the original V0 declarations.
+export interface OmenaBundlerHostDiagnosticSourceAnchorV0Json1 extends OmenaBundlerHostDiagnosticSourceAnchorV0 {}
+export interface OmenaWorkspaceSnapshotBindingV0Json1 extends OmenaWorkspaceSnapshotBindingV0 {}
+`);
 }
 
 function withGeneratedHeader(

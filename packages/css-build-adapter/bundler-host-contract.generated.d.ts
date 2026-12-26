@@ -200,16 +200,10 @@ export interface OmenaBundlerHostDiagnosticSourceAnchorV0 {
 }
 export interface OmenaBundlerHostDeclarationSpanV0 {
   readonly bindingIndex: number;
-  readonly source?: OmenaBundlerHostDiagnosticSourceAnchorV0Json1;
-  readonly startByte: number;
-  readonly endByte: number;
-}
-/**
- * Present only for a unique byte-preserving source range in this revision.
- */
-export interface OmenaBundlerHostDiagnosticSourceAnchorV0Json1 {
-  readonly stylePath: string;
-  readonly kind: OmenaBundlerHostExportKindV0;
+  /**
+   * Present only for a unique byte-preserving source range in this revision.
+   */
+  readonly source?: OmenaBundlerHostDiagnosticSourceAnchorV0;
   readonly startByte: number;
   readonly endByte: number;
 }
@@ -389,6 +383,9 @@ export interface OmenaSdkStyleQueryInputV0 {
  * Stage, module identity and output kind have one owner.
  */
 export interface OmenaSdkModuleBuildInputV0 {
+  /**
+   * Select the live owner's source corpus. A serialized claim cannot authorize deletion.
+   */
   readonly usageBinding?: OmenaWorkspaceSnapshotBindingV0;
   /**
    * Select the V0 wire shape of a linked result. Never changes token authority.
@@ -400,9 +397,6 @@ export interface OmenaSdkModuleBuildInputV0 {
   readonly targetQuery?: string;
   readonly targetOptions?: EngineNapiTargetTransformOptionsV0;
 }
-/**
- * Select the live owner's source corpus. A serialized claim cannot authorize deletion.
- */
 export interface OmenaWorkspaceSnapshotBindingV0 {
   readonly workspaceRoot: string;
   readonly snapshotId: OmenaWorkspaceSnapshotIdV0;
@@ -497,9 +491,7 @@ export interface OmenaSdkModuleBuildResultV0 {
   /**
    * Absent when module diagnostics prevent a runtime build.
    */
-  summary?: {
-    [k: string]: unknown;
-  };
+  summary?: { [k: string]: unknown };
 }
 export interface OmenaSdkModuleUsageDecisionV0 {
   /**
@@ -514,13 +506,9 @@ export interface OmenaSdkModuleUsageDecisionV0 {
   readonly sourceCount: number;
   readonly retainedClasses: readonly string[];
   readonly removedClasses: readonly string[];
-  readonly binding?: OmenaWorkspaceSnapshotBindingV0Json1;
+  readonly binding?: OmenaWorkspaceSnapshotBindingV0;
 }
-export interface OmenaWorkspaceSnapshotBindingV0Json1 {
-  readonly workspaceRoot: string;
-  readonly snapshotId: OmenaWorkspaceSnapshotIdV0;
-  readonly inputCommitment: string;
-}
+
 export interface EngineNapiConsumerBuildSummaryV0 {
   readonly schemaVersion: string;
   readonly product: string;
@@ -538,3 +526,7 @@ export interface EngineNapiConsumerBuildSummaryV0 {
   readonly openWorldSnapshot?: unknown;
   readonly readySurfaces: readonly string[];
 }
+
+// Compatibility names for consumers of the original V0 declarations.
+export interface OmenaBundlerHostDiagnosticSourceAnchorV0Json1 extends OmenaBundlerHostDiagnosticSourceAnchorV0 {}
+export interface OmenaWorkspaceSnapshotBindingV0Json1 extends OmenaWorkspaceSnapshotBindingV0 {}

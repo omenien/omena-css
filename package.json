@@ -515,7 +515,7 @@
     "css-tree": "3.2.1",
     "eslint": "^10.17.0",
     "fast-glob": "^3.3.3",
-    "json-schema-to-typescript": "16.0.0",
+    "json-schema-to-typescript": "17.0.1",
     "lefthook": "^2.3.3",
     "less": "4.9.1",
     "lightningcss": "1.33.0",

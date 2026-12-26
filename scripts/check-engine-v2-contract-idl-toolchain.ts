@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { typescriptSchemaRenderer } from "./lib/engine-typescript-schema";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "omena-engine-v2-idl-"));
@@ -12,10 +13,6 @@ const rustProofDir = path.join(workDir, "rust-proof");
 
 function run(command: string, args: readonly string[], cwd = repoRoot): void {
   execFileSync(command, [...args], { cwd, stdio: "inherit" });
-}
-
-function output(command: string, args: readonly string[], cwd = repoRoot): string {
-  return execFileSync(command, [...args], { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
 
 function readJson(relativePath: string): unknown {
@@ -86,39 +83,11 @@ const queryResultSchema = asRecord(readJson("QueryResultV2.json"), "QueryResultV
 assert.ok(Array.isArray(queryResultSchema.oneOf), "QueryResultV2 must emit oneOf");
 assert.equal(queryResultSchema.oneOf.length, 3, "QueryResultV2 must emit three oneOf variants");
 
-const engineInputTypes = output("pnpm", [
-  "exec",
-  "json2ts",
-  "-i",
-  path.join(schemaDir, "EngineInputV2.json"),
-  "--cwd",
-  schemaDir,
-  "--unknownAny",
-  "false",
-  "--no-additionalProperties",
-]);
-const engineOutputTypes = output("pnpm", [
-  "exec",
-  "json2ts",
-  "-i",
-  path.join(schemaDir, "EngineOutputV2.json"),
-  "--cwd",
-  schemaDir,
-  "--unknownAny",
-  "false",
-  "--no-additionalProperties",
-]);
-const codeActionTypes = output("pnpm", [
-  "exec",
-  "json2ts",
-  "-i",
-  path.join(schemaDir, "OmenaQueryCodeActionPlanV0.json"),
-  "--cwd",
-  schemaDir,
-  "--unknownAny",
-  "false",
-  "--no-additionalProperties",
-]);
+const renderSchema = typescriptSchemaRenderer(schemaDir, repoRoot);
+const engineInputTypes = renderSchema("EngineInputV2.json");
+const engineOutputTypes = renderSchema("EngineOutputV2.json");
+const codeActionTypes = renderSchema("OmenaQueryCodeActionPlanV0.json");
+
 const generatedRustContract = fs.readFileSync(
   path.join(
     repoRoot,

@@ -85,10 +85,13 @@ The generator produces all of the following from one authoritative IDL:
 
 The implementation uses:
 
-- TypeSpec 1.14 with `@typespec/json-schema` 1.14 as the IDL front-end and JSON
+- TypeSpec 1.19 with `@typespec/json-schema` 1.19 as the IDL front-end and JSON
   Schema emitter.
 - Separate JSON Schema files, not a bundled schema file.
-- `json-schema-to-typescript` 15.0.4 for generated TypeScript declaration generation.
+- `json-schema-to-typescript` 17.0.1 for TypeScript declarations. The generator
+  passes a private copy with TypeSpec's object seal `{"not": {}}` expressed as
+  `false` to the renderer. This keeps sealed input models closed and preserves
+  typed dictionaries and the original validation schemas.
 - A repo-owned Rust serde emitter path for generated Rust structs.
 
 ## Verification Requirements
