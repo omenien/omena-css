@@ -8,6 +8,7 @@ import {
   extractEngineFoldSurface,
   extractEngineRecognitionSurface,
   extractSpecializedFunctionArms,
+  extractStaticCssFunctionSpecNames,
   findCoverageGapRows,
   loadCoverageGapEngineSources,
   mathRecognitionResidue,
@@ -81,6 +82,21 @@ describe("coverage gap report", () => {
     );
   });
 
+  it("counts only connected numeric reducers with a matching dispatch key", () => {
+    const math = sources.cssFoldSources.find((source) => source.includes("fn fold_call("))!;
+    const extract = extractStaticCssFunctionSpecNames;
+    const arm = '"calc" => parse_reducible_calc_value(text),';
+    const original = extract(math);
+    expect(original).toHaveLength(14);
+    expect(extract(math.replace(arm, "// " + arm))).toEqual(
+      original.filter((name) => name !== "calc"),
+    );
+    expect(() => extract(math.replace(arm, arm.replace("_calc_", "_min_")))).toThrow(/math arm/);
+    expect(() =>
+      extract(math.replace("fold_call(name, &input)?", "None? /* fold_call(name, &input)? */")),
+    ).toThrow(/disconnected/);
+  });
+
   it("publishes every registry axis and derives value tiers from matcher evidence", () => {
     expect(report.summary.rowCount).toBe(1770);
     expect(report.summary.categoryCounts).toEqual({
@@ -121,7 +137,7 @@ describe("coverage gap report", () => {
     expect(
       Object.values(report.summary.namedReasonCounts).reduce((total, count) => total + count, 0),
     ).toBe(1770);
-    for (const foldedWitness of ["if", "translate", "rgb", "blur", "linear-gradient"]) {
+    for (const foldedWitness of ["if", "calc", "translate", "rgb", "blur", "linear-gradient"]) {
       const rows = findCoverageGapRows(report, "functions", foldedWitness);
       expect(rows.length).toBeGreaterThan(0);
       expect(rows.every((row) => row.capabilityTier === "T0")).toBe(true);
@@ -142,7 +158,7 @@ describe("coverage gap report", () => {
   });
 
   it("records static reduction independently from the capability tier", () => {
-    for (const foldedWitness of ["if", "translate", "rgb", "blur", "linear-gradient"]) {
+    for (const foldedWitness of ["if", "calc", "translate", "rgb", "blur", "linear-gradient"]) {
       const reducedFold = {
         ...fold,
         cssFunctions: fold.cssFunctions.filter((name) => name !== foldedWitness),

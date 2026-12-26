@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { formatGeneratedJson } from "./generated-json";
+import { maskRustCommentsAndLiterals } from "./lib/rust-write-authority";
 
 const evidenceScanSurface = resolveScanSurfaceForScanner(import.meta.url);
 
@@ -546,7 +547,7 @@ export function validateCoverageGapReport(
     }
   }
   assertNoTimestampLikeKeys(report);
-  for (const witness of ["if", "translate", "rgb", "blur", "linear-gradient"]) {
+  for (const witness of ["if", "calc", "translate", "rgb", "blur", "linear-gradient"]) {
     assert.ok(recognition.functions.includes(witness), `${witness} must be recognized`);
     assert.ok(fold.cssFunctions.includes(witness), `${witness} must be CSS-folded`);
     const rows = findCoverageGapRows(report, "functions", witness);
@@ -626,8 +627,44 @@ export function extractAtRuleRecognitionNames(source: string): readonly string[]
   );
 }
 
+// Typed numeric reductions dispatch from the component stream, outside
+// the legacy substitution tables. Count only arms wired to declarations.
+function extractMathDispatch(source: string): readonly string[] {
+  if (!source.includes("fn fold_call(")) return [];
+  const code = maskRustCommentsAndLiterals(source);
+  if (!code.includes("fn fold_call(")) return [];
+  for (const [caller, call] of [
+    ["reduce_css_calc_with_lexer", "fold_declaration(key, &decl.value)"],
+    ["fold_declaration", "fold_static_math(value)?"],
+    ["fold_static_math", "fold_token(token)"],
+    ["fold_token", "fold_call(name, &input)?"],
+  ] as const) {
+    assert.ok(
+      extractRustFunctionBody(code, caller).includes(call),
+      "disconnected math reducer at " + caller,
+    );
+  }
+  const body = extractRustFunctionBody(maskRustCommentsAndLiterals(source, true), "fold_call");
+  const dispatch = /^\s*let result = match name \{([^{}]+)\}\?;/u.exec(body);
+  assert.ok(dispatch, "unrecognized math dispatch");
+  const arms = dispatch[1]
+    .split(",")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  assert.equal(arms.pop(), "_ => None", "unrecognized math fallback");
+  const names = new Set<string>();
+  for (const arm of arms) {
+    const pair = /^"([a-z][a-z0-9]*)"\s*=>\s*parse_reducible_([a-z][a-z0-9]*)_value\(text\)$/u.exec(
+      arm,
+    );
+    assert.ok(pair && pair[1] === pair[2] && !names.has(pair[1]), "unrecognized math arm " + arm);
+    names.add(pair[1]);
+  }
+  return [...names];
+}
+
 export function extractStaticCssFunctionSpecNames(source: string): readonly string[] {
-  const names: string[] = [];
+  const names: string[] = [...extractMathDispatch(source)];
   for (const functionName of [
     "substitute_static_css_function_references_in_value",
     "substitute_static_css_function_references_in_value_until_stable",
