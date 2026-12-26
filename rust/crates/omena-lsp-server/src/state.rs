@@ -1417,7 +1417,19 @@ impl LspShellState {
             .max(1)
             .saturating_add(1);
         self.style_workspace_snapshot_revision_hint = next;
+        self.diagnostics_publish_digest_registry.advance_input(next);
         omena_query::IncrementalRevisionV0 { value: next }
+    }
+
+    /// A writer may discard an out-of-date view after another document
+    /// changed. Re-demand the affected reader, even when its own text did
+    /// not change. Closed files and already delivered replacements vanish.
+    pub(crate) fn take_stale_diagnostic_uris(&self) -> Vec<String> {
+        self.diagnostics_publish_digest_registry
+            .take_stale_reads()
+            .into_iter()
+            .filter(|uri| self.contains_document_uri(uri))
+            .collect()
     }
 
     /// Build the copy-on-write read model used by off-loop query work.

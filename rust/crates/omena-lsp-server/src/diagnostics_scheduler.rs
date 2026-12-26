@@ -1026,11 +1026,16 @@ pub(crate) fn refresh_reverse_dependency_index_memo(
     summary: &omena_query::OmenaQueryCrossFileSummaryV0,
     dispatch_ledger_epoch: u64,
 ) {
-    if !summary.capabilities.source_selector_reference_edges_ready {
+    if revision != state.style_workspace_snapshot_revision_hint.max(1)
+        || !summary.capabilities.source_selector_reference_edges_ready
+    {
         return;
     }
     let mut memo_slot = state.reverse_dependency_index_memo.borrow_mut();
     match memo_slot.as_mut() {
+        Some(memo) if memo.revision > revision || memo.ledger_epoch > dispatch_ledger_epoch => {
+            return;
+        }
         Some(memo) => {
             if memo.revision != revision || memo.summary_hash != summary.summary_hash {
                 apply_reverse_dependency_delta_v0(&mut memo.index, summary.edges.as_slice());
@@ -1038,7 +1043,7 @@ pub(crate) fn refresh_reverse_dependency_index_memo(
                 memo.revision = revision;
                 memo.summary_hash = summary.summary_hash.clone();
             }
-            memo.ledger_epoch = memo.ledger_epoch.max(dispatch_ledger_epoch);
+            memo.ledger_epoch = dispatch_ledger_epoch;
         }
         None => {
             let index = reverse_dependency_index_from_edges_v0(summary.edges.as_slice());
@@ -1621,6 +1626,40 @@ fn annotate_diagnostic_pipeline_tier(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(feature = "salsa-style-diagnostics")]
+    fn delayed_selector_result_cannot_regress_the_committed_reverse_graph() -> Result<(), String> {
+        let mut state = LspShellState::default();
+        let styles = [omena_query::OmenaQueryStyleSourceInputV0 {
+            style_path: "/app/base.module.css".into(),
+            style_source: ".a{}".into(),
+        }];
+        let source = omena_query::OmenaQuerySourceDocumentInputV0 {
+            source_path: "/app/main.ts".into(),
+            source_source: "import s from './base.module.css';console.log(s.a)".into(),
+            source_syntax_index: None,
+            has_unresolved_style_import: false,
+        };
+        let old =
+            omena_query::summarize_omena_query_workspace_cross_file_summary(&styles, &[], &[]);
+        let latest = omena_query::summarize_omena_query_workspace_cross_file_summary(
+            &styles,
+            &[source],
+            &[],
+        );
+        assert_ne!(old.summary_hash, latest.summary_hash);
+        let rev = state.mark_style_workspace_snapshot_changed().value;
+        refresh_reverse_dependency_index_memo(&state, rev, &latest, 2);
+        for (r, e) in [(rev - 1, 1), (rev, 1), (rev - 1, 3)] {
+            refresh_reverse_dependency_index_memo(&state, r, &old, e);
+            let slot = state.reverse_dependency_index_memo.borrow();
+            let current = slot.as_ref().ok_or("missing current index")?;
+            assert_eq!((current.revision, current.ledger_epoch), (rev, 2));
+            assert_eq!(current.summary_hash, latest.summary_hash);
+        }
+        Ok(())
+    }
 
     #[test]
     fn module_interface_memo_evicts_deterministically_at_its_entry_limit() {

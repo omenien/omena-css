@@ -102,8 +102,9 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
     let (diagnostics_sender, diagnostics_receiver) =
         mpsc::sync_channel::<DeferredDiagnosticsWorkV0>(256);
     #[cfg(feature = "salsa-style-diagnostics")]
-    let (diagnostics_completion_sender, diagnostics_completion_receiver) =
-        mpsc::sync_channel::<DeferredDiagnosticsCompletionV0>(256);
+    // The reverse graph is a complete snapshot. A single latest-value
+    // slot avoids blocking a worker on a full return queue during drain.
+    let latest_reverse_refresh = Arc::new(Mutex::new(None));
     // Worker threads answer read-only requests from loop-built copy-on-write
     // snapshots, so provider resolution does not stall every queued message.
     // Worker responses go to the shared writer directly,
@@ -205,7 +206,7 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
     let diagnostics_worker: JoinHandle<Result<(), String>> = {
         let writer = Arc::clone(&writer);
         let coalescer = Arc::clone(&coalescer);
-        let diagnostics_completion_sender = diagnostics_completion_sender.clone();
+        let latest_reverse_refresh = Arc::clone(&latest_reverse_refresh);
         let engine = state.workspace_engine.clone();
         thread::spawn(move || {
             let mut host = omena_query::OmenaQueryStyleMemoHostV0::with_engine(&engine);
@@ -213,11 +214,6 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
                 if !lock_coalescer(&coalescer)
                     .is_current(work.dispatch.coalesce_key.as_str(), work.revision)
                 {
-                    send_deferred_diagnostics_completion(
-                        &diagnostics_completion_sender,
-                        &work.dispatch,
-                        work.revision,
-                    )?;
                     continue;
                 }
                 let started_at = Instant::now();
@@ -228,21 +224,11 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
                     )
                 }));
                 let Ok((notification, reverse_refresh)) = notification else {
-                    send_deferred_diagnostics_completion(
-                        &diagnostics_completion_sender,
-                        &work.dispatch,
-                        work.revision,
-                    )?;
                     continue;
                 };
                 if !lock_coalescer(&coalescer)
                     .is_current(work.dispatch.coalesce_key.as_str(), work.revision)
                 {
-                    send_deferred_diagnostics_completion(
-                        &diagnostics_completion_sender,
-                        &work.dispatch,
-                        work.revision,
-                    )?;
                     continue;
                 }
                 let elapsed_millis = work.enqueued_at.elapsed().as_millis() as u64;
@@ -259,11 +245,6 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
                 if !lock_coalescer(&coalescer)
                     .is_current(work.dispatch.coalesce_key.as_str(), work.revision)
                 {
-                    send_deferred_diagnostics_completion(
-                        &diagnostics_completion_sender,
-                        &work.dispatch,
-                        work.revision,
-                    )?;
                     continue;
                 }
                 let receipt = work.dispatch.optimizing_publish_receipt(&notification);
@@ -274,11 +255,6 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
                     .is_current(work.dispatch.coalesce_key.as_str(), work.revision)
                 {
                     drop(writer);
-                    send_deferred_diagnostics_completion(
-                        &diagnostics_completion_sender,
-                        &work.dispatch,
-                        work.revision,
-                    )?;
                     continue;
                 }
                 write_lsp_response_with_diagnostics_receipt(
@@ -288,12 +264,20 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
                 )
                 .map_err(|error| error.to_string())?;
                 drop(writer);
-                send_deferred_diagnostics_completion_with_refresh(
-                    &diagnostics_completion_sender,
-                    &work.dispatch,
-                    work.revision,
-                    reverse_refresh,
-                )?;
+                if let Some(refresh) = reverse_refresh {
+                    let mut slot = latest_reverse_refresh
+                        .lock()
+                        .unwrap_or_else(|err| err.into_inner());
+                    if slot
+                        .as_ref()
+                        .is_none_or(|prev: &crate::LspReverseDependencyRefreshV0| {
+                            prev.revision <= refresh.revision
+                                && prev.ledger_epoch <= refresh.ledger_epoch
+                        })
+                    {
+                        *slot = Some(refresh);
+                    }
+                }
             }
             Ok(())
         })
@@ -321,6 +305,23 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
             &coalescer,
             &mut delayed_outputs,
         )?;
+        // An invalidated read may belong to JS or CSS. The style-only
+        // republish cone would lose a source with an empty baseline.
+        let stale = state.take_stale_diagnostic_uris();
+        if !stale.is_empty() {
+            let effects = crate::diagnostics_scheduler::diagnostics_effects_for_document_uris(
+                &mut state,
+                stale,
+                cfg!(feature = "salsa-style-diagnostics"),
+            );
+            for output in effects.outputs {
+                write_scheduled_lsp_output(&writer, &coalescer, output, &mut delayed_outputs)?;
+            }
+            #[cfg(feature = "salsa-style-diagnostics")]
+            for d in effects.deferred_diagnostics {
+                dispatch_deferred_diagnostics(&diagnostics_sender, &coalescer, d)?;
+            }
+        }
         drain_external_sif_refresh_results(
             &mut state,
             &external_sif_refresh_result_receiver,
@@ -373,7 +374,7 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
             )?;
         }
         #[cfg(feature = "salsa-style-diagnostics")]
-        drain_deferred_diagnostics_completions(&state, &diagnostics_completion_receiver);
+        apply_latest_reverse_refresh(&state, &latest_reverse_refresh);
         // Client status surface: one notification per REAL state transition
         // (indexing progress, settle, external-token count) — change-driven,
         // never tick-driven, and never before the initialize handshake (the
@@ -512,8 +513,6 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
     drop(tide_republish_job_sender);
     #[cfg(feature = "salsa-style-diagnostics")]
     drop(diagnostics_sender);
-    #[cfg(feature = "salsa-style-diagnostics")]
-    drop(diagnostics_completion_sender);
     workspace_index_worker
         .join()
         .map_err(|_| "workspace index worker panicked".to_string())?
@@ -541,13 +540,29 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
         .map_err(|_| "diagnostics worker panicked".to_string())?
         .map_err(|error| format!("diagnostics worker failed: {error}"))?;
     #[cfg(feature = "salsa-style-diagnostics")]
-    drain_deferred_diagnostics_completions(&state, &diagnostics_completion_receiver);
+    apply_latest_reverse_refresh(&state, &latest_reverse_refresh);
 
     for handle in delayed_outputs {
         handle
             .join()
             .map_err(|_| "delayed LSP writer panicked".to_string())?
             .map_err(|error| format!("delayed LSP writer failed: {error}"))?;
+    }
+    // A worker can lose its publication race during the drain. No input
+    // can change now: settle each surviving reader once on the final view.
+    let stale = state.take_stale_diagnostic_uris();
+    if !stale.is_empty() {
+        let effects = crate::diagnostics_scheduler::diagnostics_effects_for_document_uris(
+            &mut state, stale, false,
+        );
+        let mut sink = writer.lock().map_err(|_| "stdout lock poisoned")?;
+        for output in effects.outputs {
+            write_lsp_response_with_diagnostics_receipt(
+                sink.deref_mut(),
+                &output.value,
+                output.diagnostics_publish_receipt.as_ref(),
+            )?;
+        }
     }
     Ok(())
 }
@@ -818,51 +833,13 @@ struct DeferredDiagnosticsWorkV0 {
 }
 
 #[cfg(feature = "salsa-style-diagnostics")]
-#[derive(Debug, Clone)]
-struct DeferredDiagnosticsCompletionV0 {
-    coalesce_slot: String,
-    revision: u64,
-    /// The reverse-dependency refresh the worker's selector build produced
-    /// (None for source dispatches and early-outs): the loop applies it so
-    /// its memo stays fresh without ever building a selector itself.
-    reverse_refresh: Option<crate::LspReverseDependencyRefreshV0>,
-}
-
-#[cfg(feature = "salsa-style-diagnostics")]
-fn send_deferred_diagnostics_completion(
-    sender: &mpsc::SyncSender<DeferredDiagnosticsCompletionV0>,
-    dispatch: &LspDeferredDiagnosticsDispatchV0,
-    revision: u64,
-) -> Result<(), String> {
-    send_deferred_diagnostics_completion_with_refresh(sender, dispatch, revision, None)
-}
-
-#[cfg(feature = "salsa-style-diagnostics")]
-fn send_deferred_diagnostics_completion_with_refresh(
-    sender: &mpsc::SyncSender<DeferredDiagnosticsCompletionV0>,
-    dispatch: &LspDeferredDiagnosticsDispatchV0,
-    revision: u64,
-    reverse_refresh: Option<crate::LspReverseDependencyRefreshV0>,
-) -> Result<(), String> {
-    sender
-        .send(DeferredDiagnosticsCompletionV0 {
-            coalesce_slot: dispatch.coalesce_key.clone(),
-            revision,
-            reverse_refresh,
-        })
-        .map_err(|_| "diagnostics completion receiver dropped".to_string())
-}
-
-#[cfg(feature = "salsa-style-diagnostics")]
-fn drain_deferred_diagnostics_completions(
+fn apply_latest_reverse_refresh(
     state: &LspShellState,
-    receiver: &mpsc::Receiver<DeferredDiagnosticsCompletionV0>,
+    slot: &Mutex<Option<crate::LspReverseDependencyRefreshV0>>,
 ) {
-    while let Ok(completion) = receiver.try_recv() {
-        if let Some(refresh) = completion.reverse_refresh.as_ref() {
-            crate::apply_reverse_dependency_refresh(state, refresh);
-        }
-        let _ = (completion.coalesce_slot, completion.revision);
+    let latest = slot.lock().unwrap_or_else(|err| err.into_inner()).take();
+    if let Some(refresh) = latest {
+        crate::apply_reverse_dependency_refresh(state, &refresh);
     }
 }
 

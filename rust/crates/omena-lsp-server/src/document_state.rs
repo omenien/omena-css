@@ -11,6 +11,7 @@ use crate::{
     source_syntax_index::source_selector_candidates_from_index,
 };
 
+#[cfg(test)]
 pub(crate) fn lsp_text_document_state(
     uri: String,
     workspace_folder_uri: Option<String>,

@@ -88,9 +88,9 @@ pub(crate) use document_refresh::{
     reload_indexed_style_document_from_disk, style_external_dependency_snapshot,
     summarize_style_document,
 };
-pub(crate) use document_state::{
-    lsp_text_document_state, lsp_text_document_state_with_source_syntax_index,
-};
+#[cfg(test)]
+pub(crate) use document_state::lsp_text_document_state;
+pub(crate) use document_state::lsp_text_document_state_with_source_syntax_index;
 use engine_input_params::query_engine_input_from_params;
 pub(crate) use explain::{
     EXPLAIN_REQUEST, project_hover_trace_through_explain_egress, resolve_lsp_explain,

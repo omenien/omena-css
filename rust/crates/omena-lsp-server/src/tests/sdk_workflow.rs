@@ -703,12 +703,14 @@ fn bound_sdk_local_bridge_recomputes_trust_and_fences_accepted_sif_updates() -> 
         crate::external_sif_loader::prepare_deferred_external_sif_refresh_job(&mut state)
             .ok_or("same-content deferred SIF job expected")?;
     let same_result = crate::external_sif_loader::collect_deferred_external_sif_refresh(same_job);
+    let same_input = state.style_workspace_snapshot_revision_hint;
     assert!(
         !crate::external_sif_loader::apply_deferred_external_sif_refresh_result(
             &mut state,
             same_result
         )
     );
+    assert_eq!(state.style_workspace_snapshot_revision_hint, same_input);
     assert!(reader.with_current_binding(&second, || ()).is_ok());
     assert_eq!(
         exported_binding(&export_bound_snapshot(&mut state, &root_uri)?)?,
@@ -766,12 +768,14 @@ fn bound_sdk_local_bridge_recomputes_trust_and_fences_accepted_sif_updates() -> 
     let current_result =
         crate::external_sif_loader::collect_deferred_external_sif_refresh(current_job);
     assert!(state.tide_ledger.is_current(&current_result.stamp));
+    let prior_input = state.style_workspace_snapshot_revision_hint;
     assert!(
         crate::external_sif_loader::apply_deferred_external_sif_refresh_result(
             &mut state,
             current_result
         )
     );
+    assert!(state.style_workspace_snapshot_revision_hint > prior_input);
     assert!(reader.with_current_binding(&third, || ()).is_err());
     assert_ne!(
         exported_binding(&export_bound_snapshot(&mut state, &root_uri)?)?,

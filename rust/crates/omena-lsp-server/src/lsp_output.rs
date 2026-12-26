@@ -48,6 +48,8 @@ pub struct DiagnosticsPublishDigestRegistryV0 {
 
 #[derive(Debug, Default)]
 struct DiagnosticsPublishDigestStateV0 {
+    input_revision: u64,
+    stale_reads: BTreeSet<String>,
     publication_order: BTreeMap<String, (u64, u8)>,
     by_tier: BTreeMap<(String, DiagnosticsPublishTierV0), omena_sif::OmenaSifDigestV1>,
     // A tier digest can repeat after another tier became client-visible. The
@@ -70,6 +72,7 @@ enum DiagnosticsPublishReceiptActionV0 {
 
 #[derive(Debug, Clone)]
 pub struct DiagnosticsPublishReceiptV0 {
+    input_revision: u64,
     order: Option<(u64, u8)>,
     registry: DiagnosticsPublishDigestRegistryV0,
     action: DiagnosticsPublishReceiptActionV0,
@@ -85,6 +88,27 @@ impl PartialEq for DiagnosticsPublishReceiptV0 {
 impl Eq for DiagnosticsPublishReceiptV0 {}
 
 impl DiagnosticsPublishDigestRegistryV0 {
+    fn input_revision(&self) -> u64 {
+        self.delivered
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .input_revision
+            .max(1)
+    }
+    pub(crate) fn advance_input(&self, revision: u64) {
+        let mut state = self.delivered.lock().unwrap_or_else(|err| err.into_inner());
+        state.input_revision = state.input_revision.max(revision);
+    }
+    pub(crate) fn take_stale_reads(&self) -> BTreeSet<String> {
+        std::mem::take(
+            &mut self
+                .delivered
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .stale_reads,
+        )
+    }
+
     pub fn tier_receipt(
         &self,
         uri: &str,
@@ -125,6 +149,7 @@ impl DiagnosticsPublishDigestRegistryV0 {
         });
         Some(DiagnosticsPublishReceiptV0 {
             registry: self.clone(),
+            input_revision: self.input_revision(),
             order: None,
             action: DiagnosticsPublishReceiptActionV0::Tier {
                 uri: uri.to_string(),
@@ -142,6 +167,7 @@ impl DiagnosticsPublishDigestRegistryV0 {
         });
         DiagnosticsPublishReceiptV0 {
             registry: self.clone(),
+            input_revision: self.input_revision(),
             order: None,
             action: DiagnosticsPublishReceiptActionV0::ClearDocument {
                 uri: uri.to_string(),
@@ -221,6 +247,10 @@ impl DiagnosticsPublishDigestRegistryV0 {
 }
 
 impl DiagnosticsPublishReceiptV0 {
+    fn for_input(mut self, revision: u64) -> Self {
+        self.input_revision = revision;
+        self
+    }
     pub(crate) fn ordered(mut self, revision: u64) -> Self {
         if let DiagnosticsPublishReceiptActionV0::Tier { tier, .. } = self.action {
             self.order = Some((
@@ -241,7 +271,7 @@ impl DiagnosticsPublishReceiptV0 {
                 digest,
                 terminal_for_revision,
             } => {
-                let delivered = self
+                let mut delivered = self
                     .registry
                     .delivered
                     .lock()
@@ -253,6 +283,15 @@ impl DiagnosticsPublishReceiptV0 {
                     )
                 }) {
                     return false;
+                }
+                if self.input_revision != delivered.input_revision.max(1) {
+                    delivered.stale_reads.insert(uri.clone());
+                    return false;
+                }
+                // Arrival order and delivered bytes are separate. Suppressing
+                // a repeated payload still supersedes a delayed older result.
+                if let Some(order) = self.order {
+                    delivered.publication_order.insert(uri.clone(), order);
                 }
                 if delivered.by_tier.get(&(uri.clone(), *tier)) != Some(digest) {
                     true
@@ -284,9 +323,20 @@ impl DiagnosticsPublishReceiptV0 {
             DiagnosticsPublishReceiptActionV0::Tier {
                 uri, tier, digest, ..
             } => {
+                if self.input_revision != delivered.input_revision.max(1) {
+                    delivered.stale_reads.insert(uri.clone());
+                    return;
+                }
                 if let Some(order) = self.order {
+                    if !crate::tide::tide_may_publish(
+                        delivered.publication_order.get(uri).copied(),
+                        order,
+                    ) {
+                        return;
+                    }
                     delivered.publication_order.insert(uri.clone(), order);
                 }
+                delivered.stale_reads.remove(uri);
                 delivered
                     .by_tier
                     .insert((uri.clone(), *tier), digest.clone());
@@ -296,6 +346,7 @@ impl DiagnosticsPublishReceiptV0 {
                 delivered
                     .by_tier
                     .retain(|(delivered_uri, _), _| delivered_uri != uri);
+                delivered.stale_reads.remove(uri);
                 delivered.current_by_uri.remove(uri);
                 delivered.publication_order.remove(uri);
             }
@@ -478,7 +529,11 @@ impl LspDeferredDiagnosticsDispatchV0 {
                 true,
                 self.reactive_shadow_flush_id,
             )
-            .map(|receipt| receipt.ordered(self.publication_epoch))
+            .map(|receipt| {
+                receipt
+                    .for_input(self.input_revision)
+                    .ordered(self.publication_epoch)
+            })
     }
 }
 
@@ -513,6 +568,39 @@ mod tests {
         }
         receipt.record_delivered();
         true
+    }
+
+    #[test]
+    fn another_document_can_stale_a_worker_even_before_its_receipt_exists()
+    -> Result<(), &'static str> {
+        let registry = DiagnosticsPublishDigestRegistryV0::default();
+        let make = |epoch, value| {
+            registry
+                .tier_receipt(
+                    "base",
+                    DiagnosticsPublishTierV0::Optimizing,
+                    &json!([value]),
+                    true,
+                )
+                .map(|r| r.ordered(epoch))
+                .ok_or("receipt")
+        };
+        let old = make(1, "old")?;
+        registry.advance_input(2);
+        let late = make(1, "old")?.for_input(1);
+        assert!(!old.should_deliver() && !late.should_deliver());
+        assert_eq!(
+            registry.take_stale_reads(),
+            BTreeSet::from(["base".to_owned()])
+        );
+        assert!(registry.take_stale_reads().is_empty());
+        let now = make(2, "new")?;
+        assert!(now.should_deliver());
+        now.record_delivered();
+        assert!(!make(4, "new")?.should_deliver());
+        assert!(!make(3, "intermediate")?.should_deliver());
+        assert!(registry.take_stale_reads().is_empty());
+        Ok(())
     }
 
     #[test]
