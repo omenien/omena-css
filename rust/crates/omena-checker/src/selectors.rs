@@ -42,14 +42,18 @@ pub struct CanonicalSelector(String);
 impl CanonicalSelector {
     pub fn try_from_canonical(selector: impl Into<String>) -> Result<Self, String> {
         let selector = selector.into();
-        if selector.contains('&') {
+        if !omena_parser::is_expanded_selector_branch(&selector) {
             return Err(format!(
-                "canonical selector must not contain an unexpanded ampersand: {selector:?}"
+                "expected one complete expanded selector branch: {selector:?}"
             ));
         }
         Ok(Self(selector))
     }
 
+    /// For statically verified fixtures. Use try_from_canonical for external input.
+    ///
+    /// # Panics
+    /// Panics if the selector is not a complete expanded branch.
     #[allow(clippy::expect_used)]
     pub fn from_canonical(selector: impl Into<String>) -> Self {
         Self::try_from_canonical(selector).expect("invalid canonical selector")
@@ -104,5 +108,61 @@ mod tests {
             valid.ok().map(|s| s.into_string()),
             Some(".card .child".to_string())
         );
+    }
+
+    #[test]
+    fn external_branch_and_parser_admission_agree() {
+        for (expected, cases) in [
+            (
+                true,
+                &[
+                    r#".card[data-label="&"].icon\&tail"#,
+                    r".a\26 b",
+                    ".a/* & */:has(> .x)",
+                    ":not(.x,.y)",
+                    ":nth-child(2n + 1 of .x)",
+                    r#"[data-x="]div[y"].btn"#,
+                    "svg|a",
+                ][..],
+            ),
+            (
+                false,
+                &[
+                    "",
+                    "&",
+                    ":is(.a, &)",
+                    ".x,.y",
+                    ".a,,.b",
+                    ".x{} .y",
+                    ".x;",
+                    ".a!",
+                    ".x.{}",
+                    "[name=]",
+                    "#123",
+                    ">.x",
+                    ".x>",
+                    ".x/*",
+                    ":not(.a",
+                    ":is()",
+                    ".x()",
+                    "a#a*",
+                    ".x//",
+                    ".x[foo=x v]",
+                    ".x > + .b",
+                    "  .x",
+                    ".x ",
+                    ".x\0",
+                ] as &[&str],
+            ),
+        ] {
+            for &s in cases {
+                let value = CanonicalSelector::try_from_canonical(s);
+                let decoded = serde_json::from_value::<CanonicalSelector>(
+                    serde_json::Value::String(s.into()),
+                );
+                assert_eq!(value.is_ok(), expected, "{s}: {value:?}");
+                assert_eq!(decoded.ok(), value.ok(), "{s}");
+            }
+        }
     }
 }

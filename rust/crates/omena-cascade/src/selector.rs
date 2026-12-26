@@ -6,9 +6,12 @@
 
 use std::collections::BTreeSet;
 
-use omena_syntax::ident::{
-    CanonicalIdKeyV0, CanonicalTypeSelectorKeyV0, ClassNameV0, class_selector_name_end,
-    css_identifier_escape_sequence_end, is_css_name_continue, is_css_name_start,
+use omena_parser::{LexedToken, StyleDialect, lex};
+use omena_syntax::{
+    SyntaxKind as K,
+    ident::{
+        CanonicalIdKeyV0, CanonicalTypeSelectorKeyV0, ClassNameV0, decode_css_identifier_escapes,
+    },
 };
 
 use crate::{
@@ -189,37 +192,91 @@ fn selector_context_component_verdict(
     }
 }
 
-fn split_complex_selector_components(selector: &str) -> Vec<String> {
-    let mut components = Vec::new();
+// Delimiters in strings, comments and escapes never become selector syntax.
+// The same boundary determines list members, combinators and pseudo arguments.
+fn split_selector_parts(selector: &str, list: bool) -> Vec<String> {
+    let lexed = lex(selector, StyleDialect::Css);
+    if !lexed.errors().is_empty() {
+        return Vec::new();
+    }
+    let tokens = lexed.tokens();
+    let mut parts = Vec::new();
     let mut start = 0usize;
-    let mut paren_depth = 0usize;
-    let mut bracket_depth = 0usize;
-    let chars = selector.char_indices().collect::<Vec<_>>();
+    let mut i = 0;
+    while let Some(token) = tokens.get(i) {
+        if matches!(token.kind, K::LeftParen | K::LeftBracket) {
+            let Some(close) = matching_close(tokens, i) else {
+                return Vec::new();
+            };
+            i = close + 1;
+            continue;
+        }
+        if matches!(token.kind, K::RightParen | K::RightBracket) {
+            return Vec::new();
+        }
+        let separator = if list {
+            token.kind == K::Comma
+        } else {
+            matches!(
+                token.kind,
+                K::Whitespace | K::GreaterThan | K::Plus | K::Tilde
+            )
+        };
+        if separator {
+            if list
+                && selector[start..usize::from(token.range.start())]
+                    .trim_ascii()
+                    .is_empty()
+            {
+                return Vec::new();
+            }
+            push_selector_component(
+                selector,
+                start,
+                usize::from(token.range.start()),
+                &mut parts,
+            );
+            start = usize::from(token.range.end());
+        }
+        i += 1;
+    }
+    if list && selector[start..].trim_ascii().is_empty() {
+        return Vec::new();
+    }
+    push_selector_component(selector, start, selector.len(), &mut parts);
+    parts
+}
 
-    for (index, ch) in &chars {
-        match *ch {
-            '(' => paren_depth += 1,
-            ')' => paren_depth = paren_depth.saturating_sub(1),
-            '[' => bracket_depth += 1,
-            ']' => bracket_depth = bracket_depth.saturating_sub(1),
-            '>' | '+' | '~' if paren_depth == 0 && bracket_depth == 0 => {
-                push_selector_component(selector, start, *index, &mut components);
-                start = *index + ch.len_utf8();
+fn matching_close(tokens: &[LexedToken], index: usize) -> Option<usize> {
+    let mut stack = Vec::new();
+    for (i, token) in tokens.iter().enumerate().skip(index) {
+        match token.kind {
+            K::LeftBracket => stack.push(K::RightBracket),
+            K::LeftParen => stack.push(K::RightParen),
+            K::RightBracket | K::RightParen => {
+                if stack.pop()? != token.kind {
+                    return None;
+                }
+                if stack.is_empty() {
+                    return Some(i);
+                }
             }
-            ch if ch.is_whitespace() && paren_depth == 0 && bracket_depth == 0 => {
-                push_selector_component(selector, start, *index, &mut components);
-                start = *index + ch.len_utf8();
-            }
-            _ => {}
+            _ => (),
         }
     }
+    None
+}
 
-    push_selector_component(selector, start, selector.len(), &mut components);
-    components
+fn split_complex_selector_components(selector: &str) -> Vec<String> {
+    split_selector_parts(selector, false)
+}
+
+fn split_selector_list(selector: &str) -> Vec<String> {
+    split_selector_parts(selector, true)
 }
 
 fn push_selector_component(selector: &str, start: usize, end: usize, components: &mut Vec<String>) {
-    let component = selector[start..end].trim();
+    let component = selector[start..end].trim_ascii();
     if !component.is_empty() {
         components.push(component.to_string());
     }
@@ -276,7 +333,7 @@ pub fn selector_match_witness(selector: &str, element: &ElementSignature) -> Sel
 }
 
 pub fn parse_simple_selector_signature(selector: &str) -> Option<SelectorSignature> {
-    parse_simple_selector_signature_inner(selector.trim())
+    parse_simple_selector_signature_inner(selector.trim_ascii(), 0)
 }
 
 pub fn selector_co_match_verdict(
@@ -300,7 +357,7 @@ pub fn selector_signature_co_match_verdict(
         .required_tag
         .as_ref()
         .zip(right.required_tag.as_ref())
-        .is_some_and(|(left, right)| left != right)
+        .is_some_and(|(left, right)| !left.as_str().eq_ignore_ascii_case(right.as_str()))
     {
         return SelectorMatchVerdict::No;
     }
@@ -312,7 +369,12 @@ pub fn selector_signature_co_match_verdict(
     {
         return SelectorMatchVerdict::No;
     }
-    if selector_signature_has_lossy_co_match_constraints(left)
+    if left
+        .required_tag
+        .as_ref()
+        .zip(right.required_tag.as_ref())
+        .is_some_and(|(l, r)| l != r)
+        || selector_signature_has_lossy_co_match_constraints(left)
         || selector_signature_has_lossy_co_match_constraints(right)
     {
         return SelectorMatchVerdict::Maybe;
@@ -322,10 +384,11 @@ pub fn selector_signature_co_match_verdict(
 }
 
 fn selector_signature_has_lossy_co_match_constraints(signature: &SelectorSignature) -> bool {
-    selector_has_attribute_value_or_modifier(signature.selector.as_str())
+    (signature.selector.contains('[')
+        && selector_has_attribute_value_or_modifier(signature.selector.as_str()))
         || !signature.functional_pseudo_constraints.is_empty()
-        || selector_has_functional_pseudo(signature.selector.as_str())
-        || selector_has_pseudo_element(signature.selector.as_str())
+        || signature.selector.contains("::")
+        || signature.specificity_exactness == SpecificityExactnessV0::Inexact
 }
 
 fn selector_match_branch_witness(
@@ -364,6 +427,10 @@ fn selector_match_branch_witness(
     if let Some(required_tag) = &signature.required_tag {
         match element.tag.as_ref() {
             Some(tag) if tag == required_tag => {}
+            Some(tag) if tag.as_str().eq_ignore_ascii_case(required_tag.as_str()) => {
+                witness.verdict = SelectorMatchVerdict::Maybe;
+                witness.reason = SelectorMatchReason::UnsupportedSelector;
+            }
             _ if !element.tag_is_exact => {
                 witness.verdict = SelectorMatchVerdict::Maybe;
                 witness.reason = SelectorMatchReason::MissingTag;
@@ -459,11 +526,21 @@ fn strongest_by_verdict(
         .map(|(index, _)| index)
 }
 
-fn parse_simple_selector_signature_inner(selector: &str) -> Option<SelectorSignature> {
-    if selector.is_empty() || selector_has_unsupported_top_level_syntax(selector) {
+fn parse_simple_selector_signature_inner(
+    selector: &str,
+    depth: usize,
+) -> Option<SelectorSignature> {
+    if selector.is_empty() || depth > 48 {
         return None;
     }
-
+    let lexed = lex(selector, StyleDialect::Css);
+    if !lexed.errors().is_empty() {
+        return None;
+    }
+    let tokens = lexed.tokens();
+    if tokens.is_empty() {
+        return None;
+    }
     let mut required_tag = None;
     let mut required_id = None;
     let mut required_classes = BTreeSet::new();
@@ -472,78 +549,94 @@ fn parse_simple_selector_signature_inner(selector: &str) -> Option<SelectorSigna
     let mut functional_pseudo_constraints = Vec::new();
     let mut specificity = Specificity::ZERO;
     let mut specificity_exactness = SpecificityExactnessV0::Exact;
-    let chars = selector.chars().collect::<Vec<_>>();
     let mut index = 0;
-
-    while index < chars.len() {
-        match chars[index] {
-            '*' => index += 1,
-            '.' => {
+    let mut saw_subject = false;
+    while let Some(token) = tokens.get(index) {
+        match token.kind {
+            K::BlockComment => {
                 index += 1;
-                let (name, next) = read_class_identifier(selector, index)?;
+                continue;
+            }
+            K::Star if !saw_subject => {}
+            K::Dot => {
+                index += 1;
+                let name = identifier(tokens.get(index)?)?;
                 specificity.classes += 1;
                 required_classes.insert(ClassNameV0::new(name).canonical_key());
-                index = next;
             }
-            '#' => {
-                index += 1;
-                let (name, next) = read_class_identifier(selector, index)?;
-                specificity.ids += 1;
-                required_id = Some(CanonicalIdKeyV0::from_authored(name.as_str()));
-                index = next;
-            }
-            '[' => {
-                let close = find_closing_bracket(&chars, index)?;
-                let attribute = chars[index + 1..close].iter().collect::<String>();
-                let attribute_name = read_attribute_name(attribute.trim())?;
-                specificity.classes += 1;
-                required_attributes.insert(attribute_name);
-                index = close + 1;
-            }
-            ':' => {
-                if matches!(chars.get(index + 1), Some(':')) {
-                    index += 2;
-                    let (_, next) = read_identifier(&chars, index)?;
-                    specificity.elements += 1;
-                    index = next;
-                } else {
-                    index += 1;
-                    let (name, next) = read_identifier(&chars, index)?;
-                    if matches!(chars.get(next), Some('(')) {
-                        // Functional pseudo-class, e.g. `:is(...)`, `:where(...)`, `:not(...)`.
-                        // Parse the argument selector list and fold its specificity in per
-                        // Selectors L4 §15 instead of bailing out of the whole selector.
-                        let close = find_closing_paren(&chars, next)?;
-                        let arguments = chars[next + 1..close].iter().collect::<String>();
-                        let (argument_specificity, argument_exactness) =
-                            functional_pseudo_specificity(name.as_str(), arguments.as_str())?;
-                        specificity.ids += argument_specificity.ids;
-                        specificity.classes += argument_specificity.classes;
-                        specificity.elements += argument_specificity.elements;
-                        if argument_exactness == SpecificityExactnessV0::Inexact {
-                            specificity_exactness = SpecificityExactnessV0::Inexact;
-                        }
-                        functional_pseudo_constraints
-                            .push(SelectorFunctionalPseudoConstraintV0 { name, arguments });
-                        index = close + 1;
-                    } else {
-                        specificity.classes += 1;
-                        required_pseudo_states.insert(name);
-                        index = next;
-                    }
-                }
-            }
-            ch if is_css_name_start(ch) => {
-                let (name, next) = read_class_identifier(selector, index)?;
-                if required_tag.is_some() {
+            K::Hash => {
+                let name = token.text.strip_prefix('#')?;
+                let key = CanonicalIdKeyV0::from_authored(name);
+                if required_id.as_ref().is_some_and(|id| id != &key) {
                     return None;
                 }
+                required_id = Some(key);
+                specificity.ids += 1;
+            }
+            K::LeftBracket => {
+                let close = matching_close(tokens, index)?;
+                let mut parts = tokens[index + 1..close]
+                    .iter()
+                    .filter(|t| !t.kind.is_trivia());
+                let name = identifier(parts.next()?)?;
+                if parts.next().is_some_and(|t| t.kind == K::Pipe) {
+                    return None;
+                }
+                required_attributes.insert(decode_css_identifier_escapes(name).into_owned());
+                specificity.classes += 1;
+                index = close;
+            }
+            K::Colon | K::DoubleColon => {
+                index += 1;
+                let name =
+                    decode_css_identifier_escapes(identifier(tokens.get(index)?)?).into_owned();
+                if token.kind == K::DoubleColon {
+                    specificity.elements += 1;
+                } else if tokens
+                    .get(index + 1)
+                    .is_some_and(|t| t.kind == K::LeftParen)
+                {
+                    let open = index + 1;
+                    let close = matching_close(tokens, open)?;
+                    let arguments = selector[usize::from(tokens[open].range.end())
+                        ..usize::from(tokens[close].range.start())]
+                        .to_string();
+                    let (arg, exactness) =
+                        functional_pseudo_specificity(&name, &arguments, depth + 1)?;
+                    specificity.ids += arg.ids;
+                    specificity.classes += arg.classes;
+                    specificity.elements += arg.elements;
+                    if exactness == SpecificityExactnessV0::Inexact {
+                        specificity_exactness = exactness;
+                    }
+                    functional_pseudo_constraints
+                        .push(SelectorFunctionalPseudoConstraintV0 { name, arguments });
+                    index = close;
+                } else if matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "before" | "after" | "first-line" | "first-letter"
+                ) {
+                    specificity.elements += 1;
+                    functional_pseudo_constraints.push(SelectorFunctionalPseudoConstraintV0 {
+                        name,
+                        arguments: String::new(),
+                    });
+                } else {
+                    specificity.classes += 1;
+                    required_pseudo_states.insert(name);
+                }
+            }
+            K::Ident | K::CustomPropertyName if !saw_subject => {
                 specificity.elements += 1;
-                required_tag = Some(CanonicalTypeSelectorKeyV0::from_authored(name.as_str()));
-                index = next;
+                required_tag = Some(CanonicalTypeSelectorKeyV0::from_authored(&token.text));
             }
             _ => return None,
         }
+        saw_subject = true;
+        index += 1;
+    }
+    if !saw_subject {
+        return None;
     }
 
     Some(SelectorSignature {
@@ -559,89 +652,8 @@ fn parse_simple_selector_signature_inner(selector: &str) -> Option<SelectorSigna
     })
 }
 
-fn split_selector_list(selector: &str) -> Vec<String> {
-    let mut branches = Vec::new();
-    let mut start = 0;
-    let mut paren_depth: usize = 0;
-    let mut bracket_depth: usize = 0;
-    let chars = selector.char_indices().collect::<Vec<_>>();
-
-    for (index, ch) in &chars {
-        match *ch {
-            '(' => paren_depth += 1,
-            ')' => paren_depth = paren_depth.saturating_sub(1),
-            '[' => bracket_depth += 1,
-            ']' => bracket_depth = bracket_depth.saturating_sub(1),
-            ',' if paren_depth == 0 && bracket_depth == 0 => {
-                let branch = selector[start..*index].trim();
-                if !branch.is_empty() {
-                    branches.push(branch.to_string());
-                }
-                start = *index + 1;
-            }
-            _ => {}
-        }
-    }
-
-    let tail = selector[start..].trim();
-    if !tail.is_empty() {
-        branches.push(tail.to_string());
-    }
-    branches
-}
-
-fn selector_has_unsupported_top_level_syntax(selector: &str) -> bool {
-    let mut paren_depth: usize = 0;
-    let mut bracket_depth: usize = 0;
-    let mut index = 0usize;
-    while index < selector.len() {
-        let Some(ch) = selector[index..].chars().next() else {
-            break;
-        };
-        if ch == '\\' {
-            let Some(end) = css_identifier_escape_sequence_end(selector, index) else {
-                return true;
-            };
-            index = end;
-            continue;
-        }
-        match ch {
-            '(' => paren_depth += 1,
-            ')' => paren_depth = paren_depth.saturating_sub(1),
-            '[' => bracket_depth += 1,
-            ']' => bracket_depth = bracket_depth.saturating_sub(1),
-            '>' | '+' | '~' if paren_depth == 0 && bracket_depth == 0 => return true,
-            ch if ch.is_whitespace() && paren_depth == 0 && bracket_depth == 0 => return true,
-            _ => {}
-        }
-        index += ch.len_utf8();
-    }
-    false
-}
-
-fn find_closing_bracket(chars: &[char], open_index: usize) -> Option<usize> {
-    chars
-        .iter()
-        .enumerate()
-        .skip(open_index + 1)
-        .find_map(|(index, ch)| if *ch == ']' { Some(index) } else { None })
-}
-
-fn find_closing_paren(chars: &[char], open_index: usize) -> Option<usize> {
-    let mut depth: usize = 0;
-    for (index, ch) in chars.iter().enumerate().skip(open_index) {
-        match ch {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(index);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+fn identifier(token: &LexedToken) -> Option<&str> {
+    matches!(token.kind, K::Ident | K::CustomPropertyName).then_some(token.text.as_str())
 }
 
 /// Specificity contribution of a functional pseudo-class per Selectors L4.
@@ -659,10 +671,13 @@ fn find_closing_paren(chars: &[char], open_index: usize) -> Option<usize> {
 fn functional_pseudo_specificity(
     name: &str,
     arguments: &str,
+    depth: usize,
 ) -> Option<(Specificity, SpecificityExactnessV0)> {
     match name.to_ascii_lowercase().as_str() {
         "where" => Some((Specificity::ZERO, SpecificityExactnessV0::Exact)),
-        "is" | "not" | "matches" | "has" => Some(most_specific_argument_specificity(arguments)),
+        "is" | "not" | "matches" | "has" => {
+            Some(most_specific_argument_specificity(arguments, depth))
+        }
         _ => None,
     }
 }
@@ -670,7 +685,10 @@ fn functional_pseudo_specificity(
 /// Highest specificity among a comma-separated complex-selector argument list.
 /// The numeric estimate remains a useful lower bound for conservative filtering,
 /// while exact ordering must also inspect the returned exactness marker.
-fn most_specific_argument_specificity(arguments: &str) -> (Specificity, SpecificityExactnessV0) {
+fn most_specific_argument_specificity(
+    arguments: &str,
+    depth: usize,
+) -> (Specificity, SpecificityExactnessV0) {
     let branches = split_selector_list(arguments);
     if branches.is_empty() {
         return (Specificity::ZERO, SpecificityExactnessV0::Inexact);
@@ -679,7 +697,7 @@ fn most_specific_argument_specificity(arguments: &str) -> (Specificity, Specific
     let mut highest = Specificity::ZERO;
     let mut exactness = SpecificityExactnessV0::Exact;
     for branch in branches {
-        let (specificity, branch_exactness) = complex_selector_specificity(branch.as_str());
+        let (specificity, branch_exactness) = complex_selector_specificity(branch.as_str(), depth);
         highest = highest.max(specificity);
         if branch_exactness == SpecificityExactnessV0::Inexact {
             exactness = SpecificityExactnessV0::Inexact;
@@ -688,7 +706,10 @@ fn most_specific_argument_specificity(arguments: &str) -> (Specificity, Specific
     (highest, exactness)
 }
 
-fn complex_selector_specificity(selector: &str) -> (Specificity, SpecificityExactnessV0) {
+fn complex_selector_specificity(
+    selector: &str,
+    depth: usize,
+) -> (Specificity, SpecificityExactnessV0) {
     let components = split_complex_selector_components(selector);
     if components.is_empty() {
         return (Specificity::ZERO, SpecificityExactnessV0::Inexact);
@@ -697,7 +718,8 @@ fn complex_selector_specificity(selector: &str) -> (Specificity, SpecificityExac
     let mut total = Specificity::ZERO;
     let mut exactness = SpecificityExactnessV0::Exact;
     for component in components {
-        let Some(signature) = parse_simple_selector_signature_inner(component.as_str()) else {
+        let Some(signature) = parse_simple_selector_signature_inner(component.as_str(), depth)
+        else {
             exactness = SpecificityExactnessV0::Inexact;
             continue;
         };
@@ -713,80 +735,56 @@ fn complex_selector_specificity(selector: &str) -> (Specificity, SpecificityExac
     (total, exactness)
 }
 
-fn read_attribute_name(attribute: &str) -> Option<String> {
-    let name = attribute
-        .split(|ch: char| ch.is_whitespace() || matches!(ch, '=' | '~' | '|' | '^' | '$' | '*'))
-        .find(|part| !part.is_empty())?;
-    Some(name.to_string())
-}
-
 fn selector_has_attribute_value_or_modifier(selector: &str) -> bool {
-    let chars = selector.chars().collect::<Vec<_>>();
-    let mut index = 0usize;
-    while index < chars.len() {
-        if chars[index] == '[' {
-            let Some(close) = find_closing_bracket(&chars, index) else {
-                return true;
-            };
-            let attribute = chars[index + 1..close].iter().collect::<String>();
-            if attribute
-                .chars()
-                .any(|ch| ch.is_whitespace() || matches!(ch, '=' | '~' | '|' | '^' | '$' | '*'))
-            {
-                return true;
-            }
-            index = close + 1;
-        } else {
-            index += 1;
+    let lexed = lex(selector, StyleDialect::Css);
+    let mut tokens = lexed.tokens().iter().filter(|t| !t.kind.is_trivia());
+    while let Some(t) = tokens.next() {
+        if t.kind == K::LeftBracket
+            && (tokens.next().and_then(identifier).is_none()
+                || tokens
+                    .next()
+                    .is_none_or(|part| part.kind != K::RightBracket))
+        {
+            return true;
         }
     }
     false
 }
 
-fn selector_has_functional_pseudo(selector: &str) -> bool {
-    let chars = selector.chars().collect::<Vec<_>>();
-    let mut index = 0usize;
-    while index < chars.len() {
-        if chars[index] == ':' && !matches!(chars.get(index + 1), Some(':')) {
-            index += 1;
-            let Some((_, next)) = read_identifier(&chars, index) else {
-                return true;
-            };
-            if matches!(chars.get(next), Some('(')) {
-                return true;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delimiters_in_values_never_supply_subject_identity() {
+        for (left, right) in [
+            (r#"[data-x="]div[y"].btn"#, "span.btn"),
+            (r##"#real[data-x="]#fake[y"]"##, "#real"),
+            (r#":is([x=")div("])"#, "span"),
+            (r#"[x=\]div\[]#id"#, "span#id"),
+            ("DIV.btn", "div.btn"),
+        ] {
+            for (a, b) in [(left, right), (right, left)] {
+                assert_eq!(
+                    selector_co_match_verdict(a, b),
+                    SelectorMatchVerdict::Maybe,
+                    "{a} {b}"
+                );
             }
-            index = next;
-        } else {
-            index += 1;
         }
+        let parsed = parse_simple_selector_signature(r##":is([x=", #fake > .y"], .a)"##);
+        assert_eq!(
+            parsed.map(|s| s.specificity),
+            Some(Specificity::new(0, 1, 0))
+        );
+        assert_eq!(
+            selector_co_match_verdict(r#"div[x="]span[y"]"#, "span"),
+            SelectorMatchVerdict::No
+        );
+        let nested = format!("{}.a{}", ":is(".repeat(160), ")".repeat(160));
+        assert!(
+            parse_simple_selector_signature(&nested)
+                .is_none_or(|s| s.specificity_exactness == SpecificityExactnessV0::Inexact)
+        );
     }
-    false
-}
-
-fn selector_has_pseudo_element(selector: &str) -> bool {
-    selector.contains("::")
-}
-
-fn read_identifier(chars: &[char], start: usize) -> Option<(String, usize)> {
-    if start >= chars.len() || !is_css_name_start(chars[start]) {
-        return None;
-    }
-    let mut end = start + 1;
-    while end < chars.len() && is_css_name_continue(chars[end]) {
-        end += 1;
-    }
-    Some((chars[start..end].iter().collect(), end))
-}
-
-fn read_class_identifier(selector: &str, char_start: usize) -> Option<(String, usize)> {
-    let byte_start = selector
-        .char_indices()
-        .nth(char_start)
-        .map_or(selector.len(), |(index, _)| index);
-    let byte_end = class_selector_name_end(selector, byte_start)?;
-    let char_len = selector[byte_start..byte_end].chars().count();
-    Some((
-        selector[byte_start..byte_end].to_string(),
-        char_start + char_len,
-    ))
 }

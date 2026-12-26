@@ -66,3 +66,175 @@ fn first_top_level_selector_list(root: &SyntaxNode) -> Option<SyntaxNode> {
         })
         .cloned()
 }
+
+/// Whether the input supplies one complete, expanded selector branch. This is
+/// a syntactic admission boundary for comparisons, not a browser support test.
+/// In particular a recoverable CST and a relative selector are insufficient.
+pub fn is_expanded_selector_branch(selector: &str) -> bool {
+    use SyntaxKind as K;
+    if selector.is_empty() || selector.contains('\0') || selector.trim_ascii() != selector {
+        return false;
+    }
+    // A single class or type can be certified by the CSS lexer, including escapes.
+    // Never accept an uncovered prefix (e.g. a BOM).
+    if !selector.contains(['(', '[', ':', ' ', ',', '/', '{', '#']) {
+        let extension = crate::BuiltinDialectExtension::new(StyleDialect::Css);
+        let (tokens, errors) = crate::tokenize(selector, &extension);
+        if errors.is_empty()
+            && tokens
+                .first()
+                .is_some_and(|t| u32::from(t.range.start()) == 0)
+            && tokens
+                .last()
+                .is_some_and(|t| usize::from(t.range.end()) == selector.len())
+            && matches!(
+                tokens.as_slice(),
+                [crate::lex::Token {
+                    kind: K::Ident | K::Star,
+                    ..
+                }] | [
+                    crate::lex::Token { kind: K::Dot, .. },
+                    crate::lex::Token { kind: K::Ident, .. }
+                ]
+            )
+        {
+            return true;
+        }
+    }
+    let wrapper = format!("{selector}{{}}");
+    let parsed = parse_only(&wrapper, StyleDialect::Css);
+    if !parsed.errors().is_empty() {
+        return false;
+    }
+    let root = parsed.syntax();
+    let Some(list) = first_top_level_selector_list(&root) else {
+        return false;
+    };
+    if list.kind() != K::SelectorList
+        || list.children().count() != 1
+        || !list.parent().is_some_and(|n| {
+            matches!(
+                n.kind(),
+                K::Rule | K::CssModuleExportBlock | K::CssModuleImportBlock
+            )
+        })
+        || u32::from(list.text_range().start()) != 0
+        || usize::from(list.text_range().end()) != selector.len()
+    {
+        return false;
+    }
+    list.descendants_with_tokens().all(|item| {
+        let kind = item.kind();
+        if kind.is_bogus()
+            || matches!(
+                kind,
+                K::NestingSelectorNode | K::Ampersand | K::NestingSelector
+            )
+        {
+            return false;
+        }
+        item.into_node()
+            .is_none_or(|node| expanded_part(node, selector))
+    })
+}
+
+fn expanded_part(node: &SyntaxNode, source: &str) -> bool {
+    use SyntaxKind as K;
+    let children = || {
+        node.children_with_tokens()
+            .map(|child| child.kind())
+            .filter(|k| !k.is_trivia())
+    };
+    let text = || {
+        source
+            .get(usize::from(node.text_range().start())..usize::from(node.text_range().end()))
+            .unwrap_or_default()
+    };
+    match node.kind() {
+        K::SelectorList | K::RelativeSelectorList => {
+            let branch = if node.kind() == K::SelectorList {
+                K::Selector
+            } else {
+                K::RelativeSelector
+            };
+            alternating(children(), branch, K::Comma)
+        }
+        K::ComplexSelector => {
+            let mut sequence = children().peekable();
+            if node
+                .parent()
+                .is_some_and(|n| n.kind() == K::RelativeSelector)
+                && sequence.peek() == Some(&K::Combinator)
+            {
+                sequence.next();
+            }
+            alternating(sequence, K::CompoundSelector, K::Combinator)
+        }
+        K::CompoundSelector => {
+            node.children().next().is_some()
+                && children().enumerate().all(|(i, k)| match k {
+                    K::TypeSelector | K::UniversalSelector => i == 0,
+                    K::ClassSelector
+                    | K::IdSelector
+                    | K::PseudoClassSelector
+                    | K::PseudoElementSelector
+                    | K::AttributeSelector => true,
+                    _ => false,
+                })
+        }
+        K::IdSelector => text().strip_prefix('#').is_some_and(|id| {
+            crate::lex::Tokenizer::new(id, &crate::BuiltinDialectExtension::new(StyleDialect::Css))
+                .current_starts_ident_sequence()
+        }),
+        K::AttributeSelector => matches!(
+            children().collect::<Vec<_>>().as_slice(),
+            [K::LeftBracket, K::AttributeName, K::RightBracket]
+                | [
+                    K::LeftBracket,
+                    K::AttributeName,
+                    K::AttributeMatcher,
+                    K::AttributeValue,
+                    K::RightBracket
+                ]
+                | [
+                    K::LeftBracket,
+                    K::AttributeName,
+                    K::AttributeMatcher,
+                    K::AttributeValue,
+                    K::AttributeModifier,
+                    K::RightBracket
+                ]
+        ),
+        K::AttributeValue => matches!(
+            children().collect::<Vec<_>>().as_slice(),
+            [K::String | K::Ident | K::CustomPropertyName]
+        ),
+        K::AttributeModifier => {
+            text().trim_ascii().eq_ignore_ascii_case("i")
+                || text().trim_ascii().eq_ignore_ascii_case("s")
+        }
+        K::PseudoClassSelector
+        | K::PseudoElementSelector
+        | K::CssModuleLocalBlock
+        | K::CssModuleGlobalBlock => {
+            !children().any(|k| k == K::LeftParen) || children().last() == Some(K::RightParen)
+        }
+        K::PseudoSelectorArgument => children().next().is_some(),
+        _ => true,
+    }
+}
+
+fn alternating(
+    children: impl Iterator<Item = SyntaxKind>,
+    item: SyntaxKind,
+    separator: SyntaxKind,
+) -> bool {
+    let mut need_item = true;
+    for child in children {
+        if child != if need_item { item } else { separator } {
+            return false;
+        }
+        need_item = !need_item;
+    }
+    !need_item
+}

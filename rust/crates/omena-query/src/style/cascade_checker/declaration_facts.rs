@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use omena_cascade::{CascadeOriginV0, LayerOrdinal};
 use omena_parser::{ParserByteSpanV0, ParserDeclarationSyntaxFactV0, StyleDialect};
@@ -22,7 +22,7 @@ use super::value_references::collect_query_var_references_in_value;
 pub(in crate::style) struct ParsedDeclarationFactV0 {
     pub(in crate::style) declaration_id: String,
     pub(in crate::style) byte_span: ParserByteSpanV0,
-    pub(in crate::style) selector: String,
+    pub(in crate::style) selector: CanonicalSelector,
     pub(in crate::style) property_name: AuthoredPropertyTextV0,
     pub(in crate::style) property_key: CanonicalPropertyKeyV0,
     pub(in crate::style) value: String,
@@ -63,7 +63,7 @@ impl ParsedDeclarationFactV0 {
     pub(in crate::style) fn checker_input(&self) -> OmenaCheckerCascadeDeclarationInputV0 {
         OmenaCheckerCascadeDeclarationInputV0 {
             declaration_id: self.declaration_id.clone(),
-            selector: CanonicalSelector::from_canonical(self.selector.as_str()),
+            selector: self.selector.clone(),
             property: self.property_name.clone(),
             value: self.value.clone(),
             source_order: self.source_order,
@@ -113,12 +113,27 @@ fn join_declaration_syntax_and_context(
     syntax_facts: Vec<ParserDeclarationSyntaxFactV0>,
     context_index: &StyleContextIndexV0,
 ) -> Vec<ParsedDeclarationFactV0> {
+    // A malformed or unexpanded branch can still be a competitor, so never
+    // ask for a winner from the remaining subset of that property. Preserve
+    // source ordinals and diagnostics on unrelated keys across this boundary.
+    let mut blocked = BTreeSet::new();
+    let mut checked = BTreeMap::new();
     let mut facts = Vec::new();
+    let mut ordinal = 0u32;
     for syntax_fact in syntax_facts {
         let selectors = canonical_selectors_for_syntax_fact(&syntax_fact);
-        for selector in selectors {
+        for branch in selectors {
+            let source_order = ordinal;
+            ordinal = ordinal.saturating_add(1);
+            let Some(selector) = checked
+                .entry(branch)
+                .or_insert_with_key(|s| CanonicalSelector::try_from_canonical(s.as_str()).ok())
+                .clone()
+            else {
+                blocked.insert(syntax_fact.property_key.clone());
+                continue;
+            };
             let value = syntax_fact.value_text.clone();
-            let source_order = facts.len().min(u32::MAX as usize) as u32;
             let (layer_name, layer_order) =
                 layer_binding_for_span(context_index, syntax_fact.byte_span);
             facts.push(ParsedDeclarationFactV0 {
@@ -139,6 +154,13 @@ fn join_declaration_syntax_and_context(
                 source_order,
             });
         }
+    }
+    if !blocked.is_empty() {
+        let resets_all = blocked.iter().any(|k| k.as_str() == "all");
+        facts.retain(|fact| {
+            !blocked.contains(&fact.property_key)
+                && (!resets_all || fact.property_key.as_custom().is_some())
+        });
     }
     facts
 }
@@ -354,7 +376,7 @@ mod tests {
 "#;
         let facts = collect_parsed_declaration_facts("fixture.scss", source, StyleDialect::Scss);
         assert_eq!(facts.len(), 1, "{facts:#?}");
-        assert_eq!(facts[0].selector, ".card:hover");
+        assert_eq!(facts[0].selector.as_str(), ".card:hover");
         assert_eq!(facts[0].layer_name.as_deref(), Some("theme"));
         assert!(facts[0].layer_order.is_some());
         assert!(
@@ -384,7 +406,7 @@ mod tests {
         );
 
         assert_eq!(facts.len(), 1, "{facts:#?}");
-        assert_eq!(facts[0].selector, ".x");
+        assert_eq!(facts[0].selector.as_str(), ".x");
         assert!(
             facts[0]
                 .property_name
@@ -406,7 +428,23 @@ mod tests {
         let facts = collect_parsed_declaration_facts("fixture.scss", source, StyleDialect::Scss);
 
         assert_eq!(facts.len(), 1, "{facts:#?}");
-        assert_eq!(facts[0].selector, r#".card[data-label="&"].icon\&tail"#,);
+        assert_eq!(
+            facts[0].selector.as_str(),
+            r#".card[data-label="&"].icon\&tail"#,
+        );
+    }
+
+    #[test]
+    fn unexpanded_branch_blocks_its_competitors_and_keeps_other_ordinals() {
+        let facts = collect_parsed_declaration_facts(
+            "fixture.css",
+            ".ok { color: red; } &.orphan { color: blue; } .ok { margin: 0; }",
+            StyleDialect::Css,
+        );
+        assert_eq!(facts.len(), 1, "{facts:#?}");
+        assert_eq!(facts[0].source_order, 2);
+        assert_eq!(facts[0].property_key.as_str(), "margin");
+        assert_eq!(facts[0].checker_input().selector.as_str(), ".ok");
     }
 
     #[test]

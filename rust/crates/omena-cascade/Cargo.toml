@@ -24,6 +24,7 @@ naldi-lumping = []
 spin-glass = []
 
 [dependencies]
+omena-parser = { path = "../omena-parser", version = "=0.5.0" }
 omena-refinement-trait = { path = "../omena-refinement-trait", version = "=0.5.0" }
 omena-syntax = { path = "../omena-syntax", version = "=0.5.0" }
 serde.workspace = true

@@ -535,13 +535,18 @@ fn push_query_checker_declaration(
             .trim_end()
             .to_string();
     }
+    // This historical scanner is a test-only differential baseline.
+    // Preserve the failure to recover a branch without constructing invalid checker input.
+    let Ok(selector) = CanonicalSelector::try_from_canonical(selector) else {
+        return;
+    };
     let source_order = declarations.len();
     let declaration_id = format!("decl-{source_order}");
     declarations.push(QueryCheckerCascadeDeclaration {
         property_key: PropertyNameV0::from_authored(property).canonical_key(),
         input: OmenaCheckerCascadeDeclarationInputV0 {
             declaration_id,
-            selector: CanonicalSelector::from_canonical(selector),
+            selector,
             property: AuthoredPropertyTextV0::new(property),
             value: value.clone(),
             source_order: source_order.min(u32::MAX as usize) as u32,

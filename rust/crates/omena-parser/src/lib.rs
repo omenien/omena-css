@@ -30,7 +30,7 @@ mod syntax_helpers;
 mod value_names;
 pub use canonical_selector::{
     canonical_selector_ast_from_source, canonical_selector_asts_from_cst,
-    expand_nested_selector_from_cst,
+    expand_nested_selector_from_cst, is_expanded_selector_branch,
 };
 pub use closed_world::{
     ATTESTED_MODULE_ID_ISSUER_V0, AttestedModuleIdErrorV0, AttestedModuleIdV0,

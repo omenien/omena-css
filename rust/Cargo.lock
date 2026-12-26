@@ -2655,6 +2655,7 @@ dependencies = [
 name = "omena-cascade"
 version = "0.5.0"
 dependencies = [
+ "omena-parser",
  "omena-refinement-trait",
  "omena-syntax",
  "proptest",
@@ -2695,6 +2696,7 @@ dependencies = [
  "omena-abstract-value",
  "omena-cascade",
  "omena-cascade-proof",
+ "omena-parser",
  "omena-product-hints",
  "omena-resolver",
  "omena-smt",
