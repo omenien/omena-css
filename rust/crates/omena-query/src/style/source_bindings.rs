@@ -59,26 +59,22 @@ pub fn project_omena_query_module_references(
     index: &OmenaQuerySourceSyntaxIndexV0,
     styles: &[OmenaQueryStyleSourceInputV0],
 ) -> Vec<OmenaQuerySourceSelectorReferenceFactV0> {
-    projected_references(index, styles, None)
+    projected_references(index, styles, None, |_, _| {})
 }
 
 pub(super) fn projected_references(
     index: &OmenaQuerySourceSyntaxIndexV0,
     styles: &[OmenaQueryStyleSourceInputV0],
     modules: Option<&[OmenaQueryModuleInterfaceProjectionV0]>,
+    mut missing: impl FnMut(&Access, &str),
 ) -> Vec<OmenaQuerySourceSelectorReferenceFactV0> {
     let mut refs = Vec::new();
     let mut from_sources = BTreeMap::new();
     for a in &index.module_accesses {
-        // Missing keys are still source references. Keep the authored key
-        // for suggestions and navigation. Only a successful lookup can
-        // establish a read of a public binding or allow its mutation.
-        let name = if a.namespace == Namespace::Class {
-            let Some(name) = a.name.as_deref() else {
-                continue;
-            };
-            name
-        } else {
+        // Missing keys remain in the access index for diagnostics and
+        // completion. They cannot be incoming edges of a different, decoded
+        // CSS declaration, even if its canonical spelling looks identical.
+        let name = {
             if a.namespace == Namespace::Value {
                 continue;
             }
@@ -99,10 +95,16 @@ pub(super) fn projected_references(
                     })
                     .as_ref()
             };
-            let Some(Target::Class(name)) = table.map(|t| t.resolve(a)) else {
-                continue;
-            };
-            name
+            match table.map(|t| t.resolve(a)) {
+                Some(Target::Class(name)) => name,
+                Some(Target::Missing) | None if a.namespace == Namespace::Class => {
+                    if let Some(name) = a.name.as_deref() {
+                        missing(a, name);
+                    }
+                    continue;
+                }
+                _ => continue,
+            }
         };
         for span in std::iter::once(a.key_span).chain(a.reads.iter().copied()) {
             refs.push(OmenaQuerySourceSelectorReferenceFactV0 {

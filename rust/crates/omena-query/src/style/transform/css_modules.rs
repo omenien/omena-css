@@ -6,7 +6,7 @@ use omena_query_transform_runner::{
 use omena_syntax::ident::decode_css_identifier_escapes;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet},
     ffi::OsString,
     path::{Path, PathBuf},
 };
@@ -156,7 +156,7 @@ pub(in crate::style) fn derive_class_name_rewrites_for_module_instance(
 
 pub(super) fn derive_css_module_composes_resolutions_for_transform_context(
     entry: &OmenaQueryStyleFactEntry,
-    composes_graph: &BTreeMap<CssModulesComposesNode, BTreeSet<CssModulesComposesNode>>,
+    composes_graph: &omena_semantic::SemanticGraphV0,
 ) -> Vec<TransformCssModuleComposesResolutionV0> {
     let mut resolutions = BTreeMap::<String, BTreeSet<String>>::new();
 
@@ -172,7 +172,7 @@ pub(super) fn derive_css_module_composes_resolutions_for_transform_context(
                 entry.style_path.as_str(),
                 owner,
             ) {
-                exports.insert(target.selector_name);
+                exports.insert(target);
             }
         }
     }
@@ -201,26 +201,16 @@ pub(in crate::style) fn style_path_is_css_module_path(style_path: &str) -> bool 
 }
 
 fn css_module_composes_closure_for_context(
-    graph: &BTreeMap<CssModulesComposesNode, BTreeSet<CssModulesComposesNode>>,
+    graph: &omena_semantic::SemanticGraphV0,
     style_path: &str,
     selector_name: &str,
-) -> BTreeSet<CssModulesComposesNode> {
-    let start = CssModulesComposesNode::new(style_path, selector_name);
-    let mut closure = BTreeSet::new();
-    let mut pending = VecDeque::from([start]);
-
-    while let Some(current) = pending.pop_front() {
-        let Some(targets) = graph.get(&current) else {
-            continue;
-        };
-        for target in targets {
-            if closure.insert(target.clone()) {
-                pending.push_back(target.clone());
-            }
-        }
-    }
-
-    closure
+) -> BTreeSet<String> {
+    let root = usage_key(style_path, selector_name);
+    graph
+        .composed_exports(root)
+        .into_iter()
+        .map(|(_, name)| name.to_owned())
+        .collect()
 }
 
 fn stable_transform_context_class_rewrite(

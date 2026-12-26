@@ -7,7 +7,7 @@ use super::{
     collect_omena_query_source_selector_usage_by_style, source_usage_file_uri_path,
     source_usage_normalize_path, source_usage_style_paths_equivalent,
 };
-use crate::style::diagnostics::CssModulesComposesNode;
+
 use crate::{
     OmenaResolverBundlerPathAliasMappingV0, OmenaResolverStyleModuleConfirmationIdentityIndexV0,
     OmenaResolverStyleModuleDiskCandidateIdentityV0, OmenaResolverTsconfigPathMappingV0,
@@ -173,31 +173,6 @@ fn matched_available_style_paths(
     matched
 }
 
-fn propagate_unresolved_style_import_targets_via_composes(
-    composes_graph: &BTreeMap<CssModulesComposesNode, BTreeSet<CssModulesComposesNode>>,
-    initial_targets: BTreeSet<String>,
-) -> BTreeSet<String> {
-    if initial_targets.is_empty() {
-        return initial_targets;
-    }
-    let mut propagated = initial_targets;
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for (owner, targets) in composes_graph {
-            if !propagated.contains(owner.style_path.as_str()) {
-                continue;
-            }
-            for target in targets {
-                if propagated.insert(target.style_path.clone()) {
-                    changed = true;
-                }
-            }
-        }
-    }
-    propagated
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(in crate::style) fn collect_omena_query_unused_selector_shared(
     style_fact_entries: &[OmenaQueryStyleFactEntry],
@@ -257,19 +232,14 @@ pub(in crate::style) fn collect_omena_query_unused_selector_shared(
             )
         },
     )
-    .into_usage();
+    .into_usage(1, style_fact_entries);
     composition.propagate(&mut used_selectors);
-    let composes_graph = composition.edges;
+
     let mut unresolved_style_import_targets = unresolved_style_import_targets;
-    unresolved_style_import_targets.extend(composition.incomplete);
-    let unresolved_dynamic_usage = propagate_unresolved_style_import_targets_via_composes(
-        &composes_graph,
-        unresolved_dynamic_usage,
-    );
-    let unresolved_style_import_targets = propagate_unresolved_style_import_targets_via_composes(
-        &composes_graph,
-        unresolved_style_import_targets,
-    );
+    unresolved_style_import_targets.extend(composition.incomplete.iter().cloned());
+    let unresolved_dynamic_usage = composition.composed_paths(unresolved_dynamic_usage);
+    let unresolved_style_import_targets =
+        composition.composed_paths(unresolved_style_import_targets);
     Some(OmenaQueryUnusedSelectorSharedV0 {
         used_selectors,
         unresolved_dynamic_usage,

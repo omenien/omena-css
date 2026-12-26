@@ -72,6 +72,7 @@ pub enum SourceKeySyntaxV0 {
     #[default]
     Direct,
     Shorthand,
+    ImportShorthand,
     Computed,
 }
 
@@ -82,6 +83,7 @@ impl SourceKeySyntaxV0 {
     pub fn candidate_kind(self) -> &'static str {
         match self {
             Self::Direct => "sourceSelectorReference",
+            Self::ImportShorthand => "sourceModuleImportShorthand",
             Self::Shorthand => "sourceModuleShorthand",
             Self::Computed => "sourceModuleComputedKey",
         }
@@ -108,7 +110,7 @@ impl SourceSyntaxIndexV0 {
         if self.module_accesses.iter().any(|a| {
             Some(a.target_style_uri.as_str()) == uri
                 && a.reads.contains(&span)
-                && a.key_span != a.local_span
+                && (a.key_span != a.local_span || a.syntax == SourceKeySyntaxV0::ImportShorthand)
         }) {
             return "sourceModuleAliasReference";
         }
@@ -405,7 +407,11 @@ pub(super) fn collect(
                 Key {
                     name: binding.remote.clone(),
                     span: binding.remote_span,
-                    syntax: SourceKeySyntaxV0::Direct,
+                    syntax: if binding.remote_span == binding.local_span {
+                        SourceKeySyntaxV0::ImportShorthand
+                    } else {
+                        SourceKeySyntaxV0::Direct
+                    },
                 },
                 symbol_reads(semantic, id, end).collect(),
             )

@@ -717,10 +717,7 @@ fn source_selector_workspace_occurrences_for_document(
                 role: OmenaWorkspaceOccurrenceRoleV0::Reference,
                 source: OmenaWorkspaceOccurrenceSurfaceV0::OmenaQuerySourceSyntaxIndex,
                 target_style_uri: reference.target_style_uri.clone(),
-                rename_target: matches!(
-                    reference.kind,
-                    "sourceSelectorReference" | "sourceModuleShorthand" | "sourceModuleComputedKey"
-                ) && reference.name == selector_name,
+                rename_target: reference.can_rename_key(&selector_name),
             };
             occurrences.push(
                 workspace_occurrence_from_source_selector_occurrence_for_lsp(&source_occurrence),

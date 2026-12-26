@@ -386,7 +386,7 @@ impl<'a> TransformWorkspace<'a> {
                 &self.entries.iter().collect::<Vec<_>>(),
                 |path, source| resolution.resolve_style_module_source(path, source, &self.paths),
             )
-            .into_usage()
+            .into_usage(1, self.entries)
         })
     }
 
@@ -492,7 +492,7 @@ impl<'a> TransformWorkspace<'a> {
                 context.css_module_composes_resolutions =
                     derive_css_module_composes_resolutions_for_transform_context(
                         entry,
-                        &self.composition_graph().edges,
+                        &self.composition_graph().graph,
                     );
             }
             context.css_module_value_resolutions = if let Some(values) = self.paired {
@@ -710,7 +710,7 @@ pub(super) fn derive_omena_query_transform_context_from_engine_input(
                 resolve_omena_query_style_path_against_known(path, &known_style_paths).is_some_and(
                     |path| {
                         projection.selector_names.iter().any(|name| {
-                            upstream.contains(&CssModulesComposesNode::new(&path, name))
+                            usage_key(&path, name).is_some_and(|key| upstream.contains(&key))
                         })
                     },
                 )

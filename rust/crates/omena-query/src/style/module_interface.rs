@@ -93,8 +93,8 @@ type ClassKey = (OmenaQueryModuleIdV0, CanonicalClassKeyV0);
 /// exports only. Import occurrences remain the emission owner's responsibility.
 #[derive(Default)]
 pub(super) struct CompositionOrder {
-    uncertain_paths:BTreeSet<String>,
-    selected:BTreeMap<(String,String),Option<String>>,
+    uncertain_paths: BTreeSet<String>,
+    selected: BTreeMap<(String, String), Option<String>>,
     targets: BTreeMap<ClassKey, Vec<ClassRef>>,
     failures: BTreeMap<OmenaQueryModuleIdV0, String>,
 }
@@ -102,33 +102,45 @@ pub(super) struct CompositionOrder {
 /// Edges must account for every original occurrence, including repeated
 /// declarations with the same target. The parser keeps unresolved syntax
 /// even when it cannot attach an edge to a local binding.
-pub(super) fn composition_occurrences_bound(facts:&omena_parser::ParsedStyleFacts)->bool {
+pub(super) fn composition_occurrences_bound(facts: &omena_parser::ParsedStyleFacts) -> bool {
     use omena_parser::ParsedCssModuleComposesFactKind as Kind;
-    if facts.css_module_composes.is_empty(){return true}
-    let mut coverage=BTreeMap::<_,Vec<_>>::new();
+    if facts.css_module_composes.is_empty() {
+        return true;
+    }
+    let mut coverage = BTreeMap::<_, Vec<_>>::new();
     for edge in &facts.css_module_composes_edges {
-        if edge.owner_selector_names.is_empty(){return false}
-        for name in &edge.target_names {
-            coverage.entry((Kind::Target,name.as_str())).or_default().push((edge.range.start(),edge.range.end()))
+        if edge.owner_selector_names.is_empty() {
+            return false;
         }
-        if let Some(source)=&edge.import_source {
-            coverage.entry((Kind::ImportSource,source.as_str())).or_default().push((edge.range.start(),edge.range.end()))
+        for name in &edge.target_names {
+            coverage
+                .entry((Kind::Target, name.as_str()))
+                .or_default()
+                .push((edge.range.start(), edge.range.end()))
+        }
+        if let Some(source) = &edge.import_source {
+            coverage
+                .entry((Kind::ImportSource, source.as_str()))
+                .or_default()
+                .push((edge.range.start(), edge.range.end()))
         }
     }
     // Mixed global() and local lists can have nested ranges.
-    for ranges in coverage.values_mut(){
+    for ranges in coverage.values_mut() {
         ranges.sort_unstable();
-        let mut furthest=Default::default();
-        for (_,end) in ranges {
-            furthest=std::cmp::max(furthest,*end);
-            *end=furthest;
+        let mut furthest = Default::default();
+        for (_, end) in ranges {
+            furthest = std::cmp::max(furthest, *end);
+            *end = furthest;
         }
     }
     facts.css_module_composes.iter().all(|fact| {
-        coverage.get(&(fact.kind,fact.name.as_str())).is_some_and(|ranges|{
-            let end=ranges.partition_point(|r|r.0<=fact.range.start());
-            end>0 && ranges[end-1].1>=fact.range.end()
-        })
+        coverage
+            .get(&(fact.kind, fact.name.as_str()))
+            .is_some_and(|ranges| {
+                let end = ranges.partition_point(|r| r.0 <= fact.range.start());
+                end > 0 && ranges[end - 1].1 >= fact.range.end()
+            })
     })
 }
 
@@ -146,7 +158,10 @@ impl CompositionOrder {
         let mut resolutions = BTreeMap::new();
         let mut declared = BTreeMap::new();
         for p in projections {
-            let Ok(module) = module_id(&p.style_path) else {graph.uncertain_paths.insert(p.style_path.clone());continue};
+            let Ok(module) = module_id(&p.style_path) else {
+                graph.uncertain_paths.insert(p.style_path.clone());
+                continue;
+            };
             for name in &p.facts.class_selector_names {
                 declared
                     .entry((module.clone(), super::canonical_class_key(name)))
@@ -155,11 +170,19 @@ impl CompositionOrder {
             }
         }
         for p in projections {
-            let Ok(module) = module_id(&p.style_path) else {continue};
+            let Ok(module) = module_id(&p.style_path) else {
+                continue;
+            };
             if !p.compositions_complete {
-                graph.failures.insert(module.clone(),format!("Unbound composition in {}",p.style_path));
+                graph.failures.insert(
+                    module.clone(),
+                    format!("Unbound composition in {}", p.style_path),
+                );
                 for source in &p.facts.css_module_composes_import_sources {
-                    if let Some(path)=resolutions.entry((p.style_path.as_str(),source.as_str())).or_insert_with(||resolve(&p.style_path,source)){
+                    if let Some(path) = resolutions
+                        .entry((p.style_path.as_str(), source.as_str()))
+                        .or_insert_with(|| resolve(&p.style_path, source))
+                    {
                         graph.uncertain_paths.insert(path.clone());
                     }
                 }
@@ -191,7 +214,13 @@ impl CompositionOrder {
                         );
                         continue;
                     };
-                    let Ok(id)=module_id(target) else {graph.failures.insert(module.clone(),format!("Invalid composition target in {}",p.style_path));continue};
+                    let Ok(id) = module_id(target) else {
+                        graph.failures.insert(
+                            module.clone(),
+                            format!("Invalid composition target in {}", p.style_path),
+                        );
+                        continue;
+                    };
                     id
                 } else {
                     module.clone()
@@ -233,33 +262,66 @@ impl CompositionOrder {
                 }
             }
         }
-        graph.selected=resolutions.into_iter().map(|((from,spec),path)|((from.to_owned(),spec.to_owned()),path.map(|p|crate::types::normalize_omena_query_style_path(&p)))).collect();
+        graph.selected = resolutions
+            .into_iter()
+            .map(|((from, spec), path)| ((from.to_owned(), spec.to_owned()), path))
+            .collect();
         graph
     }
 
     /// Forget occurrence order only after module resolution and target
     /// spelling selection. Diagnostics and pruning must follow the exact
     /// edges that produce the runtime token sequence.
-    pub(super) fn into_usage(self) -> super::CompositionUsage {
-        use super::CssModulesComposesNode as Node;
-        let mut usage = super::CompositionUsage{incomplete:self.uncertain_paths,selected:self.selected,..Default::default()};
-        usage
-            .incomplete
-            .extend(self.failures.into_keys().map(|m| m.as_str().to_owned()));
-        for ((module, name), targets) in self.targets {
-            let owner = Node::new(module.as_str(), name.as_str());
+    pub(super) fn into_usage(
+        self,
+        snapshot_id: u64,
+        entries: &[OmenaQueryStyleFactEntry],
+    ) -> super::CompositionUsage {
+        let mut graph = omena_semantic::SemanticGraphV0::new(snapshot_id);
+        let mut incomplete = self.uncertain_paths;
+        let mut paths = BTreeMap::new();
+        incomplete.extend(self.failures.into_keys().map(|m| m.as_str().to_owned()));
+        for entry in entries {
+            let Some(module) = super::usage_module(&entry.style_path) else {
+                incomplete.insert(entry.style_path.clone());
+                continue;
+            };
+            if let Some(previous) = paths.insert(module.clone(), entry.style_path.clone()) {
+                incomplete.insert(previous);
+                incomplete.insert(entry.style_path.clone());
+            }
+            graph.intern_module(module.clone());
+            for raw in &entry.facts.class_selector_names {
+                graph.intern_class_symbol(module.clone(), raw);
+            }
+        }
+        for ((module, key), targets) in self.targets {
+            let Some(owner) = graph.class_id(&module, &key) else {
+                incomplete.insert(module.as_str().to_owned());
+                continue;
+            };
             for target in targets {
                 if target.global == Some(true) {
                     continue;
                 }
-                usage
-                    .edges
-                    .entry(owner.clone())
-                    .or_default()
-                    .insert(Node::new(target.module_id.as_str(), target.name));
+                let Some(child) =
+                    graph.class_id(&target.module_id, &super::canonical_class_key(&target.name))
+                else {
+                    incomplete.insert(module.as_str().to_owned());
+                    incomplete.insert(target.module_id.as_str().to_owned());
+                    continue;
+                };
+                if graph.compose_class(owner, child, &target.name).is_err() {
+                    incomplete.insert(module.as_str().to_owned());
+                }
             }
         }
-        usage
+        super::CompositionUsage {
+            graph,
+            paths,
+            selected: self.selected,
+            incomplete,
+        }
     }
 
     fn expand(&self, owner: ClassRef) -> (Vec<ClassRef>, Option<String>) {
@@ -608,7 +670,7 @@ impl OmenaQueryCssModuleInterfaceV0 {
     }
 }
 
-fn ecmascript_named_export(name: &str) -> Option<String> {
+pub(super) fn ecmascript_named_export(name: &str) -> Option<String> {
     let mut chars = name.chars();
     let first = chars.next()?;
     if !(first == '_' || first == '$' || unicode_id_start::is_id_start(first))

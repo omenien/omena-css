@@ -637,7 +637,12 @@ impl OmenaSdkWorkspaceV0 {
     }
 
     fn document(&self, path: &str, source: &str) -> Arc<crate::style::ResidentStyleV0> {
-        self.document_for_input(path, source, &[])
+        self.document_for_input(
+            path,
+            source,
+            self.host_resolutions()
+                .map_or(&[][..], |h| h.staged.as_slice()),
+        )
     }
 
     pub(crate) fn module_root(&self) -> &str {
@@ -684,28 +689,23 @@ impl OmenaSdkWorkspaceV0 {
 
     fn semantic_view(&self) -> &ResidentSemanticView {
         self.snapshot.semantic.get_or_init(|| {
-            let definitions = self.definitions();
-            let references = if let Some(bound) = self.snapshot.bound_snapshot.as_deref() {
-                crate::style::collect_omena_query_source_selector_reference_edit_targets(
-                    &bound.styles,
-                    &bound.sources,
-                    &bound.transfer.package_manifests,
-                    &self.snapshot.style_resolution_inputs,
-                )
-            } else {
-                Vec::new()
-            };
-            let modules = self
-                .snapshot
-                .style_sources
+            let host = self.host_resolutions();
+            let bound = self.snapshot.bound_snapshot.as_deref();
+            let styles = self.resident_style_inputs();
+            let documents = styles
                 .iter()
-                .map(|(path, source)| self.document(path, source).module_facts())
+                .map(|s| self.document(&s.style_path, &s.style_source))
                 .collect::<Vec<_>>();
-            let graph = crate::style::rename_graph_from_module_facts(
+            let (graph, references) = crate::style::workspace_graph_from_documents(
                 self.snapshot.revision.value,
-                &modules,
-                definitions,
-                &references,
+                &documents,
+                styles,
+                bound.map_or(&[][..], |b| b.sources.as_slice()),
+                bound.map_or(self.resolution_inputs().package_manifests.as_slice(), |b| {
+                    b.transfer.package_manifests.as_slice()
+                }),
+                self.resolution_inputs(),
+                host.map(|h| &h.targets),
             );
             Arc::new(ResidentSemanticView { graph, references })
         })
@@ -717,7 +717,10 @@ impl OmenaSdkWorkspaceV0 {
     ) -> Result<OmenaSdkQueryResponseV0, OmenaError> {
         self.ensure_snapshot(request.snapshot_id, "query")?;
         if self.host_resolutions().is_some()
-            && !matches!(request.query_kind.as_str(), "cssModule" | "cssModuleBuild")
+            && !matches!(
+                request.query_kind.as_str(),
+                "cssModule" | "cssModuleBuild" | "semanticGraphOwnership"
+            )
         {
             return Err(module_inputs::invalid(
                 "host-selected inputs only support module views",

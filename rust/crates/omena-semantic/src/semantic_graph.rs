@@ -1,7 +1,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use omena_parser::{ImportOccurrenceContextV0, ImportOccurrenceDialectV0, ModuleIdV0};
-use omena_syntax::ident::CanonicalCustomPropertyNameV0;
+use omena_syntax::ident::{CanonicalClassKeyV0, CanonicalCustomPropertyNameV0, ClassNameV0};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+// A wire revision is local to a workspace. Two independent owners, or two
+// mutable forks of one graph, may have the same revision and dense indices.
+fn next_arena() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+        .unwrap_or_else(|_| std::process::abort())
+}
+
+fn class_key(symbol: &str) -> CanonicalClassKeyV0 {
+    ClassNameV0::new(symbol).canonical_key()
+}
 
 use crate::{
     CssModulesCrossFileStyleFactsV0, EngineInputV2, SassModuleGraphEdgeFactV0,
@@ -15,12 +28,17 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SemanticNodeIdV0 {
     snapshot_id: u64,
+    arena: u64,
     index: u32,
 }
 
 impl SemanticNodeIdV0 {
-    pub(crate) const fn new(snapshot_id: u64, index: u32) -> Self {
-        Self { snapshot_id, index }
+    const fn new(snapshot_id: u64, arena: u64, index: u32) -> Self {
+        Self {
+            snapshot_id,
+            arena,
+            index,
+        }
     }
 
     pub const fn snapshot_id(self) -> u64 {
@@ -38,12 +56,17 @@ impl SemanticNodeIdV0 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SemanticEdgeIdV0 {
     snapshot_id: u64,
+    arena: u64,
     index: u32,
 }
 
 impl SemanticEdgeIdV0 {
-    pub(crate) const fn new(snapshot_id: u64, index: u32) -> Self {
-        Self { snapshot_id, index }
+    const fn new(snapshot_id: u64, arena: u64, index: u32) -> Self {
+        Self {
+            snapshot_id,
+            arena,
+            index,
+        }
     }
 
     pub const fn snapshot_id(self) -> u64 {
@@ -66,6 +89,9 @@ pub enum SemanticGraphErrorV0 {
         actual_snapshot: u64,
     },
     OutOfBounds,
+    ForeignArena,
+    Retired,
+    UndeclaredClass,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +126,8 @@ pub enum SemanticEdgeKindV0 {
         context: ImportOccurrenceContextV0,
     },
     SourceReferencesClass,
+    /// An editable CSS operand, never a consumer usage root.
+    StyleReferencesClass,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,16 +152,22 @@ pub struct SemanticGraphClassOwnershipViewV0 {
     pub reachable_via_graph: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct SemanticGraphV0 {
+    arena: u64,
+    retired_nodes: BTreeSet<u32>,
+    retired_edges: BTreeSet<u32>,
     snapshot_id: u64,
     nodes: Vec<SemanticNodeV0>,
     edges: Vec<SemanticEdgeV0>,
     outgoing_by_node: Vec<Vec<u32>>,
     incoming_by_node: Vec<Vec<u32>>,
     module_nodes: BTreeMap<ModuleIdV0, u32>,
-    class_nodes: BTreeMap<(ModuleIdV0, String), u32>,
+    class_nodes: BTreeMap<(ModuleIdV0, CanonicalClassKeyV0), u32>,
     source_reference_payload_indices: BTreeMap<u32, usize>,
+    // Extra public spellings of one semantic class. Most classes have one.
+    aliases: BTreeMap<u32, Vec<String>>,
+    edge_spelling: BTreeMap<u32, String>,
     derived_summary_view: Option<StyleSemanticGraphSummaryV0>,
 }
 
@@ -142,10 +176,19 @@ fn canonical_module_id(raw_path: &str) -> ModuleIdV0 {
     ModuleIdV0::from_resolved_canonical(resolved.canonical_id())
 }
 
+impl Clone for SemanticGraphV0 {
+    fn clone(&self) -> Self {
+        self.rebind_snapshot_id(self.snapshot_id)
+    }
+}
+
 impl SemanticGraphV0 {
     pub fn new(snapshot_id: u64) -> Self {
         Self {
             snapshot_id,
+            arena: next_arena(),
+            retired_nodes: Default::default(),
+            retired_edges: Default::default(),
             nodes: Vec::new(),
             edges: Vec::new(),
             outgoing_by_node: Vec::new(),
@@ -153,6 +196,8 @@ impl SemanticGraphV0 {
             module_nodes: BTreeMap::new(),
             class_nodes: BTreeMap::new(),
             source_reference_payload_indices: BTreeMap::new(),
+            aliases: BTreeMap::new(),
+            edge_spelling: BTreeMap::new(),
             derived_summary_view: None,
         }
     }
@@ -166,20 +211,21 @@ impl SemanticGraphV0 {
     /// revert so the returned graph always carries the active snapshot's ID and
     /// rejects stale node IDs from earlier revisions).
     pub fn rebind_snapshot_id(&self, snapshot_id: u64) -> Self {
-        if self.snapshot_id == snapshot_id {
-            return self.clone();
-        }
+        let arena = next_arena();
         let edges = self
             .edges
             .iter()
             .map(|edge| SemanticEdgeV0 {
-                from: SemanticNodeIdV0::new(snapshot_id, edge.from.index() as u32),
-                to: SemanticNodeIdV0::new(snapshot_id, edge.to.index() as u32),
+                from: SemanticNodeIdV0::new(snapshot_id, arena, edge.from.index() as u32),
+                to: SemanticNodeIdV0::new(snapshot_id, arena, edge.to.index() as u32),
                 kind: edge.kind.clone(),
             })
             .collect();
         Self {
             snapshot_id,
+            arena,
+            retired_nodes: self.retired_nodes.clone(),
+            retired_edges: self.retired_edges.clone(),
             nodes: self.nodes.clone(),
             edges,
             outgoing_by_node: self.outgoing_by_node.clone(),
@@ -187,16 +233,18 @@ impl SemanticGraphV0 {
             module_nodes: self.module_nodes.clone(),
             class_nodes: self.class_nodes.clone(),
             source_reference_payload_indices: self.source_reference_payload_indices.clone(),
+            aliases: self.aliases.clone(),
+            edge_spelling: self.edge_spelling.clone(),
             derived_summary_view: self.derived_summary_view.clone(),
         }
     }
 
     pub fn node_count(&self) -> usize {
-        self.nodes.len()
+        self.nodes.len() - self.retired_nodes.len()
     }
 
     pub fn edge_count(&self) -> usize {
-        self.edges.len()
+        self.edges.len() - self.retired_edges.len()
     }
 
     pub fn summary_view(&self) -> Option<&StyleSemanticGraphSummaryV0> {
@@ -208,7 +256,7 @@ impl SemanticGraphV0 {
     pub fn derive_canonical_class_names(&self) -> Vec<String> {
         let mut names = BTreeSet::<String>::new();
         for (_, symbol) in BTreeMap::keys(&self.class_nodes) {
-            names.insert(symbol.clone());
+            names.insert(symbol.as_str().to_owned());
         }
         let mut out = Vec::with_capacity(names.len());
         for name in names {
@@ -320,34 +368,49 @@ impl SemanticGraphV0 {
         })
     }
 
-    /// Removes a class symbol from the active arena index and clears its
-    /// incoming adjacency list so derived views and rename queries immediately
-    /// reflect the mutation.
+    /// Tombstone the incidence in both directions. Do not reuse indices:
+    /// a retained handle can never name a different class or edge.
     pub fn prune_class_symbol(&mut self, module_id: &ModuleIdV0, symbol: &str) -> bool {
-        let Self {
-            class_nodes,
-            incoming_by_node,
-            outgoing_by_node,
-            ..
-        } = self;
-        let Some(node_idx) =
-            BTreeMap::remove(class_nodes, &(module_id.clone(), symbol.to_string()))
+        // A single public spelling must never retire its other public aliases.
+        if self.has_ambiguous_public_spelling(module_id, symbol) {
+            return false;
+        }
+        let Some(index) = self
+            .class_nodes
+            .remove(&(module_id.clone(), class_key(symbol)))
         else {
             return false;
         };
-        if let Some(bucket) = <[Vec<u32>]>::get_mut(incoming_by_node, node_idx as usize) {
-            bucket.clear();
-        }
-        if let Some(bucket) = <[Vec<u32>]>::get_mut(outgoing_by_node, node_idx as usize) {
-            bucket.clear();
+        self.retired_nodes.insert(index);
+        self.aliases.remove(&index);
+        let incoming = std::mem::take(&mut self.incoming_by_node[index as usize]);
+        let outgoing = std::mem::take(&mut self.outgoing_by_node[index as usize]);
+        for edge_index in incoming.into_iter().chain(outgoing) {
+            if !self.retired_edges.insert(edge_index) {
+                continue;
+            }
+            self.edge_spelling.remove(&edge_index);
+            let edge = &self.edges[edge_index as usize];
+            self.outgoing_by_node[edge.from.index()].retain(|n| *n != edge_index);
+            self.incoming_by_node[edge.to.index()].retain(|n| *n != edge_index);
+            if matches!(
+                edge.kind,
+                SemanticEdgeKindV0::SourceReferencesClass
+                    | SemanticEdgeKindV0::StyleReferencesClass
+            ) {
+                self.retired_nodes.insert(edge.from.index);
+                self.source_reference_payload_indices
+                    .remove(&edge.from.index);
+            }
         }
         true
     }
 
     pub fn modules_declaring_class(&self, symbol: &str) -> Vec<ModuleIdV0> {
         let mut modules = Vec::new();
+        let key = class_key(symbol);
         for (module_id, sym) in BTreeMap::keys(&self.class_nodes) {
-            if sym == symbol {
+            if sym == &key {
                 modules.push(module_id.clone());
             }
         }
@@ -361,6 +424,12 @@ impl SemanticGraphV0 {
                 actual_snapshot: id.snapshot_id,
             });
         }
+        if id.arena != self.arena {
+            return Err(SemanticGraphErrorV0::ForeignArena);
+        }
+        if self.retired_nodes.contains(&id.index) {
+            return Err(SemanticGraphErrorV0::Retired);
+        }
         <[SemanticNodeV0]>::get(&self.nodes, id.index()).ok_or(SemanticGraphErrorV0::OutOfBounds)
     }
 
@@ -371,11 +440,18 @@ impl SemanticGraphV0 {
                 actual_snapshot: id.snapshot_id,
             });
         }
+        if id.arena != self.arena {
+            return Err(SemanticGraphErrorV0::ForeignArena);
+        }
+        if self.retired_edges.contains(&id.index) {
+            return Err(SemanticGraphErrorV0::Retired);
+        }
         <[SemanticEdgeV0]>::get(&self.edges, id.index()).ok_or(SemanticGraphErrorV0::OutOfBounds)
     }
 
     pub fn intern_module(&mut self, module_id: ModuleIdV0) -> SemanticNodeIdV0 {
         let Self {
+            arena,
             snapshot_id,
             nodes,
             outgoing_by_node,
@@ -384,7 +460,7 @@ impl SemanticGraphV0 {
             ..
         } = self;
         if let Some(&existing) = BTreeMap::get(module_nodes, &module_id) {
-            return SemanticNodeIdV0::new(*snapshot_id, existing);
+            return SemanticNodeIdV0::new(*snapshot_id, *arena, existing);
         }
         let idx = nodes.len() as u32;
         nodes.push(SemanticNodeV0::StyleModule {
@@ -393,7 +469,7 @@ impl SemanticGraphV0 {
         outgoing_by_node.push(Vec::new());
         incoming_by_node.push(Vec::new());
         module_nodes.insert(module_id, idx);
-        SemanticNodeIdV0::new(*snapshot_id, idx)
+        SemanticNodeIdV0::new(*snapshot_id, *arena, idx)
     }
 
     pub fn intern_class_symbol(
@@ -403,8 +479,9 @@ impl SemanticGraphV0 {
     ) -> SemanticNodeIdV0 {
         let symbol = symbol.into();
         let module_node = self.intern_module(module_id.clone());
-        let lookup = (module_id.clone(), symbol.clone());
+        let lookup = (module_id.clone(), class_key(&symbol));
         let Self {
+            arena,
             snapshot_id,
             nodes,
             outgoing_by_node,
@@ -413,16 +490,29 @@ impl SemanticGraphV0 {
             ..
         } = self;
         if let Some(&existing) = BTreeMap::get(class_nodes, &lookup) {
-            return SemanticNodeIdV0::new(*snapshot_id, existing);
+            if let SemanticNodeV0::ClassSymbol { symbol: first, .. } = &nodes[existing as usize]
+                && first != &symbol
+            {
+                let aliases = self.aliases.entry(existing).or_default();
+                if !aliases.contains(&symbol) {
+                    aliases.push(symbol);
+                }
+            }
+            return SemanticNodeIdV0::new(*snapshot_id, *arena, existing);
         }
         let idx = nodes.len() as u32;
         nodes.push(SemanticNodeV0::ClassSymbol { module_id, symbol });
         outgoing_by_node.push(Vec::new());
         incoming_by_node.push(Vec::new());
         class_nodes.insert(lookup, idx);
-        let class_id = SemanticNodeIdV0::new(*snapshot_id, idx);
+        let class_id = SemanticNodeIdV0::new(*snapshot_id, *arena, idx);
         let _ = self.add_edge(module_node, class_id, SemanticEdgeKindV0::DeclaresClass);
         class_id
+    }
+
+    pub fn has_ambiguous_public_spelling(&self, module: &ModuleIdV0, symbol: &str) -> bool {
+        self.class_id(module, &class_key(symbol))
+            .is_some_and(|id| self.aliases.contains_key(&id.index))
     }
 
     pub fn add_source_class_reference(
@@ -433,9 +523,54 @@ impl SemanticGraphV0 {
         start_byte: usize,
         end_byte: usize,
     ) -> Result<SemanticNodeIdV0, SemanticGraphErrorV0> {
-        let symbol = symbol.into();
-        let target_class = self.intern_class_symbol(module_id.clone(), symbol.clone());
+        self.add_class_site(
+            source_path.into(),
+            module_id,
+            symbol.into(),
+            start_byte,
+            end_byte,
+            SemanticEdgeKindV0::SourceReferencesClass,
+        )
+    }
+
+    pub fn add_indexed_style_class_reference(
+        &mut self,
+        source_path: String,
+        module_id: ModuleIdV0,
+        symbol: String,
+        bytes: std::ops::Range<usize>,
+        payload_index: usize,
+    ) -> Result<SemanticNodeIdV0, SemanticGraphErrorV0> {
+        let id = self.add_class_site(
+            source_path,
+            module_id,
+            symbol,
+            bytes.start,
+            bytes.end,
+            SemanticEdgeKindV0::StyleReferencesClass,
+        )?;
+        self.source_reference_payload_indices
+            .insert(id.index, payload_index);
+        Ok(id)
+    }
+
+    fn add_class_site(
+        &mut self,
+        source_path: String,
+        module_id: ModuleIdV0,
+        symbol: String,
+        start_byte: usize,
+        end_byte: usize,
+        kind: SemanticEdgeKindV0,
+    ) -> Result<SemanticNodeIdV0, SemanticGraphErrorV0> {
+        let target_class = self
+            .class_id(&module_id, &class_key(&symbol))
+            .ok_or(SemanticGraphErrorV0::UndeclaredClass)?;
+        if start_byte > end_byte {
+            return Err(SemanticGraphErrorV0::OutOfBounds);
+        }
         let Self {
+            arena,
             snapshot_id,
             nodes,
             outgoing_by_node,
@@ -444,7 +579,7 @@ impl SemanticGraphV0 {
         } = self;
         let idx = nodes.len() as u32;
         nodes.push(SemanticNodeV0::SourceClassSite {
-            source_path: source_path.into(),
+            source_path,
             module_id,
             symbol,
             start_byte,
@@ -452,12 +587,8 @@ impl SemanticGraphV0 {
         });
         outgoing_by_node.push(Vec::new());
         incoming_by_node.push(Vec::new());
-        let source_node_id = SemanticNodeIdV0::new(*snapshot_id, idx);
-        self.add_edge(
-            source_node_id,
-            target_class,
-            SemanticEdgeKindV0::SourceReferencesClass,
-        )?;
+        let source_node_id = SemanticNodeIdV0::new(*snapshot_id, *arena, idx);
+        self.add_edge(source_node_id, target_class, kind)?;
         Ok(source_node_id)
     }
 
@@ -502,25 +633,44 @@ impl SemanticGraphV0 {
             .collect()
     }
 
+    /// Record the exact export selected by the resolver even when several JS
+    /// spellings share a canonical CSS identity. No implicit alias expansion.
+    pub fn compose_class(
+        &mut self,
+        owner: SemanticNodeIdV0,
+        target: SemanticNodeIdV0,
+        raw: &str,
+    ) -> Result<SemanticEdgeIdV0, SemanticGraphErrorV0> {
+        let SemanticNodeV0::ClassSymbol { symbol, .. } = self.node(target)? else {
+            return Err(SemanticGraphErrorV0::UndeclaredClass);
+        };
+        let alternate = symbol != raw;
+        if (alternate
+            && !self
+                .aliases
+                .get(&target.index)
+                .is_some_and(|a| a.iter().any(|s| s == raw)))
+            || !matches!(self.node(owner)?, SemanticNodeV0::ClassSymbol { .. })
+        {
+            return Err(SemanticGraphErrorV0::UndeclaredClass);
+        }
+        let id = self.add_edge(owner, target, SemanticEdgeKindV0::ComposesClass)?;
+        if alternate {
+            self.edge_spelling.insert(id.index, raw.to_owned());
+        }
+        Ok(id)
+    }
+
     pub fn add_edge(
         &mut self,
         from: SemanticNodeIdV0,
         to: SemanticNodeIdV0,
         kind: SemanticEdgeKindV0,
     ) -> Result<SemanticEdgeIdV0, SemanticGraphErrorV0> {
-        if from.snapshot_id != self.snapshot_id {
-            return Err(SemanticGraphErrorV0::CrossSnapshotNode {
-                expected_snapshot: self.snapshot_id,
-                actual_snapshot: from.snapshot_id,
-            });
-        }
-        if to.snapshot_id != self.snapshot_id {
-            return Err(SemanticGraphErrorV0::CrossSnapshotNode {
-                expected_snapshot: self.snapshot_id,
-                actual_snapshot: to.snapshot_id,
-            });
-        }
+        self.node(from)?;
+        self.node(to)?;
         let Self {
+            arena,
             snapshot_id,
             nodes,
             edges,
@@ -539,7 +689,7 @@ impl SemanticGraphV0 {
         if let Some(bucket) = <[Vec<u32>]>::get_mut(incoming_by_node, to.index()) {
             bucket.push(edge_idx);
         }
-        Ok(SemanticEdgeIdV0::new(*snapshot_id, edge_idx))
+        Ok(SemanticEdgeIdV0::new(*snapshot_id, *arena, edge_idx))
     }
 
     pub fn from_style_source(
@@ -552,7 +702,7 @@ impl SemanticGraphV0 {
         let mut graph = Self::new(snapshot_id);
         let module_id = canonical_module_id(style_path);
         let _ = graph.intern_module(module_id.clone());
-        for class_name in &summary.semantic_facts.selector_identity.canonical_names {
+        for class_name in &summary.parser_facts.selectors.names {
             let _ = graph.intern_class_symbol(module_id.clone(), class_name.clone());
         }
         Some(Self {
@@ -573,20 +723,20 @@ impl SemanticGraphV0 {
             for class_name in &file.class_selector_names {
                 let _ = graph.intern_class_symbol(from_module.clone(), class_name.clone());
             }
+            // This legacy projection has no resolution witness. An import
+            // string is not an issued module id. Only bind intra-file edges.
             for composes in &file.css_module_composes_edges {
-                let target_module = composes
-                    .import_source
-                    .as_deref()
-                    .map(canonical_module_id)
-                    .unwrap_or_else(|| from_module.clone());
-                for owner_class_name in &composes.owner_selector_names {
-                    let from_class =
-                        graph.intern_class_symbol(from_module.clone(), owner_class_name.clone());
+                if composes.import_source.is_some() || composes.kind != "local" {
+                    continue;
+                }
+                for owner in &composes.owner_selector_names {
+                    let Some(from) = graph.class_id(&from_module, &class_key(owner)) else {
+                        continue;
+                    };
                     for remote in &composes.target_names {
-                        let to_class =
-                            graph.intern_class_symbol(target_module.clone(), remote.clone());
-                        let _ =
-                            graph.add_edge(from_class, to_class, SemanticEdgeKindV0::ComposesClass);
+                        if let Some(to) = graph.class_id(&from_module, &class_key(remote)) {
+                            let _ = graph.add_edge(from, to, SemanticEdgeKindV0::ComposesClass);
+                        }
                     }
                 }
             }
@@ -608,10 +758,157 @@ impl SemanticGraphV0 {
         graph
     }
 
+    pub fn class_id(
+        &self,
+        module: &ModuleIdV0,
+        key: &CanonicalClassKeyV0,
+    ) -> Option<SemanticNodeIdV0> {
+        self.class_nodes
+            .get(&(module.clone(), key.clone()))
+            .map(|&i| SemanticNodeIdV0::new(self.snapshot_id, self.arena, i))
+    }
+
+    /// Walk only attested class edges; source payloads and module declarations
+    /// are never themselves usage roots. Duplicates do not change this view.
+    pub fn composed_classes(
+        &self,
+        roots: impl IntoIterator<Item = (ModuleIdV0, CanonicalClassKeyV0)>,
+    ) -> Vec<(&ModuleIdV0, &str)> {
+        self.follow_composition(roots, true)
+    }
+
+    pub fn composed_exports(
+        &self,
+        roots: impl IntoIterator<Item = (ModuleIdV0, CanonicalClassKeyV0)>,
+    ) -> Vec<(&ModuleIdV0, &str)> {
+        self.follow_composition(roots, false)
+    }
+
+    fn follow_composition(
+        &self,
+        roots: impl IntoIterator<Item = (ModuleIdV0, CanonicalClassKeyV0)>,
+        protect_aliases: bool,
+    ) -> Vec<(&ModuleIdV0, &str)> {
+        let mut queue = roots
+            .into_iter()
+            .filter_map(|key| self.class_nodes.get(&key).copied())
+            .collect::<Vec<_>>();
+        let mut seen = BTreeSet::new();
+        let mut result = Vec::new();
+        while let Some(index) = queue.pop() {
+            if !seen.insert(index) {
+                continue;
+            }
+            for &i in &self.outgoing_by_node[index as usize] {
+                let edge = &self.edges[i as usize];
+                if edge.kind == SemanticEdgeKindV0::ComposesClass
+                    && let SemanticNodeV0::ClassSymbol { module_id, symbol } =
+                        &self.nodes[edge.to.index()]
+                {
+                    let export = if protect_aliases {
+                        symbol
+                    } else {
+                        self.edge_spelling.get(&i).unwrap_or(symbol)
+                    };
+                    result.push((module_id, export.as_str()));
+                    if protect_aliases && let Some(aliases) = self.aliases.get(&edge.to.index) {
+                        result.extend(aliases.iter().map(|alias| (module_id, alias.as_str())));
+                    }
+                    queue.push(edge.to.index);
+                }
+            }
+        }
+        result
+    }
+
+    pub fn composing_roots(
+        &self,
+        target: &ModuleIdV0,
+    ) -> (BTreeSet<(ModuleIdV0, CanonicalClassKeyV0)>, bool) {
+        let mut counts = vec![0usize; self.nodes.len()];
+        let mut upstream = BTreeSet::new();
+        for (i, edge) in self.edges.iter().enumerate() {
+            if edge.kind != SemanticEdgeKindV0::ComposesClass
+                || self.retired_edges.contains(&(i as u32))
+            {
+                continue;
+            }
+            counts[edge.from.index()] += 1;
+            if matches!(&self.nodes[edge.to.index()],SemanticNodeV0::ClassSymbol{module_id,..} if module_id==target)
+            {
+                upstream.insert(edge.to.index);
+            }
+        }
+        let mut leaves = self
+            .class_nodes
+            .values()
+            .copied()
+            .filter(|&n| counts[n as usize] == 0)
+            .collect::<Vec<_>>();
+        while let Some(child) = leaves.pop() {
+            for &i in &self.incoming_by_node[child as usize] {
+                let edge = &self.edges[i as usize];
+                if edge.kind != SemanticEdgeKindV0::ComposesClass {
+                    continue;
+                }
+                if upstream.contains(&child) {
+                    upstream.insert(edge.from.index);
+                }
+                counts[edge.from.index()] -= 1;
+                if counts[edge.from.index()] == 0 {
+                    leaves.push(edge.from.index);
+                }
+            }
+        }
+        (
+            self.class_nodes
+                .iter()
+                .filter(|(_, i)| upstream.contains(i))
+                .map(|(k, _)| k.clone())
+                .collect(),
+            counts.into_iter().all(|n| n == 0),
+        )
+    }
+
+    /// A dynamic use of one module conservatively covers every class it
+    /// transitively composes. Preserve intra-module declaration boundaries.
+    pub fn composed_modules(&self, mut modules: BTreeSet<String>) -> BTreeSet<String> {
+        let mut pending = modules.iter().cloned().collect::<Vec<_>>();
+        while let Some(path) = pending.pop() {
+            let Ok(module) = ModuleIdV0::try_new(
+                omena_resolver::canonicalize_module_id_v0(&path).canonical_id(),
+            ) else {
+                continue;
+            };
+            let Some(&index) = self.module_nodes.get(&module) else {
+                continue;
+            };
+            for &i in &self.outgoing_by_node[index as usize] {
+                let owner = &self.edges[i as usize];
+                if owner.kind != SemanticEdgeKindV0::DeclaresClass {
+                    continue;
+                }
+                for &j in &self.outgoing_by_node[owner.to.index()] {
+                    let edge = &self.edges[j as usize];
+                    if edge.kind == SemanticEdgeKindV0::ComposesClass
+                        && let SemanticNodeV0::ClassSymbol { module_id, .. } =
+                            &self.nodes[edge.to.index()]
+                        && modules.insert(module_id.as_str().to_owned())
+                    {
+                        pending.push(module_id.as_str().to_owned());
+                    }
+                }
+            }
+        }
+        modules
+    }
+
     pub fn project_composes_edges(&self) -> Vec<(ModuleIdV0, String, ModuleIdV0, String)> {
         let mut projected = Vec::new();
-        for edge in &self.edges {
-            if edge.kind != SemanticEdgeKindV0::ComposesClass {
+        for (index, edge) in self.edges.iter().enumerate() {
+            if self.retired_edges.contains(&(index as u32))
+                || edge.kind != SemanticEdgeKindV0::ComposesClass
+            {
                 continue;
             }
             if let (
@@ -631,7 +928,10 @@ impl SemanticGraphV0 {
                     from_mod.clone(),
                     from_sym.clone(),
                     to_mod.clone(),
-                    to_sym.clone(),
+                    self.edge_spelling
+                        .get(&(index as u32))
+                        .unwrap_or(to_sym)
+                        .clone(),
                 ));
             }
         }
@@ -645,7 +945,7 @@ impl SemanticGraphV0 {
         symbol: &str,
     ) -> Vec<SemanticNodeIdV0> {
         let Some(&class_idx) =
-            BTreeMap::get(&self.class_nodes, &(module_id.clone(), symbol.to_string()))
+            BTreeMap::get(&self.class_nodes, &(module_id.clone(), class_key(symbol)))
         else {
             return Vec::new();
         };
@@ -657,7 +957,9 @@ impl SemanticGraphV0 {
             if let Some(edge) = <[SemanticEdgeV0]>::get(&self.edges, edge_idx as usize)
                 && matches!(
                     edge.kind,
-                    SemanticEdgeKindV0::SourceReferencesClass | SemanticEdgeKindV0::ComposesClass
+                    SemanticEdgeKindV0::SourceReferencesClass
+                        | SemanticEdgeKindV0::StyleReferencesClass
+                        | SemanticEdgeKindV0::ComposesClass
                 )
             {
                 refs.push(edge.from);
@@ -675,7 +977,7 @@ impl SemanticGraphV0 {
         symbol: &str,
     ) -> SemanticGraphClassOwnershipViewV0 {
         let Some(&root_idx) =
-            BTreeMap::get(&self.class_nodes, &(module_id.clone(), symbol.to_string()))
+            BTreeMap::get(&self.class_nodes, &(module_id.clone(), class_key(symbol)))
         else {
             return SemanticGraphClassOwnershipViewV0 {
                 snapshot_id: self.snapshot_id,
@@ -748,11 +1050,76 @@ mod tests {
     use super::*;
 
     #[test]
+    fn composition_preserves_selected_spelling_and_protects_all_aliases() -> Result<(), String> {
+        let mut graph = SemanticGraphV0::new(9);
+        let module = canonical_module_id("src/a.module.css");
+        let owner = graph.intern_class_symbol(module.clone(), "owner");
+        let node = graph.intern_class_symbol(module.clone(), "a");
+        assert_eq!(node, graph.intern_class_symbol(module.clone(), r"\61 "));
+        assert_eq!(
+            graph.compose_class(owner, node, "b"),
+            Err(SemanticGraphErrorV0::UndeclaredClass)
+        );
+        graph
+            .compose_class(owner, node, r"\61 ")
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(!graph.prune_class_symbol(&module, "a"));
+        let roots = [(module.clone(), class_key("owner"))];
+        assert_eq!(graph.composed_classes(roots.clone()).len(), 2);
+        let fork = graph.clone();
+        assert_eq!(fork.composed_exports(roots), vec![(&module, r"\61 ")]);
+        assert_eq!(fork.project_composes_edges()[0].3, r"\61 ");
+        Ok(())
+    }
+
+    #[test]
+    fn same_revision_forks_and_retired_edges_cannot_alias() -> Result<(), String> {
+        let mut graph = SemanticGraphV0::new(1);
+        let module = canonical_module_id("src/a.module.css");
+        let owner = graph.intern_class_symbol(module.clone(), "owner");
+        let token = graph.intern_class_symbol(module.clone(), r"\61 ");
+        assert_eq!(graph.class_id(&module, &class_key("a")), Some(token));
+        let link = graph
+            .add_edge(owner, token, SemanticEdgeKindV0::ComposesClass)
+            .map_err(|e| format!("{e:?}"))?;
+        let mut fork = graph.clone();
+        assert_eq!(fork.node(owner), Err(SemanticGraphErrorV0::ForeignArena));
+        assert_eq!(fork.edge(link), Err(SemanticGraphErrorV0::ForeignArena));
+        assert_eq!(
+            fork.add_edge(owner, token, SemanticEdgeKindV0::ComposesClass),
+            Err(SemanticGraphErrorV0::ForeignArena)
+        );
+        assert!(graph.prune_class_symbol(&module, "a"));
+        assert_eq!(graph.edge(link), Err(SemanticGraphErrorV0::Retired));
+        assert_eq!(graph.node(token), Err(SemanticGraphErrorV0::Retired));
+        assert!(graph.project_composes_edges().is_empty());
+        assert_eq!(
+            graph.add_source_class_reference("x.ts", module.clone(), "ghost", 1, 4),
+            Err(SemanticGraphErrorV0::UndeclaredClass)
+        );
+        assert!(
+            !graph
+                .explain_class_tree_shake_ownership(&module, "ghost")
+                .declared
+        );
+        let fresh = graph.intern_class_symbol(module.clone(), "a");
+        assert_ne!(fresh, token);
+        assert!(
+            graph
+                .query_class_references_for_rename(&module, "a")
+                .is_empty()
+        );
+        assert_eq!(fork.project_composes_edges().len(), 1);
+        Ok(())
+    }
+
+    #[test]
     fn arena_summary_view_is_byte_identical_and_rejects_cross_snapshot_ids()
     -> Result<(), Box<dyn std::error::Error>> {
         let source = ".button { color: red; }\n.primary { composes: button; }";
         let input = EngineInputV2 {
-            workspace: None, version: "2".to_string(),
+            workspace: None,
+            version: "2".to_string(),
             sources: Vec::new(),
             styles: Vec::new(),
             type_facts: Vec::new(),
@@ -775,7 +1142,7 @@ mod tests {
         )?;
         assert_eq!(direct_json, view_json);
 
-        let node_from_a = SemanticNodeIdV0::new(1, 0);
+        let node_from_a = SemanticNodeIdV0::new(1, arena_a.arena, 0);
         assert!(arena_a.node(node_from_a).is_ok());
         assert_eq!(
             arena_b.node(node_from_a),
@@ -818,7 +1185,8 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let source = ".button { color: red; }\n.primary { composes: button; }";
         let input = EngineInputV2 {
-            workspace: None, version: "2".to_string(),
+            workspace: None,
+            version: "2".to_string(),
             sources: Vec::new(),
             styles: Vec::new(),
             type_facts: Vec::new(),

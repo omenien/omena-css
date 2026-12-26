@@ -12,7 +12,7 @@ use omena_syntax::{
     },
 };
 use std::cell::RefCell;
-use std::cmp::Ordering;
+
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -281,8 +281,7 @@ pub use source_refs::{
     summarize_omena_query_workspace_occurrence_index_from_source_occurrences,
 };
 pub(crate) use source_refs::{
-    collect_omena_query_source_selector_reference_edit_targets, rename_graph_from_module_facts,
-    select_rename_plan_from_semantic_graph,
+    select_rename_plan_from_semantic_graph, workspace_graph_from_documents,
 };
 pub use substrate::{
     OMENA_QUERY_FRAGILE_GUARDED_WINNER_THRESHOLD_V0, summarize_omena_query_analyzed_graph,
@@ -4095,122 +4094,62 @@ fn style_import_reachability_edges_for_query(
     edges
 }
 
-#[derive(Debug, Clone)]
-struct CssModulesComposesNode {
-    style_path: String,
-    selector_name: String,
-    selector_key: omena_syntax::ident::CanonicalClassKeyV0,
-}
-
-impl CssModulesComposesNode {
-    fn new(style_path: impl Into<String>, selector_name: impl Into<String>) -> Self {
-        let selector_name = selector_name.into();
-        Self {
-            style_path: style_path.into(),
-            selector_key: canonical_class_key(&selector_name),
-            selector_name,
-        }
-    }
-}
-
-impl PartialEq for CssModulesComposesNode {
-    fn eq(&self, other: &Self) -> bool {
-        self.style_path == other.style_path && self.selector_key == other.selector_key
-    }
-}
-
-impl Eq for CssModulesComposesNode {}
-
-impl PartialOrd for CssModulesComposesNode {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for CssModulesComposesNode {
-    fn cmp(&self, other: &Self) -> Ordering {
-        (&self.style_path, &self.selector_key).cmp(&(&other.style_path, &other.selector_key))
-    }
-}
-
-/// One instance per resolved module in the unconfigured style snapshot.
-/// Repeated imports do not create new usage roots.
-#[derive(Default)]
+/// Composition order and multiplicity belong to emission. Usage and
+/// references walk the same resolved, canonical class declarations.
 struct CompositionUsage {
+    paths: BTreeMap<omena_parser::ModuleIdV0, String>,
     selected: BTreeMap<(String, String), Option<String>>,
-    edges: BTreeMap<CssModulesComposesNode, BTreeSet<CssModulesComposesNode>>,
+    graph: omena_semantic::SemanticGraphV0,
     incomplete: BTreeSet<String>,
 }
 
+type UsageKey = (
+    omena_parser::ModuleIdV0,
+    omena_syntax::ident::CanonicalClassKeyV0,
+);
+fn usage_module(path: &str) -> Option<omena_parser::ModuleIdV0> {
+    omena_parser::ModuleIdV0::try_new(
+        omena_resolver::canonicalize_module_id_v0(path).canonical_id(),
+    )
+    .ok()
+}
+fn usage_key(path: &str, name: &str) -> Option<UsageKey> {
+    Some((usage_module(path)?, canonical_class_key(name)))
+}
+
 impl CompositionUsage {
-    fn propagate(&self, used: &mut BTreeMap<String, BTreeSet<String>>) {
-        if self.edges.is_empty() {
-            return;
-        }
-        let mut pending = used
+    fn composed_paths(&self, roots: BTreeSet<String>) -> BTreeSet<String> {
+        let mut paths = self.graph.composed_modules(roots);
+        let original = paths
             .iter()
-            .flat_map(|(path, names)| {
-                names
-                    .iter()
-                    .map(move |name| CssModulesComposesNode::new(path, name))
-            })
+            .filter_map(|path| self.paths.get(&usage_module(path)?).cloned())
             .collect::<Vec<_>>();
-        let mut seen = BTreeSet::new();
-        while let Some(node) = pending.pop() {
-            if !seen.insert(node.clone()) {
-                continue;
+        paths.extend(original);
+        paths
+    }
+    fn propagate(&self, used: &mut BTreeMap<String, BTreeSet<String>>) {
+        let roots = used
+            .iter()
+            .flat_map(|(path, names)| names.iter().filter_map(move |name| usage_key(path, name)));
+        for (module, name) in self.graph.composed_classes(roots) {
+            if let Some(path) = self.paths.get(module)
+                && path != module.as_str()
+            {
+                used.entry(path.clone())
+                    .or_default()
+                    .insert(name.to_owned());
             }
-            if let Some(children) = self.edges.get(&node) {
-                for child in children {
-                    used.entry(child.style_path.clone())
-                        .or_default()
-                        .insert(child.selector_name.clone());
-                    pending.push(child.clone());
-                }
-            }
+            used.entry(module.as_str().to_owned())
+                .or_default()
+                .insert(name.to_owned());
         }
     }
-
-    /// Index upstream roots before projecting to one module. Kahn's walk
-    /// also checks disconnected cycles without recursive traversal.
-    fn upstream(&self, target: &str) -> (BTreeSet<CssModulesComposesNode>, bool) {
-        let mut parents = BTreeMap::<_, Vec<_>>::new();
-        let mut remaining = BTreeMap::new();
-        let mut upstream = BTreeSet::new();
-        for (owner, targets) in &self.edges {
-            remaining.insert(owner, targets.len());
-            for child in targets {
-                parents.entry(child).or_default().push(owner);
-                if child.style_path == target {
-                    upstream.insert(child.clone());
-                }
-            }
-        }
-        let mut leaves = parents
-            .keys()
-            .copied()
-            .filter(|key| !remaining.contains_key(key))
-            .collect::<Vec<_>>();
-        while let Some(child) = leaves.pop() {
-            let contributes = upstream.contains(child);
-            if let Some(nodes) = parents.get(child) {
-                for &node in nodes {
-                    if contributes {
-                        upstream.insert(node.clone());
-                    }
-                    if let Some(count) = remaining.get_mut(node) {
-                        *count -= 1;
-                        if *count == 0 {
-                            leaves.push(node);
-                        }
-                    }
-                }
-            }
-        }
-        (
-            upstream,
-            self.incomplete.is_empty() && remaining.values().all(|count| *count == 0),
-        )
+    fn upstream(&self, target: &str) -> (BTreeSet<UsageKey>, bool) {
+        let Some(module) = usage_module(target) else {
+            return (BTreeSet::new(), false);
+        };
+        let (roots, acyclic) = self.graph.composing_roots(&module);
+        (roots, self.incomplete.is_empty() && acyclic)
     }
 }
 

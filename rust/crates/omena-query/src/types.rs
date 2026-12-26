@@ -3084,6 +3084,18 @@ pub struct OmenaQuerySourceSelectorReferenceCandidateV0 {
 }
 
 impl OmenaQuerySourceSelectorReferenceCandidateV0 {
+    /// A decoded CSS selector can match several JS keys. An edit must be
+    /// authorized by the exact public key and a replaceable syntax site.
+    pub fn can_rename_key(&self, public_key: &str) -> bool {
+        matches!(
+            self.kind,
+            "sourceSelectorReference"
+                | "sourceModuleShorthand"
+                | "sourceModuleImportShorthand"
+                | "sourceModuleComputedKey"
+        ) && self.name.as_str().eq(public_key)
+    }
+
     pub fn projection_surface(&self) -> OmenaQuerySourceSelectorReferenceSurfaceV0 {
         match self.source {
             "omenaTsgoTypeFactProjection" => {
@@ -3298,6 +3310,7 @@ fn workspace_occurrence_name_cmp(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OmenaWorkspaceOccurrenceKindV0 {
+    SourceModuleImportShorthand,
     SourceModuleShorthand,
     SourceModuleComputedKey,
     SourceSelectorReference,
@@ -3319,6 +3332,7 @@ pub enum OmenaWorkspaceOccurrenceKindV0 {
 impl OmenaWorkspaceOccurrenceKindV0 {
     pub(crate) fn key_syntax(self) -> omena_bridge::SourceKeySyntaxV0 {
         match self {
+            Self::SourceModuleImportShorthand => omena_bridge::SourceKeySyntaxV0::ImportShorthand,
             Self::SourceModuleShorthand => omena_bridge::SourceKeySyntaxV0::Shorthand,
             Self::SourceModuleComputedKey => omena_bridge::SourceKeySyntaxV0::Computed,
             _ => omena_bridge::SourceKeySyntaxV0::Direct,
@@ -3326,7 +3340,8 @@ impl OmenaWorkspaceOccurrenceKindV0 {
     }
     pub fn family(self) -> OmenaWorkspaceOccurrenceFamilyV0 {
         match self {
-            Self::SourceModuleShorthand
+            Self::SourceModuleImportShorthand
+            | Self::SourceModuleShorthand
             | Self::SourceModuleComputedKey
             | Self::SourceSelectorReference
             | Self::SourceSelectorPrefixReference => {
@@ -3352,6 +3367,7 @@ impl OmenaWorkspaceOccurrenceKindV0 {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::SourceModuleImportShorthand => "sourceModuleImportShorthand",
             Self::SourceModuleShorthand => "sourceModuleShorthand",
             Self::SourceModuleComputedKey => "sourceModuleComputedKey",
             Self::SourceSelectorReference => "sourceSelectorReference",

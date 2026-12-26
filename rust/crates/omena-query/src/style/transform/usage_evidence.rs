@@ -135,10 +135,11 @@ pub(super) fn admit(
                 normalize_omena_query_style_path(spec)
             };
             let (target, _) = evidence.inputs.get(&expected)?;
-            if selected
-                .get(&(style.file_path.clone(), spec.to_owned()))?
-                .as_ref()?
-                != target
+            if normalize_omena_query_style_path(
+                selected
+                    .get(&(style.file_path.clone(), spec.to_owned()))?
+                    .as_deref()?,
+            ) != *target
             {
                 return None;
             }

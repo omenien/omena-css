@@ -238,10 +238,6 @@ impl ResidentStyleV0 {
         })
     }
 
-    pub(crate) fn module_facts(&self) -> omena_semantic::CssModulesCrossFileStyleFactsV0 {
-        css_modules_cross_file_style_fact_for_query(self.entry())
-    }
-
     pub(crate) fn check(&self) -> &OmenaQueryConsumerCheckSummaryV0 {
         self.check.get_or_init(|| {
             let parsed = self.document.parsed();

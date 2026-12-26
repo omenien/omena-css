@@ -853,6 +853,22 @@ fn host_resolution_is_checked_before_replacing_the_snapshot() -> Result<(), Omen
     };
     let revision = apply(&mut workspace, &valid)?.snapshot_id;
     assert_eq!(apply(&mut workspace, &valid)?.snapshot_id, revision);
+    assert_eq!(
+        read(
+            &workspace,
+            "semanticGraphOwnership",
+            json!({"stylePath":selected,"className":"base"})
+        )?["composingClasses"],
+        json!([[BUTTON, "button"]])
+    );
+    assert!(
+        read(
+            &workspace,
+            "renamePlan",
+            json!({"stylePath":selected,"className":"base","newName":"moved"})
+        )
+        .is_err()
+    );
     let actual = build_module(&workspace, true)?;
     assert!(
         actual["summary"]["outputCss"]
@@ -949,4 +965,175 @@ fn resident_projection_walks_only_selected_inputs_and_refreshes_negative_reads()
     workspace.replace_style_sources(inputs)?;
     assert_eq!(module(&workspace, "runtime")?["ready"], false);
     Ok(())
+}
+
+#[test]
+fn graph_uses_selected_composes_target_and_immutable_snapshot() -> Result<(), OmenaError> {
+    let shadow = "/app/shadow/base.module.css";
+    let mut w = open(BODY)?;
+    let with_shadow = |body: &str| {
+        let mut inputs = sources(body);
+        inputs.push(OmenaQueryStyleSourceInputV0 {
+            style_path: shadow.into(),
+            style_source: ".base {color:blue}".into(),
+        });
+        inputs
+    };
+    w.replace_style_sources(with_shadow(BODY))?;
+    let owners = |w: &OmenaSdkWorkspaceV0, path: &str| -> Result<Value, OmenaError> {
+        Ok(read(
+            w,
+            "semanticGraphOwnership",
+            json!({"stylePath":path,"className":"base"}),
+        )?["composingClasses"]
+            .clone())
+    };
+    let (initial, cold) = count(|| owners(&w, BASE));
+    assert_eq!(initial?, json!([[BUTTON, "button"]]));
+    assert_eq!(cold.parse_invocation_count, 3);
+    let (other, warm) = count(|| owners(&w, shadow));
+    assert_eq!(other?, json!([]));
+    assert_eq!(warm.parse_invocation_count, 0);
+    let old = w.clone();
+    w.replace_style_sources(with_shadow(&BODY.replace("./base", "./shadow/base")))?;
+    assert_eq!(owners(&w, BASE)?, json!([]));
+    assert_eq!(owners(&w, shadow)?, json!([[BUTTON, "button"]]));
+    assert_eq!(owners(&old, BASE)?, json!([[BUTTON, "button"]]));
+    Ok(())
+}
+
+#[test]
+fn semantic_reference_offsets_are_bytes_of_the_bound_source() -> Result<(), OmenaError> {
+    let w = open(BODY)?;
+    let text =
+        "import styles from './button.module.css';\r\n/* 버튼 💡 */ console.log(styles.button);";
+    let source = crate::OmenaQuerySourceDocumentInputV0 {
+        source_path: "/app/index.ts".into(),
+        source_source: text.into(),
+        source_syntax_index: None,
+        has_unresolved_style_import: false,
+    };
+    let inputs = w.resident_style_inputs();
+    let docs = inputs
+        .iter()
+        .map(|s| w.document(&s.style_path, &s.style_source))
+        .collect::<Vec<_>>();
+    let (graph, references) = crate::style::workspace_graph_from_documents(
+        9,
+        &docs,
+        inputs,
+        &[source],
+        &[],
+        w.resolution_inputs(),
+        None,
+    );
+    assert_eq!(references.len(), 2);
+    assert_eq!(references[0].uri, BUTTON);
+    assert_eq!(references[1].uri, "/app/index.ts");
+    let ids = graph.query_class_references_for_rename(
+        &omena_parser::ModuleIdV0::from_resolved_canonical(BUTTON),
+        "button",
+    );
+    assert_eq!(ids.len(), 1);
+    let omena_semantic::SemanticNodeV0::SourceClassSite {
+        start_byte,
+        end_byte,
+        ..
+    } = graph
+        .node(ids[0])
+        .map_err(|_| module_inputs::invalid("missing source site"))?
+    else {
+        return Err(module_inputs::invalid("expected a source reference"));
+    };
+    assert_eq!(&text[*start_byte..*end_byte], "button");
+    assert_eq!(Some(*start_byte), text.rfind("button"));
+    Ok(())
+}
+
+#[test]
+fn composed_class_rename_edits_only_bound_sites_and_never_creates_a_use() -> Result<(), OmenaError>
+{
+    let w = open(".button{composes:base global(base) base from './base.module.css'}")?;
+    let plan = read(
+        &w,
+        "renamePlan",
+        json!({"stylePath":BASE,"className":"base","newName":"other"}),
+    )?;
+    assert_eq!(plan["editCount"], 3, "{plan}");
+    let ownership = read(
+        &w,
+        "semanticGraphOwnership",
+        json!({"stylePath":BASE,"className":"base"}),
+    )?;
+    assert_eq!(ownership["directSourceReferenceCount"], 0);
+    assert_eq!(ownership["reachableViaGraph"], false);
+    let positions = plan["edits"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["uri"] == BUTTON)
+        .map(|e| e["range"]["start"]["character"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        positions,
+        json!([17, 35]).as_array().cloned().unwrap_or_default()
+    );
+    let w = open(r".a{}.\61 {}.b{}.c{}")?;
+    for (key, name) in [("a", "new"), ("b", "c")] {
+        let blocked = read(
+            &w,
+            "renamePlan",
+            json!({"stylePath":BUTTON,"className":key,"newName":name}),
+        )?;
+        assert_eq!(blocked["editCount"], 0, "{blocked}");
+    }
+    Ok(())
+}
+
+#[test]
+fn file_uri_composition_and_named_rename_preserve_imported_local_binding() {
+    let mut styles = sources(BODY);
+    for s in &mut styles {
+        s.style_path = format!("file://{}", s.style_path);
+    }
+    let path = styles[1].style_path.as_str();
+    let plan = |source: &str, new_name: &str| {
+        crate::summarize_omena_query_rename_plan_for_workspace_class(
+            "base",
+            new_name,
+            Some(path),
+            &styles,
+            &[crate::OmenaQuerySourceDocumentInputV0 {
+                source_path: "file:///app/view.ts".into(),
+                source_source: source.into(),
+                source_syntax_index: None,
+                has_unresolved_style_import: false,
+            }],
+            &[],
+        )
+    };
+    let named = "import { base } from './base.module.css'; console.log(base); cx('base')";
+    let res = plan(named, "primary");
+    assert_eq!(res.edit_count, 3, "{res:?}");
+    assert!(
+        res.edits
+            .iter()
+            .any(|e| e.uri.ends_with("view.ts") && e.new_text == "primary as base")
+    );
+    let direct = "import s from './base.module.css'; console.log(s.base)";
+    for name in ["btn-primary", "class", "a } .evil", "..name"] {
+        assert_eq!(plan(direct, name).edit_count, 0);
+        assert_eq!(plan(named, name).edit_count, 0);
+    }
+    let shorthand = plan(
+        "import s from './base.module.css'; const {base}=s; console.log(base)",
+        "btn-primary",
+    );
+    assert!(
+        shorthand
+            .edits
+            .iter()
+            .any(|e| e.new_text == "\"btn-primary\": base"),
+        "{shorthand:?}"
+    );
 }
