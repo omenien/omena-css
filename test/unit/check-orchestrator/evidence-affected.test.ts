@@ -2555,8 +2555,10 @@ describe("writer registry portability", () => {
       );
       expect(ffi?.inputPaths).toEqual([
         "rust/crates/omena-napi/src/lib.rs",
+        "rust/crates/omena-napi/src/module_binding.rs",
         "rust/crates/omena-napi/src/sdk_workspace.rs",
         "rust/crates/omena-wasm/src/lib.rs",
+        "rust/crates/omena-wasm/src/module_binding.rs",
         "rust/crates/omena-wasm/src/sdk_workspace.rs",
       ]);
       const parityPath = "rust/omena-cross-surface-parity-golden.json";
@@ -2576,17 +2578,21 @@ describe("writer registry portability", () => {
           ...liveScanManifest.scanners.flatMap((row) => ("gateIds" in row ? row.gateIds : [])),
         ]),
       ];
-      const ffiPlan = buildEvidenceAffectedPlan({
-        changedPaths: ["rust/crates/omena-napi/src/lib.rs"],
-        scanManifest: liveScanManifest,
-        writerRegistry: registry,
-        expectedScannerPaths: liveScanManifest.scanners
-          .filter((row) => row.disposition !== "RETIRED")
-          .map((row) => row.scannerPath),
-        knownGateIds: liveKnownGateIds,
-      });
-      expect(ffiPlan.affectedArtifactPaths).toContain("rust/omena-ffi-boundary-typing-census.json");
-      expect(ffiPlan.gateIds).toContain("rust/omena-ffi-boundary-typing-census");
+      for (const input of ffi!.inputPaths) {
+        const ffiPlan = buildEvidenceAffectedPlan({
+          changedPaths: [input],
+          scanManifest: liveScanManifest,
+          writerRegistry: registry,
+          expectedScannerPaths: liveScanManifest.scanners
+            .filter((row) => row.disposition !== "RETIRED")
+            .map((row) => row.scannerPath),
+          knownGateIds: liveKnownGateIds,
+        });
+        expect(ffiPlan.affectedArtifactPaths).toContain(
+          "rust/omena-ffi-boundary-typing-census.json",
+        );
+        expect(ffiPlan.gateIds).toContain("rust/omena-ffi-boundary-typing-census");
+      }
       expect(() =>
         renderEvidenceWriterRegistry({
           ...registry,
