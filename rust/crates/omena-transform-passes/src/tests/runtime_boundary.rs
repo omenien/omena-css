@@ -3176,3 +3176,40 @@ fn assert_before(pass_ids: &[&'static str], before: &'static str, after: &'stati
         "expected {before} before {after}, got {pass_ids:?}"
     );
 }
+
+#[test]
+fn symbol_closure_cannot_replace_the_other_stylesheets_when_erasing_wrappers() -> Result<(), String>
+{
+    let main = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("main.css"));
+    let dep = ModuleInstanceKeyV0::unconfigured(crate::fixture_module_id("dep.css"));
+    let bundle = test_closed_world_bundle(
+        vec![main.clone()],
+        vec![
+            ClosedWorldLinkedModuleV0::new(main.clone()).with_dependency(dep.clone()),
+            ClosedWorldLinkedModuleV0::new(dep.clone()),
+        ],
+    );
+    assert_eq!(bundle.linked_modules().len(), 2);
+    for (pass, css) in [
+        (
+            TransformPassKind::ScopeFlatten,
+            "@scope (:root){span{color:blue}}",
+        ),
+        (
+            TransformPassKind::LayerFlatten,
+            "@layer theme{span{color:blue}}",
+        ),
+    ] {
+        let out = execute_transform_passes_on_module_with_dialect_context_and_closed_world_bundle(
+            css,
+            StyleDialect::Css,
+            &[pass],
+            &Default::default(),
+            &bundle,
+            &main,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        assert_eq!(out.output_css, css);
+    }
+    Ok(())
+}

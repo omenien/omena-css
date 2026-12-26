@@ -232,7 +232,7 @@ pub(crate) fn collect_cascade_proof_obligations_for_ir_pass_input(
     }
 }
 
-fn coverage_refusal(
+pub(super) fn coverage_refusal(
     id: &'static str,
     reason: &'static str,
     len: usize,

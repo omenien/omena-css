@@ -2622,26 +2622,46 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
             })
             .unwrap_or_default();
         let mut textual_bridge = TransformTextualBridgeSnapshotV0::default();
-        let pass_cascade_proof_obligations =
-            if dispatch_kind == Some(TransformPassDispatchKindV0::StructuralIrTransaction) {
-                collect_cascade_proof_obligations_for_ir_pass_input(
-                    pass_id,
-                    pass,
-                    &document.current_ir,
-                    context,
-                    closed_world_bundle,
-                )
-            } else {
-                let pass_input_css = textual_bridge.materialize_current_css(&document);
-                collect_cascade_proof_obligations_for_pass_input(
-                    pass_id,
-                    pass,
-                    pass_input_css,
-                    dialect,
-                    context,
-                    closed_world_bundle,
-                )
-            };
+        // The reachability seal proves symbol closure, not the complete
+        // declaration order. Require actual siblings before erasing wrappers.
+        let missing_siblings = matches!(
+            pass,
+            Some(TransformPassKind::ScopeFlatten | TransformPassKind::LayerFlatten)
+        ) && closed_world_bundle.is_some_and(|bundle| {
+            bundle.linked_modules().len() > 1
+                && !context.cascade_peers.as_ref().is_some_and(|peers| {
+                    peers.covers_bundle(
+                        bundle,
+                        module_qualified_symbols.map(ModuleQualifiedSymbolSetV0::module_instance),
+                        source,
+                    )
+                })
+        });
+        let pass_cascade_proof_obligations = if missing_siblings {
+            vec![super::cascade_proof::coverage_refusal(
+                pass_id,
+                "missing or stale linked stylesheet inventory",
+                source.len(),
+            )]
+        } else if dispatch_kind == Some(TransformPassDispatchKindV0::StructuralIrTransaction) {
+            collect_cascade_proof_obligations_for_ir_pass_input(
+                pass_id,
+                pass,
+                &document.current_ir,
+                context,
+                closed_world_bundle,
+            )
+        } else {
+            let pass_input_css = textual_bridge.materialize_current_css(&document);
+            collect_cascade_proof_obligations_for_pass_input(
+                pass_id,
+                pass,
+                pass_input_css,
+                dialect,
+                context,
+                closed_world_bundle,
+            )
+        };
         let discharge_evidence =
             flatten_discharge_evidence(pass, pass_cascade_proof_obligations.as_slice());
         let flatten_precondition_failure =

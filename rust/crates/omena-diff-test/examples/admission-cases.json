@@ -555,5 +555,26 @@
     "closed": true,
     "source": "@scope (:root){@media all{.btn, > body{color:red}} .btn, > body{color:red}}",
     "passes": ["scope-flatten"]
+  },
+  {
+    "id": "scope-syntax-0",
+    "source": "@scope :root{.btn{color:blue}}",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["scope-flatten"]
+  },
+  {
+    "id": "scope-syntax-1",
+    "source": "@scope :root { .btn{color:red} }",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["scope-flatten"]
+  },
+  {
+    "id": "scope-syntax-2",
+    "source": "@scope (:root){ .btn, /*x*/ > body{color:red} }",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["scope-flatten"]
   }
 ]

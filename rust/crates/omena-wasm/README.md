@@ -35,6 +35,10 @@ The current API is intentionally in-memory:
 - `buildStyleSourcesForTargetQueryWithContext(targetPath, sources, targetQuery,
   targetOptions, context, packageManifests)` combines target planning with
   workspace-derived import/composes context.
+- `buildTargetWithPasses(targetPath, sources, targetQuery, targetOptions, passIds, context, packageManifests)` builds a
+  single checked plan from the target query and additional pass IDs. It uses
+  the supplied sources and manifests for both execution and source mapping.
+  An invalid plan fails before applying any pass.
 - `readCascadeAtPosition(source, path, line, character, input)` reads cascade,
   computed-value, and custom-property LFP information at a `var(...)` reference
   position. Pass `null` or `undefined` for `input` when no EngineInputV2 context

@@ -5366,8 +5366,27 @@ fn execute_linked_bundle_modules_with_ownership_reference(
         });
     }
     if module_inputs.len() > 1 && needs_cascade_peers(&pass_set) {
-        let peers = omena_query_transform_runner::CascadePeerSetV0::from_documents(
-            module_inputs.iter().map(|m| m.document.as_ref()),
+        // Inventory the actual inputs, including any URL rebasing. Reuse
+        // resident parses whenever the execution bytes are unchanged.
+        let replacements = module_inputs
+            .iter()
+            .map(|m| {
+                let doc = m.document.as_ref();
+                (doc.text() != m.style_source).then(|| {
+                    omena_parser::ParsedStyleDocumentV0::new(&m.style_source, doc.dialect())
+                })
+            })
+            .collect::<Vec<_>>();
+        let peers = omena_query_transform_runner::CascadePeerSetV0::from_linked_documents(
+            module_inputs
+                .iter()
+                .zip(&replacements)
+                .map(|(m, replacement)| {
+                    (
+                        m.module_instance,
+                        replacement.as_ref().unwrap_or_else(|| m.document.as_ref()),
+                    )
+                }),
         );
         for (i, input) in module_inputs.iter_mut().enumerate() {
             input.context.cascade_peers = Some(peers.for_index(i));

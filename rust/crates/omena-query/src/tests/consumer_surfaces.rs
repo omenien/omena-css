@@ -1062,6 +1062,15 @@ fn flatten_requires_peers_even_if_a_linked_module_is_locally_closed() -> Result<
         "layer-flatten",
     )?;
     assert!(order.contains("@layer y"), "{order}");
+    let unlayered_first = run(
+        "@layer theme{.btn{color:blue}}",
+        ".btn{color:red}",
+        "layer-flatten",
+    )?;
+    assert!(
+        unlayered_first.contains("@layer theme"),
+        "{unlayered_first}"
+    );
     let independent = run(
         "div{color:blue}",
         "@layer tea{span.btn{color:red}}",

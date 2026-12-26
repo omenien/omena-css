@@ -1122,6 +1122,88 @@ source-map = true
     expect(state.cacheMetrics).toMatchObject({ hits: 1, misses: 2, bypasses: 0, builds: 2 });
   });
 
+  it.each(["napi", "wasm"])(
+    "delivers explicit target passes and retains only matching execution plans (%s)",
+    async (kind) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "omena-target-passes-"));
+      tempRoots.push(root);
+      const file = path.join(root, "entry.css");
+      const source = "/*gone*/.a{color:red}";
+      const ids = ["comment-strip"];
+      const seen: string[][] = [];
+      const execute = (...args: unknown[]) => {
+        seen.push(args[4] as string[]);
+        return { execution: { outputCss: source.slice(8), orderedPassIds: ids } };
+      };
+      const engine =
+        kind === "napi"
+          ? {
+              buildSnapshotIdentity: (input: unknown) => ({
+                ...buildSnapshotIdentityMock(input),
+                orderedPassIds: ids,
+              }),
+              buildStyleSourcesWithContextJson: () => {
+                throw new Error("target was lost");
+              },
+              buildTargetWithPassesJson: (...args: unknown[]) => JSON.stringify(execute(...args)),
+            }
+          : {
+              buildStyleSourcesWithContext: () => {
+                throw new Error("target was lost");
+              },
+              buildTargetWithPasses: execute,
+            };
+      const state = createOmenaBuildState({ cwd: root });
+      const options = {
+        engine,
+        configFile: false,
+        cwd: root,
+        moduleInterface: false,
+        sourceMap: false,
+        targetQuery: "chrome 100",
+        passes: ids,
+      };
+      for (let i = 0; i < 2; i++)
+        expect((await rebuildAndCache(file, source, options, state)).code).toBe(".a{color:red}");
+      expect(seen).toEqual(kind === "napi" ? [ids] : [ids, ids]);
+      if (kind === "napi") {
+        const mismatch = {
+          ...engine,
+          buildSnapshotIdentity: (input: unknown) => ({
+            ...buildSnapshotIdentityMock(input),
+            orderedPassIds: ["other"],
+          }),
+        };
+        for (let i = 0; i < 2; i++)
+          await rebuildAndCache(file, source, { ...options, engine: mismatch }, state);
+        expect(seen).toEqual([ids, ids, ids]);
+        expect(state.cache.get(file)).toMatchObject({
+          buildSnapshotDigest: null,
+          cacheBypassReason: "targetExecutionPlanMismatch",
+        });
+      }
+    },
+  );
+  it("refuses to silently discard explicit passes on legacy target engines", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "omena-target-legacy-"));
+    tempRoots.push(root);
+    const state = createOmenaBuildState({ cwd: root });
+    const engine = {
+      buildStyleSourcesWithContextJson: () => "",
+      buildStyleSourcesForTargetQueryWithContextJson: () => {
+        throw new Error("must not execute");
+      },
+    };
+    await expect(
+      rebuildAndCache(
+        path.join(root, "entry.css"),
+        ".a{color:red}",
+        { engine, configFile: false, passes: ["comment-strip"], targetQuery: "modern" },
+        state,
+      ),
+    ).rejects.toThrow("buildTargetWithPasses");
+  });
+
   it("binds targetQuery before serving a cached target build", async () => {
     await expectTargetIdentityChange("targetQuery", "chrome 60", "modern");
   });
@@ -1302,7 +1384,10 @@ async function expectTargetIdentityChange(
   const source = ".button { color: red; }";
   const builtValues: string[] = [];
   const engine = {
-    buildSnapshotIdentity: buildSnapshotIdentityMock,
+    buildSnapshotIdentity: (input: unknown) => ({
+      ...buildSnapshotIdentityMock(input),
+      orderedPassIds: ["print-css"],
+    }),
     buildStyleSourcesWithContextJson: () => JSON.stringify({ execution: { outputCss: source } }),
     buildStyleSourcesForTargetQueryWithContextJson: (
       _targetPath: string,
@@ -1315,7 +1400,9 @@ async function expectTargetIdentityChange(
           ? targetQuery
           : (JSON.parse(targetOptionsJson) as { mode: string }).mode;
       builtValues.push(value);
-      return JSON.stringify({ execution: { outputCss: `/* ${value} */${source}` } });
+      return JSON.stringify({
+        execution: { outputCss: `/* ${value} */${source}`, orderedPassIds: ["print-css"] },
+      });
     },
   };
   const state = createOmenaBuildState({ cwd: root });

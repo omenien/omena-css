@@ -211,6 +211,9 @@ for (const { bin, evaluated, repeated, chained, reverse } of results) {
       compoundChanged: delta(base, matrix.get(c.output)),
       order: reverse[i].output !== c.output,
       reapplied: repeated[i].output !== e.output,
+      edits: e.mutations,
+      secondEdits: repeated[i].mutations,
+      secondPlan: repeated[i].plan,
       secondDelta: delta(base, matrix.get(repeated[i].output)),
       output: e.output,
       compoundOutput: c.output,
@@ -231,16 +234,23 @@ for (const { bin, evaluated, repeated, chained, reverse } of results) {
     compoundDelta: count((d) => d.compoundChanged),
     order: count((d) => d.order),
     reapplied: count((d) => d.reapplied),
+    secondEdits: count((d) => d.secondEdits !== 0),
     secondDelta: count((d) => d.secondDelta),
   };
   stats.push(agg);
   console.log(agg);
 }
 save("summary", stats);
-for (const s of stats.slice(-1)) {
+for (const s of stats) {
   assert.ok(s.correctAccept > 0);
   assert.equal(
-    s.incorrectAccept + s.sourceDelta + s.compoundDelta + s.order + s.secondDelta + s.reapplied,
+    s.incorrectAccept +
+      s.sourceDelta +
+      s.compoundDelta +
+      s.order +
+      s.secondEdits +
+      s.secondDelta +
+      s.reapplied,
     0,
   );
 }

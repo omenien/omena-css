@@ -92,6 +92,36 @@ struct BuildSnapshotDigestMaterialV0<'a> {
     adapter_environment: &'a Value,
 }
 
+/// Build the adapter's target plan from exactly the sources and manifests
+/// supplied for this request. The desktop convenience API may discover project
+/// files on disk. A cacheable adapter request cannot acquire such hidden inputs.
+pub fn build_omena_query_target_from_inputs_v0(
+    path: &str,
+    sources: &[OmenaQueryStyleSourceInputV0],
+    query: &str,
+    options: TargetTransformOptionsV0,
+    passes: &[String],
+    context: &crate::OmenaQueryTransformExecutionContextV0,
+    package_manifests: Vec<OmenaQueryStylePackageManifestV0>,
+) -> Result<crate::OmenaQueryConsumerBuildSummaryV0, String> {
+    let resolution = crate::OmenaQueryStyleResolutionInputsV0 {
+        package_manifests,
+        ..Default::default()
+    };
+    let mut summary = crate::execute_omena_query_consumer_build_style_sources_for_target_query_with_context_and_build_inputs(
+        path, sources, query, context, crate::OmenaQueryTargetConsumerBuildInputsV0 {
+            target_options: options, additional_pass_ids: passes, resolution_inputs: &resolution,
+            build_options: &Default::default(),
+        },
+    )?;
+    crate::attach_omena_query_consumer_build_source_map_v3_with_sources_and_resolution_inputs(
+        &mut summary,
+        sources,
+        &resolution,
+    );
+    Ok(summary)
+}
+
 pub fn compute_omena_query_build_snapshot_identity_v0(
     input: &OmenaQueryBuildSnapshotIdentityInputV0,
 ) -> Result<OmenaQueryBuildSnapshotIdentityV0, String> {
@@ -634,6 +664,57 @@ mod target_input_tests {
             )
             .is_err()
         );
+        Ok(())
+    }
+    #[test]
+    fn target_input_api_consumes_the_passes_in_its_snapshot_and_maps_the_output()
+    -> Result<(), String> {
+        let path = "/work/App.css";
+        let source = "/*gone*/ .a{color:color(srgb 1 0 0)}";
+        let input = OmenaQueryBuildSnapshotIdentityInputV0 {
+            target_path: path.into(),
+            style_sources: vec![OmenaQueryStyleSourceInputV0 {
+                style_path: path.into(),
+                style_source: source.into(),
+            }],
+            package_manifests: vec![],
+            config_inputs: vec![],
+            pass_ids: vec!["comment-strip".into()],
+            target_query: Some("chrome 100".into()),
+            target_options: Default::default(),
+            adapter_environment: Value::Null,
+        };
+        let plan = compute_build_snapshot_identity_with_native_facts(
+            &input,
+            BuildSnapshotNativeIdentityV0 {
+                resolver_generation: 0,
+                target_data_snapshot_id: "test".into(),
+                engine_abi_version: "test".into(),
+            },
+        )?;
+        let build = |ids: &[String]| {
+            build_omena_query_target_from_inputs_v0(
+                path,
+                &input.style_sources,
+                "chrome 100",
+                input.target_options,
+                ids,
+                &Default::default(),
+                vec![],
+            )
+        };
+        let result = build(&input.pass_ids)?;
+        assert_eq!(plan.ordered_pass_ids, result.execution.ordered_pass_ids);
+        assert!(
+            result
+                .execution
+                .executed_pass_ids
+                .contains(&"comment-strip")
+        );
+        assert!(!result.execution.output_css.contains("gone"));
+        assert!(!result.execution.output_css.contains("color("));
+        assert!(result.source_map_v3.is_some());
+        assert!(build(&["unknown-pass".into()]).is_err());
         Ok(())
     }
 }

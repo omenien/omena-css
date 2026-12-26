@@ -1046,7 +1046,6 @@ fn strip_wrapping_parentheses(text: &str) -> Option<&str> {
     let text = text.trim();
     text.strip_prefix('(')
         .and_then(|value| value.strip_suffix(')'))
-        .or(Some(text))
 }
 
 fn parse_single_layer_name(prelude: &str) -> Option<String> {

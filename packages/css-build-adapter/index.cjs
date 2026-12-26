@@ -51,7 +51,7 @@ async function rebuildAndCache(filePath, source, options, state, identityContext
     identityContext,
     generation,
   );
-  const snapshot = await resolveBuildSnapshotIdentity(prepared, options, state, identityContext);
+  let snapshot = await resolveBuildSnapshotIdentity(prepared, options, state, identityContext);
   const cached = state.cache.get(filePath);
   if (
     snapshot.cacheable &&
@@ -78,6 +78,22 @@ async function rebuildAndCache(filePath, source, options, state, identityContext
 
   const buildStartedAt = process.hrtime.bigint();
   const output = await executePreparedOmenaBuild(prepared, options, state);
+  // A narrower policy can preserve passes (for example unverified usage).
+  // Keep the live output, but never cache a different execution under the
+  // proposed target plan. An absent plan on an older engine is not evidence.
+  if (
+    snapshot.cacheable &&
+    options.targetQuery &&
+    (!Array.isArray(snapshot.identity.orderedPassIds) ||
+      !isDeepStrictEqual(
+        snapshot.identity.orderedPassIds,
+        output.summary.execution?.orderedPassIds,
+      ))
+  ) {
+    snapshot = { cacheable: false, reason: "targetExecutionPlanMismatch" };
+    state.cacheMetrics.misses -= 1;
+    state.cacheMetrics.bypasses += 1;
+  }
   state.cacheMetrics.builds += 1;
   state.cacheMetrics.buildNanoseconds += process.hrtime.bigint() - buildStartedAt;
   if (
@@ -132,7 +148,11 @@ async function resolveOmenaSourceContentDigest(filePath, source, options, state)
     passIds: [],
     linked: false,
   };
-  const snapshot = await resolveBuildSnapshotIdentity(prepared, options, state);
+  const snapshot = await resolveBuildSnapshotIdentity(
+    prepared,
+    { ...options, targetQuery: undefined },
+    state,
+  );
   const targetSourceDigest = snapshot.identity?.targetSourceDigest;
   if (!snapshot.cacheable || typeof targetSourceDigest !== "string") {
     return null;
@@ -229,7 +249,13 @@ async function executePreparedOmenaBuild(prepared, options, state) {
       throw new Error("[omena-css] Module build returned the wrong stylesheet.");
     if (prepared.linked) validateBundleAdmission(summary);
   } else if (options.targetQuery) {
+    if (passIds.length && !engine.supportsTargetPasses) {
+      throw new Error(
+        "[omena-css] Target queries with extra passes require buildTargetWithPasses support.",
+      );
+    }
     summary = await engine.buildSourcesForTargetQuery({
+      passIds,
       targetPath: filePath,
       sources,
       targetQuery: options.targetQuery,
@@ -1445,7 +1471,21 @@ function normalizeEngine(binding, kind) {
             },
           }
         : {}),
+      supportsTargetPasses: typeof binding.buildTargetWithPassesJson === "function",
       async buildSourcesForTargetQuery(input) {
+        if (typeof binding.buildTargetWithPassesJson === "function") {
+          return JSON.parse(
+            await binding.buildTargetWithPassesJson(
+              input.targetPath,
+              JSON.stringify(input.sources),
+              input.targetQuery,
+              stringifyOptionalJson(input.targetOptions),
+              input.passIds,
+              stringifyOptionalJson(input.context),
+              stringifyOptionalJson(input.packageManifests),
+            ),
+          );
+        }
         return JSON.parse(
           await binding.buildStyleSourcesForTargetQueryWithContextJson(
             input.targetPath,
@@ -1540,7 +1580,19 @@ function normalizeEngine(binding, kind) {
             },
           }
         : {}),
+      supportsTargetPasses: typeof binding.buildTargetWithPasses === "function",
       async buildSourcesForTargetQuery(input) {
+        if (typeof binding.buildTargetWithPasses === "function") {
+          return binding.buildTargetWithPasses(
+            input.targetPath,
+            input.sources,
+            input.targetQuery,
+            input.targetOptions,
+            input.passIds,
+            input.context,
+            input.packageManifests,
+          );
+        }
         return binding.buildStyleSourcesForTargetQueryWithContext(
           input.targetPath,
           input.sources,

@@ -48,7 +48,7 @@ mod build_snapshot;
 pub use build_snapshot::{
     OmenaQueryBuildSnapshotContentDigestV0, OmenaQueryBuildSnapshotContentInputV0,
     OmenaQueryBuildSnapshotIdentityInputV0, OmenaQueryBuildSnapshotIdentityV0,
-    compute_omena_query_build_snapshot_identity_v0,
+    build_omena_query_target_from_inputs_v0, compute_omena_query_build_snapshot_identity_v0,
 };
 
 mod explain;

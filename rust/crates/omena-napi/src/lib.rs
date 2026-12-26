@@ -615,6 +615,29 @@ pub fn build_style_sources_for_target_query_with_context_json(
     )?)
 }
 
+#[napi(js_name = "buildTargetWithPassesJson")]
+pub fn build_target_with_passes_json(
+    target_path: String,
+    sources_json: String,
+    target_query: String,
+    target_options_json: String,
+    pass_ids: Vec<String>,
+    context_json: String,
+    package_manifests_json: String,
+) -> napi::Result<String> {
+    let summary = omena_query::build_omena_query_target_from_inputs_v0(
+        &target_path,
+        &parse_style_sources_json(&sources_json)?,
+        &target_query,
+        parse_target_options_json(&target_options_json)?,
+        &pass_ids,
+        &parse_context_json(&context_json)?,
+        parse_package_manifests_json(&package_manifests_json)?,
+    )
+    .map_err(napi::Error::from_reason)?;
+    to_json_string(&summary)
+}
+
 #[napi(js_name = "listTransformPassesJson")]
 pub fn list_transform_passes_json() -> napi::Result<String> {
     to_json_string(&list_transform_pass_summaries())

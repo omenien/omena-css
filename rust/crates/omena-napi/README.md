@@ -37,6 +37,10 @@ shared IDL expose generated typed inputs and outputs instead:
 - `buildStyleSourcesForTargetQueryWithContextJson(targetPath, sourcesJson,
   targetQuery, targetOptionsJson, contextJson, packageManifestsJson)` combines
   target planning with workspace-derived import/composes context.
+- `buildTargetWithPassesJson(targetPath, sourcesJson, targetQuery, targetOptionsJson, passIds, contextJson, packageManifestsJson)` builds a
+  single checked plan from the target query and additional pass IDs. It uses
+  the supplied sources and manifests for both execution and source mapping.
+  An invalid plan fails before applying any pass.
 - `readCascadeAtPositionJson(source, path, line, character, inputJson)` reads
   cascade, computed-value, and custom-property LFP information at a `var(...)`
   reference position. Pass an empty string for `inputJson` when no EngineInputV2

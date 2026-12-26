@@ -344,6 +344,29 @@ pub fn build_style_sources_for_target_query_with_context(
     to_js_value(&summary)
 }
 
+#[wasm_bindgen(js_name = buildTargetWithPasses)]
+pub fn build_target_with_passes(
+    target_path: &str,
+    sources: JsValue,
+    target_query: &str,
+    target_options: JsValue,
+    pass_ids: JsValue,
+    context: JsValue,
+    package_manifests: JsValue,
+) -> Result<JsValue, JsValue> {
+    let summary = omena_query::build_omena_query_target_from_inputs_v0(
+        target_path,
+        &parse_style_sources_value(sources)?,
+        target_query,
+        parse_target_options_value(target_options)?,
+        &parse_pass_ids_value(pass_ids)?,
+        &parse_context_value(context)?,
+        parse_package_manifests_value(package_manifests)?,
+    )
+    .map_err(|error| JsValue::from_str(&error))?;
+    to_js_value(&summary)
+}
+
 #[wasm_bindgen(js_name = listTransformPasses)]
 pub fn list_transform_passes() -> Result<JsValue, JsValue> {
     to_js_value(&list_transform_pass_summaries())
