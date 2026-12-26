@@ -79,8 +79,10 @@ pub(in crate::style) fn module_instance_key_relative_to_root(
         ));
     }
     let canonical = omena_resolver::canonicalize_module_id_v0(relative_module.as_str());
-    Ok(omena_parser::ModuleInstanceKeyV0::unconfigured(
-        omena_parser::ModuleIdV0::from_resolved_canonical(canonical.canonical_id()),
+    Ok(omena_parser::ModuleInstanceKeyV0::new(
+        omena_parser::ModuleIdV0::try_parse_canonical(canonical.canonical_id())
+            .map_err(|error| error.to_string())?,
+        module_instance.configuration().clone(),
     ))
 }
 
@@ -236,6 +238,14 @@ fn stable_transform_context_class_rewrite(
     };
     let mut digest = Sha256::new();
     digest.update(module_instance.module().as_str().as_bytes());
+    let configuration = module_instance.configuration().as_str();
+    if configuration != omena_parser::ConfigurationHashV0::NONE {
+        // 0xff cannot occur in UTF-8. Frame the configuration (including
+        // embedded NULs) without changing unconfigured token bytes.
+        digest.update([0xff]);
+        digest.update((configuration.len() as u64).to_be_bytes());
+        digest.update(configuration.as_bytes());
+    }
     digest.update([0]);
     digest.update(name.as_bytes());
     let hash = URL_SAFE_NO_PAD.encode(digest.finalize());
@@ -250,6 +260,30 @@ mod tests {
         os::unix::fs as unix_fs,
         time::{SystemTime, UNIX_EPOCH},
     };
+
+    #[test]
+    fn caller_relative_projection_preserves_instance_config_and_default_tokens()
+    -> Result<(), String> {
+        use omena_parser::{ConfigurationHashV0, ModuleIdV0, ModuleInstanceKeyV0};
+        let key = |path: &str, config: &str| {
+            ModuleInstanceKeyV0::new(ModuleIdV0::new(path), ConfigurationHashV0::new(config))
+        };
+        let token = |k: &ModuleInstanceKeyV0| stable_transform_context_class_rewrite(k, "btn");
+        let rel = key("src/a.module.css", "with:blue");
+        let abs = key("/app/src/a.module.css", "with:blue");
+        let projected = module_instance_key_relative_to_root(&abs, "/app")?;
+        assert_eq!(projected, rel);
+        assert_eq!(token(&projected), token(&rel));
+        assert_ne!(token(&rel), token(&key("src/a.module.css", "with:red")));
+        let default = ModuleInstanceKeyV0::unconfigured(rel.module().clone());
+        let legacy = URL_SAFE_NO_PAD.encode(Sha256::digest(b"src/a.module.css\0btn"));
+        assert_eq!(
+            token(&default),
+            format!("_{}_btn", &legacy[..CSS_MODULE_TOKEN_HASH_WIDTH_V0])
+        );
+        assert_ne!(token(&default), token(&rel));
+        Ok(())
+    }
 
     #[test]
     fn token_integrity_workspace_path_shape_matrix_is_explicit()

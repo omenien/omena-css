@@ -27,6 +27,10 @@ pub struct EmissionDependencyFactV0 {
     pub to_module: ModuleInstanceKeyV0,
     pub edge_kind: TransformBundleEdgeKind,
     pub import_ordinal: u32,
+    #[serde(skip)]
+    pub(crate) import_source: String,
+    #[serde(skip)]
+    pub(crate) occurrence: Option<omena_parser::ImportOccurrenceIdV0>,
     pub order_relevance: EdgeOrderRelevanceV0,
     pub order_relevance_reason: &'static str,
 }
@@ -369,6 +373,8 @@ fn collect_emission_dependency_facts(
                 to_module,
                 edge_kind: edge.kind,
                 import_ordinal,
+                import_source: edge.import_source.clone(),
+                occurrence: None,
                 order_relevance,
                 order_relevance_reason: edge.kind.order_relevance_reason(),
             });

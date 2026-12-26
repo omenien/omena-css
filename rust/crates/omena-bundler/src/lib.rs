@@ -54,7 +54,7 @@ use omena_transform_passes::{TransformPassPlanV0, plan_transform_passes};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -272,17 +272,27 @@ pub struct TransformBundleParsedModuleInputV0 {
     dialect: StyleDialect,
     facts: ParsedStyleFacts,
     emission_selectors: ParsedEmissionSelectorFactsV0,
+    occurrences: Vec<omena_parser::ParsedImportOccurrenceFactV0>,
     configuration_hashes: Vec<ConfigurationHashV0>,
 }
 
 impl TransformBundleParsedModuleInputV0 {
     pub fn from_document(path: &str, document: &omena_parser::ParsedStyleDocumentV0) -> Self {
-        Self::new(path, document.dialect(), document.facts().clone()).with_emission_selectors(
-            omena_parser::collect_emission_selector_facts_from_cst(
+        Self::new(path, document.dialect(), document.facts().clone())
+            .with_emission_selectors(omena_parser::collect_emission_selector_facts_from_cst(
                 document.text(),
                 document.parsed(),
-            ),
-        )
+            ))
+            .with_imports(document.text(), document.parsed())
+    }
+    fn with_imports(mut self, source: &str, parsed: &omena_parser::ParseResult) -> Self {
+        if source.contains('@')
+            && let Some(importer) = self.module_instance_keys().first()
+        {
+            self.occurrences =
+                omena_parser::collect_import_occurrence_facts_from_cst(source, parsed, importer);
+        }
+        self
     }
     pub fn bundle_edges(&self) -> Vec<TransformBundleEdgeV0> {
         collect_bundle_edges_from_facts(&self.source_path, self.dialect, &self.facts)
@@ -298,6 +308,7 @@ impl TransformBundleParsedModuleInputV0 {
             dialect,
             facts,
             emission_selectors: ParsedEmissionSelectorFactsV0::default(),
+            occurrences: Vec::new(),
             configuration_hashes: vec![ConfigurationHashV0::none()],
         }
     }
@@ -574,6 +585,7 @@ impl Eq for LinkerInputV0 {}
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransformBundleLinkerProjectionV0 {
+    imports: BTreeMap<ModuleInstanceKeyV0, Vec<omena_parser::ParsedImportOccurrenceFactV0>>,
     inputs: Vec<LinkerInputV0>,
     module_reachability_evidence:
         BTreeMap<ModuleInstanceKeyV0, ClosedWorldModuleReachabilityEvidenceV0>,
@@ -1223,31 +1235,14 @@ pub fn project_omena_transform_bundle_linker_and_emission_items(
                 collection.facts,
             )
             .with_emission_selectors(collection.emission_selectors)
+            .with_imports(&module.source, parsed)
             .with_configuration_hashes(vec![module.configuration_hash.clone()])
         })
         .collect::<Vec<_>>();
-    let set = project_omena_transform_bundle_linker_and_emission_items_from_parsed_modules(
-        parsed_modules.as_slice(),
+    project_omena_transform_bundle_linker_and_emission_items_from_parsed_modules(
+        &parsed_modules,
         reachability_inputs,
-    );
-    let parsed_refs = parsed_entries
-        .iter()
-        .map(|(module, parsed)| (*module, parsed))
-        .collect::<Vec<_>>();
-    let occurrence_adjacency =
-        occurrence_adjacency::build_occurrence_aware_adjacency_from_parsed_v0(
-            parsed_refs.as_slice(),
-        );
-    let TransformBundleLinkProjectionSetV0 {
-        linker_projection,
-        emission_item_projection,
-        occurrence_adjacency: _,
-    } = set;
-    TransformBundleLinkProjectionSetV0 {
-        linker_projection,
-        emission_item_projection,
-        occurrence_adjacency,
-    }
+    )
 }
 
 #[allow(deprecated)]
@@ -1288,6 +1283,26 @@ pub fn project_omena_transform_bundle_linker_inputs_from_parsed_modules_with_ins
         module_reachability_analysis,
     ) = apply_semantic_reachability_to_linker_inputs(inputs.as_mut_slice(), reachability_inputs);
     TransformBundleLinkerProjectionV0 {
+        imports: modules
+            .iter()
+            .flat_map(|m| {
+                m.module_instance_keys().into_iter().map(|id| {
+                    let mut facts = m.occurrences.clone();
+                    for fact in &mut facts {
+                        let o = &fact.occurrence;
+                        fact.occurrence = omena_parser::ImportOccurrenceIdV0::new(
+                            id.clone(),
+                            o.range_start(),
+                            o.range_end(),
+                            o.ordinal(),
+                            o.dialect(),
+                            o.context().clone(),
+                        );
+                    }
+                    (id, facts)
+                })
+            })
+            .collect(),
         inputs,
         module_reachability_evidence,
         module_reachability_derivations,
@@ -1331,11 +1346,11 @@ pub fn project_omena_transform_bundle_linker_and_emission_items_from_parsed_modu
         }
     }
     TransformBundleLinkProjectionSetV0 {
+        occurrence_adjacency: linker_projection.adjacency(None),
         linker_projection,
         emission_item_projection: TransformBundleEmissionItemProjectionV0::new(
             emission_item_inputs,
         ),
-        occurrence_adjacency: OccurrenceAdjacencyGraphV0::default(),
     }
 }
 
@@ -1400,7 +1415,7 @@ pub fn link_omena_transform_bundle_projection_with_emission_items_and_resolved_d
         .map(|path| path.as_ref())
         .collect::<Vec<_>>();
 
-    link_stylesheet_from_projection_with_emission_items_and_metadata_and_options(
+    let linked = link_stylesheet_from_projection_with_emission_items_and_metadata_and_options(
         entrypoint_paths.as_slice(),
         linker_projection.inputs(),
         emission_item_projection.inputs(),
@@ -1408,7 +1423,8 @@ pub fn link_omena_transform_bundle_projection_with_emission_items_and_resolved_d
         module_metadata,
         &linker_projection.module_reachability_evidence,
         options,
-    )
+    )?;
+    linker_projection.bind_occurrences(linked)
 }
 
 pub fn link_resolved_bundle<P: AsRef<str>>(
@@ -1471,7 +1487,7 @@ pub fn evaluate_omena_transform_bundle_projection_emission_admission_with_resolv
         .map(|path| path.as_ref())
         .collect::<Vec<_>>();
 
-    evaluate_stylesheet_emission_admission_from_projection(
+    let mut admission = evaluate_stylesheet_emission_admission_from_projection(
         entrypoint_paths.as_slice(),
         linker_projection.inputs(),
         emission_item_projection.inputs(),
@@ -1479,7 +1495,11 @@ pub fn evaluate_omena_transform_bundle_projection_emission_admission_with_resolv
         module_metadata,
         &linker_projection.module_reachability_evidence,
         options,
-    )
+    );
+    admission.requested_policy_result = admission
+        .requested_policy_result
+        .and_then(|linked| linker_projection.bind_occurrences(linked));
+    admission
 }
 
 pub fn compare_omena_transform_bundle_emission_policies<P: AsRef<str>>(
@@ -2893,15 +2913,29 @@ pub(crate) fn resolve_imported_module_instance_for_edge(
 }
 
 fn import_path_candidates(source_path: &str, import_source: &str) -> Vec<String> {
-    let base = if import_source.starts_with('/') {
-        PathBuf::from(import_source)
+    if import_source.trim().is_empty()
+        || import_source.contains('\0')
+        || matches!(import_source, "." | ".." | "./" | "../")
+    {
+        return Vec::new();
+    }
+    // Path::parent() normalizes "file:///" to "file:" on Unix. Split
+    // only at the last separator so the URI scheme and root both survive.
+    let source_path = omena_parser::canonicalize_module_id_str_v0(source_path);
+    let import_source = import_source.replace('\\', "/");
+    let normalized = if import_source.starts_with('/')
+        || ["file://", "pkg:", "sass:"]
+            .iter()
+            .any(|prefix| import_source.starts_with(prefix))
+    {
+        omena_parser::canonicalize_module_id_str_v0(&import_source)
     } else {
-        Path::new(source_path)
-            .parent()
-            .unwrap_or_else(|| Path::new(""))
-            .join(import_source)
+        let parent = source_path.rfind('/').map_or("", |i| &source_path[..=i]);
+        omena_parser::canonicalize_module_id_str_v0(&format!("{parent}{import_source}"))
     };
-    let normalized = normalize_bundle_path(base);
+    if normalized.is_empty() {
+        return Vec::new();
+    }
     let mut candidates = vec![normalized.clone()];
     if Path::new(&normalized).extension().is_none() {
         for extension in ["css", "scss", "sass", "less"] {
@@ -2909,9 +2943,8 @@ fn import_path_candidates(source_path: &str, import_source: &str) -> Vec<String>
         }
         let path = Path::new(&normalized);
         if let Some(file_name) = path.file_name().and_then(|name| name.to_str()) {
-            let mut partial = path.parent().unwrap_or_else(|| Path::new("")).to_path_buf();
-            partial.push(format!("_{file_name}"));
-            let partial = normalize_bundle_path(partial);
+            let prefix = &normalized[..normalized.len() - file_name.len()];
+            let partial = format!("{prefix}_{file_name}");
             for extension in ["scss", "sass"] {
                 candidates.push(format!("{partial}.{extension}"));
             }
@@ -3289,21 +3322,7 @@ pub fn normalize_omena_transform_bundle_path(path: &str) -> String {
 }
 
 fn normalize_bundle_path(path: PathBuf) -> String {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => match normalized.components().next_back() {
-                Some(Component::Normal(_)) => {
-                    normalized.pop();
-                }
-                Some(Component::RootDir) => {}
-                _ => normalized.push(".."),
-            },
-            _ => normalized.push(component.as_os_str()),
-        }
-    }
-    normalized.to_string_lossy().into_owned()
+    omena_parser::canonicalize_module_id_str_v0(path.to_string_lossy().as_ref())
 }
 
 fn plan_bundle_code_split_chunks(

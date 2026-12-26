@@ -407,6 +407,14 @@ pub fn materialize_linked_emission_segments_for_bundle_v0(
         .iter()
         .map(|module| (module.module_instance.clone(), module.output_css.as_str()))
         .collect::<BTreeMap<_, _>>();
+    if transformed_by_instance.len() != transformed_modules.len()
+        || modules.len() != transformed_by_instance.len()
+        || modules
+            .iter()
+            .any(|m| !transformed_by_instance.contains_key(&m.module_instance_key()))
+    {
+        return Err(Refusal::InvalidOccurrenceTarget);
+    }
     materialize_linked_emission_segments_inner(entrypoint, modules, Some(&transformed_by_instance))
 }
 
@@ -586,7 +594,7 @@ fn materialize_linked_emission_segments_inner(
     for module in modules {
         let instance = module.module_instance_key();
         if by_canonical
-            .insert(instance.module().as_str().to_string(), instance)
+            .insert(instance.module().as_str().to_string(), vec![instance])
             .is_some()
         {
             return Err(LinkedEmissionSegmentRefusalReasonV0::InvalidOccurrenceTarget);
@@ -633,21 +641,13 @@ impl<'a> SegmentInput<'a> {
         parsed: &ParseResult,
         transformed: Option<&'a str>,
         dependencies: Option<&[&crate::EmissionDependencyFactV0]>,
-        by_canonical: &BTreeMap<String, ModuleInstanceKeyV0>,
+        by_canonical: &BTreeMap<String, Vec<ModuleInstanceKeyV0>>,
     ) -> Result<Self, LinkedEmissionSegmentRefusalReasonV0> {
-        use crate::TransformBundleEdgeKind as Edge;
         let mut edges = Vec::new();
         let mut other_dependencies = Vec::new();
         if let Some(deps) = dependencies {
             for edge in deps {
-                if matches!(
-                    edge.edge_kind,
-                    Edge::CssImport
-                        | Edge::LessImport
-                        | Edge::SassImport
-                        | Edge::SassUse
-                        | Edge::SassForward
-                ) {
+                if crate::occurrence_adjacency::is_import(edge.edge_kind) {
                     edges.push(*edge);
                 } else {
                     other_dependencies.push(edge.to_module.clone());
@@ -676,6 +676,17 @@ impl<'a> SegmentInput<'a> {
                 occ.range_end() as usize,
             );
             let target = if let Some(edge) = edges.get(i) {
+                if edge
+                    .occurrence
+                    .as_ref()
+                    .is_some_and(|expected| *expected != occ)
+                    || edge.from_module != *instance
+                    || edge.import_source != fact.source
+                    || !crate::occurrence_adjacency::matches_dialect(edge.edge_kind, occ.dialect())
+                    || i > 0 && edges[i - 1].import_ordinal == edge.import_ordinal
+                {
+                    return Err(Refusal::InvalidOccurrenceTarget);
+                }
                 Some(edge.to_module.clone())
             } else {
                 resolve_target_instance(instance.module().as_str(), &fact.source, by_canonical)

@@ -302,12 +302,13 @@ impl From<String> for ModuleIdV0 {
 pub struct ConfigurationHashV0(String);
 
 impl ConfigurationHashV0 {
+    pub const NONE: &'static str = "with:none";
     pub fn new(value: impl Into<String>) -> Self {
         Self(value.into())
     }
 
     pub fn none() -> Self {
-        Self::new("with:none")
+        Self::new(Self::NONE)
     }
 
     pub fn as_str(&self) -> &str {
