@@ -90,11 +90,10 @@ pub(crate) struct ResolvedParallelStyleTargetV0 {
     pub(crate) disk_cache_slot: Option<DiskDiagnosticsCacheSlotV0>,
 }
 
-/// The shared (group-key) portion of the input surface. Per-target gathers
-/// are compared against the first eligible target's surface with the same
-/// `PartialEq` the memo host's diff-sync uses; package manifests and
-/// external SIFs are state-global within one wave, so they are shared
-/// verbatim rather than keyed.
+/// The first candidate fixes one immutable input group for this wave.
+/// Identical root projections share their gather. Other roots and targets
+/// outside the group still need full structural equality, including any
+/// required-document append and resolution inputs.
 #[derive(PartialEq)]
 struct ParallelStyleWaveSurfaceV0 {
     style_sources: Vec<OmenaQueryStyleSourceInputV0>,
@@ -296,7 +295,7 @@ fn resolved_parallel_style_wave_targets_with_host(
     let configured_severity = state.query_diagnostics().severity;
     let deep_analysis = state.query_diagnostics().deep_analysis;
 
-    // Loop-side per-target gather + disk-cache load. The first eligible
+    // Loop-side gather and per-target disk-cache load. The first eligible
     // target's surface becomes the group key; byte-unequal surfaces
     // (multi-root corpora, required-document append edges) fall through to
     // the serial arm — running them against a foreign synced revision would
@@ -306,7 +305,16 @@ fn resolved_parallel_style_wave_targets_with_host(
     let mut wave_cache_plan: Option<crate::disk_cache::DiskDiagnosticsCacheWavePlanV0> = None;
     let mut cached_hits: Vec<ParallelStyleWaveCachedTargetPlanV0> = Vec::new();
     let mut group: Vec<ParallelStyleWaveTargetPlanV0> = Vec::new();
+    let mut main_root = None;
+    let mut members = BTreeSet::new();
+    #[cfg(test)]
+    let gather_time = std::time::Instant::now();
     for index in candidate_indices {
+        // Cancel before cloning candidate and cache inputs. A late worker
+        // result is still checked again at the consumer.
+        if wave_revoked(abort) {
+            return BTreeMap::new();
+        }
         let uri = document_uris[index].as_str();
         let Some(document) = state.document(uri) else {
             continue;
@@ -314,44 +322,60 @@ fn resolved_parallel_style_wave_targets_with_host(
         let Some((_, candidates)) = style_hover_candidates_for_document(document) else {
             continue;
         };
-        let surface = ParallelStyleWaveSurfaceV0 {
-            style_sources: style_sources_from_open_documents(
-                state,
-                document.workspace_folder_uri.as_deref(),
-                Some(document.uri.as_str()),
-            ),
-            source_documents: source_documents_for_style_absence_diagnostics(
-                state,
-                document.workspace_folder_uri.as_deref(),
-            ),
-            resolution_inputs: resolution_inputs_for_workspace_uri(
-                state,
-                document.workspace_folder_uri.as_deref(),
-            ),
-        };
-        match shared_surface.as_ref() {
-            None => {
-                let surface = Arc::new(surface);
-                shared_surface = Some(Arc::clone(&surface));
-                // The verification plan is per-wave work: ONE environment
-                // fingerprint + ONE content-hash pass over the corpus,
-                // shared by every target's load and store (stage 1 paid an
-                // O(corpus) serialize+hash per target here).
-                wave_cache_plan = crate::disk_cache::disk_diagnostics_cache_wave_plan_with_view_v1(
-                    &crate::disk_cache::DiskDiagnosticsCacheEnvironmentComponentsV1 {
-                        style_sources: surface.style_sources.as_slice(),
-                        source_documents: surface.source_documents.as_slice(),
-                        package_manifests,
-                        external_sifs,
-                        resolution_inputs: &surface.resolution_inputs,
-                        severity: configured_severity,
-                        deep_analysis,
-                    },
-                    Some(state),
-                );
+        let root = document.workspace_folder_uri.as_deref();
+        // An omitted workspace configuration may still require a filesystem
+        // read. Only memoize roots already frozen by this read view. An
+        // unowned document has no workspace directory to read.
+        let frozen = root.is_none_or(|uri| {
+            state
+                .query_resolution()
+                .workspace_style_resolution_inputs
+                .contains_key(uri)
+        });
+        let shared = frozen && main_root == Some(root) && members.contains(document.uri.as_str());
+        #[cfg(test)]
+        let shared = shared && !measurement::per_target();
+        if !shared {
+            #[cfg(test)]
+            measurement::gather();
+            let surface = ParallelStyleWaveSurfaceV0 {
+                style_sources: style_sources_from_open_documents(
+                    state,
+                    root,
+                    Some(document.uri.as_str()),
+                ),
+                source_documents: source_documents_for_style_absence_diagnostics(state, root),
+                resolution_inputs: resolution_inputs_for_workspace_uri(state, root),
+            };
+            match shared_surface.as_ref() {
+                None => {
+                    main_root = Some(root);
+                    if frozen {
+                        members.extend(surface.style_sources.iter().map(|s| s.style_path.clone()));
+                    }
+                    let surface = Arc::new(surface);
+                    shared_surface = Some(Arc::clone(&surface));
+                    // The verification plan is per-wave work: ONE environment
+                    // fingerprint + ONE content-hash pass over the corpus,
+                    // shared by every target's load and store (stage 1 paid an
+                    // O(corpus) serialize+hash per target here).
+                    wave_cache_plan =
+                        crate::disk_cache::disk_diagnostics_cache_wave_plan_with_view_v1(
+                            &crate::disk_cache::DiskDiagnosticsCacheEnvironmentComponentsV1 {
+                                style_sources: surface.style_sources.as_slice(),
+                                source_documents: surface.source_documents.as_slice(),
+                                package_manifests,
+                                external_sifs,
+                                resolution_inputs: &surface.resolution_inputs,
+                                severity: configured_severity,
+                                deep_analysis,
+                            },
+                            Some(state),
+                        );
+                }
+                Some(shared) if **shared == surface => {}
+                Some(_) => continue,
             }
-            Some(shared) if **shared == surface => {}
-            Some(_) => continue,
         }
         let disk_cache_slot = wave_cache_plan.as_ref().and_then(|plan| {
             disk_diagnostics_cache_slot_for_resolve(
@@ -391,6 +415,8 @@ fn resolved_parallel_style_wave_targets_with_host(
             oracle_cached_diagnostics,
         });
     }
+    #[cfg(test)]
+    measurement::stage("gather", gather_time);
     let Some(shared_surface) = shared_surface else {
         return resolved;
     };
@@ -426,6 +452,11 @@ fn resolved_parallel_style_wave_targets_with_host(
     // before the handle exists. A duplicate-path corpus refuses the sync and
     // the whole group falls back to the serial arm (which evaluates the
     // straight-line bypass, byte-identical by construction).
+    if wave_revoked(abort) {
+        return BTreeMap::new();
+    }
+    #[cfg(test)]
+    let sync_start = std::time::Instant::now();
     let sync = memo_host.sync_workspace_for_parallel_resolve(
         shared_surface.style_sources.as_slice(),
         shared_surface.source_documents.as_slice(),
@@ -436,6 +467,11 @@ fn resolved_parallel_style_wave_targets_with_host(
     let Some(sync) = sync else {
         return resolved;
     };
+    #[cfg(test)]
+    measurement::stage("sync", sync_start);
+    if wave_revoked(abort) {
+        return BTreeMap::new();
+    }
     let snapshot_id = current_style_workspace_snapshot_id(state);
     if let Some(reverse_dependency_state) = reverse_dependency_state {
         crate::diagnostics_scheduler::refresh_reverse_dependency_index_memo(
@@ -488,12 +524,21 @@ fn resolved_parallel_style_wave_targets_with_host(
         .unwrap_or(1)
         .min(PARALLEL_STYLE_WAVE_MAX_THREADS)
         .min(pool_items.len());
-    let Ok(pool) = rayon::ThreadPoolBuilder::new()
+    #[cfg(test)]
+    let pool_start = std::time::Instant::now();
+    #[cfg(not(test))]
+    let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(thread_count)
-        .build()
-    else {
+        .build();
+    #[cfg(test)]
+    let pool = measurement::pool(thread_count);
+    let Ok(pool) = pool else {
         return resolved;
     };
+    #[cfg(test)]
+    measurement::stage("pool", pool_start);
+    #[cfg(test)]
+    let prepare_start = std::time::Instant::now();
     let workspace = sync.workspace;
     let committed_graph = std::sync::Arc::new(sync.committed_graph.clone());
     let resolver_identity_index =
@@ -526,6 +571,13 @@ fn resolved_parallel_style_wave_targets_with_host(
     let read_set_index = std::sync::Arc::new(omena_query::reverse_dependency_index_from_edges_v0(
         committed_graph.cross_file_summary.edges.as_slice(),
     ));
+    if wave_revoked(abort) {
+        return BTreeMap::new();
+    }
+    #[cfg(test)]
+    measurement::stage("prepare", prepare_start);
+    #[cfg(test)]
+    let compute_start = std::time::Instant::now();
     let computed: Vec<Option<(Value, Option<DiskDiagnosticsCacheSlotV0>)>> = pool.install(|| {
         pool_items
             .par_iter()
@@ -540,9 +592,7 @@ fn resolved_parallel_style_wave_targets_with_host(
                     snapshot_id,
                 ),
                 |worker_state, (plan, file)| {
-                    if let Some((watch, generation)) = abort
-                        && watch.load(std::sync::atomic::Ordering::Relaxed) != generation
-                    {
+                    if wave_revoked(abort) {
                         return None;
                     }
                     let handle = worker_state.0.clone();
@@ -580,6 +630,7 @@ fn resolved_parallel_style_wave_targets_with_host(
                         )
                     }))
                     .ok();
+                    if wave_revoked(abort) { return None; }
                     // Attach the declared read-set to the write-behind slot:
                     // the shard records exactly what this compute could read
                     // over the committed edge graph.
@@ -606,6 +657,11 @@ fn resolved_parallel_style_wave_targets_with_host(
     // handle before anything else — the next loop turn's set_* depends on it.
     drop(pool);
     drop(sync);
+    #[cfg(test)]
+    measurement::stage("computeJoin", compute_start);
+    if wave_revoked(abort) {
+        return BTreeMap::new();
+    }
 
     for ((plan, _), computed_target) in pool_items.into_iter().zip(computed) {
         if let Some((diagnostics, disk_cache_slot)) = computed_target {
@@ -627,4 +683,71 @@ fn resolved_parallel_style_wave_targets_with_host(
         }
     }
     resolved
+}
+
+fn wave_revoked(abort: Option<(&std::sync::atomic::AtomicU64, u64)>) -> bool {
+    abort.is_some_and(|(watch, generation)| {
+        watch.load(std::sync::atomic::Ordering::Relaxed) != generation
+    })
+}
+
+#[cfg(test)]
+pub(crate) mod measurement {
+    use std::{
+        cell::{Cell, RefCell},
+        collections::BTreeMap,
+        sync::Arc,
+        time::Instant,
+    };
+    thread_local! {
+        static MODE:Cell<Option<&'static str>>=const{Cell::new(None)};
+        static GATHERS:Cell<usize>=const{Cell::new(0)};
+        static STAGES:RefCell<BTreeMap<&'static str,u128>>=const{RefCell::new(BTreeMap::new())};
+        static WORKERS:RefCell<Option<Arc<rayon::ThreadPool>>>=const{RefCell::new(None)};
+    }
+    pub(crate) fn select(mode: Option<&'static str>) {
+        MODE.set(mode);
+        GATHERS.set(0);
+        STAGES.with_borrow_mut(|current| current.clear());
+        if mode != Some("pool") {
+            WORKERS.set(None);
+        }
+    }
+    pub(super) fn per_target() -> bool {
+        MODE.get() == Some("baseline")
+    }
+    pub(super) fn gather() {
+        if MODE.get().is_some() {
+            GATHERS.set(GATHERS.get() + 1);
+        }
+    }
+    pub(super) fn stage(name: &'static str, start: Instant) {
+        if MODE.get().is_some() {
+            STAGES.with_borrow_mut(|s| s.insert(name, start.elapsed().as_nanos()));
+        }
+    }
+    pub(crate) fn take() -> (usize, BTreeMap<&'static str, u128>) {
+        (GATHERS.replace(0), STAGES.take())
+    }
+    pub(super) fn pool(n: usize) -> Result<Arc<rayon::ThreadPool>, rayon::ThreadPoolBuildError> {
+        let build = || {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(n)
+                .build()
+                .map(Arc::new)
+        };
+        if MODE.get() != Some("pool") {
+            return build();
+        }
+        WORKERS.with_borrow_mut(|slot| {
+            if let Some(pool) = slot.as_ref()
+                && pool.current_num_threads() == n
+            {
+                return Ok(Arc::clone(pool));
+            }
+            let pool = build()?;
+            *slot = Some(Arc::clone(&pool));
+            Ok(pool)
+        })
+    }
 }

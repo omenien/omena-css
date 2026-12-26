@@ -2513,3 +2513,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(all(test, feature = "parallel-style-diagnostics"))]
+#[path = "tests/wave_measurement.rs"]
+mod wave_measurement;

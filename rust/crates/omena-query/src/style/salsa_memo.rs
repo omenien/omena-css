@@ -1584,9 +1584,12 @@ fn memo_css_modules_import_edge_resolutions_for_origin_from_module_interfaces(
     let Some(origin_file) = file_for_style_path(db, workspace, origin_style_path.as_str()) else {
         return Vec::new();
     };
+    let origin = memo_module_interface_projection(db, origin_file);
+    if !origin.has_css_module_import_edges() {
+        return Vec::new();
+    }
     let package_manifests = package_manifests_for_workspace(db, workspace);
     let resolution_inputs = style_resolution_inputs_for_workspace(db, workspace);
-    let origin = memo_module_interface_projection(db, origin_file);
     let available_style_paths = style_paths_for_workspace(db, workspace);
     let available_style_path_refs = available_style_paths
         .iter()
@@ -1646,12 +1649,35 @@ pub fn memo_sass_module_cross_file_resolution_from_module_interfaces(
     )
 }
 
+// A file's own configurable variables only depend on the workspace
+// when an @forward can re-export external members. Keep this decision
+// inside the tracked read of the interface so the first @forward, or
+// removal of the last, changes the query's dependency set.
+fn local_configurable_names(
+    db: &dyn salsa::Database,
+    workspace: OmenaQueryStyleWorkspaceInputV0,
+    path: &str,
+) -> Option<BTreeSet<String>> {
+    let Some(file) = file_for_style_path(db, workspace, path) else {
+        return Some(BTreeSet::new());
+    };
+    let origin = memo_module_interface_projection(db, file);
+    (!origin
+        .sass_module_edges
+        .iter()
+        .any(|edge| edge.kind == "sassForward"))
+    .then_some(origin.sass_module_configurable_variable_names)
+}
+
 #[salsa::tracked(returns(clone))]
 fn memo_sass_configurable_variable_names_from_module_interface(
     db: &dyn salsa::Database,
     workspace: OmenaQueryStyleWorkspaceInputV0,
     style_path: String,
 ) -> BTreeSet<String> {
+    if let Some(names) = local_configurable_names(db, workspace, &style_path) {
+        return names;
+    }
     let available_style_paths = style_paths_for_workspace(db, workspace);
     let available_style_path_refs = available_style_paths
         .iter()
@@ -1679,6 +1705,9 @@ fn memo_sass_configurable_variable_names_without_manifests_from_module_interface
     workspace: OmenaQueryStyleWorkspaceInputV0,
     style_path: String,
 ) -> BTreeSet<String> {
+    if let Some(names) = local_configurable_names(db, workspace, &style_path) {
+        return names;
+    }
     let available_style_paths = style_paths_for_workspace(db, workspace);
     let available_style_path_refs = available_style_paths
         .iter()
@@ -1705,6 +1734,9 @@ fn memo_sass_configurable_variable_names_without_path_mappings_from_module_inter
     workspace: OmenaQueryStyleWorkspaceInputV0,
     style_path: String,
 ) -> BTreeSet<String> {
+    if let Some(names) = local_configurable_names(db, workspace, &style_path) {
+        return names;
+    }
     let available_style_paths = style_paths_for_workspace(db, workspace);
     let available_style_path_refs = available_style_paths
         .iter()
@@ -1737,8 +1769,11 @@ fn memo_sass_module_edge_resolutions_for_origin_from_module_interfaces(
     let Some(origin_file) = file_for_style_path(db, workspace, origin_style_path.as_str()) else {
         return Vec::new();
     };
-    let package_manifests = package_manifests_for_workspace(db, workspace);
     let origin = memo_module_interface_projection(db, origin_file);
+    if origin.sass_module_edges.is_empty() {
+        return Vec::new();
+    }
+    let package_manifests = package_manifests_for_workspace(db, workspace);
     let available_style_paths = style_paths_for_workspace(db, workspace);
     let available_style_path_refs = available_style_paths
         .iter()
@@ -1779,6 +1814,9 @@ fn memo_sass_module_edge_resolutions_without_manifests_for_origin_from_module_in
         return Vec::new();
     };
     let origin = memo_module_interface_projection(db, origin_file);
+    if origin.sass_module_edges.is_empty() {
+        return Vec::new();
+    }
     let available_style_paths = style_paths_for_workspace(db, workspace);
     let available_style_path_refs = available_style_paths
         .iter()
@@ -1818,8 +1856,11 @@ fn memo_sass_module_edge_resolutions_without_path_mappings_for_origin_from_modul
     let Some(origin_file) = file_for_style_path(db, workspace, origin_style_path.as_str()) else {
         return Vec::new();
     };
-    let package_manifests = package_manifests_for_workspace(db, workspace);
     let origin = memo_module_interface_projection(db, origin_file);
+    if origin.sass_module_edges.is_empty() {
+        return Vec::new();
+    }
+    let package_manifests = package_manifests_for_workspace(db, workspace);
     let available_style_paths = style_paths_for_workspace(db, workspace);
     let available_style_path_refs = available_style_paths
         .iter()
@@ -3935,6 +3976,7 @@ fn css_modules_resolution_with_identity_index_from_module_interfaces(
         .collect::<BTreeMap<_, _>>();
     let edges = module_interfaces
         .iter()
+        .filter(|origin| origin.has_css_module_import_edges())
         .flat_map(|origin| {
             let target_interfaces = origin
                 .style_dependency_sources
@@ -6884,6 +6926,56 @@ $_private-token: changed;
         );
         assert_configured_edge(&without_path_mappings)?;
         Ok(())
+    }
+
+    #[test]
+    fn edge_free_origins_track_first_and_last_imports_at_constant_membership() {
+        let mut host = OmenaQueryStyleMemoHostV0::new();
+        let resolution = OmenaQueryStyleResolutionInputsV0::default();
+        let mut corpus = sass_module_resolution_probe_corpus();
+        corpus.push(OmenaQueryStyleSourceInputV0 {
+            style_path: "/workspace/src/P.module.css".into(),
+            style_source: ".base { color:red; } :export { ink: red; }".into(),
+        });
+        corpus.push(OmenaQueryStyleSourceInputV0 {
+            style_path: "/workspace/src/C.module.css".into(),
+            style_source: String::new(),
+        });
+        let child = corpus.len() - 1;
+        for (sass, css) in [
+            (".theme {}", ".c {}"),
+            (
+                r#"@forward "./tokens.scss";"#,
+                r#".c { composes: base from "./P.module.css"; }"#,
+            ),
+            (
+                r#"@use "./tokens.scss";"#,
+                r#"@value ink from "./P.module.css"; .c { color:ink; }"#,
+            ),
+            (
+                ".theme {}",
+                r#":import("./P.module.css") { ink:ink; } .c { color:ink; }"#,
+            ),
+            ("$theme: red !default;", ".base {} .c { composes:base; }"),
+            (".theme {}", ".c {}"),
+        ] {
+            corpus[1].style_source = sass.into();
+            corpus[child].style_source = css.into();
+            let workspace = host.sync_workspace(&corpus, &[], &[], &[], &resolution);
+            let expected = build_committed_style_semantic_graph_monolith(
+                &host.db,
+                workspace,
+                &[],
+                &[],
+                &[],
+                &resolution,
+            );
+            assert_eq!(
+                memo_committed_style_semantic_graph_from_module_interfaces(&host.db, workspace),
+                expected,
+                "import transition {sass} / {css}",
+            );
+        }
     }
 
     #[test]

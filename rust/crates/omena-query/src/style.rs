@@ -1858,6 +1858,18 @@ pub struct OmenaQueryModuleInterfaceProjectionV0 {
     pub sass_module_rule_configurations: Vec<OmenaQuerySassModuleRuleConfigurationSurfaceV0>,
 }
 
+#[cfg(feature = "salsa-memo")]
+impl OmenaQueryModuleInterfaceProjectionV0 {
+    // Use the same three edge lists that the resolution pass consumes.
+    // A surface can contain local composes with no external specifier.
+    fn has_css_module_import_edges(&self) -> bool {
+        let facts = &self.css_modules_style_facts;
+        !(facts.css_module_composes_edges.is_empty()
+            && facts.css_module_value_import_edges.is_empty()
+            && facts.icss_import_edges.is_empty())
+    }
+}
+
 /// Complete equality surface for deciding whether a style edit can affect
 /// downstream module consumers.
 ///
@@ -2943,6 +2955,9 @@ fn summarize_sass_module_edge_resolutions_for_module_interface(
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     mut configurable_names_for_target: impl FnMut(&str) -> BTreeSet<String>,
 ) -> Vec<OmenaQuerySassModuleEdgeResolutionV0> {
+    if projection.sass_module_edges.is_empty() {
+        return Vec::new();
+    }
     let load_path_roots = collect_load_path_roots(resolver_available_style_path_refs);
     let load_path_root_refs = load_path_roots
         .iter()
