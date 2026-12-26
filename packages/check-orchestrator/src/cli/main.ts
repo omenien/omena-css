@@ -47,6 +47,10 @@ import {
 } from "../manifest/ci-workflow";
 import {
   computeCostLedgerDigest,
+  predecessorCost,
+  darwinPredecessor,
+  type HostedJobTiming,
+  type CostLedgerJobRecord,
   costLedgerPath,
   costLedgerToday,
   findCostLedgerDiagnostics,
@@ -1423,21 +1427,21 @@ function runCostLedgerCommand(parsed: ParsedArgs): void {
         ).map((run) => String(run.databaseId));
     if (sourceRunIds.length === 0) fail("no successful CI runs found to build the ledger from");
 
+    const beforeSplit: number[] = [];
     const jobWall = new Map<string, number[]>();
     const jobQueue = new Map<string, number[]>();
     for (const runId of sourceRunIds) {
       const payload = JSON.parse(
         gh(["api", `repos/{owner}/{repo}/actions/runs/${runId}/jobs?per_page=100`]),
       ) as {
-        readonly jobs: readonly {
-          readonly name: string;
-          readonly conclusion: string | null;
-          readonly created_at: string;
-          readonly started_at: string;
-          readonly completed_at: string | null;
-        }[];
+        readonly jobs: readonly HostedJobTiming[];
+        readonly total_count?: number;
       };
+      if (payload.total_count !== undefined && payload.jobs.length !== payload.total_count)
+        fail("Truncated hosted jobs for " + runId);
       for (const job of payload.jobs) {
+        const cost = predecessorCost(job);
+        if (cost !== null) beforeSplit.push(cost);
         if (job.conclusion !== "success" || !job.completed_at) continue;
         const created = Date.parse(job.created_at);
         const started = Date.parse(job.started_at);
@@ -1509,6 +1513,16 @@ function runCostLedgerCommand(parsed: ParsedArgs): void {
 
     // Completed-run job metadata remains queryable, but summary artifacts can expire.
     // Reproduction therefore re-derives jobs while retaining the committed, digest-sealed gate samples.
+    const jobs: CostLedgerJobRecord[] = [...jobWall.entries()].map(([jobName, wall]) => ({
+      jobName,
+      wallP50Ms: percentile(wall, 0.5),
+      wallP95Ms: percentile(wall, 0.95),
+      queueP50Ms: percentile(jobQueue.get(jobName) ?? [], 0.5),
+      queueP95Ms: percentile(jobQueue.get(jobName) ?? [], 0.95),
+      sampleCount: wall.length,
+    }));
+    if (!jobWall.has("verify-native-darwin") && beforeSplit.length)
+      jobs.push(darwinPredecessor(beforeSplit));
     const ledgerBody = {
       generatedAt: reusedLedger?.generatedAt ?? costLedgerToday(),
       sourceRunIds,
@@ -1522,16 +1536,7 @@ function runCostLedgerCommand(parsed: ParsedArgs): void {
               p95Ms: percentile(samples, 0.95),
               sampleCount: samples.length,
             })),
-      jobs: [...jobWall.entries()]
-        .toSorted(([left], [right]) => left.localeCompare(right))
-        .map(([jobName, wall]) => ({
-          jobName,
-          wallP50Ms: percentile(wall, 0.5),
-          wallP95Ms: percentile(wall, 0.95),
-          queueP50Ms: percentile(jobQueue.get(jobName) ?? [], 0.5),
-          queueP95Ms: percentile(jobQueue.get(jobName) ?? [], 0.95),
-          sampleCount: wall.length,
-        })),
+      jobs: jobs.toSorted((a, b) => a.jobName.localeCompare(b.jobName)),
     };
     const ledger = {
       schemaVersion: "1",

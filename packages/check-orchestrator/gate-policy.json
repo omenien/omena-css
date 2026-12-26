@@ -15,7 +15,13 @@
   "lanes": {
     "bundles": ["rust/closure-fast", "rust/contracts", "rust/product-test-contracts"],
     "singles": ["plugin/consumers", "rust/product-test-execution", "rust/workspace"],
-    "ciJobs": ["rust-contracts", "benchmark-contracts", "protocol-matrix", "verify-native-linux"]
+    "ciJobs": [
+      "rust-contracts",
+      "benchmark-contracts",
+      "protocol-matrix",
+      "verify-native-linux",
+      "verify-native-darwin"
+    ]
   },
   "governedLeafCriteria": {
     "compat-alias-with-retirement-window": 10,

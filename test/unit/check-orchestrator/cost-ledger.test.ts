@@ -13,6 +13,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   computeCostLedgerDigest,
+  predecessorCost,
+  darwinPredecessor,
+  DARWIN_NAPI_STEPS,
   findCostLedgerDiagnostics,
   packMeasuredPartition,
   summaryInstrumentedJobNames,
@@ -81,10 +84,12 @@ function withWriterFixture(
       cwd: repoRoot,
       stdio: "ignore",
     });
-    cpSync(
-      path.join(repoRoot, "packages/check-orchestrator/src/cli/main.ts"),
-      path.join(root, "packages/check-orchestrator/src/cli/main.ts"),
-    );
+    for (const file of ["cli/main.ts", "manifest/cost-ledger.ts"]) {
+      cpSync(
+        path.join(repoRoot, "packages/check-orchestrator/src", file),
+        path.join(root, "packages/check-orchestrator/src", file),
+      );
+    }
     symlinkSync(
       path.join(repoRoot, "node_modules"),
       path.join(temporaryRoot, "node_modules"),
@@ -288,4 +293,63 @@ describe("cost ledger writer receipts", () => {
       },
     );
   }, 120_000);
+});
+
+it("carries only matching Darwin steps until the split job has observed durations", () => {
+  const start = (n: number) => new Date(n * 1000).toISOString();
+  const steps = DARWIN_NAPI_STEPS.map((name, i) => ({
+    name,
+    conclusion: "success",
+    started_at: start(i * 9 + 4),
+    completed_at: start(i * 9 + 7),
+  }));
+  const job = {
+    name: "protocol-matrix (macos-latest)",
+    conclusion: "success",
+    created_at: start(0),
+    started_at: start(1),
+    completed_at: start(30),
+    steps,
+  };
+  expect(predecessorCost(job)).toBe(6000);
+  for (const input of [
+    { ...job, name: "protocol-matrix (windows-latest)" },
+    { ...job, conclusion: "cancelled" },
+    { ...job, steps: steps.slice(1) },
+    { ...job, steps: [...steps, ...steps] },
+    { ...job, steps: steps.toReversed() },
+    { ...job, steps: steps.map((s) => ({ ...s, conclusion: "skipped" })) },
+  ]) {
+    expect(predecessorCost(input)).toBeNull();
+  }
+  const row = darwinPredecessor([6000, 8000, 7000]);
+  expect(row).toMatchObject({
+    wallP50Ms: null,
+    queueP95Ms: null,
+    stepTotalP50Ms: 7000,
+    stepTotalP95Ms: 8000,
+    sampleCount: 3,
+  });
+  expect(() => darwinPredecessor([])).toThrow();
+  const root = ledgerRoot();
+  try {
+    const ledger = coherentLedger(root);
+    const rows = ledger.jobs as Record<string, unknown>[];
+    const i = rows.findIndex((job) => job.jobName === "verify-native-darwin");
+    rows[i] = { ...row };
+    const seal = () => {
+      ledger.recordsDigest = computeCostLedgerDigest(
+        ledger as unknown as Parameters<typeof computeCostLedgerDigest>[0],
+      );
+      writeLedger(root, ledger);
+      return codesFor(root);
+    };
+    expect(seal()).toEqual(["warning:ci-cost-ledger-predecessor"]);
+    rows[i] = { ...row, wallP50Ms: 0 };
+    expect(seal()).toContain("error:ci-cost-ledger-invalid-shape");
+    rows[i] = { ...row, steps: row.steps.slice(1) };
+    expect(seal()).toContain("error:ci-cost-ledger-coverage-gap");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

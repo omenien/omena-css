@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export function summarizeRequiredJobResults(rawResults) {
@@ -31,8 +32,52 @@ export function summarizeRequiredJobResults(rawResults) {
   };
 }
 
-export function assertRequiredJobResults(rawJson) {
-  const summary = summarizeRequiredJobResults(JSON.parse(rawJson));
+// Only `needs` on this workflow run is authoritative. No downloaded
+// summary, prior run or mutable branch is used to certify a required job.
+function requiredJobs() {
+  const { jobs } = JSON.parse(
+    readFileSync(
+      new URL("../packages/check-orchestrator/ci-workflow.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const required = jobs
+    .filter((job) => job.requiredAnnotation === true)
+    .map((job) => job.name)
+    .sort();
+  const judges = jobs.filter((job) => job.name === "ci-required");
+  assert.equal(judges.length, 1, "expected a single required aggregator");
+  assert.deepEqual(
+    [...judges[0].needs].sort(),
+    required,
+    "required job manifest disagrees with the aggregator",
+  );
+  return required;
+}
+
+export function assertRequiredJobResults(rawJson, expected = requiredJobs()) {
+  const results = JSON.parse(rawJson);
+  const summary = summarizeRequiredJobResults(results);
+  // Count key tokens before/after parsing. JSON.parse alone discards an
+  // earlier duplicate, including an escaped spelling of "result". Match
+  // entire strings so an output containing JSON cannot introduce keys.
+  const keyCount = (text) => {
+    let count = 0;
+    for (const token of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?/gu)) {
+      if (token[1]) count++;
+    }
+    return count;
+  };
+  assert.equal(
+    keyCount(rawJson),
+    keyCount(JSON.stringify(results)),
+    "duplicate key in required job results",
+  );
+  assert.deepEqual(
+    Object.keys(results).sort(),
+    [...expected].sort(),
+    "required job coverage mismatch",
+  );
   assert.deepEqual(
     summary.failed,
     [],

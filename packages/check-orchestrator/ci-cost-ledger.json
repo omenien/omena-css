@@ -1402,6 +1402,21 @@
       "sampleCount": 10
     },
     {
+      "jobName": "verify-native-darwin",
+      "predecessor": "protocol-matrix (macos-latest)",
+      "steps": [
+        "Run pnpm omena-check run core/build/omena-napi --summary",
+        "Run pnpm omena-check run release/check/packaged-omena-napi-crossplatform --summary"
+      ],
+      "stepTotalP50Ms": 66000,
+      "stepTotalP95Ms": 201000,
+      "sampleCount": 10,
+      "wallP50Ms": null,
+      "wallP95Ms": null,
+      "queueP50Ms": null,
+      "queueP95Ms": null
+    },
+    {
       "jobName": "verify-native-linux",
       "wallP50Ms": 533000,
       "wallP95Ms": 595000,
@@ -1410,5 +1425,5 @@
       "sampleCount": 10
     }
   ],
-  "recordsDigest": "67be0c9394f74595c1f1fbc3bd5814fc402eafa1cf81dd447f11fad29bdd206f"
+  "recordsDigest": "86d73ebd2825481b088ee762879e4d2802a986c0cce6cb6a6a4de8269a538053"
 }

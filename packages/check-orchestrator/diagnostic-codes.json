@@ -11,6 +11,7 @@
     "ci-cost-ledger-digest-drift",
     "ci-cost-ledger-invalid-shape",
     "ci-cost-ledger-missing",
+    "ci-cost-ledger-predecessor",
     "ci-required-aggregator-missing",
     "ci-required-job-unclassified",
     "ci-required-missing-always",

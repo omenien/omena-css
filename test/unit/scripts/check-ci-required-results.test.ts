@@ -13,6 +13,7 @@ describe("required CI result aggregation", () => {
           verify: { result: "success" },
           package: { result: "success" },
         }),
+        ["verify", "package"],
       ),
     ).toEqual({
       total: 2,
@@ -27,8 +28,22 @@ describe("required CI result aggregation", () => {
           verify: { result: "success" },
           package: { result },
         }),
+        ["verify", "package"],
       ),
     ).toThrow(`package=${result}`);
+  });
+
+  it("rejects shadowed failures at both levels and ignores quoted output data", () => {
+    expect(() =>
+      assertRequiredJobResults('{"a":{"result":"failure"},"a":{"result":"success"}}', ["a"]),
+    ).toThrow(/duplicate/);
+    expect(() =>
+      assertRequiredJobResults('{"a":{"result":"failure","res\\u0075lt":"success"}}', ["a"]),
+    ).toThrow(/duplicate/);
+    const outputs = { nested: JSON.stringify({ result: "failure" }), quote: '"job":"value"' };
+    expect(
+      assertRequiredJobResults(JSON.stringify({ a: { result: "success", outputs } }), ["a"]).total,
+    ).toBe(1);
   });
 
   it("reports every non-success result", () => {

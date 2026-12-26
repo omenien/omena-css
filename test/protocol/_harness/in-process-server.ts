@@ -95,14 +95,26 @@ function resolveProtocolServerBinary(): string {
   const executable = process.platform === "win32" ? "omena-lsp-server.exe" : "omena-lsp-server";
   const inprocExecutable =
     process.platform === "win32" ? "omena-lsp-inproc.exe" : "omena-lsp-inproc";
-  const candidates = [
-    process.env.OMENA_LSP_SERVER_PATH?.trim(),
-    path.join(repoRoot, "dist/bin", `${process.platform}-${process.arch}`, executable),
-    path.join(repoRoot, "rust/inproc-host/target/release", inprocExecutable),
-    path.join(repoRoot, "rust/inproc-host/target/debug", inprocExecutable),
-    path.join(repoRoot, "rust/target/release", executable),
-    path.join(repoRoot, "rust/target/debug", executable),
-  ].filter((candidate): candidate is string => Boolean(candidate));
+  const packaged = path.join(
+    repoRoot,
+    "dist/bin",
+    `${process.platform}-${process.arch}`,
+    executable,
+  );
+  // A CI artifact consumer must never silently run a local Cargo build.
+  const required =
+    process.env.OMENA_PROTOCOL_REQUIRE_PACKAGED === "1"
+      ? packaged
+      : process.env.OMENA_LSP_SERVER_PATH?.trim();
+  const candidates = required
+    ? [required]
+    : [
+        packaged,
+        path.join(repoRoot, "rust/inproc-host/target/release", inprocExecutable),
+        path.join(repoRoot, "rust/inproc-host/target/debug", inprocExecutable),
+        path.join(repoRoot, "rust/target/release", executable),
+        path.join(repoRoot, "rust/target/debug", executable),
+      ].filter((candidate): candidate is string => Boolean(candidate));
 
   for (const candidate of candidates) {
     const resolved = path.resolve(repoRoot, candidate);

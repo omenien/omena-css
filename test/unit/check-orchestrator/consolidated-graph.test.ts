@@ -89,10 +89,45 @@ describe("consolidated CI graph (g131-S3)", () => {
     // on all three leaves -> transitively ordered, golden stays GREEN.
     const rerouted = jobs.map((job) =>
       job.name === "package"
-        ? { ...job, needs: ["extension-host-smoke", "native-runner-matrix"] }
+        ? { ...job, needs: ["extension-host-smoke", "native-darwin", "native-windows"] }
         : job,
     );
     expect(orderingGoldenErrors(rerouted)).toEqual([]);
+  });
+
+  it("keeps both platform checks required while isolating Darwin artifact consumers", () => {
+    const names = (id: string) => needsClosure(jobs, id);
+    const protocol = names("protocol-matrix");
+    expect(protocol.has("native-darwin")).toBe(true);
+    expect(protocol.has("native-windows")).toBe(false);
+    expect(protocol.has("verify-native-darwin")).toBe(false);
+    for (const platform of ["native-darwin", "native-windows"]) {
+      expect(names("package").has(platform)).toBe(true);
+      expect(names("verify-native-darwin").has(platform)).toBe(false);
+    }
+    const job = (name: string) => registry.jobs.find((j) => j.name === name)!;
+    for (const [id, os] of [
+      ["native-darwin", "macos-latest"],
+      ["native-windows", "windows-latest"],
+    ] as const) {
+      expect(job(id).block.join("\n")).toContain(`os-matrix: '["${os}"]'`);
+      expect(job(id).block.join("\n")).toContain(
+        "omena-sccache: ${{ vars.OMENA_SCCACHE || 'on' }}",
+      );
+      expect(job(id).requiredAnnotation).toBe(true);
+    }
+    expect(job("protocol-matrix").block.join("\n")).toContain(
+      "OMENA_PROTOCOL_REQUIRE_PACKAGED: '1'",
+    );
+    expect(job("verify-native-darwin").requiredAnnotation).toBe(true);
+    expect(job("verify-native-darwin").block.join("\n")).toContain("os: [macos-latest]");
+    const commands = job("verify-native-darwin").block.filter((line) =>
+      line.includes("pnpm omena-check"),
+    );
+    expect(commands.map((c) => c.trim())).toEqual([
+      "- run: pnpm omena-check run core/build/omena-napi --summary",
+      "- run: pnpm omena-check run release/check/packaged-omena-napi-crossplatform --summary",
+    ]);
   });
 
   it("REQUIRED MODEL: ci-required needs exactly the required-annotated jobs and every job reaches it or is advisory", () => {
@@ -213,9 +248,13 @@ describe("consolidated CI graph (g131-S3)", () => {
         ciRequired.needs.map((need) => [need, { result: "success" }]),
       );
       expect(judge(allGreen)).toBe(0);
-      // Every leaf, in turn: failure AND skipped must both flip the judge RED.
+      expect(judge({ ...allGreen, unknown: { result: "success" } })).not.toBe(0);
+      // Missing, skipped, cancelled or failed leaves must each flip the judge RED.
       for (const need of ciRequired.needs) {
-        for (const outcome of ["failure", "skipped"]) {
+        const partial = { ...allGreen };
+        delete partial[need];
+        expect(judge(partial), `missing ${need} must RED the judge`).not.toBe(0);
+        for (const outcome of ["failure", "skipped", "cancelled"]) {
           const mutated = { ...allGreen, [need]: { result: outcome } };
           expect(judge(mutated), `${need}=${outcome} must RED the judge`).not.toBe(0);
         }

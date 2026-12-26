@@ -198,3 +198,14 @@ describe("ci-workflow generator (generated workflow)", () => {
     expect(checkCiWorkflow(root).ok).toBe(true);
   });
 });
+
+it("refuses cycles and duplicate needs before any CI work is emitted", () => {
+  const cyclic = adoptCiWorkflow(
+    SYNTHETIC.replace("  preflight:\n", "  preflight:\n    needs: value-matrix\n"),
+  );
+  expect(validateCiWorkflowRegistry(cyclic).errors.join(";")).toContain("dependency cycle");
+  const duplicate = adoptCiWorkflow(
+    SYNTHETIC.replace("    needs: preflight", "    needs:\n      - preflight\n      - preflight"),
+  );
+  expect(validateCiWorkflowRegistry(duplicate).errors.join(";")).toContain("repeated need");
+});

@@ -159,6 +159,23 @@ export function validateCiWorkflowRegistry(
       }
     }
   }
+  const byName = new Map(registry.jobs.map((job) => [job.name, job]));
+  const visiting = new Set<string>();
+  const finished = new Set<string>();
+  function visit(name: string): void {
+    if (finished.has(name)) return;
+    if (visiting.has(name)) {
+      errors.push(`dependency cycle: ${[...visiting, name].join(" -> ")}`);
+      return;
+    }
+    visiting.add(name);
+    const needs = byName.get(name)?.needs ?? [];
+    if (new Set(needs).size !== needs.length) errors.push(`job "${name}" declares a repeated need`);
+    for (const need of needs) visit(need);
+    visiting.delete(name);
+    finished.add(name);
+  }
+  for (const name of names) visit(name);
   for (const job of registry.jobs) {
     const blockText = job.block.join("\n");
     if (!/^ {4}(runs-on|uses):/m.test(blockText)) {

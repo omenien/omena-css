@@ -43,7 +43,11 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - uses: ./.github/actions/setup-pnpm
+      # The Rust binary and its packaging script use Cargo and Node built-ins only.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # immutable revision; upstream v1 is a moving tag
         with:
           toolchain: "1.100.1"
@@ -52,7 +56,7 @@ jobs:
           shared-key: cme-inproc-host
           workspaces: rust/inproc-host -> target
       - working-directory: rust/inproc-host
-        run: cargo build -p omena-lsp-inproc --release
+        run: cargo build -p omena-lsp-inproc --release --locked
       - run: node ./scripts/prepare-omena-lsp-server.mjs
       - id: target
         shell: bash

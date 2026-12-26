@@ -20,13 +20,87 @@ export interface CostLedgerGateRecord {
   readonly sampleCount: number;
 }
 
-export interface CostLedgerJobRecord {
+export interface MeasuredJobCost {
   readonly jobName: string;
   readonly wallP50Ms: number;
   readonly wallP95Ms: number;
   readonly queueP50Ms: number;
   readonly queueP95Ms: number;
   readonly sampleCount: number;
+}
+
+// A split starts with auditable old step timings, never an invented hosted
+// wall or queue duration. The first measured run retires the predecessor.
+export const DARWIN_NAPI_STEPS = [
+  "Run pnpm omena-check run core/build/omena-napi --summary",
+  "Run pnpm omena-check run release/check/packaged-omena-napi-crossplatform --summary",
+] as const;
+
+interface ImportedJobSteps {
+  readonly jobName: "verify-native-darwin";
+  readonly predecessor: "protocol-matrix (macos-latest)";
+  readonly steps: readonly string[];
+  readonly stepTotalP50Ms: number;
+  readonly stepTotalP95Ms: number;
+  readonly sampleCount: number;
+  readonly wallP50Ms: null;
+  readonly wallP95Ms: null;
+  readonly queueP50Ms: null;
+  readonly queueP95Ms: null;
+}
+
+export type CostLedgerJobRecord = MeasuredJobCost | ImportedJobSteps;
+
+export interface HostedJobTiming {
+  readonly name: string;
+  readonly conclusion: string | null;
+  readonly created_at: string;
+  readonly started_at: string;
+  readonly completed_at: string | null;
+  readonly steps?: readonly Pick<
+    HostedJobTiming,
+    "name" | "conclusion" | "started_at" | "completed_at"
+  >[];
+}
+
+export function predecessorCost(job: HostedJobTiming): number | null {
+  if (job.name !== "protocol-matrix (macos-latest)" || job.conclusion !== "success") return null;
+  let total = 0;
+  let previous = Date.parse(job.started_at);
+  const orderedNames = job.steps
+    ?.filter((step) => DARWIN_NAPI_STEPS.some((name) => step.name === name))
+    .map((step) => step.name);
+  if (JSON.stringify(orderedNames) !== JSON.stringify(DARWIN_NAPI_STEPS)) return null;
+  for (const name of DARWIN_NAPI_STEPS) {
+    const matches = job.steps?.filter((step) => step.name === name);
+    const step = matches?.[0];
+    if (!step || matches?.length !== 1 || step.conclusion !== "success" || !step.completed_at)
+      return null;
+    const start = Date.parse(step.started_at),
+      end = Date.parse(step.completed_at);
+    if (!(previous <= start && start < end && end <= Date.parse(job.completed_at ?? "")))
+      return null;
+    total += end - start;
+    previous = end;
+  }
+  return total;
+}
+
+export function darwinPredecessor(samples: readonly number[]): ImportedJobSteps {
+  if (!samples.length || samples.some((value) => !Number.isSafeInteger(value) || value <= 0))
+    throw new Error("Missing predecessor timings");
+  return {
+    jobName: "verify-native-darwin",
+    predecessor: "protocol-matrix (macos-latest)",
+    steps: DARWIN_NAPI_STEPS,
+    stepTotalP50Ms: percentile(samples, 0.5),
+    stepTotalP95Ms: percentile(samples, 0.95),
+    sampleCount: samples.length,
+    wallP50Ms: null,
+    wallP95Ms: null,
+    queueP50Ms: null,
+    queueP95Ms: null,
+  };
 }
 
 export interface CostLedger {
@@ -197,7 +271,44 @@ export function findCostLedgerDiagnostics(rootDir: string): readonly CheckDiagno
 
   // Coverage floor: every summary-instrumented CI job must carry a job row —
   // a lane silently missing from the ledger is a cost nobody is watching.
-  const coveredJobs = new Set(ledger.jobs.map((job) => job.jobName));
+  const coveredJobs = new Set<string>();
+  for (const job of ledger.jobs) {
+    const validCount = Number.isSafeInteger(job.sampleCount) && job.sampleCount > 0;
+    const validRange = (low: number, high: number) =>
+      Number.isSafeInteger(low) && Number.isSafeInteger(high) && low >= 0 && high >= low;
+    const valid =
+      "predecessor" in job
+        ? job.jobName === "verify-native-darwin" &&
+          job.predecessor === "protocol-matrix (macos-latest)" &&
+          ledger.jobs.some(
+            (old) => old.jobName === "protocol-matrix" && old.sampleCount >= job.sampleCount,
+          ) &&
+          JSON.stringify(job.steps) === JSON.stringify(DARWIN_NAPI_STEPS) &&
+          job.wallP50Ms === null &&
+          job.wallP95Ms === null &&
+          job.queueP50Ms === null &&
+          job.queueP95Ms === null &&
+          validRange(job.stepTotalP50Ms, job.stepTotalP95Ms) &&
+          job.stepTotalP50Ms > 0
+        : validRange(job.wallP50Ms, job.wallP95Ms) &&
+          job.wallP50Ms > 0 &&
+          validRange(job.queueP50Ms, job.queueP95Ms);
+    if (!validCount || !valid || coveredJobs.has(job.jobName)) {
+      diagnostics.push({
+        severity: "error",
+        code: "ci-cost-ledger-invalid-shape",
+        message: `Invalid or duplicate timing for ${job.jobName}`,
+      });
+      continue;
+    }
+    coveredJobs.add(job.jobName);
+    if ("predecessor" in job)
+      diagnostics.push({
+        severity: "warning",
+        code: "ci-cost-ledger-predecessor",
+        message: `${job.jobName} has measured predecessor steps only. Refresh the ledger after the first successful hosted run.`,
+      });
+  }
   for (const jobName of summaryInstrumentedJobNames(rootDir)) {
     if (!coveredJobs.has(jobName)) {
       diagnostics.push({
