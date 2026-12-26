@@ -228,10 +228,10 @@
       "reason": "boundTo:global-class-fallthrough-keeps-open-world"
     },
     {
-      "id": "sourceDiagnosticArgumentSite:rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_context_depth:1",
+      "id": "sourceDiagnosticArgumentSite:rust/crates/omena-query/src/style/source_refs.rs:missing_resource:1",
       "kind": "sourceDiagnosticArgumentSite",
       "sourcePath": "rust/crates/omena-query/src/style/source_refs.rs",
-      "function": "summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_context_depth",
+      "function": "missing_resource",
       "literals": [
         {
           "axis": "value_domain",
@@ -251,6 +251,31 @@
         "bindingId": "missing-style-import-keeps-provider-unresolved"
       },
       "reason": "boundTo:missing-style-import-keeps-provider-unresolved"
+    },
+    {
+      "id": "sourceDiagnosticArgumentSite:rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_source_diagnostics_from_syntax_index:1",
+      "kind": "sourceDiagnosticArgumentSite",
+      "sourcePath": "rust/crates/omena-query/src/style/source_refs.rs",
+      "function": "summarize_omena_query_source_diagnostics_from_syntax_index",
+      "literals": [
+        {
+          "axis": "value_domain",
+          "expression": "ValueDomainPrecisionV1::ClassValueResolution"
+        },
+        {
+          "axis": "flow",
+          "expression": "FlowPrecisionV1::SourceSelectorReference"
+        },
+        {
+          "axis": "context",
+          "expression": "ContextPrecisionV1::PerSourceReference"
+        }
+      ],
+      "disposition": {
+        "kind": "probeBinding",
+        "bindingId": "missing-value-keeps-reference-context"
+      },
+      "reason": "boundTo:missing-value-keeps-reference-context"
     },
     {
       "id": "sourceDiagnosticArgumentSite:rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_type_fact_provider_unavailable_diagnostics:1",
@@ -421,7 +446,7 @@
     {
       "id": "query-core-unresolved-provider-count-fold",
       "sourcePath": "rust/crates/omena-query-core/src/lib.rs",
-      "from": "ProviderCompletenessV1::from_unresolved_count(\n                    input\n                        .sources\n                        .iter()\n                        .flat_map(|source| &source.document.class_expressions)\n                        .filter(|expression| {\n                            !input\n                                .type_facts\n                                .iter()\n                                .any(|fact| fact.expression_id == expression.id)\n                        })\n                        .count(),\n                ),",
+      "from": "ProviderCompletenessV1::from_unresolved_count(\n                    input.expression_index().unresolved_count(),\n                ),",
       "to": "ProviderCompletenessV1::from_unresolved_count(0),",
       "command": ["pnpm", "exec", "tsx", "scripts/check-rust-precision-floor.ts"],
       "expectedFailure": "provider.missingTypeFacts"
@@ -572,7 +597,7 @@
     {
       "id": "unresolved-cascade-keeps-provider-unresolved",
       "sourcePath": "rust/crates/omena-query/src/style/cascade_position.rs",
-      "from": "let unresolved_provider_count = usize::from(value.status == \"unresolved\");",
+      "from": "let unresolved_provider_count = usize::from(\n        value.status == \"unresolved\" || value.referenced_declaration_computed_value_indeterminate,\n    );",
       "to": "let unresolved_provider_count = 0;"
     },
     {
@@ -602,8 +627,14 @@
     {
       "id": "missing-style-import-keeps-provider-unresolved",
       "sourcePath": "rust/crates/omena-query/src/style/source_refs.rs",
-      "from": "FlowPrecisionV1::SourceImportResolution,\n                    ContextPrecisionV1::PerImportSpecifier,\n                    1,",
-      "to": "FlowPrecisionV1::SourceImportResolution,\n                    ContextPrecisionV1::PerImportSpecifier,\n                    0,"
+      "from": "FlowPrecisionV1::SourceImportResolution,\n            ContextPrecisionV1::PerImportSpecifier,\n            1,",
+      "to": "FlowPrecisionV1::SourceImportResolution,\n            ContextPrecisionV1::PerImportSpecifier,\n            0,"
+    },
+    {
+      "id": "missing-value-keeps-reference-context",
+      "sourcePath": "rust/crates/omena-query/src/style/source_refs.rs",
+      "from": "FlowPrecisionV1::SourceSelectorReference,\n                ContextPrecisionV1::PerSourceReference,\n                1,",
+      "to": "FlowPrecisionV1::SourceSelectorReference,\n                ContextPrecisionV1::ContextInsensitive,\n                1,"
     },
     {
       "id": "unavailable-type-provider-keeps-provider-unresolved",

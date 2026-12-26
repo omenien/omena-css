@@ -74,20 +74,25 @@ fn global_class_fallthrough_keeps_open_world() -> Result<(), String> {
 #[cfg(test)]
 #[test]
 fn missing_style_import_keeps_provider_unresolved() -> Result<(), String> {
-    let resolution_inputs = OmenaQueryStyleResolutionInputsV0::default();
-    let resolver_identity_index = build_omena_resolver_style_module_confirmation_identity_index(
-        &BTreeSet::new(),
-        resolution_inputs.disk_style_path_identities.as_slice(),
+    let source = "import styles from './Missing.module.css';";
+    let analysis = crate::analyze_omena_query_source_with_resolver(
+        "/workspace/Example.tsx",
+        source,
+        None,
+        |_| vec![],
     );
-    let report = crate::style::source_refs::summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_context_depth(
-        "file:///workspace/Example.tsx", "import styles from './Missing.module.css';", &[], &[],
-        &resolution_inputs, Some(&resolver_identity_index), 2,
+    let request = analysis
+        .requests
+        .occurrences
+        .first()
+        .ok_or("no missing style request")?;
+    let diagnostic = crate::style::source_refs::missing_resource(
+        source,
+        &omena_query_line_index(source),
+        request,
+        false,
     );
-    let diagnostic = report
-        .diagnostics
-        .iter()
-        .find(|diagnostic| diagnostic.code == "missing-module")
-        .ok_or("missing module diagnostic absent")?;
+    assert_eq!(diagnostic.code, "missing-module");
     let precision = diagnostic
         .precision
         .as_ref()
@@ -235,6 +240,63 @@ fn unresolved_class_reference_keeps_reference_context() -> Result<(), String> {
         .ok_or("unresolved reference precision absent")?;
     assert_emitted_axes(
         "unresolved-class-reference-keeps-reference-context",
+        precision.axes,
+        AnalysisPrecisionV1::from_axes_for_tests(
+            ValueDomainPrecisionV1::ClassValueResolution,
+            FlowPrecisionV1::SourceSelectorReference,
+            ContextPrecisionV1::PerSourceReference,
+            ProviderCompletenessV1::Unresolved,
+            WorldAssumptionV1::Open,
+            RevisionIdentityV1::QuerySourceDiagnosticsInput,
+        ),
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn missing_value_keeps_reference_context() -> Result<(), String> {
+    let path = "/workspace/Example.tsx";
+    let source = r#"import * as m from "./A.module.css";console.log(m.valueExports.button);"#;
+    let target = "/workspace/A.module.css";
+    let analysis =
+        crate::analyze_omena_query_source_with_resolver(path, source, None, |requests| {
+            requests
+                .style_imports()
+                .map(|request| request.style_resolution(target))
+                .collect()
+        });
+    let styles = [OmenaQueryStyleSourceInputV0 {
+        style_path: target.into(),
+        style_source: ".button{}:export{brand:red}".into(),
+    }];
+    let report =
+        crate::style::source_refs::summarize_omena_query_source_diagnostics_from_syntax_index(
+            path,
+            source,
+            &analysis.syntax.source_syntax_index,
+            OmenaQuerySourceDiagnosticsWorkspaceFacts {
+                definitions: &[],
+                style_sources: &styles,
+            },
+            vec![],
+            OmenaQuerySourceDiagnosticsAssemblyOptions {
+                max_context_depth: 2,
+                ready_surfaces: vec![],
+                include_dynamic_classname_m_tier: true,
+            },
+        );
+    let diagnostic = report
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code == "missingModuleValue")
+        .ok_or("missing value diagnostic absent")?;
+    let precision = diagnostic
+        .precision
+        .as_ref()
+        .ok_or("missing value precision absent")?;
+    assert_emitted_axes(
+        "missing-value-keeps-reference-context",
         precision.axes,
         AnalysisPrecisionV1::from_axes_for_tests(
             ValueDomainPrecisionV1::ClassValueResolution,

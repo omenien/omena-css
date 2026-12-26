@@ -56,7 +56,7 @@ export const PRECISION_EXERCISE_CASES: readonly PrecisionExerciseCase[] = [
     producerPath: "crate::summarize_omena_query_expression_domain_incremental_flow_analysis_result",
     owningCrate: "omena-query-core",
     fixtureFile: "rust/crates/omena-query-core/src/precision_probes.rs",
-    fixtureSha256: "396f9b1346f83743145f41dcffef33a675198b9e716b1090d6a666fc58060e9f",
+    fixtureSha256: "a760637af70c09bc5f5d7790a9f2b5305366b02dbe8cec82820505d45e66c5cf",
     testPath: "precision_probe_tests::incremental_flow_keeps_expression_context",
     mutation: {
       id: "incremental-flow-keeps-expression-context",
@@ -121,13 +121,13 @@ export const PRECISION_EXERCISE_CASES: readonly PrecisionExerciseCase[] = [
     producerPath: "crate::style::cascade_position::cascade_at_position_analysis_result",
     owningCrate: "omena-query",
     fixtureFile: "rust/crates/omena-query/src/style/cascade_precision_probes.rs",
-    fixtureSha256: "da3fd0fd1d9b56723908f9eb9ceca411a51bc52d673b7956d68403017fa95a76",
+    fixtureSha256: "dbcf48e9d6538420b8ae09ccf9069c093b17f1ecb1296d99febc5445f144b097",
     testPath:
       "style::cascade_position::precision_probe_tests::unresolved_cascade_keeps_provider_unresolved",
     mutation: {
       id: "unresolved-cascade-keeps-provider-unresolved",
       sourcePath: "rust/crates/omena-query/src/style/cascade_position.rs",
-      from: 'let unresolved_provider_count = usize::from(value.status == "unresolved");',
+      from: 'let unresolved_provider_count = usize::from(\n        value.status == "unresolved" || value.referenced_declaration_computed_value_indeterminate,\n    );',
       to: "let unresolved_provider_count = 0;",
     },
   },
@@ -139,7 +139,7 @@ export const PRECISION_EXERCISE_CASES: readonly PrecisionExerciseCase[] = [
       "crate::style::source_refs::summarize_omena_query_missing_selector_diagnostic_with_insertion_range",
     owningCrate: "omena-query",
     fixtureFile: "rust/crates/omena-query/src/style/source_refs_precision_probes.rs",
-    fixtureSha256: "4d904bc4ae0184ccf46a90b66e1df98901d8cfdfc560b1ff3069eeadae123bb3",
+    fixtureSha256: "87ec528c048941b3011495459cf9977690fa0a9608352c04e46c4f504431908e",
     testPath: "style::source_refs::precision_probe_tests::missing_selector_keeps_reference_context",
     mutation: {
       id: "missing-selector-keeps-reference-context",
@@ -156,7 +156,7 @@ export const PRECISION_EXERCISE_CASES: readonly PrecisionExerciseCase[] = [
       "crate::style::source_refs::summarize_omena_query_global_class_fallthrough_diagnostic",
     owningCrate: "omena-query",
     fixtureFile: "rust/crates/omena-query/src/style/source_refs_precision_probes.rs",
-    fixtureSha256: "4d904bc4ae0184ccf46a90b66e1df98901d8cfdfc560b1ff3069eeadae123bb3",
+    fixtureSha256: "87ec528c048941b3011495459cf9977690fa0a9608352c04e46c4f504431908e",
     testPath:
       "style::source_refs::precision_probe_tests::global_class_fallthrough_keeps_open_world",
     mutation: {
@@ -169,19 +169,35 @@ export const PRECISION_EXERCISE_CASES: readonly PrecisionExerciseCase[] = [
   {
     id: "missing-style-import-keeps-provider-unresolved",
     pointId:
-      "sourceDiagnosticArgumentSite:rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_context_depth:1",
-    producerPath:
-      "crate::style::source_refs::summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_context_depth",
+      "sourceDiagnosticArgumentSite:rust/crates/omena-query/src/style/source_refs.rs:missing_resource:1",
+    producerPath: "crate::style::source_refs::missing_resource",
     owningCrate: "omena-query",
     fixtureFile: "rust/crates/omena-query/src/style/source_refs_precision_probes.rs",
-    fixtureSha256: "4d904bc4ae0184ccf46a90b66e1df98901d8cfdfc560b1ff3069eeadae123bb3",
+    fixtureSha256: "87ec528c048941b3011495459cf9977690fa0a9608352c04e46c4f504431908e",
     testPath:
       "style::source_refs::precision_probe_tests::missing_style_import_keeps_provider_unresolved",
     mutation: {
       id: "missing-style-import-keeps-provider-unresolved",
       sourcePath: "rust/crates/omena-query/src/style/source_refs.rs",
-      from: "FlowPrecisionV1::SourceImportResolution,\n                    ContextPrecisionV1::PerImportSpecifier,\n                    1,",
-      to: "FlowPrecisionV1::SourceImportResolution,\n                    ContextPrecisionV1::PerImportSpecifier,\n                    0,",
+      from: "FlowPrecisionV1::SourceImportResolution,\n            ContextPrecisionV1::PerImportSpecifier,\n            1,",
+      to: "FlowPrecisionV1::SourceImportResolution,\n            ContextPrecisionV1::PerImportSpecifier,\n            0,",
+    },
+  },
+  {
+    id: "missing-value-keeps-reference-context",
+    pointId:
+      "sourceDiagnosticArgumentSite:rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_source_diagnostics_from_syntax_index:1",
+    producerPath:
+      "crate::style::source_refs::summarize_omena_query_source_diagnostics_from_syntax_index",
+    owningCrate: "omena-query",
+    fixtureFile: "rust/crates/omena-query/src/style/source_refs_precision_probes.rs",
+    fixtureSha256: "87ec528c048941b3011495459cf9977690fa0a9608352c04e46c4f504431908e",
+    testPath: "style::source_refs::precision_probe_tests::missing_value_keeps_reference_context",
+    mutation: {
+      id: "missing-value-keeps-reference-context",
+      sourcePath: "rust/crates/omena-query/src/style/source_refs.rs",
+      from: "FlowPrecisionV1::SourceSelectorReference,\n                ContextPrecisionV1::PerSourceReference,\n                1,",
+      to: "FlowPrecisionV1::SourceSelectorReference,\n                ContextPrecisionV1::ContextInsensitive,\n                1,",
     },
   },
   {
@@ -192,7 +208,7 @@ export const PRECISION_EXERCISE_CASES: readonly PrecisionExerciseCase[] = [
       "crate::style::source_refs::summarize_omena_query_type_fact_provider_unavailable_diagnostics",
     owningCrate: "omena-query",
     fixtureFile: "rust/crates/omena-query/src/style/source_refs_precision_probes.rs",
-    fixtureSha256: "4d904bc4ae0184ccf46a90b66e1df98901d8cfdfc560b1ff3069eeadae123bb3",
+    fixtureSha256: "87ec528c048941b3011495459cf9977690fa0a9608352c04e46c4f504431908e",
     testPath:
       "style::source_refs::precision_probe_tests::unavailable_type_provider_keeps_provider_unresolved",
     mutation: {
@@ -210,7 +226,7 @@ export const PRECISION_EXERCISE_CASES: readonly PrecisionExerciseCase[] = [
       "crate::style::source_refs::summarize_omena_query_domain_class_reference_diagnostics",
     owningCrate: "omena-query",
     fixtureFile: "rust/crates/omena-query/src/style/source_refs_precision_probes.rs",
-    fixtureSha256: "4d904bc4ae0184ccf46a90b66e1df98901d8cfdfc560b1ff3069eeadae123bb3",
+    fixtureSha256: "87ec528c048941b3011495459cf9977690fa0a9608352c04e46c4f504431908e",
     testPath:
       "style::source_refs::precision_probe_tests::domain_class_reference_keeps_domain_context",
     mutation: {
@@ -228,7 +244,7 @@ export const PRECISION_EXERCISE_CASES: readonly PrecisionExerciseCase[] = [
       "crate::style::source_refs::summarize_omena_query_unresolved_source_reference_diagnostic",
     owningCrate: "omena-query",
     fixtureFile: "rust/crates/omena-query/src/style/source_refs_precision_probes.rs",
-    fixtureSha256: "4d904bc4ae0184ccf46a90b66e1df98901d8cfdfc560b1ff3069eeadae123bb3",
+    fixtureSha256: "87ec528c048941b3011495459cf9977690fa0a9608352c04e46c4f504431908e",
     testPath:
       "style::source_refs::precision_probe_tests::unresolved_class_reference_keeps_reference_context",
     mutation: {

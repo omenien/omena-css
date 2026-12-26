@@ -15,6 +15,7 @@ import {
 import { PRECISION_EXERCISE_CASES, type PrecisionExerciseCase } from "./precision-exercise-cases";
 
 export interface PrecisionEmissionPoint {
+  readonly literals?: readonly unknown[];
   readonly id: string;
   readonly sourcePath: string;
   readonly function: string;
@@ -171,8 +172,33 @@ export function precisionExerciseInventory(
       { cwd: root, encoding: "utf8" },
     ),
   ) as PrecisionExerciseAuthority;
-  for (const point of baseline.precisionEmissionPoints)
-    assert.ok(points.has(point.id), `census floor unmet emissionPoints ${point.id}`);
+  // The shared producer still owns the same literal vector and the same
+  // independent mutation as the original workspace-only diagnostic.
+  const relocated = new Map([
+    [
+      "sourceDiagnosticArgumentSite:rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_context_depth:1",
+      "sourceDiagnosticArgumentSite:rust/crates/omena-query/src/style/source_refs.rs:missing_resource:1",
+    ],
+  ]);
+  for (const point of baseline.precisionEmissionPoints) {
+    const candidate = points.get(relocated.get(point.id) ?? point.id);
+    assert.ok(candidate, `census floor unmet emissionPoints ${point.id}`);
+    if (relocated.has(point.id)) {
+      assert.ok(!points.has(point.id), "duplicate precision origin after extraction");
+      assert.equal(candidate.sourcePath, point.sourcePath);
+      const birth = JSON.parse(
+        execFileSync(
+          "git",
+          ["show", `${PRECISION_EXERCISE_BIRTH_PIN}:rust/omena-precision-floor-authority.json`],
+          { cwd: root, encoding: "utf8" },
+        ),
+      ) as PrecisionExerciseAuthority;
+      const original = birth.precisionEmissionPoints.find((row) => row.id === point.id);
+      assert.ok(original, "relocation has no historical exercise");
+      assert.deepEqual(candidate.disposition, original.disposition);
+      assert.deepEqual(candidate.literals, point.literals);
+    }
+  }
   const metadata = JSON.parse(
     execFileSync(
       "cargo",
