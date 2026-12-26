@@ -1,4 +1,4 @@
-import { syntaxPass } from "./lib/rust-identifier-syntax";
+import { rustIteratorClosures, syntaxPass } from "./lib/rust-identifier-syntax";
 import { loadIdentifierFlow } from "./lib/rust-identifier-flow";
 import { resolveScanSurfaceForScanner } from "../packages/check-orchestrator/src/evidence/scan-surface-manifest";
 import { strict as assert } from "node:assert";
@@ -18,6 +18,10 @@ const syntax = syntaxPass();
 const cfgBySource = syntax.table<string>("cfg");
 const implBySource = syntax.table<readonly { start: number; end: number; type: string }[]>("impl");
 const functionsBySource = syntax.table<readonly RustFunctionSlice[]>("functions");
+const iteratorsByBody = syntax.table<ReturnType<typeof rustIteratorClosures>>("iterators");
+function iteratorClosures(source: string) {
+  return iteratorsByBody.get(source) ?? iteratorsByBody.set(source, rustIteratorClosures(source));
+}
 const sitesByBody = syntax.table<readonly EscapeCallSite[]>("calls");
 function inventorySource(source: string): string {
   return cfgBySource.get(source) ?? cfgBySource.set(source, maskRustCfgTestItems(source));
@@ -2168,6 +2172,12 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
   {
+    from: "sha256:703d0e5db436555528c6e31f0701f96a96a9fc57dc88634438b1fbdbb6b1996d",
+    to: "sha256:aaa7c43d626ed0f329f1517f5035cc51a8ccf7b5ef780add10dc190477862a2a",
+    reason:
+      "Checked twelve additional functions after the typed module bridge and JSON conversion. Three N-API projections, the WASM data encoder and SDK serialization error format are presentation sinks. Dispatch, unresolved edges, sanctions and modeled boundaries are unchanged. A multiline iterator now records workspace_declarations copying declaration.name alongside its property_key.",
+  },
+  {
     from: "sha256:7f161eaa37bb57b6a38370c14808384ce63e804366321e88d5d7669016974f5d",
     to: "sha256:703d0e5db436555528c6e31f0701f96a96a9fc57dc88634438b1fbdbb6b1996d",
     reason:
@@ -3498,6 +3508,7 @@ function discoverResidualPropertyCarrierConsumers(
         }
       }
 
+      const closures = iteratorClosures(functionSlice.scannable);
       for (let pass = 0; pass <= functionSlice.scannable.length + 1; pass += 1) {
         let changed = false;
         for (const assignment of functionSlice.scannable.matchAll(
@@ -3542,18 +3553,11 @@ function discoverResidualPropertyCarrierConsumers(
             addBindingCarriers(binding[1], carriersForExpression(binding[2], binding.index)) ||
             changed;
         }
-        for (const closure of functionSlice.scannable.matchAll(
-          /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(?:iter|into_iter)\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|;{}]*\))?\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|\s*&?\s*(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)/gu,
-        )) {
-          changed =
-            addBindingCarriers(closure[2], carriersForExpression(closure[1], closure.index)) ||
-            changed;
-        }
-        for (const closure of functionSlice.scannable.matchAll(
-          /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(?:iter|into_iter)\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|;{}]*\))?\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|([^|]+)\|/gu,
-        )) {
-          const expressionCarriers = carriersForExpression(closure[1], closure.index);
-          for (const binding of rustPatternBindings(closure[2])) {
+        for (const closure of closures) {
+          const expressionCarriers = carriersForExpression(closure.receiver, closure.index);
+          if (closure.simple)
+            changed = addBindingCarriers(closure.simple, expressionCarriers) || changed;
+          for (const binding of rustPatternBindings(closure.pattern)) {
             changed = addBindingCarriers(binding, expressionCarriers) || changed;
           }
         }
@@ -3931,6 +3935,7 @@ function resolvedRustBindingsForFunction(
     return undefined;
   };
 
+  const closures = iteratorClosures(functionSlice.scannable);
   for (let pass = 0; pass <= functionSlice.scannable.length + 1; pass += 1) {
     let changed = false;
     const setBinding = (binding: string, rustType: string | undefined): void => {
@@ -3940,23 +3945,14 @@ function resolvedRustBindingsForFunction(
       }
     };
 
-    for (const closure of functionSlice.scannable.matchAll(
-      /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(?:iter|into_iter)\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|;{}]*\))?\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|\s*&?\s*(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)/gu,
-    )) {
-      if (!context && closure[0].includes(".into_iter")) continue;
-      const receiverType = resolveRustAccessType(closure[1], bindings, structFields);
+    for (const closure of closures) {
+      if (!context && closure.into) continue;
+      const receiverType = resolveRustAccessType(closure.receiver, bindings, structFields);
       const elementType = rustCollectionElementType(receiverType, aliases) ?? receiverType;
-      setBinding(closure[2], elementType && normalizeResolvedType(elementType));
-    }
-    if (context) {
-      for (const closure of functionSlice.scannable.matchAll(
-        /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(?:iter|into_iter)\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|;{}]*\))?\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|([^|]+)\|/gu,
-      )) {
-        const receiverType = resolveRustAccessType(closure[1], bindings, structFields);
-        const elementType = rustCollectionElementType(receiverType, aliases) ?? receiverType;
-        for (const binding of rustPatternBindings(closure[2])) {
-          setBinding(binding, elementType && normalizeResolvedType(elementType));
-        }
+      const normalized = elementType && normalizeResolvedType(elementType);
+      if (closure.simple) setBinding(closure.simple, normalized);
+      if (context) {
+        for (const binding of rustPatternBindings(closure.pattern)) setBinding(binding, normalized);
       }
     }
     if (!context) {

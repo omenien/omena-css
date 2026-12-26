@@ -11,6 +11,7 @@ type SyntaxKind =
   | "impl"
   | "functions"
   | "calls"
+  | "iterators"
   | "statements";
 type Tables = Map<SyntaxKind, Map<string, unknown>>;
 let baseline: Tables | undefined;
@@ -72,4 +73,60 @@ export function finishSyntaxProbe() {
   finishProbe = undefined;
   if (!end) throw new Error("fresh identifier scan did not execute");
   return end();
+}
+
+// The input has comments and literals masked without moving offsets. Walk
+// adjacent calls, never a greedy span ending at an unrelated argument's ')'.
+export function rustIteratorClosures(source: string) {
+  const result: {
+    index: number;
+    receiver: string;
+    into: boolean;
+    pattern: string;
+    simple: string | undefined;
+  }[] = [];
+  if (!source.includes("iter")) return result;
+  const method = /\s*\.\s*([A-Za-z_]\w*)\s*\(\s*/uy;
+  const target = /^(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)$/u;
+  const closure = /(?:move\s*)?\|([^|;{}]+)\|/uy;
+  const pairs = new Map<number, number>();
+  const stack: number[] = [];
+  // Incomplete calls or adapters with their own binding are boundaries.
+  for (const match of source.matchAll(/[()|;{}]/gu)) {
+    if (match[0] === "(") stack.push(match.index);
+    else if (match[0] === ")") {
+      const open = stack.pop();
+      if (open !== undefined) pairs.set(open, match.index);
+    } else stack.length = 0;
+  }
+  for (const start of source.matchAll(/\.\s*(iter|into_iter)\s*\(\s*\)/gu)) {
+    let index = start.index;
+    while (index && /\s/u.test(source[index - 1])) index--;
+    const end = index;
+    // Plain receiver or field path only. Do not bind a method return to
+    // a preceding field name, including a suffix of a call expression.
+    while (index && /[\w.]/u.test(source[index - 1])) index--;
+    const receiver = source.slice(index, end);
+    if (!/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/u.test(receiver)) continue;
+    method.lastIndex = start.index + start[0].length;
+    for (let call; (call = method.exec(source));) {
+      closure.lastIndex = method.lastIndex;
+      const binding = target.test(call[1]) && closure.exec(source);
+      if (binding) {
+        const pattern = binding[1];
+        result.push({
+          index,
+          receiver,
+          into: start[1] === "into_iter",
+          pattern,
+          simple: /^\s*&?\s*(?:mut\s+)?([A-Za-z_]\w*)/u.exec(pattern)?.[1],
+        });
+        break;
+      }
+      const close = pairs.get(call.index + call[0].lastIndexOf("("));
+      if (close === undefined) break;
+      method.lastIndex = close + 1;
+    }
+  }
+  return result;
 }

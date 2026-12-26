@@ -2,14 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   beginSyntaxBatch,
   syntaxPass,
+  rustIteratorClosures,
   finishSyntaxProbe,
 } from "../../../scripts/lib/rust-identifier-syntax";
 import {
   partitionMutations,
   expectedRejection,
 } from "../../../scripts/lib/identifier-mutation-runner.mjs";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 describe("identifier authority mutation execution", () => {
   it("requires a specific assertion on exit one, never a diagnostic followed by an infrastructure failure", () => {
@@ -76,36 +75,46 @@ describe("identifier authority mutation execution", () => {
     expect(() => finishSyntaxProbe()).toThrow();
   });
   it("preserves captures across iterator chains and bounds a long failing prefix", () => {
-    const checker = readFileSync(
-      path.resolve(__dirname, "../../../scripts/check-rust-omena-identifier-authority-census.ts"),
-      "utf8",
-    );
-    const literals = checker
-      .split("\n")
-      .filter((line) => line.includes("rposition)") && line.includes("filter_map|find|find_map"))
-      .map((line) => line.trim());
-    expect(literals.length).toBeGreaterThan(0);
-    for (const literal of literals) {
-      const now = new RegExp(literal.slice(1, literal.lastIndexOf("/")), "gu");
-      const old = new RegExp(
-        now.source.replace(String.raw`\))?\s*\.(?:any`, String.raw`\))*\s*\.(?:any`),
-        "gu",
-      );
-      expect(now.source).not.toEqual(old.source);
-      const captures = (s: string, r: RegExp) => Array.from(s.matchAll(r), (m) => [m.index, ...m]);
-      for (let i = 0; i < 7; i++)
-        for (const suffix of [
-          ".all(|mut value| v)",
-          ".find_map( |&x| a)",
-          ".fold(0,|a,b| c)",
-          ".any(|a| b)",
-          ".map(|x|x).any(|n|1)",
-          ".none(",
-        ]) {
-          const chain = "a.iter()" + ".peek().x(1)".repeat(i) + suffix;
-          expect(captures(chain, now)).toEqual(captures(chain, old));
-        }
-      expect(captures("a.iter()" + ".x()".repeat(3000) + ".finish()", now)).toEqual([]);
+    for (const root of ["iter", "into_iter"]) {
+      const base = "ctx.items." + root + "()";
+      for (const chain of [
+        "",
+        ".cloned().rev()",
+        ".skip(n.min(2)) .take(3)",
+        ".peek().x(1)".repeat(1000),
+      ]) {
+        const input = base + chain + ".find_map( |&mut value| v)";
+        expect(rustIteratorClosures(input)).toEqual([
+          {
+            index: 0,
+            receiver: "ctx.items",
+            into: root === "into_iter",
+            simple: "value",
+            pattern: "&mut value",
+          },
+        ]);
+      }
+      expect(rustIteratorClosures(base + ".x()".repeat(3000) + ".finish()")).toEqual([]);
+      expect(rustIteratorClosures(base + ".fold(0,|a,b| c)")).toEqual([]);
     }
+    expect(rustIteratorClosures("a.iter().map(|x|x).any(|n|1)").map((x) => x.simple)).toEqual([
+      "x",
+    ]);
+  });
+  it("keeps adjacent and nested iterator owners separate", () => {
+    const scan = (s: string) =>
+      rustIteratorClosures(s).map(({ receiver, pattern, index }) => [
+        receiver,
+        pattern,
+        s.slice(index, index + receiver.length),
+      ]);
+    expect(scan("f(a.iter().next(), b.iter().any(|c| c.raw))")).toEqual([["b", "c", "b"]]);
+    expect(scan("x.iter().skip(y.iter().count()).all(|v| v)")).toEqual([["x", "v", "x"]]);
+    expect(scan("x.iter().any(|u| z.items.iter().find(move |(a,b)| u))")).toEqual([
+      ["x", "u", "x"],
+      ["z.items", "(a,b)", "z.items"],
+    ]);
+    expect(scan("a.iter().filter(|v|v).find(|t|t)")).toEqual([["a", "v", "a"]]);
+    expect(scan("xs.iter().next(); named.map(|x|x)")).toEqual([]);
   });
 });
