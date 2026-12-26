@@ -1484,6 +1484,7 @@ for (const crateName of engineCrates) {
   assert.ok(scannedCrates.includes(crateName), `engine crate is outside scan scope: ${crateName}`);
 }
 
+assertSourceNeedleLocationRejectsSelfReference();
 const existing = readExistingCensus();
 const typeSeal = inspectTypeSeal();
 const egressDiscovered = discoverEgressSites();
@@ -1503,7 +1504,12 @@ const residualRawPropertyCarrierSites = classifyResidualRawPropertyCarrierSites(
   existing?.propertyIdentity.residualRawCarrierSites,
 );
 const rawPropertyIdentitySites = discoverRawPropertyIdentitySites();
+// These probes require the ordinary inventory (including native receiver
+// evidence) to be identical up to the intended mutation. Never let an
+// unrelated stale inventory turn a negative test green.
 const injectedAuthorityMutationActive =
+  !injectUnlabelledComparison &&
+  !injectSanctionedEscapeInventory &&
   !deleteInventoryBuildCfgMask &&
   !injectCountedBoundaryGrowth &&
   !injectCarrierComparatorBoundaryGrowth &&
@@ -9855,8 +9861,6 @@ function assertSourceNeedleLocationRejectsSelfReference(): void {
     "source needle locator selected its own call instead of the mechanism",
   );
 }
-
-assertSourceNeedleLocationRejectsSelfReference();
 
 function assertInventoryRowsOutsideCfgTestItems(
   rows: readonly {
