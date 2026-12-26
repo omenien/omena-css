@@ -1200,6 +1200,7 @@ pub omena_query::OmenaWorkspaceOccurrenceKindV0::SourceModuleImportShorthand
 pub omena_query::OmenaWorkspaceOccurrenceKindV0::SourceModuleShorthand
 pub omena_query::OmenaWorkspaceOccurrenceKindV0::SourceSelectorPrefixReference
 pub omena_query::OmenaWorkspaceOccurrenceKindV0::SourceSelectorReference
+pub omena_query::OmenaWorkspaceOccurrenceKindV0::SourceSelectorStringContent
 pub omena_query::OmenaWorkspaceOccurrenceRoleV0::Definition
 pub omena_query::OmenaWorkspaceOccurrenceRoleV0::Reference
 pub omena_query::OmenaWorkspaceOccurrenceSurfaceV0::OmenaLspStyleIndex

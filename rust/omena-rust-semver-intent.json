@@ -260,7 +260,7 @@
     {
       "crate": "omena-bridge",
       "releaseClass": "pre1MinorBreaking",
-      "reason": "The next pre-1.0 minor makes unavailable offline SIF attestation verification an explicit refusal instead of silently retaining the former host-only trust closure on every consumer. The syntax index now carries binding-specific reads and accesses.",
+      "reason": "The next pre-1.0 minor makes unavailable offline SIF attestation verification an explicit refusal instead of silently retaining the former host-only trust closure on every consumer. The syntax index now carries binding-specific reads and accesses, including whether a reference denotes writable literal content or only an inferred value.",
       "expectedFailures": [
         {
           "lint": "enum_variant_added",
@@ -271,11 +271,13 @@
         {
           "lint": "constructible_struct_adds_field",
           "evidenceNeedles": [
+            "field SourceSelectorReferenceFactV0.syntax in",
             "field SourceSyntaxIndexV0.module_accesses in",
             "field SourceSyntaxIndexV0.module_reads in"
           ],
           "witnessLinePrefix": "  field ",
           "expectedWitnesses": [
+            "SourceSelectorReferenceFactV0.syntax",
             "SourceSyntaxIndexV0.module_accesses",
             "SourceSyntaxIndexV0.module_reads"
           ]
@@ -811,7 +813,8 @@
           "evidenceNeedles": [
             "variant OmenaWorkspaceOccurrenceKindV0:SourceModuleImportShorthand in",
             "variant OmenaWorkspaceOccurrenceKindV0:SourceModuleShorthand in",
-            "variant OmenaWorkspaceOccurrenceKindV0:SourceModuleComputedKey in"
+            "variant OmenaWorkspaceOccurrenceKindV0:SourceModuleComputedKey in",
+            "variant OmenaWorkspaceOccurrenceKindV0:SourceSelectorStringContent in"
           ]
         }
       ],

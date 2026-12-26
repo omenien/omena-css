@@ -1146,6 +1146,7 @@ fn workspace_refs_consume_precomputed_source_syntax_index() -> Result<(), &'stat
                 style_property_accesses: Vec::new(),
                 inline_style_declarations: Vec::new(),
                 selector_references: vec![OmenaQuerySourceSelectorReferenceFactV0 {
+                    syntax: Default::default(),
                     byte_span: ParserByteSpanV0 {
                         start: root_start,
                         end: root_start + "root".len(),

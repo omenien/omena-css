@@ -86,8 +86,12 @@ pub(crate) fn source_completion_context_at_position(
     if let Some(candidate) = source_selector_candidates_at_position(state, document, position)
         .into_iter()
         .find(|candidate| {
-            candidate.kind == "sourceSelectorReference"
-                || candidate.kind == "sourceSelectorPrefixReference"
+            matches!(
+                candidate.kind,
+                "sourceSelectorReference"
+                    | "sourceSelectorStringContent"
+                    | "sourceSelectorObservation"
+            ) || candidate.kind == "sourceSelectorPrefixReference"
         })
         && let Some(span) =
             byte_span_for_parser_range(document.text.as_str(), &line_index, candidate.range)

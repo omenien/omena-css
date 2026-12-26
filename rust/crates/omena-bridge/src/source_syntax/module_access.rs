@@ -66,7 +66,7 @@ fn namespace(key: &str) -> Option<Namespace> {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SourceKeySyntaxV0 {
     #[default]
@@ -74,6 +74,10 @@ pub enum SourceKeySyntaxV0 {
     Shorthand,
     ImportShorthand,
     Computed,
+    /// Only the token bytes inside a string, template, or attribute.
+    StringContent,
+    /// Inferred value at an expression, without an editable key at its range.
+    Observed,
 }
 
 impl SourceKeySyntaxV0 {
@@ -86,6 +90,8 @@ impl SourceKeySyntaxV0 {
             Self::ImportShorthand => "sourceModuleImportShorthand",
             Self::Shorthand => "sourceModuleShorthand",
             Self::Computed => "sourceModuleComputedKey",
+            Self::StringContent => "sourceSelectorStringContent",
+            Self::Observed => "sourceSelectorObservation",
         }
     }
 }
@@ -101,6 +107,24 @@ impl SourceSyntaxIndexV0 {
         self.module_accesses
             .iter()
             .find(|a| a.key_span == span && Some(a.target_style_uri.as_str()) == uri)
+    }
+
+    /// Retain the binding's syntax for declarations and local aliases.
+    /// Other sites carry their own lexical evidence from the syntax producer.
+    pub fn reference_kind(&self, reference: &SourceSelectorReferenceFactV0) -> &'static str {
+        if reference.match_kind == SourceSelectorReferenceMatchKindV0::Prefix {
+            return "sourceSelectorPrefixReference";
+        }
+        if reference.surface == SourceSelectorReferenceSurfaceV0::OmenaTsgoTypeFactProjection {
+            return SourceKeySyntaxV0::Observed.candidate_kind();
+        }
+        let projected =
+            self.module_reference_kind(reference.byte_span, reference.target_style_uri.as_deref());
+        if projected == SourceKeySyntaxV0::Direct.candidate_kind() {
+            reference.syntax.candidate_kind()
+        } else {
+            projected
+        }
     }
 
     pub fn module_reference_kind(&self, span: ParserByteSpanV0, uri: Option<&str>) -> &'static str {
@@ -135,6 +159,7 @@ fn direct(name: Option<String>, span: Span) -> Key {
 fn literal_key(value: Option<&str>, span: Span) -> Key {
     let mut key = direct(value.map(str::to_owned), span);
     if key.span.end >= key.span.start + 2 {
+        key.syntax = SourceKeySyntaxV0::StringContent;
         key.span.start += 1;
         key.span.end -= 1;
     }
@@ -228,7 +253,15 @@ impl<'a> Projection<'_, 'a, '_> {
             namespace,
             name: key.name,
             key_span: key.span,
-            syntax: key.syntax,
+            // Quoting a namespace access cannot make a missing named
+            // export available. The binding policy still requires a JS name.
+            syntax: if namespace == Namespace::Named
+                && key.syntax == SourceKeySyntaxV0::StringContent
+            {
+                SourceKeySyntaxV0::Direct
+            } else {
+                key.syntax
+            },
             reads,
         })
     }

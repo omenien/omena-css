@@ -3102,6 +3102,7 @@ impl OmenaQuerySourceSelectorReferenceCandidateV0 {
                 | "sourceModuleShorthand"
                 | "sourceModuleImportShorthand"
                 | "sourceModuleComputedKey"
+                | "sourceSelectorStringContent"
         ) && self.name.as_str().eq(public_key)
     }
 
@@ -3336,6 +3337,7 @@ pub enum OmenaWorkspaceOccurrenceKindV0 {
     SourceModuleImportShorthand,
     SourceModuleShorthand,
     SourceModuleComputedKey,
+    SourceSelectorStringContent,
 }
 
 impl OmenaWorkspaceOccurrenceKindV0 {
@@ -3344,6 +3346,7 @@ impl OmenaWorkspaceOccurrenceKindV0 {
             Self::SourceModuleImportShorthand => omena_bridge::SourceKeySyntaxV0::ImportShorthand,
             Self::SourceModuleShorthand => omena_bridge::SourceKeySyntaxV0::Shorthand,
             Self::SourceModuleComputedKey => omena_bridge::SourceKeySyntaxV0::Computed,
+            Self::SourceSelectorStringContent => omena_bridge::SourceKeySyntaxV0::StringContent,
             _ => omena_bridge::SourceKeySyntaxV0::Direct,
         }
     }
@@ -3352,6 +3355,7 @@ impl OmenaWorkspaceOccurrenceKindV0 {
             Self::SourceModuleImportShorthand
             | Self::SourceModuleShorthand
             | Self::SourceModuleComputedKey
+            | Self::SourceSelectorStringContent
             | Self::SourceSelectorReference
             | Self::SourceSelectorPrefixReference => {
                 OmenaWorkspaceOccurrenceFamilyV0::CssModuleSelector
@@ -3379,6 +3383,7 @@ impl OmenaWorkspaceOccurrenceKindV0 {
             Self::SourceModuleImportShorthand => "sourceModuleImportShorthand",
             Self::SourceModuleShorthand => "sourceModuleShorthand",
             Self::SourceModuleComputedKey => "sourceModuleComputedKey",
+            Self::SourceSelectorStringContent => "sourceSelectorStringContent",
             Self::SourceSelectorReference => "sourceSelectorReference",
             Self::SourceSelectorPrefixReference => "sourceSelectorPrefixReference",
             Self::CustomPropertyDeclaration => "customPropertyDeclaration",

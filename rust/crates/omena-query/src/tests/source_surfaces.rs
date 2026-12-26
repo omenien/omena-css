@@ -470,6 +470,7 @@ fn source_diagnostics_consume_precomputed_source_syntax_index() {
                 style_property_accesses: Vec::new(),
                 inline_style_declarations: Vec::new(),
                 selector_references: vec![OmenaQuerySourceSelectorReferenceFactV0 {
+                    syntax: Default::default(),
                     byte_span: ParserByteSpanV0 {
                         start: selector_start,
                         end: selector_start + "ghost".len(),
@@ -1603,4 +1604,74 @@ fn class_table_escape_through_exported_patterns_is_per_symbol() {
             "{body}"
         );
     }
+}
+
+#[test]
+fn rename_respects_the_actual_key_range_and_leaves_computed_values_alone() -> Result<(), String> {
+    let style = "/workspace/button.module.css";
+    let styles = [crate::OmenaQueryStyleSourceInputV0 {
+        style_path: style.into(),
+        style_source: ".button{color:red}".into(),
+    }];
+    let source = "/workspace/app.ts";
+    for (body, expected) in [
+        ("s['button']", Some("s['control-primary']")),
+        ("s[`button`]", Some("s[`control-primary`]")),
+        (
+            "const {'button': b} = s; use(b)",
+            Some("const {'control-primary': b} = s; use(b)"),
+        ),
+        (
+            "const {button} = s; use(button)",
+            Some("const {\"control-primary\": button} = s; use(button)"),
+        ),
+        (
+            "const k='button';use(k,s[k])",
+            Some("const k='button';use(k,s[\"control-primary\"])"),
+        ),
+        ("s.button", None),
+        ("s['button']; s.button", None),
+        ("import {button as b} from './button.module.css'; b", None),
+        (
+            "import * as m from './button.module.css'; m['button']",
+            None,
+        ),
+    ] {
+        let prefix = "import s from './button.module.css'; ";
+        let text = format!("{prefix}{body}");
+        let doc = crate::OmenaQuerySourceDocumentInputV0 {
+            source_path: source.into(),
+            source_source: text.clone(),
+            source_syntax_index: None,
+            has_unresolved_style_import: false,
+        };
+        let plan = crate::summarize_omena_query_rename_plan_for_workspace_class(
+            "button",
+            "control-primary",
+            Some(style),
+            &styles,
+            &[doc],
+            &[],
+        );
+        if let Some(expected) = expected {
+            assert_eq!(plan.edits.len(), 2, "{body} {plan:?}");
+            let key = plan
+                .edits
+                .iter()
+                .find(|e| e.uri == source)
+                .ok_or("source edit")?;
+            let mut output = text;
+            output.replace_range(
+                key.range.start.character..key.range.end.character,
+                &key.new_text,
+            );
+            assert_eq!(output, format!("{prefix}{expected}"));
+        } else {
+            assert!(
+                plan.edits.is_empty(),
+                "invalid partial rename {body} {plan:?}"
+            );
+        }
+    }
+    Ok(())
 }

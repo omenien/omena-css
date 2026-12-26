@@ -1355,6 +1355,7 @@ fn summarize_omena_query_source_diagnostics_from_syntax_index(
                 source_source,
                 &line_index,
                 &OmenaQuerySourceSelectorReferenceFactV0 {
+                    syntax: Default::default(),
                     byte_span: access.key_span,
                     selector_name: Some(key.into()),
                     match_kind: OmenaQuerySourceSelectorReferenceMatchKindV0::Exact,
@@ -1902,21 +1903,13 @@ pub(super) fn references_on_interface(
             }) else {
                 continue;
             };
-            let kind = if matches!(
-                reference.match_kind,
-                OmenaQuerySourceSelectorReferenceMatchKindV0::Prefix
-            ) {
-                "sourceSelectorPrefixReference"
-            } else {
-                index.module_reference_kind(
-                    reference.byte_span,
-                    reference.target_style_uri.as_deref(),
-                )
-            };
+            let kind = index.reference_kind(&reference);
             references.push(OmenaQueryWorkspaceSourceReferenceCandidateV0 {
                 is_exact: !matches!(
                     kind,
-                    "sourceModuleAliasReference" | "sourceSelectorPrefixReference"
+                    "sourceModuleAliasReference"
+                        | "sourceSelectorPrefixReference"
+                        | "sourceSelectorObservation"
                 ),
                 candidate: OmenaQuerySourceSelectorReferenceCandidateV0 {
                     uri: document.source_path.clone(),
@@ -2357,29 +2350,35 @@ pub fn resolve_omena_query_selector_rename_edits(
                 .filter(|reference| {
                     source_reference_matches_target_style(reference, target_style_uri)
                 })
-                .map(|reference| OmenaQueryWorkspaceTextEditV0 {
-                    uri: reference.uri.clone(),
-                    range: reference.range,
-                    new_text: match reference.syntax {
-                        omena_bridge::SourceKeySyntaxV0::Direct => replacement.to_string(),
-                        omena_bridge::SourceKeySyntaxV0::ImportShorthand => {
-                            format!("{replacement} as {}", reference.name)
-                        }
-                        omena_bridge::SourceKeySyntaxV0::Shorthand => {
-                            if direct_key {
-                                format!("{replacement}: {}", reference.name)
-                            } else {
-                                format!(
-                                    "{}: {}",
-                                    serde_json::Value::String(replacement.to_owned()),
-                                    reference.name
-                                )
+                .filter_map(|reference| {
+                    Some(OmenaQueryWorkspaceTextEditV0 {
+                        uri: reference.uri.clone(),
+                        range: reference.range,
+                        new_text: match reference.syntax {
+                            omena_bridge::SourceKeySyntaxV0::Direct
+                            | omena_bridge::SourceKeySyntaxV0::StringContent => {
+                                replacement.to_string()
                             }
-                        }
-                        omena_bridge::SourceKeySyntaxV0::Computed => {
-                            serde_json::Value::String(replacement.to_string()).to_string()
-                        }
-                    },
+                            omena_bridge::SourceKeySyntaxV0::Observed => return None,
+                            omena_bridge::SourceKeySyntaxV0::ImportShorthand => {
+                                format!("{replacement} as {}", reference.name)
+                            }
+                            omena_bridge::SourceKeySyntaxV0::Shorthand => {
+                                if direct_key {
+                                    format!("{replacement}: {}", reference.name)
+                                } else {
+                                    format!(
+                                        "{}: {}",
+                                        serde_json::Value::String(replacement.to_owned()),
+                                        reference.name
+                                    )
+                                }
+                            }
+                            omena_bridge::SourceKeySyntaxV0::Computed => {
+                                serde_json::Value::String(replacement.to_string()).to_string()
+                            }
+                        },
+                    })
                 }),
         )
         .collect::<Vec<_>>();
@@ -2553,6 +2552,9 @@ fn workspace_occurrence_kind_from_source_reference_kind(
         }
         "sourceModuleShorthand" => Some(OmenaWorkspaceOccurrenceKindV0::SourceModuleShorthand),
         "sourceModuleComputedKey" => Some(OmenaWorkspaceOccurrenceKindV0::SourceModuleComputedKey),
+        "sourceSelectorStringContent" => {
+            Some(OmenaWorkspaceOccurrenceKindV0::SourceSelectorStringContent)
+        }
         "sourceSelectorReference" => Some(OmenaWorkspaceOccurrenceKindV0::SourceSelectorReference),
         "sourceSelectorPrefixReference" => {
             Some(OmenaWorkspaceOccurrenceKindV0::SourceSelectorPrefixReference)
@@ -2630,6 +2632,7 @@ pub(crate) mod global_class_fallthrough_label_tests {
     pub(crate) fn empty_resolved_class_domain_precision_fixture() -> Result<FactPrecision, String> {
         let source = "empty-${suffix}";
         let reference = OmenaQuerySourceSelectorReferenceFactV0 {
+            syntax: Default::default(),
             byte_span: ParserByteSpanV0 {
                 start: 0,
                 end: source.len(),

@@ -354,12 +354,33 @@ impl SourceInlineStyleDeclarationFactV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceSelectorReferenceFactV0 {
+    #[serde(skip_serializing_if = "SourceKeySyntaxV0::direct")]
+    pub syntax: SourceKeySyntaxV0,
     pub byte_span: ParserByteSpanV0,
     pub selector_name: Option<String>,
     pub match_kind: SourceSelectorReferenceMatchKindV0,
     pub target_style_uri: Option<String>,
     #[serde(skip_serializing_if = "source_selector_reference_surface_is_default")]
     pub surface: SourceSelectorReferenceSurfaceV0,
+}
+
+impl SourceSelectorReferenceFactV0 {
+    /// A provider can attest the value at an expression, not that replacing
+    /// the expression's source text would preserve its evaluation.
+    pub fn projected_value(
+        byte_span: ParserByteSpanV0,
+        name: String,
+        target_style_uri: Option<String>,
+    ) -> Self {
+        Self {
+            byte_span,
+            selector_name: Some(name),
+            syntax: SourceKeySyntaxV0::Observed,
+            match_kind: SourceSelectorReferenceMatchKindV0::Exact,
+            target_style_uri,
+            surface: SourceSelectorReferenceSurfaceV0::OmenaTsgoTypeFactProjection,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -719,6 +740,7 @@ type SourceReferenceDedupeKey = (
     Option<String>,
     SourceSelectorReferenceMatchKindV0,
     SourceSelectorReferenceSurfaceV0,
+    SourceKeySyntaxV0,
 );
 type SourceReferenceTargetMap = BTreeMap<SourceReferenceDedupeKey, BTreeSet<Option<String>>>;
 
@@ -1061,6 +1083,7 @@ fn syntax_from_facts(
         index
             .selector_references
             .push(SourceSelectorReferenceFactV0 {
+                syntax: SourceKeySyntaxV0::Direct,
                 byte_span: access.byte_span,
                 selector_name,
                 match_kind: SourceSelectorReferenceMatchKindV0::Exact,
@@ -1514,19 +1537,22 @@ pub fn canonicalize_source_selector_references(
                 reference.selector_name.clone(),
                 reference.match_kind,
                 reference.surface,
+                reference.syntax,
             ))
             .or_default()
             .insert(reference.target_style_uri.clone());
     }
 
     let mut canonical = Vec::new();
-    for ((start, end, selector_name, match_kind, surface), targets) in targets_by_reference {
+    for ((start, end, selector_name, match_kind, surface, syntax), targets) in targets_by_reference
+    {
         let has_targeted_reference = targets.iter().any(Option::is_some);
         for target_style_uri in targets {
             if has_targeted_reference && target_style_uri.is_none() {
                 continue;
             }
             canonical.push(SourceSelectorReferenceFactV0 {
+                syntax,
                 byte_span: ParserByteSpanV0 { start, end },
                 selector_name: selector_name.clone(),
                 match_kind,
@@ -1924,6 +1950,7 @@ fn push_server_template_class_attribute_selector_references(
             continue;
         }
         references.push(SourceSelectorReferenceFactV0 {
+            syntax: SourceKeySyntaxV0::StringContent,
             byte_span: span,
             selector_name: None,
             match_kind: SourceSelectorReferenceMatchKindV0::Exact,
@@ -2066,6 +2093,7 @@ fn push_style_binding_selector_references_from_expression(
                     .all(is_css_identifier_continue)
                 {
                     push_selector_reference(
+                        SourceKeySyntaxV0::Direct,
                         span,
                         Some(source[span.start..span.end].to_string()),
                         SourceSelectorReferenceMatchKindV0::Exact,
@@ -2081,6 +2109,7 @@ fn push_style_binding_selector_references_from_expression(
             bracket_string_literal_access(source, access_start)
         {
             push_selector_reference(
+                SourceKeySyntaxV0::StringContent,
                 ParserByteSpanV0 {
                     start: literal_start,
                     end: literal_end,
@@ -2437,7 +2466,12 @@ fn collect_source_syntax_ast_facts_from_program<'a>(
     // V0 property spans are views of the symbol reads. Do not scan the
     // default import a second time or project the container as a class key.
     for a in &module_accesses {
-        if a.namespace != SourceModuleNamespaceV0::Class || a.syntax != SourceKeySyntaxV0::Direct {
+        if a.namespace != SourceModuleNamespaceV0::Class
+            || !matches!(
+                a.syntax,
+                SourceKeySyntaxV0::Direct | SourceKeySyntaxV0::StringContent
+            )
+        {
             continue;
         }
         let Some(key) = a.name.as_ref() else { continue };
@@ -4980,6 +5014,7 @@ fn collect_selector_references_from_js_expression(
             && !prefix.is_empty()
         {
             push_selector_reference(
+                SourceKeySyntaxV0::Observed,
                 ParserByteSpanV0 { start, end },
                 Some(prefix),
                 SourceSelectorReferenceMatchKindV0::Prefix,
@@ -5174,6 +5209,7 @@ fn collect_selector_references_from_js_expression(
         && !prefix.is_empty()
     {
         push_selector_reference(
+            SourceKeySyntaxV0::Observed,
             ParserByteSpanV0 { start, end },
             Some(prefix),
             SourceSelectorReferenceMatchKindV0::Prefix,
@@ -5656,6 +5692,7 @@ fn collect_selector_references_from_object_key(
         && trim_js_expression(source, identifier_end, end).0 >= end
     {
         push_selector_reference(
+            SourceKeySyntaxV0::Direct,
             ParserByteSpanV0 { start, end },
             Some(identifier.to_string()),
             SourceSelectorReferenceMatchKindV0::Exact,
@@ -5727,6 +5764,7 @@ fn push_source_class_value_reference(
 ) {
     for selector_name in value.exact {
         push_selector_reference(
+            SourceKeySyntaxV0::Observed,
             byte_span,
             Some(selector_name),
             SourceSelectorReferenceMatchKindV0::Exact,
@@ -5736,6 +5774,7 @@ fn push_source_class_value_reference(
     }
     for prefix in value.prefixes {
         push_selector_reference(
+            SourceKeySyntaxV0::Observed,
             byte_span,
             Some(prefix),
             SourceSelectorReferenceMatchKindV0::Prefix,
@@ -5820,6 +5859,7 @@ fn collect_template_type_fact_targets(
             );
             for selector_name in selector_names {
                 push_selector_reference(
+                    SourceKeySyntaxV0::Observed,
                     selector_span,
                     Some(selector_name),
                     SourceSelectorReferenceMatchKindV0::Exact,
@@ -6223,6 +6263,7 @@ fn source_type_fact_expression_id(expression_path: &str, byte_span: ParserByteSp
 }
 
 fn push_selector_reference(
+    syntax: SourceKeySyntaxV0,
     byte_span: ParserByteSpanV0,
     selector_name: Option<String>,
     match_kind: SourceSelectorReferenceMatchKindV0,
@@ -6230,6 +6271,7 @@ fn push_selector_reference(
     references: &mut Vec<SourceSelectorReferenceFactV0>,
 ) {
     references.push(SourceSelectorReferenceFactV0 {
+        syntax,
         byte_span,
         selector_name,
         match_kind,
@@ -6285,6 +6327,7 @@ fn push_template_prefix_selector_references(
     for (index, span) in spans.iter().enumerate() {
         let is_open_prefix = index + 1 == spans.len() && !prefix_ends_with_space;
         push_selector_reference(
+            SourceKeySyntaxV0::StringContent,
             *span,
             Some(source[span.start..span.end].to_string()),
             if is_open_prefix {
@@ -6334,6 +6377,7 @@ fn push_string_literal_selector_references(
 ) {
     for span in class_token_byte_spans(source, literal_span.start, literal_span.end) {
         references.push(SourceSelectorReferenceFactV0 {
+            syntax: SourceKeySyntaxV0::StringContent,
             byte_span: span,
             selector_name: None,
             match_kind: SourceSelectorReferenceMatchKindV0::Exact,

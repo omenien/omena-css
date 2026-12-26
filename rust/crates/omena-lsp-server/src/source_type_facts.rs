@@ -1172,12 +1172,10 @@ fn apply_source_type_fact_results_to_document_with_span(
         let reference_span = type_fact_template_spans(document.text.as_str(), &target)
             .map(|spans| spans.selector_span)
             .unwrap_or(target.byte_span);
-        let reference = source_selector_reference(
+        let reference = SourceSelectorReferenceFact::projected_value(
             reference_span,
-            Some(selector_name),
-            SourceSelectorReferenceMatchKind::Exact,
-            target.target_style_uri.as_deref(),
-            SourceSelectorReferenceSurface::OmenaTsgoTypeFactProjection,
+            selector_name,
+            target.target_style_uri.clone(),
         );
         references.push(reference.clone());
         next_type_fact_references.push(reference);
@@ -1917,22 +1915,6 @@ fn utf16_position_for_byte_offset(source: &str, byte_offset: usize) -> Option<u3
     let prefix = source.get(..byte_offset)?;
     let position = prefix.chars().map(char::len_utf16).sum::<usize>();
     u32::try_from(position).ok()
-}
-
-fn source_selector_reference(
-    byte_span: ParserByteSpanV0,
-    selector_name: Option<String>,
-    match_kind: SourceSelectorReferenceMatchKind,
-    target_style_uri: Option<&str>,
-    surface: SourceSelectorReferenceSurface,
-) -> SourceSelectorReferenceFact {
-    SourceSelectorReferenceFact {
-        byte_span,
-        selector_name,
-        match_kind,
-        target_style_uri: target_style_uri.map(ToString::to_string),
-        surface,
-    }
 }
 
 fn find_tsconfig_for_workspace(

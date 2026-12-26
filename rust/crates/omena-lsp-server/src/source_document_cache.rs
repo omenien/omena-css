@@ -21,7 +21,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-const SOURCE_DOCUMENT_INDEX_SCHEMA_VERSION: &str = "3";
+const SOURCE_DOCUMENT_INDEX_SCHEMA_VERSION: &str = "4";
 const SOURCE_DOCUMENT_INDEX_SIDECAR_PRODUCT: &str =
     "omena-lsp-server.source-document-index-sidecar";
 const SOURCE_DOCUMENT_INDEX_KEY_PRODUCT: &str = "omena-lsp-server.source-document-index-key";
@@ -410,6 +410,10 @@ fn selector_references_from_value(
         .iter()
         .map(|reference| {
             Some(OmenaQuerySourceSelectorReferenceFactV0 {
+                syntax: match reference.get("syntax") {
+                    Some(v) => serde_json::from_value(v.clone()).ok()?,
+                    None => Default::default(),
+                },
                 byte_span: byte_span_from_value(reference.get("byteSpan")?)?,
                 selector_name: reference
                     .get("selectorName")

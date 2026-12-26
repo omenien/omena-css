@@ -4,7 +4,6 @@ use crate::{
 };
 use omena_query::{
     OmenaQuerySourceSelectorReferenceFactV0 as SourceSelectorReferenceFact,
-    OmenaQuerySourceSelectorReferenceMatchKindV0 as SourceSelectorReferenceMatchKind,
     OmenaQuerySourceSyntaxIndexV0 as SourceSyntaxIndex,
 };
 use omena_syntax::{OmenaLineIndexV0, ident::AuthoredPropertyTextV0};
@@ -17,7 +16,7 @@ pub(crate) fn source_selector_candidates_from_index(
     let mut candidates: Vec<LspStyleHoverCandidate> = index
         .selector_references
         .iter()
-        .map(|reference| source_reference_candidate(document, &line_index, reference))
+        .map(|reference| source_reference_candidate(document, index, &line_index, reference))
         .collect();
     candidates.sort();
     candidates.dedup();
@@ -26,6 +25,7 @@ pub(crate) fn source_selector_candidates_from_index(
 
 pub(crate) fn source_reference_candidate(
     document: &LspTextDocumentState,
+    index: &SourceSyntaxIndex,
     line_index: &OmenaLineIndexV0,
     reference: &SourceSelectorReferenceFact,
 ) -> LspStyleHoverCandidate {
@@ -33,10 +33,7 @@ pub(crate) fn source_reference_candidate(
         document.text[reference.byte_span.start..reference.byte_span.end].to_string()
     });
     LspStyleHoverCandidate {
-        kind: match reference.match_kind {
-            SourceSelectorReferenceMatchKind::Exact => "sourceSelectorReference",
-            SourceSelectorReferenceMatchKind::Prefix => "sourceSelectorPrefixReference",
-        },
+        kind: index.reference_kind(reference),
         name: AuthoredPropertyTextV0::new(name),
         selector_key: reference
             .selector_name

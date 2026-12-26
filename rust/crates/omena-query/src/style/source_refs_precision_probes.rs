@@ -210,6 +210,7 @@ fn domain_class_reference_keeps_domain_context() -> Result<(), String> {
 fn unresolved_class_reference_keeps_reference_context() -> Result<(), String> {
     let source = "ghost";
     let reference = OmenaQuerySourceSelectorReferenceFactV0 {
+        syntax: Default::default(),
         byte_span: ParserByteSpanV0 {
             start: 0,
             end: source.len(),

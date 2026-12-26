@@ -140,13 +140,13 @@ pub fn replay_omena_workspace_source_provider_v0(
         let byte_span = type_fact_template_spans(source, &target)
             .map(|spans| spans.selector_span)
             .unwrap_or(target.byte_span);
-        index.selector_references.push(SourceSelectorReferenceFact {
-            byte_span,
-            selector_name: Some(selector_name),
-            match_kind: SourceSelectorReferenceMatchKind::Exact,
-            target_style_uri: target.target_style_uri.clone(),
-            surface: SourceSelectorReferenceSurface::OmenaTsgoTypeFactProjection,
-        });
+        index
+            .selector_references
+            .push(SourceSelectorReferenceFact::projected_value(
+                byte_span,
+                selector_name,
+                target.target_style_uri.clone(),
+            ));
     }
     for target in targets
         .iter()

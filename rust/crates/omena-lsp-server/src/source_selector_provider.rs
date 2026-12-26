@@ -96,11 +96,9 @@ pub(crate) fn resolve_source_provider_candidates(
             if index.selector_references.contains(&reference) {
                 continue;
             }
-            let mut candidate = crate::source_syntax_index::source_reference_candidate(
-                document, &lines, &reference,
+            let candidate = crate::source_syntax_index::source_reference_candidate(
+                document, index, &lines, &reference,
             );
-            candidate.kind = index
-                .module_reference_kind(reference.byte_span, reference.target_style_uri.as_deref());
             source_candidates.push(candidate);
         }
     }

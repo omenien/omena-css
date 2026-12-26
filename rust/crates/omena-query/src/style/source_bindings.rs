@@ -110,6 +110,11 @@ pub(super) fn projected_references(
         };
         for span in std::iter::once(a.key_span).chain(a.reads.iter().copied()) {
             refs.push(OmenaQuerySourceSelectorReferenceFactV0 {
+                syntax: if span == a.key_span {
+                    a.syntax
+                } else {
+                    Default::default()
+                },
                 byte_span: span,
                 selector_name: Some(name.to_owned()),
                 match_kind: OmenaQuerySourceSelectorReferenceMatchKindV0::Exact,

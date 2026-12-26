@@ -4330,6 +4330,7 @@ fn style_diagnostics_unused_selector_consumes_precomputed_source_syntax_index()
             style_property_accesses: Vec::new(),
             inline_style_declarations: Vec::new(),
             selector_references: vec![OmenaQuerySourceSelectorReferenceFactV0 {
+                syntax: Default::default(),
                 byte_span: ParserByteSpanV0 {
                     start: used_start,
                     end: used_start + "used".len(),

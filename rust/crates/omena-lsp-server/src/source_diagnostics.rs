@@ -191,7 +191,14 @@ fn gather_source_diagnostics_render_inputs(
     let provider_candidates = resolve_source_provider_candidates(state, document)
         .unresolved
         .into_iter()
-        .filter(|candidate| candidate.kind == "sourceSelectorReference")
+        .filter(|candidate| {
+            matches!(
+                candidate.kind,
+                "sourceSelectorReference"
+                    | "sourceSelectorStringContent"
+                    | "sourceSelectorObservation"
+            )
+        })
         .collect::<Vec<_>>();
     // Two-tier universe inputs: the global class map (tier two) and the
     // property-access spans that must NEVER consult it — `styles.x` has no

@@ -1111,6 +1111,7 @@ fn background_source_index_uses_persisted_source_syntax_sidecar() -> TestResult 
             },
         ],
         selector_references: vec![SourceSelectorReferenceFact {
+            syntax: Default::default(),
             byte_span: selector_span,
             selector_name: Some("cachedRoot".to_string()),
             match_kind: SourceSelectorReferenceMatchKind::Exact,
@@ -3986,6 +3987,7 @@ fn indexed_source_diagnostics_use_persisted_source_syntax_without_provider_candi
         inline_style_declarations: Vec::new(),
         selector_references: vec![
             SourceSelectorReferenceFact {
+                syntax: Default::default(),
                 byte_span: ParserByteSpanV0 {
                     start: ghost_start,
                     end: ghost_start + "ghost".len(),
@@ -3996,6 +3998,7 @@ fn indexed_source_diagnostics_use_persisted_source_syntax_without_provider_candi
                 surface: SourceSelectorReferenceSurface::OmenaQuerySourceSyntaxIndex,
             },
             SourceSelectorReferenceFact {
+                syntax: Default::default(),
                 byte_span: ParserByteSpanV0 {
                     start: primary_start,
                     end: primary_start + "primary".len(),
@@ -4006,6 +4009,7 @@ fn indexed_source_diagnostics_use_persisted_source_syntax_without_provider_candi
                 surface: SourceSelectorReferenceSurface::OmenaQuerySourceSyntaxIndex,
             },
             SourceSelectorReferenceFact {
+                syntax: Default::default(),
                 byte_span: ParserByteSpanV0 {
                     start: lost_start,
                     end: lost_start + "lost".len(),
@@ -4016,6 +4020,7 @@ fn indexed_source_diagnostics_use_persisted_source_syntax_without_provider_candi
                 surface: SourceSelectorReferenceSurface::OmenaQuerySourceSyntaxIndex,
             },
             SourceSelectorReferenceFact {
+                syntax: Default::default(),
                 byte_span: ParserByteSpanV0 {
                     start: empty_start,
                     end: empty_start + "empty".len(),
@@ -4171,6 +4176,7 @@ fn persisted_source_syntax_sidecar_feeds_unused_selector_diagnostics_without_rep
         style_property_accesses: Vec::new(),
         inline_style_declarations: Vec::new(),
         selector_references: vec![SourceSelectorReferenceFact {
+            syntax: Default::default(),
             byte_span: ParserByteSpanV0 { start: 0, end: 0 },
             selector_name: Some("cachedRoot".to_string()),
             match_kind: SourceSelectorReferenceMatchKind::Exact,
@@ -6600,5 +6606,56 @@ fn closing_foreign_gap_owner_releases_suppressed_diagnostics() -> TestResult {
         &crate::tide::TideRepublishDemandV0::All
     );
     std::fs::remove_dir_all(workspace_root)?;
+    Ok(())
+}
+
+#[test]
+fn literal_class_tokens_have_writable_ranges_through_the_workspace_index() -> TestResult {
+    let root = std::env::temp_dir().join(format!("omena-lsp-key-tokens-{}", std::process::id()));
+    std::fs::create_dir_all(&root)?;
+    let uri = format!("file://{}", root.display());
+    let style = format!("{uri}/button.module.css");
+    let app = format!("{uri}/app.ts");
+    let text = r#"import s from "./button.module.css";
+import bind from "classnames/bind";
+const cx = bind.bind(s);
+const k = "button" as const;
+console.log(s['button'], cx("button"), s[k]);"#;
+    std::fs::write(root.join("button.module.css"), ".button{color:red}")?;
+    std::fs::write(root.join("app.ts"), text)?;
+    let mut state = LspShellState::default();
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":uri,"name":"module"}]}}),
+    );
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+    );
+    for id in [2, 3] {
+        let answer = handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":id,"method":"textDocument/rename","params":{"textDocument":{"uri":style},"position":{"line":0,"character":3},"newName":"control-primary"}})).unwrap_or(Value::Null);
+        let changes = answer["result"]["changes"]
+            .as_object()
+            .and_then(|c| c.iter().find(|(uri, _)| file_uri_equivalent(uri, &app)))
+            .and_then(|(_, edits)| edits.as_array())
+            .ok_or_else(|| format!("source edits {answer}"))?;
+        assert_eq!(changes.len(), 3, "{answer}");
+        let mut line = text.lines().last().ok_or("fixture line")?.to_string();
+        for edit in changes.iter().rev() {
+            assert_eq!(edit["range"]["start"]["line"], 4);
+            line.replace_range(
+                edit["range"]["start"]["character"]
+                    .as_u64()
+                    .ok_or("start")? as usize
+                    ..edit["range"]["end"]["character"].as_u64().ok_or("end")? as usize,
+                edit["newText"].as_str().ok_or("text")?,
+            );
+        }
+        assert_eq!(
+            line,
+            r#"console.log(s['control-primary'], cx("control-primary"), s["control-primary"]);"#
+        );
+    }
+    std::fs::remove_dir_all(root)?;
     Ok(())
 }
