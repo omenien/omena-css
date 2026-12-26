@@ -1,8 +1,13 @@
 #!/usr/bin/env node
 
+import {
+  expectedRejection,
+  partitionMutations,
+  runMutationLanes,
+} from "./lib/identifier-mutation-runner.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -41,6 +46,8 @@ if ((mutationPartitionCountText === undefined) !== (mutationPartitionIndexText =
 const mutationPartitionCount = Number.parseInt(mutationPartitionCountText ?? "1", 10);
 const mutationPartitionIndex = Number.parseInt(mutationPartitionIndexText ?? "0", 10);
 if (
+  !/^[1-3]$/u.test(mutationPartitionCountText ?? "1") ||
+  !/^[0-2]$/u.test(mutationPartitionIndexText ?? "0") ||
   !Number.isSafeInteger(mutationPartitionCount) ||
   ![1, 2, 3].includes(mutationPartitionCount) ||
   !Number.isSafeInteger(mutationPartitionIndex) ||
@@ -585,162 +592,556 @@ function generatedMatrixManifest() {
   };
 }
 
+const refusal = {
+  token: "parser syntax-token case comparisons must route through matches_ignore_ascii_case",
+  exemption:
+    "named token-case exemption must resolve exactly once: rust/crates/omena-parser/src/extension.rs#at_rule_spec.to_ascii_lowercase",
+  less: "legacy Less statement splitting must remain behind one named module-interface seam",
+  selector: "selector canonicalization must have exactly one CanonicalSelectorAst authority",
+  sealed: "SelectorCanonicalIdentityV0 construction must not bypass its sealed constructor",
+  report: "the selector report must bind every projected name through the CST authority",
+  nesting: "nesting expansion must not retain raw replace('&', ...) sites",
+  classEq: "ClassNameV0 derives must not expose structural equality or ordering",
+  unclassified:
+    "identifier authority census found unclassified sites; route or exempt each site explicitly",
+  rawProperty:
+    "property identity census found raw-string identity sites; convert each boundary to PropertyNameV0 or a sealed canonical key",
+  preserveCase: "custom property canonicalization must preserve decoded case",
+  decoder: "property identity must share the CSS identifier escape decoder",
+  stale: "identifier authority census is stale; review new sites before regeneration",
+  canonical:
+    "residual class inventory changed for canonical-text-carrier; rerun only after review with --accept-inventory-change",
+  entry:
+    "residual class inventory changed for entry-parameter; rerun only after review with --accept-inventory-change",
+  literal:
+    "residual class inventory changed for static-standard-literal; rerun only after review with --accept-inventory-change",
+  nonProperty:
+    "residual class inventory changed for non-property; rerun only after review with --accept-inventory-change",
+  consumers:
+    "residual raw-property carriers have identity-shaped consumers; add a sealed key to each carrier and migrate those consumers",
+  origin:
+    "consumerless residual carrier binding-form audit must equal the authored origin axis byte-for-byte",
+  inventory:
+    "authored escape inventory gained 1 site(s); review each site and rerun with --accept-inventory-change",
+  writeInto:
+    "write_into site inventory changed; rerun only after review with --accept-inventory-change",
+  leaf: "external leaf type inventory changed; rerun only after review with --accept-inventory-change",
+  tainted: "authored-bearing escape result reached a property identity operation",
+  derived:
+    "authored-bearing carrier regained derived identity: rust/crates/omena-cascade/src/axis_order.rs:InjectedDerivedAuthoredCarrier:PartialEq, Eq",
+  selectorSort:
+    "write_into escape reached an unresolved sink: rust/crates/omena-query/src/style/source_refs.rs:#:summarize_omena_query_style_selector_definitions",
+  sink: "write_into escape reached an unresolved sink: rust/crates/omena-cascade/src/axis_order.rs:#:injected_unresolved_write_into_sink",
+  receiver: "authored-bearing escape reached a mutation outside the closed std receiver table",
+  carrierBoundary:
+    "counted cannotSee boundary increased: carrier-comparator-product-test-boundary baseline=2 current=3",
+  needle: "source needle locator selected its own call instead of the mechanism",
+  serde:
+    "serde front-end dependency is not registered as an escape family or a named non-egress helper",
+  zeroBranch: "zero-branch evidence gate is absent from the generated check registry",
+  cfgMask: "authored escape identity flow inventory retained rows on #[cfg(test)]-masked lines",
+  comparisonBoundary:
+    "counted cannotSee boundary increased: collection-callback-comparison-grammar baseline=0 current=1",
+};
+
+// Rounded relative durations from the e34362560 full isolated replay. Weights
+// affect the order only. Each probe still owns an independent expected refusal.
 const redCases = [
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_RAW_SCAN", []],
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_TOKEN_CASE_COMPARE", []],
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_LEXER_CASE_COMPARE", []],
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_TOKEN_CASE_EXEMPTION_DRIFT", []],
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_LESS_SCANNER_CALL", []],
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_CLASS_SCANNER", []],
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_SECOND_SELECTOR_AUTHORITY", []],
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_SELECTOR_REPORT_STRUCT_LITERAL", []],
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_SELECTOR_REPORT_AUTHORITY_SEVERANCE", []],
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_RAW_NESTING_REPLACE", []],
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_RAW_NESTING_REPLACE_DOUBLE_QUOTE", []],
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_RAW_NESTING_REPLACEN", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CLASSNAME_EQUALITY", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_EGRESS", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_EGRESS", ["--write"]],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_LABELLED_COMPARISON", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PREDICATE_COPY", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PREDICATE_COPY_EXPLICIT", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PREDICATE_COPY_REVERSED", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_STRUCTURAL_EQUALITY", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_ROUNDTRIP_EQUALITY", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_RAW_MAP", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_RAW_CANONICALIZATION", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_FQN_RAW_MAP", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_VALUES_RAW_MAP", []],
+  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_RAW_SCAN", [], refusal.token, 3],
+  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_TOKEN_CASE_COMPARE", [], refusal.token, 3],
+  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_LEXER_CASE_COMPARE", [], refusal.token, 3],
+  [
+    rawScanChecker,
+    "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_TOKEN_CASE_EXEMPTION_DRIFT",
+    [],
+    refusal.exemption,
+    3,
+  ],
+  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_LESS_SCANNER_CALL", [], refusal.less, 3],
+  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_CLASS_SCANNER", [], refusal.token, 3],
+  [
+    rawScanChecker,
+    "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_SECOND_SELECTOR_AUTHORITY",
+    [],
+    refusal.selector,
+    3,
+  ],
+  [
+    rawScanChecker,
+    "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_SELECTOR_REPORT_STRUCT_LITERAL",
+    [],
+    refusal.sealed,
+    3,
+  ],
+  [
+    rawScanChecker,
+    "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_SELECTOR_REPORT_AUTHORITY_SEVERANCE",
+    [],
+    refusal.report,
+    3,
+  ],
+  [
+    rawScanChecker,
+    "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_RAW_NESTING_REPLACE",
+    [],
+    refusal.nesting,
+    3,
+  ],
+  [
+    rawScanChecker,
+    "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_RAW_NESTING_REPLACE_DOUBLE_QUOTE",
+    [],
+    refusal.nesting,
+    3,
+  ],
+  [
+    rawScanChecker,
+    "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_RAW_NESTING_REPLACEN",
+    [],
+    refusal.nesting,
+    3,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CLASSNAME_EQUALITY",
+    [],
+    refusal.classEq,
+    2,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_EGRESS",
+    [],
+    refusal.unclassified,
+    35,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_EGRESS",
+    ["--write"],
+    refusal.unclassified,
+    34,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_LABELLED_COMPARISON",
+    [],
+    refusal.unclassified,
+    35,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PREDICATE_COPY",
+    [],
+    refusal.unclassified,
+    36,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PREDICATE_COPY_EXPLICIT",
+    [],
+    refusal.unclassified,
+    36,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PREDICATE_COPY_REVERSED",
+    [],
+    refusal.unclassified,
+    36,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_STRUCTURAL_EQUALITY",
+    [],
+    refusal.rawProperty,
+    53,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_ROUNDTRIP_EQUALITY",
+    [],
+    refusal.rawProperty,
+    53,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_RAW_MAP",
+    [],
+    refusal.rawProperty,
+    54,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_RAW_CANONICALIZATION",
+    [],
+    refusal.rawProperty,
+    44,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_FQN_RAW_MAP",
+    [],
+    refusal.rawProperty,
+    44,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_VALUES_RAW_MAP",
+    [],
+    refusal.rawProperty,
+    43,
+  ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_SAME_LINE_RAW_OPERATION",
     [],
+    refusal.rawProperty,
+    41,
   ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_NEW_FILE_RAW_COMPARISON",
     [],
+    refusal.rawProperty,
+    41,
   ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_NEW_FILE_RAW_CANONICALIZATION",
     [],
+    refusal.rawProperty,
+    41,
   ],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_TRIM_CHAIN", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_CONTEXT_RAW_OPERATIONS", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_CASE_FOLD", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_DECODE_NEUTER", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_AUTHORED_UPPERCASE_TRANSFORM", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_AUTHORED_TRIM_MATCHES_TRANSFORM", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_AUTHORED_STRIP_PREFIX_TRANSFORM", []],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_TRIM_CHAIN",
+    [],
+    refusal.rawProperty,
+    41,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_CONTEXT_RAW_OPERATIONS",
+    [],
+    refusal.rawProperty,
+    42,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_CASE_FOLD",
+    [],
+    refusal.preserveCase,
+    5,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_DECODE_NEUTER",
+    [],
+    refusal.decoder,
+    5,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_AUTHORED_UPPERCASE_TRANSFORM",
+    [],
+    refusal.rawProperty,
+    62,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_AUTHORED_TRIM_MATCHES_TRANSFORM",
+    [],
+    refusal.rawProperty,
+    48,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_AUTHORED_STRIP_PREFIX_TRANSFORM",
+    [],
+    refusal.rawProperty,
+    47,
+  ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_RESIDUAL_KEYED_CARRIER_WITHOUT_JOIN",
     [],
+    refusal.unclassified,
+    42,
   ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_RESIDUAL_KEYED_CARRIER_WITH_JOIN",
     [],
+    refusal.unclassified,
+    39,
   ],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CONTAINER_PREDICATE_REVERT", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CANONICAL_VECTOR_CARRIER", []],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CONTAINER_PREDICATE_REVERT",
+    [],
+    refusal.stale,
+    43,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CANONICAL_VECTOR_CARRIER",
+    [],
+    refusal.stale,
+    44,
+  ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CANONICAL_VECTOR_CARRIER",
     ["--write"],
+    refusal.canonical,
+    41,
   ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_RESIDUAL_ENTRY_PARAMETER_INVENTORY",
     ["--write"],
+    refusal.entry,
+    39,
   ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_RESIDUAL_STATIC_LITERAL_INVENTORY",
     ["--write"],
+    refusal.literal,
+    39,
   ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_RESIDUAL_NON_PROPERTY_INVENTORY",
     ["--write"],
+    refusal.nonProperty,
+    38,
   ],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_RESIDUAL_IDENTITY_CONSUMER", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_DROP_RESIDUAL_EMPTY_BINDING_FORM", []],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_RESIDUAL_IDENTITY_CONSUMER",
+    [],
+    refusal.consumers,
+    41,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_DROP_RESIDUAL_EMPTY_BINDING_FORM",
+    [],
+    refusal.origin,
+    39,
+  ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_SANCTIONED_ESCAPE_INVENTORY",
     ["--write"],
+    refusal.inventory,
+    92,
   ],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_WRITE_INTO_INVENTORY", ["--write"]],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_WRITE_INTO_INVENTORY",
+    ["--write"],
+    refusal.writeInto,
+    47,
+  ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_EXTERNAL_LEAF_INVENTORY",
     ["--write"],
+    refusal.leaf,
+    53,
   ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_AUTHORED_WRAPPER_ESCAPE_IDENTITY",
     [],
+    refusal.tainted,
+    57,
   ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_AUTHORED_CONTAINER_ESCAPE_IDENTITY",
     [],
+    refusal.tainted,
+    43,
   ],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_NAME_ESCAPE_IDENTITY", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_DERIVED_CARRIER_IDENTITY", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_RAW_SELECTOR_DEFINITION_SORT", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_RAW_TRANSFORM_NODE_SORT", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_INLINE_ESCAPE_IDENTITIES", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PATTERN_ESCAPE_IDENTITIES", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_NESTED_ESCAPE_IDENTITIES", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_MULTILINE_DEBUG_ESCAPE_IDENTITY", []],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PROPERTY_NAME_ESCAPE_IDENTITY",
+    [],
+    refusal.tainted,
+    34,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_DERIVED_CARRIER_IDENTITY",
+    [],
+    refusal.derived,
+    34,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_RAW_SELECTOR_DEFINITION_SORT",
+    [],
+    refusal.selectorSort,
+    33,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_RAW_TRANSFORM_NODE_SORT",
+    [],
+    refusal.tainted,
+    33,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_INLINE_ESCAPE_IDENTITIES",
+    [],
+    refusal.tainted,
+    32,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_PATTERN_ESCAPE_IDENTITIES",
+    [],
+    refusal.tainted,
+    32,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_NESTED_ESCAPE_IDENTITIES",
+    [],
+    refusal.tainted,
+    31,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_MULTILINE_DEBUG_ESCAPE_IDENTITY",
+    [],
+    refusal.tainted,
+    30,
+  ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_ESCAPE_ALIAS_AND_CALL_IDENTITIES",
     [],
+    refusal.tainted,
+    30,
   ],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_UNRESOLVED_WRITE_INTO_SINK", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CFG_NOT_TEST_ESCAPE_IDENTITY", []],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_UNRESOLVED_WRITE_INTO_SINK",
+    [],
+    refusal.sink,
+    31,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CFG_NOT_TEST_ESCAPE_IDENTITY",
+    [],
+    refusal.tainted,
+    30,
+  ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CONTAINER_MUTATION_ESCAPE_IDENTITIES",
     [],
+    refusal.tainted,
+    31,
   ],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_UNSUPPORTED_RECEIVER_MUTATION", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CARRIER_FIELD_IDENTITY_CONSUMER", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CARRIER_FIELD_FLOW_IDENTITIES", []],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_UNSUPPORTED_RECEIVER_MUTATION",
+    [],
+    refusal.receiver,
+    32,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CARRIER_FIELD_IDENTITY_CONSUMER",
+    [],
+    refusal.rawProperty,
+    37,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CARRIER_FIELD_FLOW_IDENTITIES",
+    [],
+    refusal.tainted,
+    31,
+  ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_CARRIER_COMPARATOR_BOUNDARY_GROWTH",
     [],
+    refusal.carrierBoundary,
+    66,
   ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_DELETE_SOURCE_NEEDLE_SELF_REFERENCE_FILTER",
     [],
+    refusal.needle,
+    1,
   ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_UNQUALIFIED_CARRIER_ESCAPE_IDENTITY",
     [],
+    refusal.tainted,
+    30,
   ],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_OUT_PARAMETER_ESCAPE_IDENTITY", []],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_OUT_PARAMETER_ESCAPE_IDENTITY",
+    [],
+    refusal.tainted,
+    30,
+  ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_ARGUMENT_PARAMETER_ESCAPE_IDENTITY",
     [],
+    refusal.tainted,
+    29,
   ],
   [
     identifierChecker,
     "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_WRITE_MACRO_DEBUG_ESCAPE_IDENTITIES",
     [],
+    refusal.tainted,
+    30,
   ],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_UNREGISTERED_SERDE_FRONTEND", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_DELETE_ZERO_BRANCH_GATE_REGISTRY_ENTRY", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_DELETE_INVENTORY_BUILD_CFG_MASK", []],
-  [identifierChecker, "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_COUNTED_BOUNDARY_GROWTH", []],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_UNREGISTERED_SERDE_FRONTEND",
+    [],
+    refusal.serde,
+    1,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_DELETE_ZERO_BRANCH_GATE_REGISTRY_ENTRY",
+    [],
+    refusal.zeroBranch,
+    36,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_DELETE_INVENTORY_BUILD_CFG_MASK",
+    [],
+    refusal.cfgMask,
+    31,
+  ],
+  [
+    identifierChecker,
+    "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_COUNTED_BOUNDARY_GROWTH",
+    [],
+    refusal.comparisonBoundary,
+    71,
+  ],
 ];
 
 const requiredMutationReceipts = new Map([
@@ -956,24 +1357,6 @@ function spawnCaptured(command, args, options) {
   });
 }
 
-async function mapWithConcurrency(items, concurrency, transform) {
-  const results = Array.from({ length: items.length });
-  let nextIndex = 0;
-  function worker() {
-    const index = nextIndex;
-    nextIndex += 1;
-    if (index >= items.length) {
-      return Promise.resolve();
-    }
-    return Promise.resolve(transform(items[index])).then((result) => {
-      results[index] = result;
-      return worker();
-    });
-  }
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
-  return results;
-}
-
 const committedLaunderingCensusPath = path.join(
   repoRoot,
   "rust/omena-identifier-authority-census.json",
@@ -1034,10 +1417,10 @@ async function runExactLaundering() {
     const censusUnchangedAfterRecheck = readFileSync(censusPath).equals(originalLaunderingCensus);
 
     passed =
-      writeAttempt.status !== 0 &&
+      expectedRejection(writeAttempt, refusal.rawProperty) &&
       writeCount > 0 &&
       writeAuthorityCount === baselineAuthorityCount - 1 &&
-      recheck.status !== 0 &&
+      expectedRejection(recheck, refusal.rawProperty) &&
       recheckCount > 0 &&
       recheckAuthorityCount === baselineAuthorityCount - 1 &&
       censusUnchangedAfterWrite &&
@@ -1064,94 +1447,131 @@ if (!generatedMatrixOnly) {
   escapeLaunderingTempRoot = mkdtempSync(path.join(tmpdir(), "omena-escape-laundering-"));
   escapeLaunderingCases = escapeLaunderingVariables.map((variable, index) => {
     const censusPath = path.join(escapeLaunderingTempRoot, `census-${index}.json`);
-    writeFileSync(censusPath, originalLaunderingCensus);
     return { variable, censusPath };
   });
-  const executionCases = [{ kind: "exact", assignedPartition: 0 }];
-  const escapeInsertionPoints = new Map([
-    [20, 0],
-    [40, 1],
-    [55, 2],
-  ]);
-  for (const [index, [checker, variable, args]] of redCases.entries()) {
-    executionCases.push({
-      kind: "red",
-      index,
-      checker,
-      variable,
-      args,
-      assignedPartition: index % mutationPartitionCount,
-    });
-    const escapeIndex = escapeInsertionPoints.get(index);
-    if (escapeIndex !== undefined) {
-      executionCases.push({
+  const executionCases = partitionMutations(
+    [
+      { kind: "exact", id: "exact", weight: 80 },
+      ...escapeLaunderingCases.map((probe, index) => ({
+        ...probe,
+        index,
         kind: "escape",
-        index: escapeIndex,
-        assignedPartition:
-          mutationPartitionCount === 1 ? 0 : escapeIndex === 0 ? 0 : mutationPartitionCount - 1,
-        ...escapeLaunderingCases[escapeIndex],
-      });
-    }
-  }
-  executionCases.push({
-    kind: "control",
-    checker: identifierChecker,
-    variable: "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_UNLABELLED_COMPARISON",
-    args: [],
-    assignedPartition: mutationPartitionCount - 1,
-  });
+        id: "escape/" + probe.variable,
+        weight: [45, 34, 31][index],
+      })),
+      ...redCases.map(([checker, variable, args, signature, weight], index) => ({
+        kind: "red",
+        id: [checker, variable, ...args].join(" "),
+        index,
+        checker,
+        variable,
+        args,
+        signature,
+        weight,
+      })),
+      {
+        kind: "control",
+        id: "control",
+        weight: 70,
+        checker: identifierChecker,
+        variable: "OMENA_IDENTIFIER_AUTHORITY_TEST_INJECT_UNLABELLED_COMPARISON",
+        args: [],
+      },
+    ],
+    mutationPartitionCount,
+  );
   const assignedExecutionCases = executionCases.filter(
-    (testCase) => testCase.assignedPartition === mutationPartitionIndex,
+    (probe) => probe.assignedPartition === mutationPartitionIndex,
   );
   const assignedRedCaseIndexes = new Set(
-    assignedExecutionCases
-      .filter((testCase) => testCase.kind === "red")
-      .map((testCase) => testCase.index),
+    assignedExecutionCases.filter((probe) => probe.kind === "red").map((probe) => probe.index),
   );
   assignedRedCaseCount = assignedRedCaseIndexes.size;
-  const expectedAssignedRedCaseCount = redCases.filter(
-    (_redCase, index) => index % mutationPartitionCount === mutationPartitionIndex,
-  ).length;
-  const redCaseCountsByPartition = Array.from(
-    { length: mutationPartitionCount },
-    (_unused, partitionIndex) =>
-      redCases.filter((_redCase, index) => index % mutationPartitionCount === partitionIndex)
-        .length,
+  const partitions = Array.from({ length: mutationPartitionCount }, (_, i) =>
+    executionCases.filter((p) => p.kind === "red" && p.assignedPartition === i).map((p) => p.index),
   );
   if (
-    assignedRedCaseCount !== expectedAssignedRedCaseCount ||
-    redCaseCountsByPartition.some((count) => count === 0) ||
-    redCaseCountsByPartition.reduce((sum, count) => sum + count, 0) !== redCases.length
-  ) {
-    throw new Error(
-      `authority mutation partition is incomplete: assigned=${assignedRedCaseCount}, expected=${expectedAssignedRedCaseCount}, topology=${redCaseCountsByPartition.join(",")}`,
-    );
-  }
+    partitions.some((p) => p.length === 0) ||
+    new Set(partitions.flat()).size !== redCases.length ||
+    partitions.flat().length !== redCases.length ||
+    assignedRedCaseCount !== partitions[mutationPartitionIndex].length
+  )
+    throw new Error("incomplete authority mutation partition");
   exactLaunderingAssigned = assignedExecutionCases.some((testCase) => testCase.kind === "exact");
   assignedEscapeLaunderingCount = assignedExecutionCases.filter(
     (testCase) => testCase.kind === "escape",
   ).length;
   disclosedControlAssigned = assignedExecutionCases.some((testCase) => testCase.kind === "control");
-  const executionResults = await mapWithConcurrency(assignedExecutionCases, 4, async (testCase) => {
-    if (testCase.kind === "exact") {
-      return { ...testCase, result: await runExactLaundering() };
-    }
-    const checker = testCase.checker ?? identifierChecker;
-    const args =
-      testCase.kind === "escape" ? ["--write", "--accept-inventory-change"] : testCase.args;
-    const result = await spawnCaptured("node", ["--import", "tsx", checker, ...args], {
-      cwd: repoRoot,
-      env: {
-        ...process.env,
-        [testCase.variable]: "1",
-        ...(testCase.kind === "escape"
-          ? { OMENA_IDENTIFIER_AUTHORITY_CENSUS_PATH: testCase.censusPath }
-          : {}),
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    return { ...testCase, result };
-  });
+  const isolated = process.argv.includes("--isolated");
+  // Peak process-tree RSS includes retained syntax, tsx and a separate Rust
+  // process. Keep at least a quarter free and budget 1.75 GiB per lane.
+  const workers = Math.max(
+    1,
+    Math.min(
+      4,
+      availableParallelism(),
+      Math.floor((process.availableMemory() * 0.75) / (1792 * 1024 * 1024)),
+    ),
+  );
+  const earlyRefusals = new Set([
+    refusal.classEq,
+    refusal.preserveCase,
+    refusal.decoder,
+    refusal.needle,
+    refusal.serde,
+  ]);
+  const executionResults = await runMutationLanes(
+    assignedExecutionCases,
+    workers,
+    async (testCase, getWorker) => {
+      const before = performance.now();
+      const { kind, variable } = testCase;
+      let result, syntax;
+      if (kind === "exact") result = await runExactLaundering();
+      else if (
+        !isolated &&
+        kind === "red" &&
+        testCase.checker === identifierChecker &&
+        testCase.args.length === 0 &&
+        !variable.endsWith("_DELETE_INVENTORY_BUILD_CFG_MASK")
+      ) {
+        const reply = await getWorker().run(variable);
+        if (reply.stats.transfers === 0 && !earlyRefusals.has(testCase.signature))
+          throw new Error("identifier mutation did not execute semantic transfer: " + variable);
+        result = reply.result;
+        syntax = { ...reply.stats, durationMs: reply.durationMs };
+      } else {
+        const checker = testCase.checker ?? identifierChecker;
+        const args = kind === "escape" ? ["--write", "--accept-inventory-change"] : testCase.args;
+        const censusPath =
+          kind === "escape"
+            ? testCase.censusPath
+            : args.includes("--write")
+              ? path.join(escapeLaunderingTempRoot, "red-" + testCase.index + ".json")
+              : undefined;
+        if (censusPath) writeFileSync(censusPath, originalLaunderingCensus);
+        result = await spawnCaptured("node", ["--import", "tsx", checker, ...args], {
+          cwd: repoRoot,
+          env: {
+            ...process.env,
+            [variable]: "1",
+            ...(censusPath ? { OMENA_IDENTIFIER_AUTHORITY_CENSUS_PATH: censusPath } : {}),
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        if (censusPath && !readFileSync(censusPath).equals(originalLaunderingCensus))
+          throw new Error("mutation modified its private census: " + variable);
+      }
+      return { ...testCase, result, elapsed: performance.now() - before, syntax };
+    },
+  );
+  if (process.argv.includes("--observations-json")) {
+    process.stdout.write(
+      "identifierMutationObservations=" + JSON.stringify({ workers, executionResults }) + "\n",
+    );
+  }
+  if (!readFileSync(committedLaunderingCensusPath).equals(originalLaunderingCensus))
+    throw new Error("committed identifier inventory changed during mutation run");
   const redCaseResults = Array.from({ length: redCases.length });
   escapeLaunderingResults = Array.from({ length: escapeLaunderingCases.length });
   for (const testResult of executionResults) {
@@ -1162,7 +1582,7 @@ if (!generatedMatrixOnly) {
     }
     if (testResult.kind === "control") unlabelledControlResult = testResult.result;
   }
-  for (const [index, [, variable, args]] of redCases.entries()) {
+  for (const [index, [, variable, args, signature]] of redCases.entries()) {
     if (!assignedRedCaseIndexes.has(index)) continue;
     const result = redCaseResults[index];
     const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
@@ -1176,11 +1596,14 @@ if (!generatedMatrixOnly) {
     const requiresResidualIdentityConsumer = residualConsumerMutationVariables.has(variable);
     const requiredReceipts = requiredMutationReceipts.get(`${variable}\0${args.join(" ")}`) ?? [];
     const passed =
-      result.status !== 0 &&
+      expectedRejection(result, signature) &&
       (!requiresRawPropertySite || rawPropertySiteCount > 0) &&
       (!requiresResidualIdentityConsumer || residualIdentityConsumerCount > 0) &&
       requiredReceipts.every((receipt) => output.includes(receipt));
-    if (!passed) failures += 1;
+    if (!passed) {
+      failures += 1;
+      process.stderr.write(variable + " expected " + signature + "\n" + output.slice(0, 6000));
+    }
     const suffix = args.length > 0 ? ` ${args.join(" ")}` : "";
     const rawReceipt = requiresRawPropertySite
       ? `; rawPropertyIdentitySiteCount=${rawPropertySiteCount}`
@@ -1295,7 +1718,12 @@ if (runGeneratedMatrixHere && generatedManifest) {
       },
     );
     const output = `${mutation.stdout ?? ""}\n${mutation.stderr ?? ""}`;
-    const passed = mutation.status !== 0 && output.includes(receipt);
+    const passed =
+      mutation.status === 1 &&
+      !mutation.signal &&
+      !mutation.error &&
+      /^AssertionError \[ERR_ASSERTION\]: /mu.test(mutation.stderr) &&
+      output.includes(receipt);
     if (!passed) {
       failures += 1;
       generatedMutationFailures += 1;
@@ -1326,7 +1754,7 @@ for (const [index, result] of escapeLaunderingResults.entries()) {
     output.match(/authoredEscapeIdentityViolationCount=(\d+)/u)?.[1] ?? "0",
   );
   const passed =
-    result.status !== 0 &&
+    expectedRejection(result, refusal.tainted) &&
     violationCount > 0 &&
     output.includes("authored-bearing escape result reached");
   if (passed) escapeLaunderingPassedCount += 1;
@@ -1345,7 +1773,13 @@ process.stdout.write(
 );
 rmSync(escapeLaunderingTempRoot, { recursive: true, force: true });
 
-const blindSpotDisclosed = !disclosedControlAssigned || unlabelledControlResult?.status === 0;
+const control =
+  unlabelledControlResult?.status === 0 ? JSON.parse(unlabelledControlResult.stdout) : undefined;
+const blindSpotDisclosed =
+  !disclosedControlAssigned ||
+  (control?.product === "omena.identifier-authority.census" &&
+    control.propertyAuthoritySiteCount === baselineAuthorityCount &&
+    control.rawPropertyIdentitySiteCount === 0);
 if (!blindSpotDisclosed) failures += 1;
 if (disclosedControlAssigned) {
   process.stdout.write(

@@ -1,3 +1,4 @@
+import { syntaxPass } from "./lib/rust-identifier-syntax";
 import { loadIdentifierFlow } from "./lib/rust-identifier-flow";
 import { resolveScanSurfaceForScanner } from "../packages/check-orchestrator/src/evidence/scan-surface-manifest";
 import { strict as assert } from "node:assert";
@@ -13,15 +14,27 @@ const evidenceScanSurface = resolveScanSurfaceForScanner(import.meta.url);
 const deleteInventoryBuildCfgMask =
   process.env.OMENA_IDENTIFIER_AUTHORITY_TEST_DELETE_INVENTORY_BUILD_CFG_MASK === "1";
 
+const syntax = syntaxPass();
+const cfgBySource = syntax.table<string>("cfg");
+const implBySource = syntax.table<readonly { start: number; end: number; type: string }[]>("impl");
+const functionsBySource = syntax.table<readonly RustFunctionSlice[]>("functions");
+const sitesByBody = syntax.table<readonly EscapeCallSite[]>("calls");
+function inventorySource(source: string): string {
+  return cfgBySource.get(source) ?? cfgBySource.set(source, maskRustCfgTestItems(source));
+}
 assertRustCfgTestMaskContract();
 
-// All tables are local to this scan. Keys include exact source text so
-// mutations and restores cannot reuse offsets from a different file body.
+// Semantic summaries and resolved call keys must never survive a scan.
 const lineStartsBySource = new Map<string, number[]>();
-const structuralBySource = new Map<string, string>();
+const masksByMode = [
+  syntax.table<string>("masked"),
+  syntax.table<string>("strings"),
+  syntax.table<string>("characters"),
+  syntax.table<string>("literals"),
+];
 const errorReturnSourcesBySummary = new WeakMap<ReadonlySet<number>, ReadonlySet<number>>();
 const callsByRecord = new WeakMap<EscapeFunctionRecord, readonly ResolvedEscapeCall[]>();
-const statementsByBody = new Map<string, readonly RustStatementSlice[]>();
+const statementsByBody = syntax.table<readonly RustStatementSlice[]>("statements");
 
 const cfgTestMaskProbe = maskRustCfgTestItems(
   `#[cfg(any(test, feature = "test-support"))]\nfn compound_test_item() { let _ = ("}", b'{'); }\nfn production_after_cfg() {}`,
@@ -1465,7 +1478,7 @@ const productionInventorySources: readonly MutableRustSource[] = productionSourc
     relativePath,
     source: deleteInventoryBuildCfgMask
       ? readFileSync(path.join(repoRoot, relativePath), "utf8")
-      : maskRustCfgTestItems(readFileSync(path.join(repoRoot, relativePath), "utf8")),
+      : inventorySource(readFileSync(path.join(repoRoot, relativePath), "utf8")),
   }),
 );
 const authoredEscapeFixtureCrates = new Set([
@@ -3530,14 +3543,14 @@ function discoverResidualPropertyCarrierConsumers(
             changed;
         }
         for (const closure of functionSlice.scannable.matchAll(
-          /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(?:iter|into_iter)\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|;{}]*\))*\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|\s*&?\s*(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)/gu,
+          /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(?:iter|into_iter)\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|;{}]*\))?\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|\s*&?\s*(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)/gu,
         )) {
           changed =
             addBindingCarriers(closure[2], carriersForExpression(closure[1], closure.index)) ||
             changed;
         }
         for (const closure of functionSlice.scannable.matchAll(
-          /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(?:iter|into_iter)\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|;{}]*\))*\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|([^|]+)\|/gu,
+          /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(?:iter|into_iter)\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|;{}]*\))?\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|([^|]+)\|/gu,
         )) {
           const expressionCarriers = carriersForExpression(closure[1], closure.index);
           for (const binding of rustPatternBindings(closure[2])) {
@@ -3928,7 +3941,7 @@ function resolvedRustBindingsForFunction(
     };
 
     for (const closure of functionSlice.scannable.matchAll(
-      /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(?:iter|into_iter)\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|;{}]*\))*\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|\s*&?\s*(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)/gu,
+      /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(?:iter|into_iter)\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|;{}]*\))?\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|\s*&?\s*(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)/gu,
     )) {
       if (!context && closure[0].includes(".into_iter")) continue;
       const receiverType = resolveRustAccessType(closure[1], bindings, structFields);
@@ -3937,7 +3950,7 @@ function resolvedRustBindingsForFunction(
     }
     if (context) {
       for (const closure of functionSlice.scannable.matchAll(
-        /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(?:iter|into_iter)\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|;{}]*\))*\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|([^|]+)\|/gu,
+        /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.(?:iter|into_iter)\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|;{}]*\))?\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|([^|]+)\|/gu,
       )) {
         const receiverType = resolveRustAccessType(closure[1], bindings, structFields);
         const elementType = rustCollectionElementType(receiverType, aliases) ?? receiverType;
@@ -4058,18 +4071,21 @@ function enclosingImplType(
   offset: number,
   aliases: ReadonlyMap<string, string>,
 ): string | undefined {
-  let candidate: string | undefined;
-  for (const implementation of source.matchAll(
-    /\bimpl(?:\s*<[^>{}]*>)?\s+(?:[^{}]*?\s+for\s+)?([A-Za-z_][A-Za-z0-9_:]*)[^{}]*\{/gu,
-  )) {
-    if (implementation.index > offset) break;
-    const openBrace = implementation.index + implementation[0].lastIndexOf("{");
-    const closeBrace = matchingBrace(source, openBrace);
-    if (closeBrace !== undefined && offset < closeBrace) {
-      candidate = normalizeRustType(implementation[1], aliases);
+  let sites = implBySource.get(source);
+  if (!sites) {
+    const parsed = [];
+    for (const implementation of source.matchAll(
+      /\bimpl(?:\s*<[^>{}]*>)?\s+(?:[^{}]*?\s+for\s+)?([A-Za-z_][A-Za-z0-9_:]*)[^{}]*\{/gu,
+    )) {
+      const openBrace = implementation.index + implementation[0].lastIndexOf("{");
+      const closeBrace = matchingBrace(source, openBrace);
+      if (closeBrace !== undefined)
+        parsed.push({ start: implementation.index, end: closeBrace, type: implementation[1] });
     }
+    sites = implBySource.set(source, parsed);
   }
-  return candidate;
+  const site = sites.findLast((item) => item.start <= offset && offset < item.end);
+  return site && normalizeRustType(site.type, aliases);
 }
 
 interface RustFunctionSlice {
@@ -4503,7 +4519,9 @@ function discoverRawPropertyCarrierFields(
   return fields;
 }
 
-function rustFunctionSlices(scannable: string): RustFunctionSlice[] {
+function rustFunctionSlices(scannable: string): readonly RustFunctionSlice[] {
+  const previous = functionsBySource.get(scannable);
+  if (previous) return previous;
   const functions: RustFunctionSlice[] = [];
   for (const match of scannable.matchAll(/\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\b/gu)) {
     const openParen = scannable.indexOf("(", match.index + match[0].length);
@@ -4526,7 +4544,7 @@ function rustFunctionSlices(scannable: string): RustFunctionSlice[] {
       propertyContext,
     });
   }
-  return functions;
+  return functionsBySource.set(scannable, functions);
 }
 
 function propertyOperandClassifier(
@@ -4578,8 +4596,10 @@ function propertyOperandClassifier(
   )) {
     bindingTypes.set(match[1], normalizeRustType(match[2], aliases));
   }
+  // One span already matches every intervening method up to a pipe.
+  // Repeating that span tries exponentially many splits of a long chain.
   for (const closure of text.matchAll(
-    /\b([A-Za-z_][A-Za-z0-9_]*)\.iter\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|]*\))*\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|\s*&?\s*(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)/gu,
+    /\b([A-Za-z_][A-Za-z0-9_]*)\.iter\s*\(\s*\)(?:\.[A-Za-z_][A-Za-z0-9_]*\s*\([^|]*\))?\s*\.(?:any|all|map|filter|filter_map|find|find_map|for_each|position|rposition)\s*\(\s*\|\s*&?\s*(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)/gu,
   )) {
     const elementType = bindingTypes.get(closure[1]);
     if (elementType) bindingTypes.set(closure[2], elementType);
@@ -7373,6 +7393,7 @@ function computeFunctionTaint(
   parameterInputs: ReadonlyMap<number, ReadonlySet<number>> | undefined,
   mutatedParameterSummaries: ReadonlyMap<string, ReadonlyMap<number, ReadonlySet<number>>>,
 ): FunctionTaintResult {
+  syntax.stats.transfers++;
   const bindings = new Map<string, Set<number>>();
   const containerSources = new Map<string, Set<number>>();
   const unresolvedEdges: CensusSite[] = [];
@@ -7881,6 +7902,44 @@ function resolvedEscapeCalls(
     if (cached) return cached;
   }
   const calls = new Map<string, ResolvedEscapeCall>();
+  for (const site of escapeCallSites(text)) {
+    let key: string;
+    if (site.receiver !== undefined) {
+      const root = site.receiver;
+      const receiverType = /^[A-Z]/u.test(root) ? root : record.bindings.get(root);
+      if (!receiverType) continue;
+      key = escapeCallableKey(record.crateName, site.name, receiverType);
+    } else {
+      const associatedKey = site.associatedType
+        ? escapeCallableKey(record.crateName, site.name, site.associatedType)
+        : undefined;
+      key =
+        associatedKey && definitionCounts.has(associatedKey)
+          ? associatedKey
+          : escapeCallableKey(record.crateName, site.name);
+    }
+    calls.set(`${site.start}\0${key}`, {
+      key,
+      start: site.start,
+      end: site.end,
+      arguments: site.arguments,
+    });
+  }
+  const result = [...calls.values()];
+  if (text === record.body) callsByRecord.set(record, result);
+  return result;
+}
+
+interface EscapeCallSite extends Omit<ResolvedEscapeCall, "key"> {
+  readonly name: string;
+  readonly associatedType?: string | undefined;
+  readonly receiver?: string;
+}
+
+function escapeCallSites(text: string): readonly EscapeCallSite[] {
+  const previous = sitesByBody.get(text);
+  if (previous) return previous;
+  const sites: EscapeCallSite[] = [];
   const structural = maskCommentsStringsAndTestItems(text, false);
   const reserved = new Set(["if", "while", "for", "match", "Some", "None", "Ok", "Err"]);
   for (const call of structural.matchAll(
@@ -7896,43 +7955,35 @@ function resolvedEscapeCalls(
       .map((segment) => segment.trim())
       .filter(Boolean);
     const associatedType = pathSegments.findLast((segment) => /^[A-Z]/u.test(segment));
-    const associatedKey = associatedType
-      ? escapeCallableKey(record.crateName, call[2], associatedType)
-      : undefined;
-    const key =
-      associatedKey && definitionCounts.has(associatedKey)
-        ? associatedKey
-        : escapeCallableKey(record.crateName, call[2]);
-    calls.set(`${call.index}\0${key}`, {
-      key,
+    sites.push({
+      name: call[2],
+      associatedType,
       start: call.index,
       end: closeParenthesis + 1,
-      arguments: rustCallArguments(text, structural, openParenthesis, closeParenthesis),
+      arguments: Object.freeze(
+        rustCallArguments(text, structural, openParenthesis, closeParenthesis),
+      ),
     });
   }
   for (const method of structural.matchAll(
     /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(/gu,
   )) {
     const root = method[1].split(".")[0];
-    const receiverType = /^[A-Z]/u.test(root) ? root : record.bindings.get(root);
-    if (!receiverType) continue;
     const openParenthesis = method.index + method[0].lastIndexOf("(");
     const closeParenthesis = matchingDelimiter(structural, openParenthesis, "(", ")");
     if (closeParenthesis === undefined) continue;
-    const key = escapeCallableKey(record.crateName, method[2], receiverType);
-    calls.set(`${method.index}\0${key}`, {
-      key,
+    sites.push({
+      name: method[2],
+      receiver: root,
       start: method.index,
       end: closeParenthesis + 1,
-      arguments: [
+      arguments: Object.freeze([
         text.slice(method.index, method.index + method[1].length),
         ...rustCallArguments(text, structural, openParenthesis, closeParenthesis),
-      ],
+      ]),
     });
   }
-  const result = [...calls.values()];
-  if (text === record.body) callsByRecord.set(record, result);
-  return result;
+  return sitesByBody.set(text, sites);
 }
 
 function rustCallArguments(
@@ -9762,7 +9813,9 @@ function maskCommentsStringsAndTestItems(
   preserveStringContents: boolean,
   preserveCharacterContents = false,
 ): string {
-  const cacheable = !preserveStringContents && !preserveCharacterContents && source.length >= 512;
+  const structuralBySource =
+    masksByMode[Number(preserveStringContents) + 2 * Number(preserveCharacterContents)];
+  const cacheable = source.length >= 256;
   if (cacheable) {
     const previous = structuralBySource.get(source);
     if (previous !== undefined) return previous;
@@ -9941,7 +9994,7 @@ function assertInventoryRowsOutsideCfgTestItems(
     if (!maskedByPath.has(row.path)) {
       const original = readFileSync(path.join(repoRoot, row.path), "utf8");
       originalByPath.set(row.path, original.split(/\r?\n/u));
-      maskedByPath.set(row.path, maskRustCfgTestItems(original).split(/\r?\n/u));
+      maskedByPath.set(row.path, inventorySource(original).split(/\r?\n/u));
     }
     const originalLine = originalByPath.get(row.path)?.[row.line - 1] ?? "";
     const maskedLine = maskedByPath.get(row.path)?.[row.line - 1] ?? "";

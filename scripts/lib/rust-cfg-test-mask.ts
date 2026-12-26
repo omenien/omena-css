@@ -1,4 +1,5 @@
 export function maskRustCfgTestItems(source: string): string {
+  if (!source.includes("#") || !source.includes("cfg") || !source.includes("test")) return source;
   const structure = rustStructuralSource(source);
   const spans: { readonly start: number; readonly end: number }[] = [];
   for (const match of structure.matchAll(/#\s*\[\s*cfg\s*\(/gu)) {
