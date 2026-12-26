@@ -146,11 +146,10 @@ describe("check orchestrator manifest", () => {
       expect.arrayContaining([
         "@declared/release/sync-server-version",
         "check",
-        "check:plugin-consumer-example",
         "check:plugin-consumers",
         "check:rust-release-bundle",
         "check:tsgo-release-bundle",
-        "package",
+        "package:prepared",
         "test",
       ]),
     );
@@ -367,6 +366,14 @@ describe("check orchestrator manifest", () => {
     });
 
     const plan = buildCheckPlan(manifest, releaseVerify!);
+    for (const id of ["core/clean", "plugin/consumer-example", "core/build"]) {
+      expect(
+        plan.steps.filter((step) => step.id === id),
+        id,
+      ).toHaveLength(1);
+    }
+    expect(plan.steps.some((step) => step.id === "release/package")).toBe(false);
+
     expect(plan.steps).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: "release/sync-server-version", depth: 1 }),
@@ -375,7 +382,7 @@ describe("check orchestrator manifest", () => {
         expect.objectContaining({ id: "core/check", depth: 1 }),
         expect.objectContaining({ id: "rust/release/bundle", depth: 1 }),
         expect.objectContaining({ id: "tsgo/release/bundle", depth: 1 }),
-        expect.objectContaining({ id: "release/package", depth: 1 }),
+        expect.objectContaining({ id: "release/package/prepared", depth: 1 }),
       ]),
     );
   });

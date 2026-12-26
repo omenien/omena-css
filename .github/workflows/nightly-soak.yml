@@ -410,10 +410,12 @@ jobs:
       - working-directory: rust/inproc-host
         env:
           RUSTUP_TOOLCHAIN: "1.100.1"
-        run: cargo build -p omena-lsp-inproc --release
+        run: cargo build -p omena-lsp-inproc --release --locked
       - run: node ./scripts/prepare-omena-lsp-server.mjs
       - run: pnpm omena-check run core/build/omena-napi --summary
       - run: pnpm omena-check run test/protocol --summary
+        env:
+          OMENA_PROTOCOL_REQUIRE_PACKAGED: "1"
       - run: pnpm omena-check run release/check/packaged-omena-napi-crossplatform --summary
       - run: cargo test --manifest-path rust/Cargo.toml -p omena-testkit path_identity
       - name: Escalate scheduled failure

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -29,15 +29,17 @@ function resolveSmokeServerCommand(): {
   readonly command: string;
   readonly args: readonly string[];
 } {
-  const executable = process.platform === "win32" ? "omena-lsp-server.exe" : "omena-lsp-server";
-  const stagedBinary = path.join(
-    REPO_ROOT,
-    "dist/bin",
-    `${process.platform}-${process.arch}`,
-    executable,
-  );
-  if (existsSync(stagedBinary)) {
-    return { command: stagedBinary, args: [] };
+  // An explicit command always names the requested candidate. An ignored
+  // file in dist is not evidence of a current build.
+  if (
+    !process.env.OMENA_LSP_SERVER_PATH?.trim() &&
+    process.env.OMENA_PROTOCOL_REQUIRE_PACKAGED === "1"
+  ) {
+    const executable = process.platform === "win32" ? "omena-lsp-server.exe" : "omena-lsp-server";
+    return {
+      command: path.join(REPO_ROOT, "dist/bin", `${process.platform}-${process.arch}`, executable),
+      args: [],
+    };
   }
   const invocation = resolveOmenaLspServerInvocation();
   return { command: invocation.command, args: invocation.args };
@@ -50,6 +52,7 @@ async function main(): Promise<void> {
     stdio: ["pipe", "pipe", "pipe"],
   });
 
+  const exited = waitForExit(child);
   const stderr: string[] = [];
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (chunk) => stderr.push(chunk));
@@ -113,14 +116,15 @@ async function main(): Promise<void> {
     }
 
     await requestWithTimeout(connection.sendRequest(ShutdownRequest.type), "shutdown");
-    connection.sendNotification("exit");
+    await connection.sendNotification("exit");
+    child.stdin.end();
+    exitCode = await requestWithTimeout(exited, "server exit");
   } finally {
     connection.dispose();
-    child.kill();
-    exitCode = await waitForExit(child);
+    if (child.exitCode === null && child.signalCode === null) child.kill();
   }
 
-  if (exitCode !== null && exitCode !== 0) {
+  if (exitCode !== 0) {
     throw new Error(`lsp-server exited with code ${exitCode}\n${stderr.join("")}`);
   }
 }

@@ -211,11 +211,20 @@ function requireFromConsumer(packageName) {
 }
 
 function run(command, args, options = {}) {
-  const child = spawnSync(command, args, {
-    cwd: options.cwd ?? repoRoot,
-    encoding: "utf8",
-    env: { ...process.env, ...options.env },
-  });
+  // Node on Windows cannot launch npm.cmd with execFile. Run the npm
+  // entrypoint bundled with the selected Node, preserving literal argv.
+  const useCli = process.platform === "win32" && command === "npm";
+  const child = spawnSync(
+    useCli ? process.execPath : command,
+    useCli
+      ? [path.join(path.dirname(process.execPath), "node_modules/npm/bin/npm-cli.js"), ...args]
+      : args,
+    {
+      cwd: options.cwd ?? repoRoot,
+      encoding: "utf8",
+      env: { ...process.env, ...options.env },
+    },
+  );
   if (child.status !== 0) {
     throw new Error(
       [
