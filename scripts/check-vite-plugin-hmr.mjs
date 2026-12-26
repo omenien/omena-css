@@ -1303,6 +1303,20 @@ export async function runModuleConsumerGate(root) {
         },
       };
     };
+    write("button.module.css", source);
+    write("main.ts", 'import c from "./button.module.css";console.log(c.primary)');
+    await assert.rejects(
+      () =>
+        build({
+          root,
+          configFile: false,
+          envDir: false,
+          logLevel: "silent",
+          build: { write: false },
+          plugins: [omenaCss({ styleInput: provided, requireMapperParity: true })],
+        }),
+      /Cannot establish TypeScript mapper parity.*differentBindings/su,
+    );
     for (const [name, options, key = "primary", color = "rgb(255, 0, 0)"] of [
       ["vite", null],
       ["default", {}],
@@ -1326,6 +1340,18 @@ export async function runModuleConsumerGate(root) {
       ["after", {}, "tail", "rgb(0, 128, 0)"],
       ["host", { devRuntime: false }],
       ["provided", { styleInput: provided }, "action", "rgb(0, 0, 255)"],
+      [
+        "preserved",
+        {
+          requireMapperParity: true,
+          styleInput: ({ code }) => ({
+            code: "/* offset */\n" + code.replace("red", "blue"),
+            dependencies: [],
+          }),
+        },
+        "primary",
+        "rgb(0, 0, 255)",
+      ],
       ["values", {}],
       ["scopes", {}],
       ["dynamic", {}],
@@ -1682,6 +1708,36 @@ export async function runModuleConsumerGate(root) {
               "rgb(0, 0, 255)",
               label,
             );
+          }
+          if (stage === "serve" && ["provided", "default", "preserved"].includes(name)) {
+            const host = server.config.plugins.find((plugin) => plugin.name === "omena-css");
+            const id = await host.resolveId("virtual:omena-css/build-summary");
+            const summary = JSON.parse((await host.load(id)).slice("export default ".length, -2));
+            const observed = summary.find((row) => row.filePath === entry).decision.mapperSurface;
+            assert.equal(
+              observed.status,
+              { provided: "differentBindings", default: "sameSource", preserved: "sameBindings" }[
+                name
+              ],
+              label,
+            );
+            assert.equal(observed.coordinates, name === "default" ? "source" : "unverified", label);
+            assert.equal(observed.compatible, name !== "provided", label);
+            if (name === "provided") {
+              assert.deepEqual(
+                observed.missingAtRuntime,
+                [{ kind: "class", name: "primary" }],
+                label,
+              );
+              assert.deepEqual(
+                observed.addedAtRuntime,
+                [
+                  { kind: "class", name: "action" },
+                  { kind: "value", name: "brand" },
+                ],
+                label,
+              );
+            }
           }
           if (name === "provided") {
             assert.deepEqual(

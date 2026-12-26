@@ -1041,21 +1041,98 @@ async function buildRuntimeInput(
   if (!isCurrent() || !entry) throw new Error(`[omena-css] Superseded input ${fileId}.`);
   entry.dependencyPaths = [...new Set([...entry.dependencyPaths, ...extraReads])].toSorted();
   for (const path of entry.dependencyPaths) attempted.add(path);
+  // Compare the declaration of the exact text available to the external
+  // mapper with the runtime projection *before* this publication is visible.
+  const mapperSurface = await compareMapperSurface(
+    fileId,
+    disk,
+    target.code,
+    entry,
+    options,
+    state,
+  );
+  if (!isCurrent()) throw new Error(`[omena-css] Superseded input ${fileId}.`);
+  if (options.requireMapperParity && !mapperSurface.compatible) {
+    throw new Error(
+      `[omena-css] Cannot establish TypeScript mapper parity for ${fileId} (${mapperSurface.status}).`,
+    );
+  }
   entry.decision = {
     owner: "omena",
     current: true,
     readScope: attempted.opaque ? "allEvents" : "dependencies",
     stage: target.stage,
     surface: "typedNamespaces",
-    // The external mapper receives the file's text, never a Vite plugin's private result.
-    mapperInput:
-      target.code === disk && path.extname(fileId) === ".css" ? "sameSource" : "unverified",
+    mapperInput: mapperSurface.status === "sameSource" ? "sameSource" : "unverified",
+    mapperSurface,
   };
   if (inputStages.length && entry.output.map && !entry.output.composedInputMap) {
     const map = composeInputMaps(entry.output.map, inputStages, observed);
     entry.output = { ...entry.output, map, composedInputMap: true };
   }
   return entry;
+}
+
+async function compareMapperSurface(fileId, disk, target, entry, options, state) {
+  const provenance = entry.sourceProvenance;
+  const revision = {
+    sourceDigest: provenance?.diskDigest ?? null,
+    runtimeDigest: provenance?.inputDigest ?? null,
+  };
+  const runtime = entry.output.moduleInterface;
+  const bindings = runtime?.moduleProjection?.bindings;
+  const unavailable = (reason) => ({
+    ...revision,
+    status: "unsupported",
+    compatible: false,
+    coordinates: "unverified",
+    reason,
+  });
+  if (!fileId.endsWith(".module.css")) return unavailable("unsupportedLanguage");
+  if (!bindings || !runtime.typescriptDeclaration) return unavailable("missingProjection");
+  if (typeof disk !== "string") return unavailable("missingOriginal");
+  // These are the same engine's binding decisions. The adapter never
+  // decides which spellings, values or reserved names can be exported.
+  if (disk === target) {
+    return { ...revision, status: "sameSource", compatible: true, coordinates: "source" };
+  }
+  let original;
+  try {
+    original = await resolveOmenaModuleDeclaration(
+      state,
+      { stylePath: fileId, styleSource: disk },
+      options,
+    );
+  } catch {
+    return unavailable("missingLocalDeclaration");
+  }
+  const shape = (table) =>
+    table.map(({ kind, name, canonicalName, namedExport, namedRejection }) => [
+      kind,
+      name,
+      canonicalName,
+      namedExport,
+      namedRejection,
+    ]);
+  const compatible =
+    original.text === runtime.typescriptDeclaration &&
+    isDeepStrictEqual(shape(original.bindings), shape(bindings));
+  const difference = (left, right) => {
+    const seen = new Set(right.map(({ kind, name }) => JSON.stringify([kind, name])));
+    return left
+      .filter(({ kind, name }) => !seen.has(JSON.stringify([kind, name])))
+      .map(({ kind, name }) => ({ kind, name }));
+  };
+  return {
+    ...revision,
+    status: compatible ? "sameBindings" : "differentBindings",
+    compatible,
+    coordinates: "unverified",
+    ...(!compatible && {
+      missingAtRuntime: difference(original.bindings, bindings),
+      addedAtRuntime: difference(bindings, original.bindings),
+    }),
+  };
 }
 
 function composeInputMaps(map, stages, observed) {

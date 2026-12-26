@@ -106,15 +106,23 @@ in `requireDiskSource` mode. Without a trustworthy link the emitted asset
 has no map back to disk. Non-module transform hooks can consume virtual inputs
 directly and skip them in strict mode.
 
-The build summary reports `decision.mapperInput` as `sameSource` for a CSS
-module whose observed bytes equal the file. This describes that observation,
-not the revision in a separate editor. For preprocessing or changed bytes it
-reports `unverified`. For example, if a provider replaces `.button` with
-`.action`, the runtime exports `action` while a TypeScript mapper reading the
-original file sees `button`. Generate declarations from the transformed input
-or preserve public keys before relying on editor types. The same provider must
-cover transformed dependencies. A matching opaque hook on a dependency stops
-that graph before publishing a pair.
+For Omena-owned runtime requests, `decision.mapperSurface` compares the
+observed on-disk `.module.css` declaration with the runtime module's public
+bindings. The comparison reuses the engine's declaration text, namespaces,
+canonical names and named-export decisions. `sameSource` means the input bytes
+match. When a provider changes bytes, `sameBindings` accepts a matching public
+surface and marks coordinates unverified. `differentBindings` lists
+`missingAtRuntime` and `addedAtRuntime`. For example, a provider replacing
+`.button` with `.action` removes the first class and introduces the second.
+The result is `unsupported` for a non-CSS language or unavailable declaration.
+
+Set `requireMapperParity: true` to reject incompatible or unsupported
+Omena-owned runtime modules before publication. Host-owned modules and resource
+imports remain under their own contracts. This check cannot see unsaved editor
+text or authorize edits through a transformed source map. The older
+`decision.mapperInput` still reports `sameSource` or `unverified` for input
+bytes alone. The same provider must cover transformed dependencies. A matching
+opaque hook on a dependency stops that graph before publishing a pair.
 
 CSS-only changes update the ordinary asset. A token or value change also
 updates the JavaScript module. Shape changes propagate through importers to
