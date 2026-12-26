@@ -104,10 +104,22 @@ for (const forbiddenType of forbiddenReachThroughTypes) {
     `plugin snapshot must not expose ${forbiddenType}`,
   );
 }
-assert.ok(
-  transformIrImpl.includes("IrTransactionV0::new(self.ir, self.plugin_id, region)"),
+// One entry for workspace and nested sessions. A committed replacement
+// must precede its receipt, and a failed replacement must short-circuit.
+const replacement = extractNamedBlock(transformIrImpl, "pub fn replace_node(");
+assert.match(
+  replacement,
+  /let mut transaction = self\.ir\.transaction\(self\.plugin_id, region\);\s*transaction\.replace_node\(node_id\.borrow\(\), canonical_text\)\?;\s*transaction\.commit\(\)\?;\s*self\.mutation_count \+= 1;/u,
   "plugin IR mutations must pass through the transaction boundary",
 );
+for (const [storage, factory] of [
+  ["impl PluginIrStorage for TransformIrV0", "IrTransactionV0::new(self, pass_id, region)"],
+  ["impl PluginIrStorage for TransformIrEditSessionV0", "self.transaction(pass_id, region)"],
+] as const) {
+  const implementation = extractNamedBlock(apiSource, storage);
+  const transaction = extractNamedBlock(implementation, "fn transaction(");
+  assert.equal(transaction.slice(transaction.indexOf("{") + 1, -1).trim(), factory, storage);
+}
 assert.ok(
   !/pub\s+(?:const\s+)?fn\s+\w+[^{;]*->\s*&\s*mut\s+TransformIrV0/u.test(transformIrImpl),
   "plugin transform IR must not expose the raw mutable IR",

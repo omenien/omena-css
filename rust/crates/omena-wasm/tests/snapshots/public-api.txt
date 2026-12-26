@@ -1,9 +1,33 @@
 #[non_exhaustive] pub struct omena_wasm::OmenaWasmBundleExecutionScopeResultV0
+#[repr(transparent)] pub struct omena_wasm::BuildSummaryV0
+#[repr(transparent)] pub struct omena_wasm::ContextV0
+#[repr(transparent)] pub struct omena_wasm::InputPlanV0
+#[repr(transparent)] pub struct omena_wasm::ManifestsV0
+#[repr(transparent)] pub struct omena_wasm::ModuleInputsV0
+#[repr(transparent)] pub struct omena_wasm::PassesV0
+#[repr(transparent)] pub struct omena_wasm::PlanRequestV0
+#[repr(transparent)] pub struct omena_wasm::SnapshotV0
+#[repr(transparent)] pub struct omena_wasm::SourceInputV0
+#[repr(transparent)] pub struct omena_wasm::SourceRequestsV0
+#[repr(transparent)] pub struct omena_wasm::StylesV0
+#[repr(transparent)] pub struct omena_wasm::TargetOptionsV0
 impl core::default::Default for omena_wasm::OmenaWasmExpressionDomainFlowRuntimeV0
 impl omena_wasm::OmenaWasmExpressionDomainFlowRuntimeV0
 impl omena_wasm::OmenaWasmExpressionDomainFlowRuntimeV0
 impl omena_wasm::OmenaWasmSourceImportDeclarationsV0
 impl omena_wasm::OmenaWasmWorkspaceV0
+impl wasm_bindgen::__rt::marker::ErasableGeneric for omena_wasm::BuildSummaryV0
+impl wasm_bindgen::__rt::marker::ErasableGeneric for omena_wasm::ContextV0
+impl wasm_bindgen::__rt::marker::ErasableGeneric for omena_wasm::InputPlanV0
+impl wasm_bindgen::__rt::marker::ErasableGeneric for omena_wasm::ManifestsV0
+impl wasm_bindgen::__rt::marker::ErasableGeneric for omena_wasm::ModuleInputsV0
+impl wasm_bindgen::__rt::marker::ErasableGeneric for omena_wasm::PassesV0
+impl wasm_bindgen::__rt::marker::ErasableGeneric for omena_wasm::PlanRequestV0
+impl wasm_bindgen::__rt::marker::ErasableGeneric for omena_wasm::SnapshotV0
+impl wasm_bindgen::__rt::marker::ErasableGeneric for omena_wasm::SourceInputV0
+impl wasm_bindgen::__rt::marker::ErasableGeneric for omena_wasm::SourceRequestsV0
+impl wasm_bindgen::__rt::marker::ErasableGeneric for omena_wasm::StylesV0
+impl wasm_bindgen::__rt::marker::ErasableGeneric for omena_wasm::TargetOptionsV0
 pub fn omena_wasm::OmenaWasmExpressionDomainFlowRuntimeV0::analyze(&mut self, wasm_bindgen::JsValue) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
 pub fn omena_wasm::OmenaWasmExpressionDomainFlowRuntimeV0::analyze_summary(&mut self, &engine_input_producers::EngineInputV2) -> omena_query_core::OmenaQueryExpressionDomainIncrementalFlowAnalysisV0
 pub fn omena_wasm::OmenaWasmExpressionDomainFlowRuntimeV0::default() -> Self
@@ -18,7 +42,9 @@ pub fn omena_wasm::OmenaWasmWorkspaceV0::build(&self, wasm_bindgen::JsValue) -> 
 pub fn omena_wasm::OmenaWasmWorkspaceV0::diagnostics(&self, wasm_bindgen::JsValue) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
 pub fn omena_wasm::OmenaWasmWorkspaceV0::explain(&self, wasm_bindgen::JsValue) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
 pub fn omena_wasm::OmenaWasmWorkspaceV0::new(alloc::string::String, wasm_bindgen::JsValue) -> core::result::Result<Self, wasm_bindgen::JsValue>
+pub fn omena_wasm::OmenaWasmWorkspaceV0::plan_module(&self, omena_wasm::PlanRequestV0) -> core::result::Result<omena_wasm::InputPlanV0, wasm_bindgen::JsValue>
 pub fn omena_wasm::OmenaWasmWorkspaceV0::query(&self, wasm_bindgen::JsValue) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
+pub fn omena_wasm::OmenaWasmWorkspaceV0::replace_module_inputs(&mut self, omena_wasm::ModuleInputsV0) -> core::result::Result<omena_wasm::SnapshotV0, wasm_bindgen::JsValue>
 pub fn omena_wasm::OmenaWasmWorkspaceV0::replace_style_resolution_inputs(&mut self, wasm_bindgen::JsValue) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
 pub fn omena_wasm::OmenaWasmWorkspaceV0::replace_style_sources(&mut self, wasm_bindgen::JsValue) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
 pub fn omena_wasm::OmenaWasmWorkspaceV0::snapshot(&self) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
@@ -41,6 +67,7 @@ pub fn omena_wasm::build_style_sources_for_target_query_with_context_summary(&st
 pub fn omena_wasm::build_style_sources_minified_with_context(&str, wasm_bindgen::JsValue, wasm_bindgen::JsValue, wasm_bindgen::JsValue) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
 pub fn omena_wasm::build_style_sources_with_context(&str, wasm_bindgen::JsValue, wasm_bindgen::JsValue, wasm_bindgen::JsValue, wasm_bindgen::JsValue) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
 pub fn omena_wasm::build_style_sources_with_context_summary(&str, &[omena_query::types::OmenaQueryStyleSourceInputV0], &[alloc::string::String], &omena_transform_passes::model::TransformExecutionContextV0, &[omena_query::types::OmenaQueryStylePackageManifestV0]) -> core::result::Result<omena_query::types::OmenaQueryConsumerBuildSummaryV0, wasm_bindgen::JsValue>
+pub fn omena_wasm::build_target_with_passes(&str, omena_wasm::StylesV0, &str, omena_wasm::TargetOptionsV0, omena_wasm::PassesV0, omena_wasm::ContextV0, omena_wasm::ManifestsV0) -> core::result::Result<omena_wasm::BuildSummaryV0, wasm_bindgen::JsValue>
 pub fn omena_wasm::bundle_style_sources_legacy_with_context(&str, wasm_bindgen::JsValue, wasm_bindgen::JsValue, wasm_bindgen::JsValue, wasm_bindgen::JsValue, wasm_bindgen::JsValue) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
 pub fn omena_wasm::bundle_style_sources_legacy_with_context_execution_scope(&str, &[omena_query::types::OmenaQueryStyleSourceInputV0], &[alloc::string::String], &omena_transform_passes::model::TransformExecutionContextV0, &[omena_query::types::OmenaQueryStylePackageManifestV0], &[alloc::string::String]) -> core::result::Result<omena_wasm::OmenaWasmBundleExecutionScopeResultV0, wasm_bindgen::JsValue>
 pub fn omena_wasm::bundle_style_sources_with_context(&str, wasm_bindgen::JsValue, wasm_bindgen::JsValue, wasm_bindgen::JsValue, wasm_bindgen::JsValue, wasm_bindgen::JsValue) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
@@ -58,6 +85,7 @@ pub fn omena_wasm::list_transform_pass_summaries() -> alloc::vec::Vec<omena_quer
 pub fn omena_wasm::list_transform_passes() -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
 pub fn omena_wasm::parse_stylesheet(&str, &str) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
 pub fn omena_wasm::parse_stylesheet_summary(&str, &str) -> omena_parser::parse_tree_contract_idl_generated::ParseTreeNodeV0
+pub fn omena_wasm::read_bundler_source_requests(omena_wasm::SourceInputV0) -> core::result::Result<omena_wasm::SourceRequestsV0, wasm_bindgen::JsValue>
 pub fn omena_wasm::read_cascade_at_position(&str, &str, u32, u32, wasm_bindgen::JsValue) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
 pub fn omena_wasm::read_cascade_at_position_summary(&str, &str, usize, usize, &engine_input_producers::EngineInputV2) -> core::option::Option<omena_query::types::OmenaQueryCascadeAtPositionV0>
 pub fn omena_wasm::read_source_binding_index(&str, &str, core::option::Option<alloc::string::String>, wasm_bindgen::JsValue) -> core::result::Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>
@@ -97,3 +125,15 @@ pub omena_wasm::OmenaWasmBundleExecutionScopeResultV0::execution_scope: core::op
 pub struct omena_wasm::OmenaWasmExpressionDomainFlowRuntimeV0
 pub struct omena_wasm::OmenaWasmSourceImportDeclarationsV0
 pub struct omena_wasm::OmenaWasmWorkspaceV0
+pub type omena_wasm::BuildSummaryV0::Repr = wasm_bindgen::JsValue
+pub type omena_wasm::ContextV0::Repr = wasm_bindgen::JsValue
+pub type omena_wasm::InputPlanV0::Repr = wasm_bindgen::JsValue
+pub type omena_wasm::ManifestsV0::Repr = wasm_bindgen::JsValue
+pub type omena_wasm::ModuleInputsV0::Repr = wasm_bindgen::JsValue
+pub type omena_wasm::PassesV0::Repr = wasm_bindgen::JsValue
+pub type omena_wasm::PlanRequestV0::Repr = wasm_bindgen::JsValue
+pub type omena_wasm::SnapshotV0::Repr = wasm_bindgen::JsValue
+pub type omena_wasm::SourceInputV0::Repr = wasm_bindgen::JsValue
+pub type omena_wasm::SourceRequestsV0::Repr = wasm_bindgen::JsValue
+pub type omena_wasm::StylesV0::Repr = wasm_bindgen::JsValue
+pub type omena_wasm::TargetOptionsV0::Repr = wasm_bindgen::JsValue

@@ -2,7 +2,10 @@
   "schemaVersion": "0",
   "product": "omena-rust-serde-field-contracts",
   "domainAuthority": "rust.publish-train-closure.canonicalPublishOrder",
-  "crateSeeds": ["omena-bridge", "omena-tsgo-client"],
+  "crateSeeds": [
+    "omena-bridge",
+    "omena-tsgo-client"
+  ],
   "seedSelection": "source type-fact producer and external provider wire crates",
   "domainMethod": "publish-train-bound crate seeds plus recursive src/**/*.rs walk",
   "responseSurfaceSplitComparison": {
@@ -11,7 +14,7 @@
     "limitation": "A field insertion can move later declaration lines and make that census drift, but it cannot identify the changed field or its semver class; regeneration can therefore launder the contract change."
   },
   "crateCount": 2,
-  "sourceFileCount": 25,
+  "sourceFileCount": 29,
   "types": [
     {
       "crate": "omena-bridge",
@@ -3035,6 +3038,112 @@
     },
     {
       "crate": "omena-bridge",
+      "typeName": "SourceKeySyntaxV0",
+      "kind": "enum",
+      "sourcePath": "rust/crates/omena-bridge/src/source_syntax/module_access.rs",
+      "nonExhaustive": false,
+      "containerSerde": "rename_all = \"camelCase\"",
+      "members": [
+        {
+          "memberPath": "Direct",
+          "memberKind": "variant",
+          "rustName": "Direct",
+          "serializeKey": "direct",
+          "deserializeKey": "direct",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Shorthand",
+          "memberKind": "variant",
+          "rustName": "Shorthand",
+          "serializeKey": "shorthand",
+          "deserializeKey": "shorthand",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "ImportShorthand",
+          "memberKind": "variant",
+          "rustName": "ImportShorthand",
+          "serializeKey": "importShorthand",
+          "deserializeKey": "importShorthand",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Computed",
+          "memberKind": "variant",
+          "rustName": "Computed",
+          "serializeKey": "computed",
+          "deserializeKey": "computed",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "StringContent",
+          "memberKind": "variant",
+          "rustName": "StringContent",
+          "serializeKey": "stringContent",
+          "deserializeKey": "stringContent",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Observed",
+          "memberKind": "variant",
+          "rustName": "Observed",
+          "serializeKey": "observed",
+          "deserializeKey": "observed",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "FlowKey",
+          "memberKind": "variant",
+          "rustName": "FlowKey",
+          "serializeKey": "flowKey",
+          "deserializeKey": "flowKey",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "NamedComputed",
+          "memberKind": "variant",
+          "rustName": "NamedComputed",
+          "serializeKey": "namedComputed",
+          "deserializeKey": "namedComputed",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        }
+      ]
+    },
+    {
+      "crate": "omena-bridge",
       "typeName": "SourceLanguageParserBoundarySummaryV0",
       "kind": "struct",
       "sourcePath": "rust/crates/omena-bridge/src/source_language.rs",
@@ -3187,6 +3296,688 @@
     },
     {
       "crate": "omena-bridge",
+      "typeName": "SourceModuleAccessV0",
+      "kind": "struct",
+      "sourcePath": "rust/crates/omena-bridge/src/source_syntax/module_access.rs",
+      "nonExhaustive": false,
+      "containerSerde": "rename_all = \"camelCase\", deny_unknown_fields",
+      "members": [
+        {
+          "memberPath": "declaration_id",
+          "memberKind": "field",
+          "rustName": "declaration_id",
+          "serializeKey": "declarationId",
+          "deserializeKey": "declarationId",
+          "typeExpression": "String",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "target_style_uri",
+          "memberKind": "field",
+          "rustName": "target_style_uri",
+          "serializeKey": "targetStyleUri",
+          "deserializeKey": "targetStyleUri",
+          "typeExpression": "String",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "binding",
+          "memberKind": "field",
+          "rustName": "binding",
+          "serializeKey": "binding",
+          "deserializeKey": "binding",
+          "typeExpression": "String",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "local_span",
+          "memberKind": "field",
+          "rustName": "local_span",
+          "serializeKey": "localSpan",
+          "deserializeKey": "localSpan",
+          "typeExpression": "ParserByteSpanV0",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "namespace",
+          "memberKind": "field",
+          "rustName": "namespace",
+          "serializeKey": "namespace",
+          "deserializeKey": "namespace",
+          "typeExpression": "SourceModuleNamespaceV0",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "name",
+          "memberKind": "field",
+          "rustName": "name",
+          "serializeKey": "name",
+          "deserializeKey": "name",
+          "typeExpression": "Option<String>",
+          "optional": true,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "key_span",
+          "memberKind": "field",
+          "rustName": "key_span",
+          "serializeKey": "keySpan",
+          "deserializeKey": "keySpan",
+          "typeExpression": "ParserByteSpanV0",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "syntax",
+          "memberKind": "field",
+          "rustName": "syntax",
+          "serializeKey": "syntax",
+          "deserializeKey": "syntax",
+          "typeExpression": "SourceKeySyntaxV0",
+          "optional": true,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "reads",
+          "memberKind": "field",
+          "rustName": "reads",
+          "serializeKey": "reads",
+          "deserializeKey": "reads",
+          "typeExpression": "Vec<ParserByteSpanV0>",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        }
+      ]
+    },
+    {
+      "crate": "omena-bridge",
+      "typeName": "SourceModuleBindingV0",
+      "kind": "struct",
+      "sourcePath": "rust/crates/omena-bridge/src/source_imports/requests.rs",
+      "nonExhaustive": false,
+      "containerSerde": "rename_all = \"camelCase\"",
+      "members": [
+        {
+          "memberPath": "local",
+          "memberKind": "field",
+          "rustName": "local",
+          "serializeKey": "local",
+          "deserializeKey": "local",
+          "typeExpression": "SourceImportDeclarationV0",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "local_span",
+          "memberKind": "field",
+          "rustName": "local_span",
+          "serializeKey": "localSpan",
+          "deserializeKey": "localSpan",
+          "typeExpression": "ParserByteSpanV0",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "remote",
+          "memberKind": "field",
+          "rustName": "remote",
+          "serializeKey": "remote",
+          "deserializeKey": "remote",
+          "typeExpression": "Option<String>",
+          "optional": true,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "remote_span",
+          "memberKind": "field",
+          "rustName": "remote_span",
+          "serializeKey": "remoteSpan",
+          "deserializeKey": "remoteSpan",
+          "typeExpression": "ParserByteSpanV0",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "namespace",
+          "memberKind": "field",
+          "rustName": "namespace",
+          "serializeKey": "namespace",
+          "deserializeKey": "namespace",
+          "typeExpression": "bool",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        }
+      ]
+    },
+    {
+      "crate": "omena-bridge",
+      "typeName": "SourceModuleNamespaceV0",
+      "kind": "enum",
+      "sourcePath": "rust/crates/omena-bridge/src/source_syntax/module_access.rs",
+      "nonExhaustive": false,
+      "containerSerde": "rename_all = \"camelCase\"",
+      "members": [
+        {
+          "memberPath": "Named",
+          "memberKind": "variant",
+          "rustName": "Named",
+          "serializeKey": "named",
+          "deserializeKey": "named",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Class",
+          "memberKind": "variant",
+          "rustName": "Class",
+          "serializeKey": "class",
+          "deserializeKey": "class",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Value",
+          "memberKind": "variant",
+          "rustName": "Value",
+          "serializeKey": "value",
+          "deserializeKey": "value",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        }
+      ]
+    },
+    {
+      "crate": "omena-bridge",
+      "typeName": "SourceModuleRequestFormV0",
+      "kind": "enum",
+      "sourcePath": "rust/crates/omena-bridge/src/source_imports/requests.rs",
+      "nonExhaustive": false,
+      "containerSerde": "rename_all = \"camelCase\"",
+      "members": [
+        {
+          "memberPath": "Static",
+          "memberKind": "variant",
+          "rustName": "Static",
+          "serializeKey": "static",
+          "deserializeKey": "static",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "SideEffect",
+          "memberKind": "variant",
+          "rustName": "SideEffect",
+          "serializeKey": "sideEffect",
+          "deserializeKey": "sideEffect",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Dynamic",
+          "memberKind": "variant",
+          "rustName": "Dynamic",
+          "serializeKey": "dynamic",
+          "deserializeKey": "dynamic",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Reexport",
+          "memberKind": "variant",
+          "rustName": "Reexport",
+          "serializeKey": "reexport",
+          "deserializeKey": "reexport",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "ReexportAll",
+          "memberKind": "variant",
+          "rustName": "ReexportAll",
+          "serializeKey": "reexportAll",
+          "deserializeKey": "reexportAll",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Require",
+          "memberKind": "variant",
+          "rustName": "Require",
+          "serializeKey": "require",
+          "deserializeKey": "require",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        }
+      ]
+    },
+    {
+      "crate": "omena-bridge",
+      "typeName": "SourceModuleRequestKindV0",
+      "kind": "enum",
+      "sourcePath": "rust/crates/omena-bridge/src/source_imports/requests.rs",
+      "nonExhaustive": false,
+      "containerSerde": "rename_all = \"camelCase\"",
+      "members": [
+        {
+          "memberPath": "Ordinary",
+          "memberKind": "variant",
+          "rustName": "Ordinary",
+          "serializeKey": "ordinary",
+          "deserializeKey": "ordinary",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Stylesheet",
+          "memberKind": "variant",
+          "rustName": "Stylesheet",
+          "serializeKey": "stylesheet",
+          "deserializeKey": "stylesheet",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Text",
+          "memberKind": "variant",
+          "rustName": "Text",
+          "serializeKey": "text",
+          "deserializeKey": "text",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Bytes",
+          "memberKind": "variant",
+          "rustName": "Bytes",
+          "serializeKey": "bytes",
+          "deserializeKey": "bytes",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Inline",
+          "memberKind": "variant",
+          "rustName": "Inline",
+          "serializeKey": "inline",
+          "deserializeKey": "inline",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Url",
+          "memberKind": "variant",
+          "rustName": "Url",
+          "serializeKey": "url",
+          "deserializeKey": "url",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "Raw",
+          "memberKind": "variant",
+          "rustName": "Raw",
+          "serializeKey": "raw",
+          "deserializeKey": "raw",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "UnknownQualifier",
+          "memberKind": "variant",
+          "rustName": "UnknownQualifier",
+          "serializeKey": "unknownQualifier",
+          "deserializeKey": "unknownQualifier",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "UnknownAttributes",
+          "memberKind": "variant",
+          "rustName": "UnknownAttributes",
+          "serializeKey": "unknownAttributes",
+          "deserializeKey": "unknownAttributes",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "DynamicOptions",
+          "memberKind": "variant",
+          "rustName": "DynamicOptions",
+          "serializeKey": "dynamicOptions",
+          "deserializeKey": "dynamicOptions",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "UnsupportedPhase",
+          "memberKind": "variant",
+          "rustName": "UnsupportedPhase",
+          "serializeKey": "unsupportedPhase",
+          "deserializeKey": "unsupportedPhase",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "NonLiteral",
+          "memberKind": "variant",
+          "rustName": "NonLiteral",
+          "serializeKey": "nonLiteral",
+          "deserializeKey": "nonLiteral",
+          "typeExpression": "variant",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        }
+      ]
+    },
+    {
+      "crate": "omena-bridge",
+      "typeName": "SourceModuleRequestsV0",
+      "kind": "struct",
+      "sourcePath": "rust/crates/omena-bridge/src/source_imports/requests.rs",
+      "nonExhaustive": false,
+      "containerSerde": "rename_all = \"camelCase\"",
+      "members": [
+        {
+          "memberPath": "imports",
+          "memberKind": "field",
+          "rustName": "imports",
+          "serializeKey": "imports",
+          "deserializeKey": "imports",
+          "typeExpression": "SourceImportDeclarationSummaryV0",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "occurrences",
+          "memberKind": "field",
+          "rustName": "occurrences",
+          "serializeKey": "occurrences",
+          "deserializeKey": "occurrences",
+          "typeExpression": "Vec<SourceModuleRequestV0>",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "complete",
+          "memberKind": "field",
+          "rustName": "complete",
+          "serializeKey": "complete",
+          "deserializeKey": "complete",
+          "typeExpression": "bool",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        }
+      ]
+    },
+    {
+      "crate": "omena-bridge",
+      "typeName": "SourceModuleRequestV0",
+      "kind": "struct",
+      "sourcePath": "rust/crates/omena-bridge/src/source_imports/requests.rs",
+      "nonExhaustive": false,
+      "containerSerde": "rename_all = \"camelCase\"",
+      "members": [
+        {
+          "memberPath": "byte_span",
+          "memberKind": "field",
+          "rustName": "byte_span",
+          "serializeKey": "byteSpan",
+          "deserializeKey": "byteSpan",
+          "typeExpression": "ParserByteSpanV0",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "specifier_byte_span",
+          "memberKind": "field",
+          "rustName": "specifier_byte_span",
+          "serializeKey": "specifierByteSpan",
+          "deserializeKey": "specifierByteSpan",
+          "typeExpression": "ParserByteSpanV0",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "source_expression_end",
+          "memberKind": "field",
+          "rustName": "source_expression_end",
+          "serializeKey": "sourceExpressionEnd",
+          "deserializeKey": "sourceExpressionEnd",
+          "typeExpression": "usize",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "template_tail",
+          "memberKind": "field",
+          "rustName": "template_tail",
+          "serializeKey": "templateTail",
+          "deserializeKey": "templateTail",
+          "typeExpression": "Option<String>",
+          "optional": true,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "specifier",
+          "memberKind": "field",
+          "rustName": "specifier",
+          "serializeKey": "specifier",
+          "deserializeKey": "specifier",
+          "typeExpression": "Option<String>",
+          "optional": true,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "form",
+          "memberKind": "field",
+          "rustName": "form",
+          "serializeKey": "form",
+          "deserializeKey": "form",
+          "typeExpression": "SourceModuleRequestFormV0",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "phase",
+          "memberKind": "field",
+          "rustName": "phase",
+          "serializeKey": "phase",
+          "deserializeKey": "phase",
+          "typeExpression": "Option<String>",
+          "optional": true,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "type_only",
+          "memberKind": "field",
+          "rustName": "type_only",
+          "serializeKey": "typeOnly",
+          "deserializeKey": "typeOnly",
+          "typeExpression": "bool",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "attributes",
+          "memberKind": "field",
+          "rustName": "attributes",
+          "serializeKey": "attributes",
+          "deserializeKey": "attributes",
+          "typeExpression": "Vec<(String,String)>",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "attributes_byte_span",
+          "memberKind": "field",
+          "rustName": "attributes_byte_span",
+          "serializeKey": "attributesByteSpan",
+          "deserializeKey": "attributesByteSpan",
+          "typeExpression": "Option<ParserByteSpanV0>",
+          "optional": true,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "kind",
+          "memberKind": "field",
+          "rustName": "kind",
+          "serializeKey": "kind",
+          "deserializeKey": "kind",
+          "typeExpression": "SourceModuleRequestKindV0",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "named",
+          "memberKind": "field",
+          "rustName": "named",
+          "serializeKey": "named",
+          "deserializeKey": "named",
+          "typeExpression": "Vec<String>",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "bindings",
+          "memberKind": "field",
+          "rustName": "bindings",
+          "serializeKey": "bindings",
+          "deserializeKey": "bindings",
+          "typeExpression": "Vec<SourceModuleBindingV0>",
+          "optional": true,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        }
+      ]
+    },
+    {
+      "crate": "omena-bridge",
       "typeName": "SourceModuleSpecifierFactV0",
       "kind": "struct",
       "sourcePath": "rust/crates/omena-bridge/src/source_syntax.rs",
@@ -3224,6 +4015,88 @@
           "serializeKey": "byteSpan",
           "deserializeKey": "byteSpan",
           "typeExpression": "ParserByteSpanV0",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        }
+      ]
+    },
+    {
+      "crate": "omena-bridge",
+      "typeName": "SourceReadSetV0",
+      "kind": "struct",
+      "sourcePath": "rust/crates/omena-bridge/src/source_syntax.rs",
+      "nonExhaustive": false,
+      "containerSerde": "rename_all = \"camelCase\", deny_unknown_fields",
+      "members": [
+        {
+          "memberPath": "source_path",
+          "memberKind": "field",
+          "rustName": "source_path",
+          "serializeKey": "sourcePath",
+          "deserializeKey": "sourcePath",
+          "typeExpression": "String",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "text_digest",
+          "memberKind": "field",
+          "rustName": "text_digest",
+          "serializeKey": "textDigest",
+          "deserializeKey": "textDigest",
+          "typeExpression": "String",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "complete",
+          "memberKind": "field",
+          "rustName": "complete",
+          "serializeKey": "complete",
+          "deserializeKey": "complete",
+          "typeExpression": "bool",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "specifiers",
+          "memberKind": "field",
+          "rustName": "specifiers",
+          "serializeKey": "specifiers",
+          "deserializeKey": "specifiers",
+          "typeExpression": "Vec<String>",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "occurrences",
+          "memberKind": "field",
+          "rustName": "occurrences",
+          "serializeKey": "occurrences",
+          "deserializeKey": "occurrences",
+          "typeExpression": "Vec<crate::SourceModuleRequestV0>",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "resources",
+          "memberKind": "field",
+          "rustName": "resources",
+          "serializeKey": "resources",
+          "deserializeKey": "resources",
+          "typeExpression": "BTreeMap<String,crate::SourceStyleResolutionV0>",
           "optional": false,
           "flatten": false,
           "skipSerializing": false,
@@ -3379,6 +4252,18 @@
       "nonExhaustive": false,
       "containerSerde": "rename_all = \"camelCase\"",
       "members": [
+        {
+          "memberPath": "syntax",
+          "memberKind": "field",
+          "rustName": "syntax",
+          "serializeKey": "syntax",
+          "deserializeKey": "syntax",
+          "typeExpression": "SourceKeySyntaxV0",
+          "optional": true,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
         {
           "memberPath": "byte_span",
           "memberKind": "field",
@@ -3671,6 +4556,52 @@
     },
     {
       "crate": "omena-bridge",
+      "typeName": "SourceStyleResolutionV0",
+      "kind": "struct",
+      "sourcePath": "rust/crates/omena-bridge/src/style_resolution.rs",
+      "nonExhaustive": false,
+      "containerSerde": "rename_all = \"camelCase\", deny_unknown_fields",
+      "members": [
+        {
+          "memberPath": "target",
+          "memberKind": "field",
+          "rustName": "target",
+          "serializeKey": "target",
+          "deserializeKey": "target",
+          "typeExpression": "Option<String>",
+          "optional": true,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "confirmed",
+          "memberKind": "field",
+          "rustName": "confirmed",
+          "serializeKey": "confirmed",
+          "deserializeKey": "confirmed",
+          "typeExpression": "bool",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "candidates",
+          "memberKind": "field",
+          "rustName": "candidates",
+          "serializeKey": "candidates",
+          "deserializeKey": "candidates",
+          "typeExpression": "Vec<String>",
+          "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        }
+      ]
+    },
+    {
+      "crate": "omena-bridge",
       "typeName": "SourceSymbolRefUsesDeclFactV0",
       "kind": "struct",
       "sourcePath": "rust/crates/omena-bridge/src/source_syntax.rs",
@@ -3770,6 +4701,30 @@
           "flatten": false,
           "skipSerializing": false,
           "skipDeserializing": false
+        },
+        {
+          "memberPath": "module_accesses",
+          "memberKind": "field",
+          "rustName": "module_accesses",
+          "serializeKey": "moduleAccesses",
+          "deserializeKey": "moduleAccesses",
+          "typeExpression": "Vec<SourceModuleAccessV0>",
+          "optional": true,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "module_reads",
+          "memberKind": "field",
+          "rustName": "module_reads",
+          "serializeKey": null,
+          "deserializeKey": null,
+          "typeExpression": "Option<std::sync::Arc<SourceReadSetV0>>",
+          "optional": true,
+          "flatten": false,
+          "skipSerializing": true,
+          "skipDeserializing": true
         },
         {
           "memberPath": "imported_style_bindings",

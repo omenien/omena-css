@@ -37,6 +37,37 @@
       "snapshot": "rust/crates/omena-syntax/tests/snapshots/public-api.txt"
     },
     {
+      "crate": "omena-interner",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
+      "crate": "omena-parser",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
+      "crate": "omena-cst-typed",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
+      "crate": "omena-testkit",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
+      "crate": "omena-tsgo-client",
+      "disposition": "snapshotGated",
+      "registryBaselineAtRegistration": "present",
+      "snapshot": "rust/crates/omena-tsgo-client/tests/snapshots/public-api.txt"
+    },
+    {
+      "crate": "omena-value-lattice",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
       "crate": "omena-cascade",
       "disposition": "snapshotGated",
       "registryBaselineAtRegistration": "present",
@@ -58,67 +89,6 @@
       "registryBaselineAtRegistration": "present"
     },
     {
-      "crate": "omena-interner",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
-      "crate": "omena-parser",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
-      "crate": "omena-cst-typed",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
-      "crate": "omena-product-hints",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
-      "crate": "omena-rg-flow",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
-      "crate": "omena-smt",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
-      "crate": "omena-cascade-proof",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
-      "crate": "omena-testkit",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
-      "crate": "omena-transform-cst",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
-      "crate": "omena-lawvere",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
-      "crate": "omena-tsgo-client",
-      "disposition": "snapshotGated",
-      "registryBaselineAtRegistration": "present",
-      "snapshot": "rust/crates/omena-tsgo-client/tests/snapshots/public-api.txt"
-    },
-    {
-      "crate": "omena-value-lattice",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
       "crate": "omena-abstract-value",
       "disposition": "trainSemverOnly",
       "registryBaselineAtRegistration": "present"
@@ -134,12 +104,12 @@
       "registryBaselineAtRegistration": "present"
     },
     {
-      "crate": "omena-reachability-datalog-lab",
+      "crate": "omena-product-hints",
       "disposition": "trainSemverOnly",
       "registryBaselineAtRegistration": "present"
     },
     {
-      "crate": "omena-refinement",
+      "crate": "omena-reachability-datalog-lab",
       "disposition": "trainSemverOnly",
       "registryBaselineAtRegistration": "present"
     },
@@ -149,22 +119,7 @@
       "registryBaselineAtRegistration": "present"
     },
     {
-      "crate": "omena-checker",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
-      "crate": "omena-query-checker-orchestrator",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
-      "crate": "omena-query-core",
-      "disposition": "trainSemverOnly",
-      "registryBaselineAtRegistration": "present"
-    },
-    {
-      "crate": "omena-scss-eval",
+      "crate": "omena-rg-flow",
       "disposition": "trainSemverOnly",
       "registryBaselineAtRegistration": "present"
     },
@@ -184,7 +139,52 @@
       "registryBaselineAtRegistration": "present"
     },
     {
+      "crate": "omena-smt",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
+      "crate": "omena-cascade-proof",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
+      "crate": "omena-checker",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
+      "crate": "omena-query-checker-orchestrator",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
+      "crate": "omena-refinement",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
+      "crate": "omena-query-core",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
       "crate": "omena-streaming-ifds",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
+      "crate": "omena-transform-cst",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
+      "crate": "omena-lawvere",
+      "disposition": "trainSemverOnly",
+      "registryBaselineAtRegistration": "present"
+    },
+    {
+      "crate": "omena-scss-eval",
       "disposition": "trainSemverOnly",
       "registryBaselineAtRegistration": "present"
     },

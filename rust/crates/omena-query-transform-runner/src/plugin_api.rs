@@ -254,12 +254,12 @@ impl<'ir> PluginTransformIrV0<'ir> {
 
     pub fn replace_node(
         &mut self,
-        node_id: &IrNodeIdV0,
+        node_id: impl std::borrow::Borrow<IrNodeIdV0>,
         canonical_text: impl Into<String>,
     ) -> Result<(), IrTransactionErrorV0> {
         let region = IrEditRegionV0::full(self.ir.view().source_byte_len);
         let mut transaction = self.ir.transaction(self.plugin_id, region);
-        transaction.replace_node(node_id, canonical_text)?;
+        transaction.replace_node(node_id.borrow(), canonical_text)?;
         transaction.commit()?;
         self.mutation_count += 1;
         Ok(())
@@ -644,7 +644,7 @@ const value = button({ intent: "primary" });"#;
                 "each plugin edit still commits separately"
             );
             assert_eq!(ir.printed_css().unwrap(), ".button { color: blue; }");
-            ir.replace_node(&node.node_id, " red").unwrap();
+            ir.replace_node(node.node_id, " red").unwrap();
             assert_eq!(ir.ir.view().ir_epoch(), 2);
             assert_eq!(ir.mutation_count(), 2);
             assert_eq!(ir.printed_css().unwrap(), ".button { color: red; }");

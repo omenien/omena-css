@@ -172,7 +172,7 @@ const edgeSetSha256 = createHash("sha256")
       .join("\n"),
   )
   .digest("hex");
-const EXPECTED_EDGE_SET_SHA256 = "f848e1eaea9ba2e8c544b6ff804928e4fa9e774799784eb0c4be7c248ccdf72c";
+const EXPECTED_EDGE_SET_SHA256 = "e337d366e1746c9734102b24d86027e608124287126616396328781755f0dbaf";
 assert.equal(
   edgeSetSha256,
   EXPECTED_EDGE_SET_SHA256,

@@ -13,7 +13,7 @@ pub fn omena_query_transform_runner::OmenaPlugin::transform(&self, &mut omena_qu
 pub fn omena_query_transform_runner::PluginTransformIrV0<'ir>::new(&'ir mut omena_transform_cst::transform_ir::TransformIrV0, &'static str) -> Self
 pub fn omena_query_transform_runner::PluginTransformIrV0<'ir>::nodes(&self) -> alloc::vec::Vec<omena_query_transform_runner::PluginIrNodeV0>
 pub fn omena_query_transform_runner::PluginTransformIrV0<'ir>::printed_css(&self) -> core::result::Result<alloc::string::String, omena_transform_cst::transform_ir::TransformIrPrintErrorV0>
-pub fn omena_query_transform_runner::PluginTransformIrV0<'ir>::replace_node(&mut self, omena_transform_cst::transform_ir::IrNodeIdV0, impl core::convert::Into<alloc::string::String>) -> core::result::Result<(), omena_transform_cst::transform_ir::IrTransactionErrorV0>
+pub fn omena_query_transform_runner::PluginTransformIrV0<'ir>::replace_node(&mut self, impl core::borrow::Borrow<omena_transform_cst::transform_ir::IrNodeIdV0>, impl core::convert::Into<alloc::string::String>) -> core::result::Result<(), omena_transform_cst::transform_ir::IrTransactionErrorV0>
 pub fn omena_query_transform_runner::PluginTransformIrV0<'ir>::source_byte_len(&self) -> usize
 pub fn omena_query_transform_runner::PluginTransformIrV0<'ir>::source_id(&self) -> &str
 pub fn omena_query_transform_runner::PluginWorkspaceSnapshotV0<'snapshot>::class_universe(&self, &str) -> core::option::Option<omena_bridge::style_intelligence::StyleIntelligenceClassUniverseV0>
@@ -21,7 +21,6 @@ pub fn omena_query_transform_runner::PluginWorkspaceSnapshotV0<'snapshot>::compl
 pub fn omena_query_transform_runner::PluginWorkspaceSnapshotV0<'snapshot>::hover_at_offset(&self, usize) -> core::option::Option<omena_bridge::style_intelligence::StyleIntelligenceHoverV0>
 pub fn omena_query_transform_runner::built_in_omena_plugins() -> &'static [&'static dyn omena_query_transform_runner::OmenaPlugin]
 pub fn omena_query_transform_runner::execute_built_in_omena_plugin(&str, &omena_query_transform_runner::PluginWorkspaceSnapshotV0<'_>, &mut omena_query_transform_runner::PluginTransformIrV0<'_>, omena_query_transform_runner::PluginTransformContextV0) -> core::option::Option<core::result::Result<(omena_query_transform_runner::PluginAnalysisV0, omena_query_transform_runner::PluginOutcomeV0), omena_query_transform_runner::PluginOutcomeValidationErrorV0>>
-pub fn omena_query_transform_runner::materialize_transform_module_evaluation_native_edits(&str, &[omena_transform_passes::model::TransformModuleEvaluationNativeEditV0]) -> core::option::Option<alloc::string::String>
 pub fn omena_query_transform_runner::summarize_omena_query_transform_runner_boundary_v0() -> omena_query_transform_runner::OmenaQueryTransformRunnerBoundaryV0
 pub fn omena_query_transform_runner::summarize_omena_query_transform_runner_boundary_with_transform_catalog_v0() -> omena_query_transform_runner::OmenaQueryTransformRunnerBoundaryV0
 pub fn omena_query_transform_runner::validate_plugin_outcome(&omena_query_transform_runner::PluginMetadataV0, omena_query_transform_runner::PluginTransformContextV0, usize, &omena_query_transform_runner::PluginOutcomeV0) -> core::result::Result<(), omena_query_transform_runner::PluginOutcomeValidationErrorV0>
@@ -76,6 +75,7 @@ pub struct omena_query_transform_runner::PluginWorkspaceSnapshotV0<'snapshot>
 pub trait omena_query_transform_runner::OmenaPlugin: core::marker::Sync
 pub use omena_query_transform_runner::BundleDependencyResolutionDisclosureV0
 pub use omena_query_transform_runner::BundleResolutionAuthorityV0
+pub use omena_query_transform_runner::CascadePeerSetV0
 pub use omena_query_transform_runner::CssModuleTokenCollisionPathScopeV0
 pub use omena_query_transform_runner::CssModuleTokenCollisionV0
 pub use omena_query_transform_runner::CssModuleTokenInterfaceMismatchV0
@@ -114,10 +114,13 @@ pub use omena_query_transform_runner::MinifyPassProfileClassV0
 pub use omena_query_transform_runner::NATIVE_CSS_STATIC_EVAL_DIALECT_RESTRICTION_V0
 pub use omena_query_transform_runner::NATIVE_CSS_STATIC_EVAL_OPT_IN_POLICY_V0
 pub use omena_query_transform_runner::NATIVE_CSS_STATIC_EVAL_SPEC_SNAPSHOT_V0
+pub use omena_query_transform_runner::PreparedStylesheetV0
 pub use omena_query_transform_runner::PrettyFormatOptionsV0
 pub use omena_query_transform_runner::RollbackReceiptV0
 pub use omena_query_transform_runner::RollbackScopeV0
 pub use omena_query_transform_runner::STRICT_VERIFICATION_BUILD_PROFILE_ID_V0
+pub use omena_query_transform_runner::StaticScssModuleUseEvaluation
+pub use omena_query_transform_runner::StaticSupportsProofCandidateV0
 pub use omena_query_transform_runner::StyleDialect
 pub use omena_query_transform_runner::TRANSFORM_PASS_CATALOG_LEN
 pub use omena_query_transform_runner::TargetFeatureSupportV0
@@ -185,6 +188,7 @@ pub use omena_query_transform_runner::TransformWinnerEqualityAbsenceV0
 pub use omena_query_transform_runner::TransformWinnerEqualityAxisV0
 pub use omena_query_transform_runner::all_transform_pass_kinds
 pub use omena_query_transform_runner::bundle_edge_is_module_dependency
+pub use omena_query_transform_runner::check_static_supports_conditions
 pub use omena_query_transform_runner::classify_transform_reachability_precision
 pub use omena_query_transform_runner::closed_world_minify_build_profile
 pub use omena_query_transform_runner::compare_external_css_semantic_changes_v0
@@ -194,6 +198,9 @@ pub use omena_query_transform_runner::conservative_target_options
 pub use omena_query_transform_runner::default_minify_build_profiles
 pub use omena_query_transform_runner::default_minify_pass_classifications
 pub use omena_query_transform_runner::default_print_options
+pub use omena_query_transform_runner::default_transform_pass_registry
+pub use omena_query_transform_runner::derive_scss_use_aware_static_stylesheet_module_evaluation_source
+pub use omena_query_transform_runner::derive_static_stylesheet_module_evaluation
 pub use omena_query_transform_runner::evaluate_omena_transform_bundle_projection_emission_admission_with_resolved_dependencies_and_options
 pub use omena_query_transform_runner::execute_egg_rewrite_witnesses_for_css_source
 pub use omena_query_transform_runner::execute_transform_passes_on_module_with_dialect_context_and_closed_world_bundle
@@ -221,10 +228,12 @@ pub use omena_query_transform_runner::materialize_linked_emission_segments_for_b
 pub use omena_query_transform_runner::materialize_linked_emission_segments_v0
 pub use omena_query_transform_runner::materialize_omena_transform_bundle_linked_stylesheet
 pub use omena_query_transform_runner::materialize_omena_transform_bundle_linked_stylesheet_with_emission_items
+pub use omena_query_transform_runner::materialize_transform_module_evaluation_native_edits
 pub use omena_query_transform_runner::modern_feature_support
 pub use omena_query_transform_runner::normalize_omena_transform_bundle_path
 pub use omena_query_transform_runner::parse_static_css_cascade_value
 pub use omena_query_transform_runner::plan_egg_rewrite_passes_for_source
+pub use omena_query_transform_runner::plan_omena_css_input_from_facts
 pub use omena_query_transform_runner::plan_target_transforms
 pub use omena_query_transform_runner::plan_target_transforms_from_query
 pub use omena_query_transform_runner::plan_transform_passes
@@ -236,16 +245,20 @@ pub use omena_query_transform_runner::project_omena_transform_bundle_linker_and_
 pub use omena_query_transform_runner::project_omena_transform_bundle_linker_and_emission_items_from_parsed_modules_with_instance_reachability
 pub use omena_query_transform_runner::project_omena_transform_bundle_linker_inputs
 pub use omena_query_transform_runner::project_omena_transform_bundle_linker_inputs_from_parsed_modules
+pub use omena_query_transform_runner::rebase_bundle_asset_urls_to_entry
 pub use omena_query_transform_runner::reduce_static_numeric_expression
 pub use omena_query_transform_runner::resolve_static_css_modules_local_value_resolutions_from_source
 pub use omena_query_transform_runner::restore_less_inline_literal_placeholders
+pub use omena_query_transform_runner::rewrite_bundle_asset_urls_from_document
 pub use omena_query_transform_runner::rewrite_omena_transform_bundle_asset_urls_in_source
 pub use omena_query_transform_runner::safe_minify_build_profile
+pub use omena_query_transform_runner::scss_module_rules
 pub use omena_query_transform_runner::semantic_minify_build_profile
 pub use omena_query_transform_runner::serialize_transform_source_map_v3
 pub use omena_query_transform_runner::serialize_transform_source_map_v3_with_source_contents
 pub use omena_query_transform_runner::strict_policy_descriptor_for_profile
 pub use omena_query_transform_runner::strict_verification_build_profile
+pub use omena_query_transform_runner::summarize_omena_transform_bundle_from_document
 pub use omena_query_transform_runner::summarize_omena_transform_bundle_from_source
 pub use omena_query_transform_runner::summarize_static_css_custom_property_fixed_point_from_source
 pub use omena_query_transform_runner::transform_pass_requires_closed_world_bundle

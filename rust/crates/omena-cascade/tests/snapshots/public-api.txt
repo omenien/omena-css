@@ -88,6 +88,7 @@ impl omena_cascade::CascadeKey
 impl omena_cascade::CascadeOriginV0
 impl omena_cascade::CascadeProof
 impl omena_cascade::ComputedCascadeIndeterminateReasonV0
+impl omena_cascade::ComputedCustomBindingsV0
 impl omena_cascade::ElementParentChainV0
 impl omena_cascade::ElementSignature
 impl omena_cascade::FirstWitnessManagerV0
@@ -243,6 +244,7 @@ pub enum omena_cascade::ComputedCascadeIndeterminateReasonV0
 pub enum omena_cascade::ComputedCascadeValueStatusV0
 pub enum omena_cascade::CssPropertyInheritanceV0
 pub enum omena_cascade::CssPropertyInitialValueV0
+pub enum omena_cascade::CustomBindingReasonV0
 pub enum omena_cascade::CustomPropertyGuaranteedInvalidReasonV0
 pub enum omena_cascade::DomClassTokenizationUnknownCauseV0
 pub enum omena_cascade::DomClassTokenizationV0
@@ -256,6 +258,7 @@ pub enum omena_cascade::GuardedCascadeSpecificityExactnessV0
 pub enum omena_cascade::KauffmanRegimeKindV0
 pub enum omena_cascade::ModalCheckWitnessSourceV0
 pub enum omena_cascade::Node
+pub enum omena_cascade::RegisteredComputationV0
 pub enum omena_cascade::RgFixedPointTagV0
 pub enum omena_cascade::ScopeProximityStatusV0
 pub enum omena_cascade::SelectorContextMatchKind
@@ -293,6 +296,7 @@ pub fn omena_cascade::CascadeRankedSetLossCensusRowV0::eq(&self, &Self) -> bool
 pub fn omena_cascade::CascadeRefinementContextV0::default() -> Self
 pub fn omena_cascade::CascadeRegisteredCustomPropertyV0::eq(&self, &Self) -> bool
 pub fn omena_cascade::CascadeStandardValueValidatorV0::validate_standard_property_value(&self, &omena_syntax::ident::PropertyNameV0, &str) -> omena_cascade::CascadeStandardValueVerdictV0
+pub fn omena_cascade::ComputedCustomBindingsV0::join(&mut self, &Self)
 pub fn omena_cascade::CustomPropertyEvidenceV0::eq(&self, &Self) -> bool
 pub fn omena_cascade::ElementParentChainV0::is_complete(&self) -> bool
 pub fn omena_cascade::ElementSignature::at_least_classes(impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
@@ -450,19 +454,25 @@ pub fn omena_cascade::class_tokens::tokenize_dom_class_attribute_v0(core::option
 pub fn omena_cascade::classify_cascade_ranked_set_loss(&[omena_cascade::CascadeDeclaration]) -> omena_cascade::CascadeRankedSetLossClassV0
 pub fn omena_cascade::classify_kauffman_regime(usize) -> omena_cascade::KauffmanRegimeV0
 pub fn omena_cascade::compare_guarded_cascade_winner_functions_v0(omena_cascade::GuardedCascadeFragmentPredicateV0, omena_cascade::GuardedCascadeWinnerRootV0, omena_cascade::GuardedCascadeWinnerRootV0, bool) -> omena_cascade::GuardedCascadeWinnerFunctionEqualityDecisionV0
+pub fn omena_cascade::compare_unlayered_branches(&str, usize, &str, usize) -> core::option::Option<core::cmp::Ordering>
 pub fn omena_cascade::compute_cascade_computed_value(omena_cascade::CascadeComputedValueInputV0) -> omena_cascade::CascadeComputedValueResultV0
 pub fn omena_cascade::compute_cascade_computed_value_with_standard_value_validator_v0(omena_cascade::CascadeComputedValueInputV0, &dyn omena_cascade::CascadeStandardValueValidatorV0) -> omena_cascade::CascadeComputedValueResultV0
+pub fn omena_cascade::compute_custom_bindings_v0(&omena_cascade::CustomPropertyEnv, &omena_cascade::CustomPropertyEnv, &alloc::collections::btree::map::BTreeMap<omena_syntax::ident::CanonicalCustomPropertyNameV0, omena_cascade::CustomRegistrationV0>, impl core::ops::function::Fn(&str, &str) -> core::option::Option<bool>) -> omena_cascade::ComputedCustomBindingsV0
+pub fn omena_cascade::compute_custom_bindings_with_computation_v0(&omena_cascade::CustomPropertyEnv, &omena_cascade::CustomPropertyEnv, &alloc::collections::btree::map::BTreeMap<omena_syntax::ident::CanonicalCustomPropertyNameV0, omena_cascade::CustomRegistrationV0>, impl core::ops::function::Fn(&str, &str) -> omena_cascade::RegisteredComputationV0) -> omena_cascade::ComputedCustomBindingsV0
 pub fn omena_cascade::compute_edit_footprint(alloc::vec::Vec<alloc::string::String>) -> omena_cascade::ModuleFootprintV0
 pub fn omena_cascade::compute_guarded_cascade_robustness_radius_v0(&omena_cascade::GuardedCascadeFragmentV0<omena_cascade::CascadeKey>, &[bool], &omena_cascade::GuardedCascadePerturbationCostModelV0) -> core::result::Result<omena_cascade::GuardedCascadeRobustnessRadiusV0, omena_cascade::GuardedCascadeRobustnessErrorV0>
 pub fn omena_cascade::css_property_initial_value(&str) -> omena_cascade::CssPropertyInitialValueV0
 pub fn omena_cascade::css_property_is_inherited(&str) -> omena_cascade::CssPropertyInheritanceV0
 pub fn omena_cascade::css_property_metadata_for_property(&str) -> core::option::Option<&'static omena_cascade::CssPropertyMetadataRecordStaticV1>
+pub fn omena_cascade::custom_property_boundary_is_safe_v0(&str, &str) -> bool
 pub fn omena_cascade::custom_property_bounded_fixed_point_computation_witness() -> omena_cascade::CustomPropertyBoundedFixedPointComputationWitnessV0
+pub fn omena_cascade::custom_property_cyclic_components_v0(&alloc::collections::btree::map::BTreeMap<omena_syntax::ident::CanonicalCustomPropertyNameV0, alloc::vec::Vec<omena_syntax::ident::CanonicalCustomPropertyNameV0>>) -> alloc::collections::btree::map::BTreeMap<omena_syntax::ident::CanonicalCustomPropertyNameV0, usize>
 pub fn omena_cascade::derive_frame_for_diagnostic(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, alloc::vec::Vec<alloc::string::String>) -> omena_cascade::DiagnosticFrameFootprintV0
 pub fn omena_cascade::derive_frames_for_diagnostic_set(alloc::vec::Vec<(alloc::string::String, alloc::string::String, alloc::vec::Vec<alloc::string::String>)>) -> alloc::vec::Vec<omena_cascade::DiagnosticFrameFootprintV0>
 pub fn omena_cascade::enumerate_explicit_grn_attractor_v0(usize) -> omena_cascade::GrnExplicitAttractorEnumerationV0
 pub fn omena_cascade::evaluate_guarded_cascade_winner_v0(&omena_cascade::FirstWitnessManagerV0, omena_cascade::GuardedCascadeWinnerRootV0, &[bool]) -> core::result::Result<core::option::Option<u32>, omena_cascade::FirstWitnessErrorV0>
 pub fn omena_cascade::evaluate_static_supports_condition(&str, omena_cascade::StaticSupportsAssumptionV0) -> omena_cascade::StaticSupportsEvalWitnessV0
+pub fn omena_cascade::exact_branch_specificity(&str) -> core::option::Option<omena_cascade::Specificity>
 pub fn omena_cascade::first_witness::at_rule_nesting_dfs_paths_v0(&[alloc::vec::Vec<alloc::string::String>]) -> core::result::Result<alloc::vec::Vec<alloc::vec::Vec<alloc::vec::Vec<u32>>>, omena_cascade::FirstWitnessErrorV0>
 pub fn omena_cascade::first_witness::at_rule_nesting_order_for_fragment_v0<K>(&omena_cascade::GuardedCascadeFragmentV0<K>) -> core::result::Result<omena_cascade::VariableOrderRegistrationV0, omena_cascade::FirstWitnessErrorV0>
 pub fn omena_cascade::first_witness::build_guarded_cascade_winner_v0<K: core::clone::Clone + core::cmp::Ord>(&mut omena_cascade::FirstWitnessManagerV0, &omena_cascade::GuardedCascadeFragmentV0<K>) -> core::result::Result<omena_cascade::GuardedCascadeWinnerRootV0, omena_cascade::FirstWitnessErrorV0>
@@ -495,6 +505,8 @@ pub fn omena_cascade::prove_ultrametric_isomorphism(&[u32]) -> bool
 pub fn omena_cascade::rank_cascade_items<T>(impl core::iter::traits::collect::IntoIterator<Item = T>, impl core::ops::function::Fn(&T) -> omena_cascade::CascadeKey) -> alloc::vec::Vec<T>
 pub fn omena_cascade::reconcile_guarded_cascade_winner_planes_v0(&omena_cascade::GuardedCascadeWinnerAuthorityV0, omena_cascade::GuardedCascadeWinnerPlaneAnswerV0, omena_cascade::GuardedCascadeWinnerPlaneAnswerV0) -> core::result::Result<omena_cascade::GuardedCascadeWinnerPlaneAnswerV0, omena_cascade::GuardedCascadeWinnerAuthorityErrorV0>
 pub fn omena_cascade::refine_declaration_in_context(&omena_cascade::CascadeDeclaration, &omena_cascade::CascadeRefinementContextV0) -> omena_refinement_trait::RefinementWitnessV0
+pub fn omena_cascade::registration_needs_element_context_v0(&str, &str) -> bool
+pub fn omena_cascade::render_substituted_standard_value(&omena_cascade::CascadeValue) -> core::option::Option<alloc::string::String>
 pub fn omena_cascade::resolve_custom_property_env_least_fixed_point(&omena_cascade::CustomPropertyEnv) -> omena_cascade::CustomPropertyEnv
 pub fn omena_cascade::run_cascade_conformance_seed_corpus() -> omena_cascade::CascadeConformanceSeedReport
 pub fn omena_cascade::run_cascade_evaluation_fuzz_case(omena_cascade::CascadeEvaluationFuzzCaseV0) -> omena_cascade::CascadeEvaluationFuzzResultV0
@@ -513,6 +525,7 @@ pub fn omena_cascade::selector_signature_co_match_verdict(&omena_cascade::Select
 pub fn omena_cascade::spin_glass_monte_carlo_policy() -> omena_cascade::SpinGlassMonteCarloPolicyV0
 pub fn omena_cascade::spin_glass_ultrametric_binary_five_tier_corpus_v0() -> alloc::vec::Vec<omena_cascade::CascadeUltrametricPathV0>
 pub fn omena_cascade::substitute_custom_properties(&omena_cascade::CascadeValue, &omena_cascade::CustomPropertyEnv) -> omena_cascade::CascadeValue
+pub fn omena_cascade::substitute_custom_properties_against_resolved_env(&omena_cascade::CascadeValue, &omena_cascade::CustomPropertyEnv) -> omena_cascade::CascadeValue
 pub fn omena_cascade::summarize_cascade_axis_reach_v0() -> core::option::Option<omena_cascade::CascadeAxisReachDisclosureV0>
 pub fn omena_cascade::summarize_cascade_boundary() -> omena_cascade::CascadeBoundarySummary
 pub fn omena_cascade::summarize_cascade_frustration(usize, usize) -> omena_cascade::CascadeFrustrationV0
@@ -856,6 +869,10 @@ pub omena_cascade::ComputedCascadeValueStatusV0::Inherited
 pub omena_cascade::ComputedCascadeValueStatusV0::Initial
 pub omena_cascade::ComputedCascadeValueStatusV0::InvalidAtComputedValueTime
 pub omena_cascade::ComputedCascadeValueStatusV0::Resolved
+pub omena_cascade::ComputedCustomBindingsV0::component_count: usize
+pub omena_cascade::ComputedCustomBindingsV0::cycles: alloc::collections::btree::set::BTreeSet<omena_syntax::ident::CanonicalCustomPropertyNameV0>
+pub omena_cascade::ComputedCustomBindingsV0::evidence: alloc::collections::btree::map::BTreeMap<omena_syntax::ident::CanonicalCustomPropertyNameV0, omena_cascade::CustomBindingEvidenceV0>
+pub omena_cascade::ComputedCustomBindingsV0::values: omena_cascade::CustomPropertyEnv
 pub omena_cascade::CssCustomPropertyPolicyStaticV1::inherited: bool
 pub omena_cascade::CssCustomPropertyPolicyStaticV1::initial_value: &'static str
 pub omena_cascade::CssCustomPropertyPolicyV1Json::inherited: bool
@@ -918,6 +935,21 @@ pub omena_cascade::CssPropertyMetadataV1Json::product: alloc::string::String
 pub omena_cascade::CssPropertyMetadataV1Json::properties: alloc::vec::Vec<omena_cascade::CssPropertyMetadataRecordV1Json>
 pub omena_cascade::CssPropertyMetadataV1Json::schema_version: alloc::string::String
 pub omena_cascade::CssPropertyMetadataV1Json::source: omena_cascade::CssPropertyMetadataSourceV1Json
+pub omena_cascade::CustomBindingEvidenceV0::inherited: bool
+pub omena_cascade::CustomBindingEvidenceV0::reads: alloc::collections::btree::set::BTreeSet<omena_syntax::ident::CanonicalCustomPropertyNameV0>
+pub omena_cascade::CustomBindingEvidenceV0::reasons: alloc::collections::btree::set::BTreeSet<omena_cascade::CustomBindingReasonV0>
+pub omena_cascade::CustomBindingEvidenceV0::references: alloc::collections::btree::set::BTreeSet<omena_syntax::ident::CanonicalCustomPropertyNameV0>
+pub omena_cascade::CustomBindingReasonV0::AmbiguousCycle
+pub omena_cascade::CustomBindingReasonV0::Conditional
+pub omena_cascade::CustomBindingReasonV0::Cycle
+pub omena_cascade::CustomBindingReasonV0::ExpansionLimit
+pub omena_cascade::CustomBindingReasonV0::IncompleteCascade
+pub omena_cascade::CustomBindingReasonV0::Initial
+pub omena_cascade::CustomBindingReasonV0::InvalidDependency
+pub omena_cascade::CustomBindingReasonV0::InvalidSyntax
+pub omena_cascade::CustomBindingReasonV0::MissingReference
+pub omena_cascade::CustomBindingReasonV0::Registration
+pub omena_cascade::CustomBindingReasonV0::Unsupported
 pub omena_cascade::CustomPropertyEvidenceV0::custom_property_name: omena_syntax::ident::AuthoredPropertyTextV0
 pub omena_cascade::CustomPropertyEvidenceV0::dependency_names: alloc::vec::Vec<omena_syntax::ident::AuthoredPropertyTextV0>
 pub omena_cascade::CustomPropertyGuaranteedInvalidReasonV0::CycleMember
@@ -954,6 +986,9 @@ pub omena_cascade::CustomPropertyLeastFixedPointSummaryV0::reached_fixed_point: 
 pub omena_cascade::CustomPropertyLeastFixedPointSummaryV0::ready_surfaces: alloc::vec::Vec<&'static str>
 pub omena_cascade::CustomPropertyLeastFixedPointSummaryV0::resolved_count: usize
 pub omena_cascade::CustomPropertyLeastFixedPointSummaryV0::schema_version: &'static str
+pub omena_cascade::CustomRegistrationV0::inherits: bool
+pub omena_cascade::CustomRegistrationV0::initial: omena_cascade::CascadeValue
+pub omena_cascade::CustomRegistrationV0::syntax: alloc::string::String
 pub omena_cascade::DiagnosticFrameFootprintV0::cascade_evidence: alloc::vec::Vec<omena_cascade::CascadeEvidenceV0>
 pub omena_cascade::DiagnosticFrameFootprintV0::conservative: bool
 pub omena_cascade::DiagnosticFrameFootprintV0::custom_property_evidence: alloc::vec::Vec<omena_cascade::CustomPropertyEvidenceV0>
@@ -1142,6 +1177,8 @@ pub omena_cascade::GuardedCascadeRobustnessErrorV0::MissingBaselineWinner
 pub omena_cascade::GuardedCascadeRobustnessErrorV0::PerturbationCapacityExceeded
 pub omena_cascade::GuardedCascadeRobustnessErrorV0::PerturbationCapacityExceeded::capacity: usize
 pub omena_cascade::GuardedCascadeRobustnessErrorV0::PerturbationCapacityExceeded::observed: usize
+pub omena_cascade::GuardedCascadeRobustnessErrorV0::RadiusCostOverflow
+pub omena_cascade::GuardedCascadeRobustnessErrorV0::UnrealisableBaseline
 pub omena_cascade::GuardedCascadeRobustnessErrorV0::ZeroPerturbationCost
 pub omena_cascade::GuardedCascadeRobustnessErrorV0::ZeroPerturbationCost::kind: omena_cascade::GuardedCascadePerturbationKindV0
 pub omena_cascade::GuardedCascadeRobustnessRadiusV0::baseline_winner_declaration_id: u32
@@ -1250,6 +1287,9 @@ pub omena_cascade::RecheckSelectionV0::product: &'static str
 pub omena_cascade::RecheckSelectionV0::schema_version: &'static str
 pub omena_cascade::RecheckSelectionV0::selected_diagnostic_instance_ids: alloc::vec::Vec<alloc::string::String>
 pub omena_cascade::RecheckSelectionV0::skipped_diagnostic_instance_ids: alloc::vec::Vec<alloc::string::String>
+pub omena_cascade::RegisteredComputationV0::Computed(alloc::string::String)
+pub omena_cascade::RegisteredComputationV0::Invalid
+pub omena_cascade::RegisteredComputationV0::Unknown
 pub omena_cascade::ResolverEvidenceV0::resolved_module_id: alloc::string::String
 pub omena_cascade::ResolverEvidenceV0::specifier: alloc::string::String
 pub omena_cascade::RgFixedPointTagV0::Deferred
@@ -1355,6 +1395,9 @@ pub omena_cascade::SpinGlassMonteCarloPolicyV0::product: &'static str
 pub omena_cascade::SpinGlassMonteCarloPolicyV0::schema_version: &'static str
 pub omena_cascade::SpinGlassMonteCarloPolicyV0::task_budget_ms: u64
 pub omena_cascade::StaticSupportsAssumptionV0::ModernBrowser
+pub omena_cascade::StaticSupportsAssumptionV0::Resolved
+pub omena_cascade::StaticSupportsAssumptionV0::Resolved::features: omena_cascade::SupportsTargetCapabilityV0
+pub omena_cascade::StaticSupportsAssumptionV0::Resolved::syntax: omena_cascade::SupportsSyntaxV0
 pub omena_cascade::StaticSupportsAssumptionV0::TargetCapability(omena_cascade::SupportsTargetCapabilityV0)
 pub omena_cascade::StaticSupportsEvalVerdictV0::AlwaysFalse
 pub omena_cascade::StaticSupportsEvalVerdictV0::AlwaysTrue
@@ -1366,6 +1409,10 @@ pub omena_cascade::StaticSupportsEvalWitnessV0::provenance_preserved: bool
 pub omena_cascade::StaticSupportsEvalWitnessV0::reason: &'static str
 pub omena_cascade::StaticSupportsEvalWitnessV0::schema_version: &'static str
 pub omena_cascade::StaticSupportsEvalWitnessV0::verdict: omena_cascade::StaticSupportsEvalVerdictV0
+pub omena_cascade::SupportsSyntaxV0::color_mix_default_space: bool
+pub omena_cascade::SupportsSyntaxV0::color_mix_variadic: bool
+pub omena_cascade::SupportsSyntaxV0::oklab: bool
+pub omena_cascade::SupportsSyntaxV0::supports_rule: bool
 pub omena_cascade::SupportsTargetCapabilityV0::supports_cascade_layers: bool
 pub omena_cascade::SupportsTargetCapabilityV0::supports_color_function: bool
 pub omena_cascade::SupportsTargetCapabilityV0::supports_color_mix: bool
@@ -1533,6 +1580,7 @@ pub struct omena_cascade::CascadeSpinGlassTheoremV0
 pub struct omena_cascade::CascadeSpinGlassUltrametricCorpusV0
 pub struct omena_cascade::CascadeStabilityScoreV0
 pub struct omena_cascade::CascadeUltrametricPathV0
+pub struct omena_cascade::ComputedCustomBindingsV0
 pub struct omena_cascade::CssCustomPropertyPolicyStaticV1
 pub struct omena_cascade::CssCustomPropertyPolicyV1Json
 pub struct omena_cascade::CssPropertyMetadataRecordStaticV1
@@ -1541,11 +1589,13 @@ pub struct omena_cascade::CssPropertyMetadataSourceStaticV1
 pub struct omena_cascade::CssPropertyMetadataSourceV1Json
 pub struct omena_cascade::CssPropertyMetadataStaticV1
 pub struct omena_cascade::CssPropertyMetadataV1Json
+pub struct omena_cascade::CustomBindingEvidenceV0
 pub struct omena_cascade::CustomPropertyEvidenceV0
 pub struct omena_cascade::CustomPropertyLeastFixedPointEntryV0
 pub struct omena_cascade::CustomPropertyLeastFixedPointIterationV0
 pub struct omena_cascade::CustomPropertyLeastFixedPointProofV0
 pub struct omena_cascade::CustomPropertyLeastFixedPointSummaryV0
+pub struct omena_cascade::CustomRegistrationV0
 pub struct omena_cascade::DiagnosticFrameFootprintV0
 pub struct omena_cascade::DomClassTokenSpanV0
 pub struct omena_cascade::ElementIdentityV0
@@ -1592,6 +1642,7 @@ pub struct omena_cascade::Specificity
 pub struct omena_cascade::SpinGlassMonteCarloBucketV0
 pub struct omena_cascade::SpinGlassMonteCarloPolicyV0
 pub struct omena_cascade::StaticSupportsEvalWitnessV0
+pub struct omena_cascade::SupportsSyntaxV0
 pub struct omena_cascade::SupportsTargetCapabilityV0
 pub struct omena_cascade::TokenSupportV0
 pub struct omena_cascade::VarSubstitutionFuzzCaseV0

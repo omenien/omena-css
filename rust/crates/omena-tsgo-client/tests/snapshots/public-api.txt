@@ -42,8 +42,11 @@ pub const omena_tsgo_client::TSGO_SPAN_TYPE_FACT_REASON_SOURCE_FILE_MISS_V0: &st
 pub const omena_tsgo_client::TSGO_SPAN_TYPE_FACT_REASON_UNION_MEMBER_LIMIT_EXCEEDED_V0: &str
 pub const omena_tsgo_client::TSGO_SPAN_TYPE_FACT_REASON_VOCABULARY_V0: [&str; 9]
 pub const omena_tsgo_client::TSGO_TYPE_FLAGS_ANY: u64
+pub const omena_tsgo_client::TSGO_TYPE_FLAGS_ENUM_LITERAL: u64
 pub const omena_tsgo_client::TSGO_TYPE_FLAGS_NULL: u64
 pub const omena_tsgo_client::TSGO_TYPE_FLAGS_NULLISH: u64
+pub const omena_tsgo_client::TSGO_TYPE_FLAGS_NUMBER_LITERAL: u64
+pub const omena_tsgo_client::TSGO_TYPE_FLAGS_STRING_LITERAL: u64
 pub const omena_tsgo_client::TSGO_TYPE_FLAGS_UNDEFINED: u64
 pub const omena_tsgo_client::TSGO_TYPE_FLAGS_UNION: u64
 pub const omena_tsgo_client::TSGO_TYPE_ORACLE_PROVIDER_ID_V0: &str
@@ -57,7 +60,9 @@ pub enum omena_tsgo_client::TsgoJsonRpcProviderErrorV0
 pub enum omena_tsgo_client::TypeFactBackendKindV0
 pub fn omena_tsgo_client::SourceTypeFactOracleV0::collect_type_facts_batch(&mut self, &omena_tsgo_client::TsgoTypeFactRequestV0, &omena_tsgo_client::TsgoSpanTypeFactRequestV0, &dyn omena_tsgo_client::TsgoCancellationTokenV0) -> core::result::Result<omena_tsgo_client::TsgoTypeFactCollectionResultV0, omena_tsgo_client::TsgoJsonRpcProviderErrorV0>
 pub fn omena_tsgo_client::SourceTypeFactOracleV0::engine_fingerprint(&self) -> &str
+pub fn omena_tsgo_client::SourceTypeFactOracleV0::may_have_read(&self, &str, &str, &str) -> bool
 pub fn omena_tsgo_client::SourceTypeFactOracleV0::provider_id(&self) -> &'static str
+pub fn omena_tsgo_client::SourceTypeFactOracleV0::release_workspace(&mut self, &str)
 pub fn omena_tsgo_client::SourceTypeFactOracleV0::sync_overlay_documents(&mut self, u64, &[omena_tsgo_client::TypeFactDocumentOverlayV0])
 pub fn omena_tsgo_client::TsgoCancellationTokenV0::is_cancelled(&self) -> bool
 pub fn omena_tsgo_client::TsgoJsonRpcFrameErrorV0::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -81,9 +86,13 @@ pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::collect_typ
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::engine_fingerprint(&self) -> &str
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::engine_fingerprint(&self) -> &str
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::into_transport(self) -> TTransport
+pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::may_have_read(&self, &str, &str, &str) -> bool
+pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::may_have_read(&self, &str, &str, &str) -> bool
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::new(TTransport) -> Self
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::provider_id(&self) -> &'static str
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::provider_id(&self) -> &'static str
+pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::release_workspace(&mut self, &str)
+pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::release_workspace(&mut self, &str)
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::sync_overlay_documents(&mut self, u64, &[omena_tsgo_client::TypeFactDocumentOverlayV0])
 pub fn omena_tsgo_client::TsgoJsonRpcTypeFactProviderV0<TTransport>::sync_overlay_documents(&mut self, u64, &[omena_tsgo_client::TypeFactDocumentOverlayV0])
 pub fn omena_tsgo_client::TsgoNeverCancelledTokenV0::is_cancelled(&self) -> bool
