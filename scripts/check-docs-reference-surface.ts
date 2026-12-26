@@ -1,4 +1,5 @@
 import { resolveScanSurfaceForScanner } from "../packages/check-orchestrator/src/evidence/scan-surface-manifest";
+import { createHash } from "node:crypto";
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import {
@@ -60,6 +61,11 @@ interface CssModuleTokenLiteralPolicy {
     readonly path: string;
     readonly startMarker: string;
     readonly endMarker: string;
+  }[];
+  readonly reviewedNonTokens: readonly {
+    readonly path: string;
+    readonly lineSha256: string;
+    readonly reason: string;
   }[];
   readonly legacyFormatJustifications: Readonly<Record<string, string>>;
 }
@@ -988,6 +994,7 @@ function verifyCssModuleTokenLiteralPolicy(): {
   readonly regex: string;
   readonly siteCount: number;
   readonly fileCount: number;
+  readonly reviewedNonTokenCount: number;
   readonly testInternalCount: number;
   readonly shippedSurfaceCount: number;
   readonly selectedFormatSiteCount: number;
@@ -1017,6 +1024,15 @@ function verifyCssModuleTokenLiteralPolicy(): {
   }
   const tokenPattern = new RegExp(policy.regex, "gu");
   const selectedFormatPattern = new RegExp(policy.selectedFormatRegex, "u");
+  const pendingNonTokens = new Map<string, string>();
+  for (const { path, lineSha256, reason } of policy.reviewedNonTokens) {
+    const key = path + ":" + lineSha256;
+    assert.ok(
+      reason.trim() && !pendingNonTokens.has(key),
+      "each reviewed source line needs a unique rationale",
+    );
+    pendingNonTokens.set(key, reason);
+  }
   const matchedFiles = new Set<string>();
   const testInternalSites: string[] = [];
   const shippedSurfaceSites: string[] = [];
@@ -1063,6 +1079,14 @@ function verifyCssModuleTokenLiteralPolicy(): {
         cfgTestRegion === undefined || regionEndOffset > regionOffset,
         `${relativePath} is missing configured test-region end marker ${JSON.stringify(cfgTestRegion?.endMarker)}`,
       );
+      // A lookalike on a product path is reviewed per exact line. Repeating
+      // that line, editing it or adding a second site is not covered.
+      if (policy.reviewedNonTokens.some((row) => row.path === relativePath)) {
+        const digest = createHash("sha256")
+          .update(source.split(/\r?\n/u)[line - 1]!)
+          .digest("hex");
+        if (pendingNonTokens.delete(relativePath + ":" + digest)) continue;
+      }
       const insideInternalRegion = (internalRegions.get(relativePath) ?? []).some((region) => {
         const start = source.indexOf(region.startMarker);
         const end = source.indexOf(region.endMarker, start + region.startMarker.length);
@@ -1086,7 +1110,9 @@ function verifyCssModuleTokenLiteralPolicy(): {
     }
   }
 
+  assert.deepEqual([...pendingNonTokens.keys()], [], "stale non-token review");
   const classifiedFiles = new Set([
+    ...policy.reviewedNonTokens.map((row) => row.path),
     ...wholeFileTestInternal,
     ...cfgTestRegions.keys(),
     ...internalRegions.keys(),
@@ -1097,7 +1123,7 @@ function verifyCssModuleTokenLiteralPolicy(): {
     "the committed token-literal partition must classify every and only matching file",
   );
   assert.equal(
-    testInternalSites.length + shippedSurfaceSites.length,
+    testInternalSites.length + shippedSurfaceSites.length + policy.reviewedNonTokens.length,
     policy.expectedSiteCount,
     `token-literal site count drifted under ${policy.regex}`,
   );
@@ -1117,6 +1143,7 @@ function verifyCssModuleTokenLiteralPolicy(): {
     regex: policy.regex,
     siteCount: policy.expectedSiteCount,
     fileCount: policy.expectedFileCount,
+    reviewedNonTokenCount: policy.reviewedNonTokens.length,
     testInternalCount: testInternalSites.length,
     shippedSurfaceCount: shippedSurfaceSites.length,
     selectedFormatSiteCount: selectedFormatSites.length,

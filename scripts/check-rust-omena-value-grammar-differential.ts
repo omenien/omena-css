@@ -160,23 +160,23 @@ const ADJUDICATION_KINDS = new Set<AdjudicationKind>([
   "cssTreeDefect",
   "grammarSourceDivergence",
 ]);
-const write = process.argv.includes("--write");
-const injectDivergence = process.env.OMENA_VALUE_GRAMMAR_TEST_INJECT_MATCHER_DIVERGENCE === "1";
-const injectAdjudicationContradiction =
-  process.env.OMENA_VALUE_GRAMMAR_TEST_INJECT_ADJUDICATION_CONTRADICTION === "1";
-const injectOracleValidDefinite =
-  process.env.OMENA_VALUE_GRAMMAR_TEST_INJECT_ORACLE_VALID_DEFINITE === "1";
-const dropReferenceClosure = process.env.OMENA_VALUE_GRAMMAR_TEST_DROP_REFERENCE_CLOSURE === "1";
-
+// Mutation selection belongs to the invocation. A child never inherits a
+// fault from its caller or accidentally writes a mutated reference.
+const options = process.argv.slice(2).filter((arg) => arg !== "--");
+const write = options.includes("--write");
+const injectDivergence = options.includes("--inject-matcher-divergence");
+const injectAdjudicationContradiction = options.includes("--inject-adjudication-contradiction");
+const injectOracleValidDefinite = options.includes("--inject-oracle-valid-definite");
+const dropReferenceClosure = options.includes("--drop-reference-closure");
 assert.ok(
-  !(
-    write &&
-    (injectDivergence ||
-      injectAdjudicationContradiction ||
-      injectOracleValidDefinite ||
-      dropReferenceClosure)
-  ),
-  "fault injection cannot update the committed differential ledger",
+  options.length === 0 ||
+    (options.length === 1 &&
+      (write ||
+        injectDivergence ||
+        injectAdjudicationContradiction ||
+        injectOracleValidDefinite ||
+        dropReferenceClosure)),
+  "choose one known grammar check or mutation",
 );
 
 void main();

@@ -6092,12 +6092,6 @@
       "gateIds": ["rust/omena-tide-model"]
     },
     {
-      "ownerId": "scripts/check-rust-omena-value-grammar-differential.ts",
-      "kind": "environment",
-      "detail": "process environment is read by the governed module",
-      "gateIds": ["rust/omena-value-grammar-differential"]
-    },
-    {
       "ownerId": "scripts/check-rust-omena-wpt-attribution.ts",
       "kind": "environment",
       "detail": "process environment is read by the governed module",

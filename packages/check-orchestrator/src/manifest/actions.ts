@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, readlinkSync, realpathSync, readdirSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { resolveDistributionInputs } from "../evidence/scan-surface";
 import type { CheckGate } from "./types";
 
 // Only these direct entrypoints were inspected for immutable inputs and absence
@@ -125,38 +126,9 @@ export function sourceRevision(root: string): string | null {
   return inputDigest([realpathSync.native(root), head, staged.stdout, dirty]);
 }
 
-// Ignored binaries are inputs for artifact consumers, never build receipts.
-// Resolve only the designated release trees. A symlink, socket or other
-// opaque input disallows admission as a checked reader.
 export function distributionRevision(root: string): string | null {
-  const blobs: unknown[] = [];
-  function walk(relative: string): boolean {
-    const file = path.join(root, relative);
-    const st = lstatSync(file, { throwIfNoEntry: false });
-    if (!st) {
-      blobs.push([relative, null]);
-      return true;
-    }
-    if (st.isDirectory()) {
-      blobs.push([relative, st.mode]);
-      return readdirSync(file)
-        .sort()
-        .every((name) => walk(relative + "/" + name));
-    }
-    if (!st.isFile()) return false;
-    blobs.push([relative, st.mode, createHash("sha256").update(readFileSync(file)).digest("hex")]);
-    return true;
-  }
-  for (const relative of ["dist/bin", "rust/crates/omena-napi/pkg"]) {
-    let dir = root;
-    for (const part of relative.split("/").slice(0, -1)) {
-      dir = path.join(dir, part);
-      const st = lstatSync(dir, { throwIfNoEntry: false });
-      if (st && !st.isDirectory()) return null;
-    }
-    if (!walk(relative)) return null;
-  }
-  return inputDigest(blobs);
+  const blobs = resolveDistributionInputs(root);
+  return blobs === null ? null : inputDigest(blobs);
 }
 
 export interface InputScope {

@@ -5,7 +5,7 @@
     "fileCount": 93,
     "patternSha256": "3d142b359e06a0b85d1d9713cda4a6405e573a53f1eafb8d95f01ca3d4ddcf0d"
   },
-  "resolverSha256": "96ff29a3b9af567b042806d6ae5d2694ae2529ba06365b1bbb1c026fb8445e8a",
+  "resolverSha256": "054d439070159f7b95b725f49d283e8963b35f88109c5f1b6a8afa276616b4fa",
   "predicateAuthority": {
     "modulePath": "packages/check-orchestrator/src/evidence/predicates/index.ts",
     "sha256": "f668e12d600b8ce6669543a284d07c50e02037d65c308b71a18e409389717489"
@@ -898,7 +898,7 @@
         "includeUntracked": false,
         "excludes": ["git-metadata", "personal-docs", "node-modules", "rust-build-output"]
       },
-      "gateIds": ["rust/omena-lsp-server/boundary"]
+      "gateIds": ["rust/omena-lsp-server/scanner"]
     },
     {
       "scannerPath": "scripts/check-rust-omena-lsp-server-parser-consumer.ts",

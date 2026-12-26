@@ -4,8 +4,8 @@
   "scope": "internal-test-inventory-only",
   "regex": "(?:(?<![A-Za-z0-9_])_[A-Za-z][A-Za-z0-9-]*_[0-9]+(?![A-Za-z0-9_])|(?<=[.\"'`])_[A-Za-z0-9_-]{6}_[A-Za-z0-9_-]+(?![A-Za-z0-9_]))",
   "selectedFormatRegex": "^_[A-Za-z0-9_-]{6}_[A-Za-z0-9_-]+$",
-  "expectedSiteCount": 163,
-  "expectedFileCount": 23,
+  "expectedSiteCount": 181,
+  "expectedFileCount": 29,
   "wholeFileTestInternal": [
     "rust/crates/omena-abstract-value/src/tests.rs",
     "rust/crates/omena-cli/src/tests.rs",
@@ -14,10 +14,14 @@
     "rust/crates/omena-transform-passes/src/tests/class_hashing.rs",
     "rust/crates/omena-transform-passes/src/tests/runtime_boundary.rs",
     "scripts/check-rust-omena-bundler-adapter-pass-authority.ts",
+    "scripts/check-rust-omena-identifier-authority-census.selftest.mjs",
     "scripts/check-rust-omena-query-transform-execute.ts",
     "scripts/check-rust-omena-query-transform-plan.ts",
+    "scripts/check-vite-plugin-hmr.mjs",
     "scripts/check-vite-plugin-smoke.mjs",
     "scripts/fixtures/css-module-host-parity/cases.json",
+    "scripts/lib/installed-module-hosts.mjs",
+    "scripts/lib/rust-identifier-probe.cjs",
     "test/unit/css-build-adapter/css-build-adapter.test.ts",
     "test/unit/vite-plugin/vite-plugin.test.ts"
   ],
@@ -76,5 +80,22 @@
     "scripts/check-vite-plugin-smoke.mjs": "The smoke host is a self-consistent mock of the legacy plugin result and does not assert selected-format runtime bytes.",
     "scripts/fixtures/css-module-host-parity/cases.json": "The parity corpus retains authored legacy-host outputs beside selected-format product outputs.",
     "test/unit/vite-plugin/vite-plugin.test.ts": "These unit fixtures stub legacy host class maps; browser product bytes are checked by the HMR lane."
-  }
+  },
+  "reviewedNonTokens": [
+    {
+      "path": "rust/crates/omena-bridge/src/source_cfg.rs",
+      "lineSha256": "5d1f945107c53096735d458baec4e52922061c901e1a9b5704f8422164c3a2ab",
+      "reason": "JS object literal prototype setter excluded from data flow"
+    },
+    {
+      "path": "rust/crates/omena-napi/src/module_binding.rs",
+      "lineSha256": "5db735d0e7986720c9226a1b5a53421100b9ffc9c321530a46f88b4a97acb48e",
+      "reason": "Comment describing own-property semantics in the JS bridge"
+    },
+    {
+      "path": "rust/crates/omena-wasm/src/lib.rs",
+      "lineSha256": "37c269ce9fd68bd722abb72a42fcc4e25ca29a6436e19b163e091e5eee032a01",
+      "reason": "Comment explaining map assignment through the JS prototype in WASM"
+    }
+  ]
 }

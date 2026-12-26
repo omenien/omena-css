@@ -6,7 +6,15 @@ import {
   type SpawnSyncReturns,
 } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  type Dirent,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SCAN_SURFACE_EXCLUDE_PREDICATES } from "./predicates/index.ts";
@@ -262,6 +270,40 @@ export function resolveScanSurface(
     untrackedPaths,
     ...createSurfaceReaders(repoRoot, spec, trackedPaths, untrackedPaths),
   };
+}
+
+// Ignored binaries are inputs for artifact consumers, never build receipts.
+// Resolve only the designated release trees. A symlink, socket or other
+// opaque input disallows admission as a checked reader.
+export function resolveDistributionInputs(root: string): readonly unknown[] | null {
+  const blobs: unknown[] = [];
+  function walk(relative: string): boolean {
+    const file = path.join(root, relative);
+    const st = lstatSync(file, { throwIfNoEntry: false });
+    if (!st) {
+      blobs.push([relative, null]);
+      return true;
+    }
+    if (st.isDirectory()) {
+      blobs.push([relative, st.mode]);
+      return readdirSync(file)
+        .sort()
+        .every((name) => walk(relative + "/" + name));
+    }
+    if (!st.isFile()) return false;
+    blobs.push([relative, st.mode, createHash("sha256").update(readFileSync(file)).digest("hex")]);
+    return true;
+  }
+  for (const relative of ["dist/bin", "rust/crates/omena-napi/pkg"]) {
+    let dir = root;
+    for (const part of relative.split("/").slice(0, -1)) {
+      dir = path.join(dir, part);
+      const st = lstatSync(dir, { throwIfNoEntry: false });
+      if (st && !st.isDirectory()) return null;
+    }
+    if (!walk(relative)) return null;
+  }
+  return blobs;
 }
 
 export function clearScanSurfaceResolverSnapshot(): void {

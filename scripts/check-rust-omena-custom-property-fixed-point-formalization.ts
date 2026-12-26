@@ -102,7 +102,7 @@ const mutations: readonly Mutation[] = [
     name: "keyword-reference-closure-drop",
     needle: "the pinned css-tree type/property reference closure changed",
     kind: "grammar",
-    variable: "OMENA_VALUE_GRAMMAR_TEST_DROP_REFERENCE_CLOSURE",
+    option: "--drop-reference-closure",
   },
   {
     name: "accepted-keyword-removal",
@@ -114,13 +114,13 @@ const mutations: readonly Mutation[] = [
     name: "owned-wrong-definite",
     needle: "1 oracle-valid rows were definitely rejected",
     kind: "grammar",
-    variable: "OMENA_VALUE_GRAMMAR_TEST_INJECT_ORACLE_VALID_DEFINITE",
+    option: "--inject-oracle-valid-definite",
   },
 ];
 type Mutation = { name: string; needle: string } & (
   | { kind: "source"; run: () => ReturnType<typeof spawnSync> }
   | { kind: "witness" | "script" }
-  | { kind: "grammar"; variable: string }
+  | { kind: "grammar"; option: string }
 );
 const phases = ["cli", "history", "mutations"] as const;
 const options = process.argv.slice(2).filter((argument) => argument !== "--");
@@ -758,13 +758,13 @@ function canonicalJson(value: unknown): unknown {
 
 // Every Rust fault gets a passing control in the same private checkout, including the
 // release-only rescan. Each successive process sees exactly one source change.
-function runMutationScript(script: string, args: string[] = [], flags: NodeJS.ProcessEnv = {}) {
+function runMutationScript(script: string, args: string[] = []) {
   assert.ok(suite, "script mutation requires a private checkout");
   return spawnSync(process.execPath, ["--import", "tsx", path.join(suite.root, script), ...args], {
     cwd: suite.root,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
-    env: { ...process.env, ...flags, CARGO_TARGET_DIR: suite.target },
+    env: { ...process.env, CARGO_TARGET_DIR: suite.target },
   });
 }
 
@@ -773,7 +773,7 @@ function executeMutation(entry: Mutation): ReturnType<typeof spawnSync> {
   if (entry.kind === "source") return entry.run();
   if (entry.kind === "witness") return runWitness(suite.root, "reordered-in-place", "pipe");
   if (entry.kind === "grammar")
-    return runMutationScript(valueGrammarDifferentialPath, [], { [entry.variable]: "1" });
+    return runMutationScript(valueGrammarDifferentialPath, [entry.option]);
   return runMutationScript(scriptPath, ["--inject-" + entry.name]);
 }
 
