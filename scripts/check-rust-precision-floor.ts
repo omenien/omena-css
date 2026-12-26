@@ -1,3 +1,7 @@
+import {
+  PRECISION_EXERCISE_CASES,
+  PRECISION_UNOBSERVABLE_POINTS,
+} from "./lib/precision-exercise-cases";
 import { resolveScanSurfaceForScanner } from "../packages/check-orchestrator/src/evidence/scan-surface-manifest";
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
@@ -87,10 +91,6 @@ function structLiteralEntries(source: string, typeName: string): StructLiteralEn
   return entries;
 }
 
-function structLiteralBodies(source: string, typeName: string): string[] {
-  return structLiteralEntries(source, typeName).map((entry) => entry.body);
-}
-
 function precisionStructLiteralEntries(source: string): StructLiteralEntry[] {
   const aliases = new Set(["AnalysisPrecisionV1"]);
   for (const match of source.matchAll(/\bAnalysisPrecisionV1\s+as\s+([A-Z][A-Za-z0-9_]*)/gu)) {
@@ -173,15 +173,6 @@ function topLevelSegments(body: string): string[] {
   return segments.filter((segment) => segment.length > 0);
 }
 
-function topLevelFieldExpressions(body: string): ReadonlyMap<string, string> {
-  const fields = new Map<string, string>();
-  for (const segment of topLevelSegments(body)) {
-    const match = segment.match(/^([a-z_]+)\s*:\s*([\s\S]+)$/u);
-    if (match?.[1] && match[2]) fields.set(match[1], match[2].trim());
-  }
-  return fields;
-}
-
 function blockBody(source: string, marker: string): string {
   const start = source.indexOf(marker);
   assert.ok(start >= 0, `missing ${marker}`);
@@ -235,6 +226,10 @@ function callBodies(source: string, marker: string): string[] {
 const abstractTypes = read("rust/crates/omena-abstract-value/src/types.rs");
 const abstractDomain = read("rust/crates/omena-abstract-value/src/domain.rs");
 const evidenceGraph = read("rust/crates/omena-evidence-graph/src/lib.rs");
+const axisOwner = read("rust/crates/omena-evidence-graph/src/analysis_precision.rs").replace(
+  /^[ \t]*\/\/\/.*$/gmu,
+  "",
+);
 const queryCore = read("rust/crates/omena-query-core/src/lib.rs");
 const queryTypes = read("rust/crates/omena-query/src/types.rs");
 const queryTransform = read("rust/crates/omena-query/src/style/transform.rs");
@@ -283,10 +278,7 @@ interface PrecisionEmissionPoint {
   readonly sourcePath: string;
   readonly function: string;
   readonly literals: readonly PrecisionEmissionLiteral[];
-  readonly disposition:
-    | { readonly kind: "sweepRow"; readonly output: string }
-    | { readonly kind: "literalFixture"; readonly bindingId: string }
-    | { readonly kind: "gatedExclusion"; readonly probeId: string };
+  readonly disposition: { readonly kind: "probeBinding"; readonly bindingId: string };
   readonly reason: string;
 }
 interface ProducerGateArm {
@@ -319,6 +311,7 @@ const precisionAuthority = JSON.parse(read("rust/omena-precision-floor-authority
   readonly precisionEmissionPoints: readonly PrecisionEmissionPoint[];
   readonly producerGateArms: readonly ProducerGateArm[];
   readonly mutationProbes: readonly MutationProbe[];
+  readonly bindingProbes: readonly (MutationChange & { readonly id: string })[];
 };
 const semverIntent = JSON.parse(read("rust/omena-rust-semver-intent.json")) as {
   readonly intents: readonly {
@@ -365,46 +358,47 @@ for (const axisType of precisionAxisTypes) {
   );
   assert.equal(declarations, 1, `${axisType} must have one authority`);
 }
-const analysisPrecision = blockBody(evidenceGraph, "pub struct AnalysisPrecisionV1");
-for (const [field, axisType] of [
-  ["value_domain", "ValueDomainPrecisionV1"],
-  ["flow", "FlowPrecisionV1"],
-  ["context", "ContextPrecisionV1"],
-  ["provider_completeness", "ProviderCompletenessV1"],
-  ["world_assumption", "WorldAssumptionV1"],
-  ["revision", "RevisionIdentityV1"],
-] as const) {
-  assert.match(analysisPrecision, new RegExp(`pub ${field}: ${axisType}`, "u"));
-}
-const analysisPrecisionImpl = blockBody(evidenceGraph, "impl AnalysisPrecisionV1");
+const precisionAxisFields = [
+  "value_domain",
+  "flow",
+  "context",
+  "provider_completeness",
+  "world_assumption",
+  "revision",
+] as const;
+const analysisPrecision = blockBody(axisOwner, "pub struct AnalysisPrecisionV1");
+const analysisPrecisionImpl = blockBody(axisOwner, "impl AnalysisPrecisionV1");
 const analysisPrecisionSelfConstructors = structLiteralEntries(analysisPrecisionImpl, "Self")
   .filter(
     ({ start }) => !/->\s*$/u.test(analysisPrecisionImpl.slice(Math.max(0, start - 16), start)),
   )
-  .map(({ body, start }) => ({
-    function: enclosingFunctionName(analysisPrecisionImpl, start),
-    fields: topLevelFieldExpressions(body),
-  }));
-assert.equal(
-  analysisPrecisionSelfConstructors.length,
-  1,
-  "AnalysisPrecisionV1 Self constructor census must contain only the canonical unknown floor",
-);
-assert.equal(analysisPrecisionSelfConstructors[0]?.function, "unknown");
+  .map(({ body, start }) => [
+    enclosingFunctionName(analysisPrecisionImpl, start),
+    topLevelSegments(body).map(normalizedExpression),
+  ]);
 assert.deepEqual(
-  [...(analysisPrecisionSelfConstructors[0]?.fields ?? new Map()).entries()].map(
-    ([axis, expression]) => [axis, normalizedExpression(expression)],
-  ),
+  analysisPrecisionSelfConstructors,
   [
-    ["value_domain", "ValueDomainPrecisionV1::Unknown"],
-    ["flow", "FlowPrecisionV1::Unknown"],
-    ["context", "ContextPrecisionV1::Unknown"],
-    ["provider_completeness", "ProviderCompletenessV1::Unknown"],
-    ["world_assumption", "WorldAssumptionV1::Unknown"],
-    ["revision", "RevisionIdentityV1::Unknown"],
+    ["from_axes", precisionAxisFields],
+    ...precisionAxisFields.map((field) => ["with_" + field, [field, "..self"]]),
   ],
+  "AnalysisPrecisionV1 Self constructor census must preserve the six private axes and single-axis updates",
+);
+assert.equal(
+  normalizedExpression(blockBody(analysisPrecisionImpl, "pub const fn unknown(")),
+  "Self::from_axes(" + precisionAxisTypes.map((axis) => axis + "::Unknown").join(",") + ",)",
   "the canonical non-emission Self constructor must remain the all-Unknown floor",
 );
+for (const [index, field] of precisionAxisFields.entries()) {
+  const axisType = precisionAxisTypes[index];
+  assert.match(analysisPrecision, new RegExp("^\\s*" + field + ": " + axisType + ",", "mu"));
+  assert.equal(
+    normalizedExpression(
+      blockBody(analysisPrecisionImpl, "pub const fn " + field + "(self) -> " + axisType),
+    ),
+    "self." + field,
+  );
+}
 const effectivePrecision = blockBody(
   analysisPrecisionImpl,
   "pub const fn effective_precision(self)",
@@ -439,11 +433,19 @@ const precisionAuthorityAndConsumerEntries = [
     rustSourceEntries(`rust/crates/${crateName}/src`),
   ),
 ];
+// Account for test-only out-of-line fixture modules just as for inline #[cfg(test)].
+const precisionTestModules = new Set(
+  precisionAuthorityAndConsumerEntries.flatMap((entry) =>
+    [...entry.source.matchAll(/#\[cfg\(test\)\]\s*#\[path = "([^"]+\.rs)"\]\s*mod [a-z_]+;/gu)].map(
+      (match) => path.posix.join(path.posix.dirname(entry.relativePath), match[1]!),
+    ),
+  ),
+);
 const productionPrecisionEntries = precisionAuthorityAndConsumerEntries.flatMap((entry) => {
+  if (precisionTestModules.has(entry.relativePath)) return [];
   const source = productionRustSource(entry);
   return source === undefined ? [] : [{ ...entry, source }];
 });
-const precisionProducerSources = productionPrecisionEntries.map((entry) => entry.source);
 for (const crateName of precisionConsumerCrates) {
   assert.ok(
     productionPrecisionEntries.some((entry) =>
@@ -452,29 +454,60 @@ for (const crateName of precisionConsumerCrates) {
     `precision producer/consumer census must include ${crateName}`,
   );
 }
+// The constructor is positional. A closed-world witness can update three axes
+// of its receiver, and must preserve the other three by construction.
+const analysisPrecisionConstructors = productionPrecisionEntries.flatMap((entry) => {
+  const source = entry.source.replace(/^[ \t]*\/\/\/.*$/gmu, "");
+  assert.equal(
+    precisionStructLiteralEntries(source).length,
+    0,
+    entry.relativePath + " bypasses private precision axes",
+  );
+  const constructors = functionCallEntries(source, "AnalysisPrecisionV1::from_axes").map(
+    ({ body, start }) => {
+      const args = topLevelSegments(body);
+      assert.equal(args.length, precisionAxisFields.length, entry.relativePath + " axis count");
+      return {
+        sourcePath: entry.relativePath,
+        constructor: enclosingFunctionName(source, start),
+        fields: new Map<string, string>(
+          precisionAxisFields.map((axis, index) => [axis, args[index]!]),
+        ),
+      };
+    },
+  );
+  if (entry.relativePath === "rust/crates/omena-abstract-value/src/domain.rs") {
+    const witness = blockBody(
+      blockBody(source, "impl OmenaClosedWorldPrecisionWitnessV1"),
+      "pub const fn apply_to(",
+    );
+    const fields = new Map<string, string>();
+    for (const axis of precisionAxisFields) {
+      for (const { body } of functionCallEntries(witness, "with_" + axis)) {
+        assert.ok(!fields.has(axis), "duplicate witness axis " + axis);
+        const args = topLevelSegments(body);
+        assert.equal(args.length, 1);
+        fields.set(axis, args[0]!);
+      }
+    }
+    assert.deepEqual(
+      [...fields.keys()],
+      ["value_domain", "provider_completeness", "world_assumption"],
+    );
+    constructors.unshift({ sourcePath: entry.relativePath, constructor: "apply_to", fields });
+  }
+  return constructors;
+});
 const typedProducerValueDomains = new Set(
-  precisionProducerSources.flatMap((source) =>
-    [...source.matchAll(/value_domain:\s*ValueDomainPrecisionV1::([A-Z][A-Za-z0-9]*)/gu)].map(
-      (match) => match[1]!,
-    ),
+  analysisPrecisionConstructors.flatMap(({ fields }) =>
+    [
+      ...(fields.get("value_domain") ?? "").matchAll(
+        /ValueDomainPrecisionV1::([A-Z][A-Za-z0-9]*)/gu,
+      ),
+    ].map((match) => match[1]!),
   ),
 );
 assert.ok(typedProducerValueDomains.size > 0, "typed value-domain producers must be non-vacuous");
-const precisionAxisFields = [
-  "value_domain",
-  "flow",
-  "context",
-  "provider_completeness",
-  "world_assumption",
-  "revision",
-] as const;
-const analysisPrecisionConstructors = productionPrecisionEntries.flatMap((entry) =>
-  precisionStructLiteralEntries(entry.source).map(({ body, start }) => ({
-    sourcePath: entry.relativePath,
-    constructor: enclosingFunctionName(entry.source, start),
-    fields: topLevelFieldExpressions(body),
-  })),
-);
 const analysisPrecisionAxisAssignments = analysisPrecisionConstructors.flatMap((constructor) =>
   precisionAxisFields.flatMap((field) => {
     const expression = constructor.fields.get(field);
@@ -505,7 +538,7 @@ assert.equal(
 );
 assert.equal(
   sourceDiagnosticArgumentSites.length,
-  8,
+  9,
   "source diagnostic argument-site census drifted",
 );
 
@@ -555,7 +588,7 @@ const discoveredPrecisionEmissionPoints = [
     }),
   ),
 ];
-assert.equal(discoveredPrecisionEmissionPoints.length, 15);
+assert.equal(discoveredPrecisionEmissionPoints.length, 16);
 assert.equal(precisionAuthority.schemaVersion, "2");
 const canonicalEmissionPoint = (point: {
   readonly id: string;
@@ -583,27 +616,38 @@ assert.deepEqual(
   "production precision emission point census must be a bijective authority",
 );
 for (const point of precisionAuthority.precisionEmissionPoints) {
-  if (point.disposition.kind === "sweepRow") {
-    assert.equal(
-      point.reason,
-      `coveredBySweep:${point.disposition.output}`,
-      `${point.id} sweep reason must be machine-bound`,
+  assert.equal(point.disposition.kind, "probeBinding");
+  assert.equal(
+    point.reason,
+    "boundTo:" + point.disposition.bindingId,
+    point.id + " literal reason must be machine-bound",
+  );
+  const exercise = PRECISION_EXERCISE_CASES.find((item) => item.pointId === point.id);
+  const probe = precisionAuthority.bindingProbes.find(
+    (item) => item.id === point.disposition.bindingId,
+  );
+  assert.ok(probe && probe.sourcePath === point.sourcePath, point.id + " must bind its producer");
+  if (exercise)
+    assert.deepEqual(
+      probe,
+      exercise.mutation,
+      point.id + " must bind its independent product fixture",
     );
-  } else if (point.disposition.kind === "literalFixture") {
-    assert.ok(point.literals.length > 0, `${point.id} literal row must bind a typed literal`);
-    assert.equal(
-      point.reason,
-      `exercisedBy:${point.disposition.bindingId}`,
-      `${point.id} literal reason must be machine-bound`,
-    );
-  } else {
-    assert.equal(
-      point.reason,
-      `guardedBy:${point.disposition.probeId}`,
-      `${point.id} exclusion reason must be machine-bound`,
-    );
+  else {
+    // The aggregate FactPrecision loses axis identity. Keep this census-only point explicit.
+    assert.ok(PRECISION_UNOBSERVABLE_POINTS.some((id) => id === point.id));
+    assert.equal(probe.id, "unresolved-export-usage-keeps-provider-unresolved");
+    assert.equal(read(point.sourcePath).split(probe.from).length, 2);
   }
 }
+assert.equal(
+  new Set(precisionAuthority.bindingProbes.map((probe) => probe.id)).size,
+  precisionAuthority.precisionEmissionPoints.length,
+);
+assert.equal(
+  precisionAuthority.precisionEmissionPoints.length,
+  PRECISION_EXERCISE_CASES.length + PRECISION_UNOBSERVABLE_POINTS.length,
+);
 const derivedAxisAssignments = analysisPrecisionAxisAssignments.filter(
   (assignment) => !typedJustifiedAxisAssignments.includes(assignment),
 );
@@ -712,7 +756,7 @@ assert.ok(
 );
 assert.ok(queryTransform.includes("witnessed.apply_to(*precision)"));
 assert.equal(
-  evidenceGraph.includes("with_closed_world_witness"),
+  (evidenceGraph + axisOwner).includes("with_closed_world_witness"),
   false,
   "the evidence graph must not expose an arbitrary closed-world axis raiser",
 );
@@ -741,9 +785,8 @@ const treeShakeMeetSensitivityBody = blockBody(
   "fn tree_shake_precision_floor_consumes_the_full_axis_meet",
 );
 const literalFixtureGateAxes = new Set<string>();
-for (const body of structLiteralBodies(treeShakeMeetSensitivityBody, "AnalysisPrecisionV1")) {
-  if (!body.includes("..exact")) continue;
-  for (const field of topLevelFieldExpressions(body).keys()) literalFixtureGateAxes.add(field);
+for (const match of treeShakeMeetSensitivityBody.matchAll(/\bexact\.with_([a-z_]+)\(/gu)) {
+  literalFixtureGateAxes.add(match[1]!);
 }
 assert.deepEqual(
   [...literalFixtureGateAxes].toSorted(),
@@ -867,23 +910,6 @@ for (const probe of precisionAuthority.mutationProbes) {
   assert.ok(probe.expectedFailure.length > 0, `${probe.id} must bind an expected failure`);
 }
 
-const mutationProbeIds = new Set(precisionAuthority.mutationProbes.map((probe) => probe.id));
-const sweepOutputs = new Set(precisionSweepRows.map((row) => row.output));
-for (const point of precisionAuthority.precisionEmissionPoints) {
-  if (point.disposition.kind === "sweepRow") {
-    assert.ok(
-      sweepOutputs.has(point.disposition.output),
-      `${point.id} must name an existing sweep row`,
-    );
-  }
-  if (point.disposition.kind === "gatedExclusion") {
-    assert.ok(
-      mutationProbeIds.has(point.disposition.probeId),
-      `${point.id} must name a registered gated exclusion`,
-    );
-  }
-}
-
 const executableManifestPrefix = "OMENA_PRECISION_FLOOR_EXECUTABLE_MANIFEST=";
 interface ExecutableManifest {
   readonly schemaVersion: string;
@@ -949,19 +975,6 @@ assert.equal(
   executableManifest.fixtures.length,
   "executable fixture ids must be unique",
 );
-const executableBindingIds = new Set([
-  ...executableManifest.observations.map((observation) => `observation:${observation.output}`),
-  ...executableManifest.producerGateArms.map((arm) => `producerArm:${arm.id}`),
-  ...executableManifest.fixtures.map((fixture) => `fixture:${fixture.id}`),
-]);
-for (const point of precisionAuthority.precisionEmissionPoints) {
-  if (point.disposition.kind === "literalFixture") {
-    assert.ok(
-      executableBindingIds.has(point.disposition.bindingId),
-      `${point.id} must name an executed arm or fixture`,
-    );
-  }
-}
 const exactObservationKeys = [...rowsByOutput.keys()].toSorted();
 assert.deepEqual(
   [...baselineByOutput.keys()].toSorted(),
