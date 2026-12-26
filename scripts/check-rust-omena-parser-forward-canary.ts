@@ -44,7 +44,12 @@ assert.ok(
       "node --import tsx ./scripts/check-rust-parser-canonical-producer.ts",
     ) &&
     releaseBundleDryRun.includes(
-      "node --import tsx ./scripts/check-rust-parser-consumer-boundary.ts",
+      "node --import tsx ./scripts/check-rust-parser-canonical-candidate.ts",
+    ) &&
+    releaseBundleDryRun.includes("cargo test --manifest-path rust/Cargo.toml -p omena-parser") &&
+    releaseBundleDryRun.includes("pnpm run check:rust-omena-consumer-surfaces") &&
+    JSON.parse(packageJson).scripts["check:rust-omena-consumer-surfaces"].includes(
+      "rust/omena-query/consumer-facade",
     ) &&
     releaseBundleDryRun.includes("check:rust-omena-bridge-boundary") &&
     releaseBundleDryRun.includes("check:rust-omena-cascade-boundary") &&

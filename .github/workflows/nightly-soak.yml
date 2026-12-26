@@ -13,6 +13,50 @@ permissions:
   contents: read
 
 jobs:
+  tide-model:
+    # omena-ci-tier: scheduled
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - name: Prepare pinned TLC and check runner prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version
+          test -x /usr/bin/time
+          curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 -o "$RUNNER_TEMP/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          echo "9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1  $RUNNER_TEMP/tla2tools.jar" | sha256sum --check
+      - run: pnpm omena-check run rust/omena-tide-model --summary
+        env:
+          TLA2TOOLS_JAR: ${{ runner.temp }}/tla2tools.jar
+          OMENA_TIDE_EVIDENCE: .omena-ci/tide
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: tide-model
+          path: |
+            .omena-ci/tide
+            .omena-ci/check-summary-*.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - name: Escalate scheduled failure
+        if: ${{ failure() && github.event_name == 'schedule' }}
+        uses: ./.github/actions/escalate-ci-failure
+        with:
+          title: "CI failure: nightly-soak / tide-model"
+          body: "The pinned Tide model or its refusal controls failed."
+          workflow-name: Nightly Soak
+          job-name: tide-model
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
   native-api:
     permissions:
       contents: read

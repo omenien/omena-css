@@ -39,7 +39,7 @@ function resolveSmokeServerCommand(): {
   if (existsSync(stagedBinary)) {
     return { command: stagedBinary, args: [] };
   }
-  const invocation = resolveOmenaLspServerInvocation(REPO_ROOT);
+  const invocation = resolveOmenaLspServerInvocation();
   return { command: invocation.command, args: invocation.args };
 }
 

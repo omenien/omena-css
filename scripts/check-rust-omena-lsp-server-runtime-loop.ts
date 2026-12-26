@@ -17,7 +17,10 @@ import {
   type ProtocolConnection,
 } from "vscode-languageserver-protocol/node";
 import { StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node";
-import { resolveOmenaLspServerInvocation } from "./omena-lsp-server-invocation";
+import {
+  lspExecutableFromCargo,
+  resolveOmenaLspServerInvocation,
+} from "./omena-lsp-server-invocation";
 
 const DEBUG_STATE_REQUEST = "omena/rustLspState";
 const RUNTIME_LOOP_PROBE_REQUEST = "omena/runtimeLoopProbe";
@@ -82,7 +85,32 @@ interface RequestLatencySummary {
   readonly maxMs: number;
 }
 
+function checkServerSelection() {
+  const executable = path.resolve("test-artifacts/omena-lsp-server");
+  const product = {
+    reason: "compiler-artifact",
+    target: { name: "omena-lsp-server", kind: ["bin"] },
+    profile: { test: false },
+    executable,
+  };
+  const test = { ...product, profile: { test: true } };
+  const finish = { reason: "build-finished", success: true };
+  const select = (...rows: unknown[]) =>
+    lspExecutableFromCargo(rows.map((r) => JSON.stringify(r)).join("\n"));
+  assert.equal(select(test, { ...product, fresh: true }, finish), executable);
+  assert.throws(() => select(test, finish), /exactly one/);
+  assert.throws(() => select(product, product, finish), /exactly one/);
+  assert.throws(() => select(product, { ...finish, success: false }), /not finish/);
+  assert.throws(() => select({ ...product, executable: "old" }, finish), /absolute/);
+  assert.deepEqual(resolveOmenaLspServerInvocation({ OMENA_LSP_SERVER_PATH: executable }), {
+    command: executable,
+    args: [],
+  });
+}
+
 async function main(): Promise<void> {
+  checkServerSelection();
+  const invocation = resolveOmenaLspServerInvocation();
   const workspaceRoot = mkdtempSync(path.join(os.tmpdir(), "cme-rust-omena-lsp-runtime-loop-"));
   const srcDir = path.join(workspaceRoot, "src");
   const vendorDir = path.join(workspaceRoot, "vendor");
@@ -108,7 +136,6 @@ async function main(): Promise<void> {
   const peerStyleText = buildPeerStyleText(bridgeUri);
   const sharedPartialText = buildSharedPartialText("red");
   const changedSharedPartialText = buildSharedPartialText("green");
-  const invocation = resolveOmenaLspServerInvocation();
   const diagnostics: unknown[] = [];
 
   mkdirSync(srcDir, { recursive: true });
