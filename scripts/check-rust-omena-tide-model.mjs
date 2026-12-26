@@ -1,9 +1,10 @@
 // Exhaust the finite Tide configurations, keeping failing traces distinct
 // from TLC/tool failures. No network, checkout writes or ambient Java classpath.
 import assert from "node:assert/strict";
+import { scopedOutputWriter } from "../packages/check-orchestrator/src/evidence/writer-runner.ts";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,9 +23,7 @@ const tla = source("Tide.tla"),
 const data = JSON.parse(matrix);
 const out = process.env.OMENA_TIDE_EVIDENCE ? resolve(process.env.OMENA_TIDE_EVIDENCE) : null;
 if (out) mkdirSync(out, { recursive: true });
-const save = (name, content) => {
-  if (out) writeFileSync(join(out, name), content);
-};
+const save = out ? scopedOutputWriter(out, { createOnly: true }) : () => {};
 const trials = [
   ...data.baseline.map((mode) => ["pass-" + mode, mode, "none", null]),
   ...Object.entries(data.faults).map(([f, [m, p]]) => ["fault-" + f, m, f, p]),
@@ -39,8 +38,9 @@ function run([id, mode, fault, expected]) {
       .replace('Mode = "bounded"', "Mode = " + JSON.stringify(mode))
       .replace('Fault = "none"', "Fault = " + JSON.stringify(fault))
       .replace("INVARIANTS ", "INVARIANTS " + (id.startsWith("cover-") ? expected + " " : ""));
-    writeFileSync(join(work, "Tide.tla"), tla);
-    writeFileSync(join(work, "Tide.cfg"), config);
+    const stage = scopedOutputWriter(work, { createOnly: true });
+    stage("Tide.tla", tla);
+    stage("Tide.cfg", config);
     save(id + ".cfg", config);
     const time = process.platform === "darwin" ? ["-lp"] : ["-v"];
     const args = [
@@ -168,7 +168,7 @@ save("results.json", JSON.stringify(summary, null, 2) + "\n");
 const fixture = JSON.stringify(traces, null, 2) + "\n";
 save("replay.json", fixture);
 if (!process.exitCode) {
-  if (process.argv.includes("--write-replay")) writeFileSync(join(dir, "replay.json"), fixture);
+  if (process.argv.includes("--write-replay")) scopedOutputWriter(dir)("replay.json", fixture);
   else
     assert.equal(
       fixture,

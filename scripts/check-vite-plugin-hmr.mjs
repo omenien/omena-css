@@ -1,3 +1,4 @@
+import { scopedOutputWriter } from "../packages/check-orchestrator/src/evidence/writer-runner.ts";
 import { spawn, spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -26,11 +27,12 @@ async function main() {
 // Real native workspace, controlled resolver. The browser rows below also
 // exercise the same redirect through Vite itself in serve and preview.
 async function checkHostResolution(root, engine, createPlugin) {
+  const stage = scopedOutputWriter(root);
   const file = (name) => path.join(root, name + ".module.css");
   const [entry, base, app] = ["one", "two", "three"].map(file);
-  fs.writeFileSync(entry, '.button{composes:base from "./two.module.css"}');
-  fs.writeFileSync(base, ".base{color:blue}");
-  fs.writeFileSync(app, ".base{color:red}");
+  stage(entry, '.button{composes:base from "./two.module.css"}');
+  stage(base, ".base{color:blue}");
+  stage(app, ".base{color:red}");
   let builds = 0;
   let workspace;
   class Probe extends engine.Workspace {
@@ -111,12 +113,13 @@ async function checkHostResolution(root, engine, createPlugin) {
 // Native module evaluation and the Vite hooks, with controlled promise
 // boundaries. A fresh workspace is the oracle for every repaired pair.
 async function checkMapperRevisions(root, engine, createPlugin) {
+  const stage = scopedOutputWriter(root);
   const a = path.join(root, "typed.module.css");
   const b = path.join(root, "palette-types.module.css");
   const entry = '.button{composes:action from "./palette-types.module.css"}';
   const initial = ".old{color:red}";
-  fs.writeFileSync(a, entry);
-  fs.writeFileSync(b, initial);
+  stage(a, entry);
+  stage(b, initial);
   let calls = 0;
   const plugin = (strict) => {
     const p = createPlugin({
@@ -154,7 +157,7 @@ async function checkMapperRevisions(root, engine, createPlugin) {
     assert.deepEqual(await summary(p), []);
     await assert.rejects(() => p.transform(".other{}", b), /mapper parity.*differentBindings/su);
     assert.deepEqual(await summary(p), []);
-    fs.writeFileSync(b, ".action{color:red}");
+    stage(b, ".action{color:red}");
     await p.load(await p.resolveId(a));
     assert.equal((await summary(p))[0].decision.mapperSurface.graphCompatible, true);
     const live = ".ready{color:blue}";
@@ -176,6 +179,7 @@ async function checkMapperRevisions(root, engine, createPlugin) {
 }
 
 async function checkOpaqueReads(root, engine, createPlugin) {
+  const stage = scopedOutputWriter(root);
   const [a, b, d, e] = ["opaque-a", "opaque-b", "opaque-d", "opaque-e"].map((key) =>
     path.join(root, key + ".module.css"),
   );
@@ -201,10 +205,10 @@ async function checkOpaqueReads(root, engine, createPlugin) {
       : '@value tone from "' +
         (kind === "relative" ? "./opaque-b.module.css" : "select") +
         '"; .a{color:tone}';
-    fs.writeFileSync(a, kind === "race" || provider ? entry : body);
-    fs.writeFileSync(b, red);
-    fs.writeFileSync(d, provider ? "bad" : red);
-    fs.writeFileSync(e, "");
+    stage(a, kind === "race" || provider ? entry : body);
+    stage(b, red);
+    stage(d, provider ? "bad" : red);
+    stage(e, "");
     let selected = b,
       count = 0,
       hold = gated;
@@ -304,7 +308,7 @@ async function checkOpaqueReads(root, engine, createPlugin) {
         read = await load();
         before = await read();
         if (kind === "race" || provider) {
-          fs.writeFileSync(a, body);
+          stage(a, body);
           if (provider) {
             try {
               await hot(a);
@@ -329,7 +333,7 @@ async function checkOpaqueReads(root, engine, createPlugin) {
         });
         unrelated = count - n;
       }
-      fs.writeFileSync(d, provider ? "blue" : blue);
+      stage(d, provider ? "blue" : blue);
       selected = d;
       await hot(d);
       resume.resolve();
@@ -363,14 +367,15 @@ async function checkOpaqueReads(root, engine, createPlugin) {
 }
 
 async function checkPendingReads(root, engine, createPlugin) {
+  const stage = scopedOutputWriter(root);
   for (const kind of ["new", "overlay", "retry", "late-provider"]) {
     const [a, b, d] = ["read-a", "read-b", "read-d"].map((n) => path.join(root, n + ".module.css"));
     const program = (n, key = "tone") =>
       "@value " + key + ' from "./read-d.module.css"; .' + n + "{color:" + key + "}";
     const initial = ".a{color:green}";
-    fs.writeFileSync(a, initial);
-    fs.writeFileSync(b, program("b"));
-    fs.writeFileSync(d, "@value tone: red;");
+    stage(a, initial);
+    stage(b, program("b"));
+    stage(d, "@value tone: red;");
     let hold = false,
       fail = false;
     const waiting = Promise.withResolvers(),
@@ -443,7 +448,7 @@ async function checkPendingReads(root, engine, createPlugin) {
       const before = await read(),
         errors = [];
       const changed = program("a", kind === "retry" ? "newKey" : "tone");
-      if (kind !== "overlay") fs.writeFileSync(a, changed);
+      if (kind !== "overlay") stage(a, changed);
       let pending;
       if (kind === "retry") {
         for (fail of [false, true]) {
@@ -474,7 +479,7 @@ async function checkPendingReads(root, engine, createPlugin) {
         assert.equal(staged[0].current, false);
       }
       const latest = "@value tone: blue;" + (kind === "retry" ? "@value newKey: blue;" : "");
-      fs.writeFileSync(d, latest);
+      stage(d, latest);
       const edits = await hot(d);
       resume.resolve();
       const late = await pending;
@@ -482,7 +487,7 @@ async function checkPendingReads(root, engine, createPlugin) {
       const touched = assets.map(
         (id) => edits?.some((m) => m.id === id) && invalidated.includes(id),
       );
-      fs.writeFileSync(a, changed);
+      stage(a, changed);
       const fresh = await load();
       try {
         const cold = await fresh.read();
@@ -497,10 +502,10 @@ async function checkPendingReads(root, engine, createPlugin) {
         else assert.ok(repaired[0].publishedRevision > repaired[1].publishedRevision);
         if (kind !== "late-provider") assert.deepEqual(touched, [true, true]);
         if (kind === "new" || kind === "overlay") assert.deepEqual(late, []);
-        fs.writeFileSync(a, initial);
+        stage(a, initial);
         await hot(a);
         const independent = await read();
-        fs.writeFileSync(d, "@value tone: purple;");
+        stage(d, "@value tone: purple;");
         await hot(d);
         const cleaned = (await read())[0].publishedRevision === independent[0].publishedRevision;
         assert.ok(cleaned, kind);
@@ -603,6 +608,7 @@ function checkEngineUsage(engine) {
 }
 
 async function checkCompositionUsage(root, engine, createPlugin) {
+  const stage = scopedOutputWriter(root);
   const pathOf = (name) => path.join(root, name + ".module.css");
   const A = pathOf("Button"),
     B = pathOf("Panel"),
@@ -705,7 +711,7 @@ async function checkCompositionUsage(root, engine, createPlugin) {
     const warnings = diagnostics.filter((d) => d.code === "unusedSelector");
     assert.equal(warnings.length, 1);
     assert.match(warnings[0].message, /\.unused/u);
-    for (const { stylePath, styleSource } of rows) fs.writeFileSync(stylePath, styleSource);
+    for (const { stylePath, styleSource } of rows) stage(stylePath, styleSource);
     const plugin = createPlugin({ cwd: root, configFile: false, engine });
     plugin.configResolved({ root, command: "serve" });
     // Execute the actual JS facade. Resolve its one CSS side effect through
@@ -780,6 +786,7 @@ async function checkDeletionAuthority(root, installed) {
 // Probe observes only the native boundary and can simulate concurrent edits.
 export async function checkEntryUsage(root, build, createPlugin, engine, page) {
   const dir = fs.mkdtempSync(path.join(root, "single-entry-"));
+  const stage = scopedOutputWriter(dir);
   const input = path.join(dir, "entry.js");
   const file = path.join(dir, "button.module.css");
   const css = ".button{color:red}.other{color:blue}";
@@ -861,13 +868,10 @@ export async function checkEntryUsage(root, build, createPlugin, engine, page) {
     { name: "unknownConfig", config: "postcss.config.cjs" },
   ];
   try {
-    fs.writeFileSync(
-      path.join(dir, "index.html"),
-      '<script type="module" src="./entry.js"></script>',
-    );
+    stage(path.join(dir, "index.html"), '<script type="module" src="./entry.js"></script>');
     fs.mkdirSync(path.join(dir, ".config"));
-    fs.writeFileSync(path.join(dir, "shared.css"), "p{margin:0}");
-    fs.writeFileSync(path.join(dir, "extra.js"), program.replace("s.button", "s.other"));
+    stage(path.join(dir, "shared.css"), "p{margin:0}");
+    stage(path.join(dir, "extra.js"), program.replace("s.button", "s.other"));
     for (const row of cases) {
       let proof;
       let full = 0;
@@ -877,7 +881,7 @@ export async function checkEntryUsage(root, build, createPlugin, engine, page) {
           if (row.stale) msg.entry.source += " ";
           const raw = super.queryEntryModuleJson(JSON.stringify(msg));
           proof = JSON.parse(raw).payload;
-          if (row.mutate) fs.writeFileSync(input, program.replace("s.button", "s.other"));
+          if (row.mutate) stage(input, program.replace("s.button", "s.other"));
           return raw;
         }
         queryJson(text) {
@@ -885,9 +889,9 @@ export async function checkEntryUsage(root, build, createPlugin, engine, page) {
           return super.queryJson(text);
         }
       }
-      fs.writeFileSync(input, row.source ?? program);
-      fs.writeFileSync(file, row.css ?? css);
-      if (row.config) fs.writeFileSync(path.join(dir, row.config), "module.exports={plugins:[]}");
+      stage(input, row.source ?? program);
+      stage(file, row.css ?? css);
+      if (row.config) stage(path.join(dir, row.config), "module.exports={plugins:[]}");
       const plugin = createPlugin({
         cwd: dir,
         configFile: false,
@@ -1016,6 +1020,7 @@ export async function checkEntryUsage(root, build, createPlugin, engine, page) {
 }
 
 async function checkPairedEmission(root, installed) {
+  const stage = scopedOutputWriter(root);
   const { createOmenaBuildState, runOmenaBuild } = installed("@omena/css-build-adapter");
   const engine = installed("@omena/napi");
   const style = path.join(root, "overrides.module.css");
@@ -1073,7 +1078,7 @@ async function checkPairedEmission(root, installed) {
       );
     }
     const sibling = path.join(root, "plain.css");
-    fs.writeFileSync(sibling, `.${local}{color:blue}`);
+    stage(sibling, `.${local}{color:blue}`);
     const options = { bundle: true, sources: [sibling] };
     assert.equal((await run(legacy, base, options)).classExports.a, local);
     await assert.rejects(
@@ -1105,7 +1110,7 @@ export async function runModuleConsumerGate(root) {
   const tsc = path.join(path.dirname(installed.resolve("typescript/package.json")), "bin/tsc");
   const entry = path.join(root, "button.module.css");
   const source = ".primary { color: red; }";
-  const write = (file, code) => fs.writeFileSync(path.join(root, file), code);
+  const write = scopedOutputWriter(root);
   const endpoint = { host: "127.0.0.1", port: 0 };
   let chrome, page;
   try {
@@ -2090,6 +2095,7 @@ async function checkMapperEditor(root, installed, mapper, tsc, write) {
 async function runHookConvergenceGate() {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "omena-vite-hmr-hook-"));
   const srcRoot = path.join(tempRoot, "src");
+  const stage = scopedOutputWriter(tempRoot);
   const stylePath = path.join(srcRoot, "App.module.scss");
   const warnings = [];
   const invalidatedModules = [];
@@ -2097,15 +2103,15 @@ async function runHookConvergenceGate() {
 
   try {
     fs.mkdirSync(srcRoot, { recursive: true });
-    fs.writeFileSync(
+    stage(
       path.join(tempRoot, "index.html"),
       `<script>sessionStorage.setItem("omena-vite-document-load-count", String(Number(sessionStorage.getItem("omena-vite-document-load-count") || "0") + 1)); window.__omenaViteDocumentLoadCount = Number(sessionStorage.getItem("omena-vite-document-load-count"));</script><div id="app"></div><script type="module" src="/src/main.js"></script>`,
     );
-    fs.writeFileSync(
+    stage(
       path.join(srcRoot, "main.js"),
       `import styles from "./App.module.scss";\ndocument.querySelector("#app").className = styles.root;\n`,
     );
-    fs.writeFileSync(stylePath, "/* omena */\n.root { color: red; }\n", "utf8");
+    stage(stylePath, "/* omena */\n.root { color: red; }\n");
 
     const plugin = omenaCss({
       include: /\.module\.scss$/,
@@ -2140,7 +2146,7 @@ async function runHookConvergenceGate() {
       invalidatedModules.push(mod);
     };
     for (const color of ["green", "orange", "blue"]) {
-      fs.writeFileSync(stylePath, `/* omena */\n.root { color: ${color}; }\n`, "utf8");
+      stage(stylePath, `/* omena */\n.root { color: ${color}; }\n`);
       updateResults.push(
         await plugin.handleHotUpdate({
           file: stylePath,
@@ -2185,6 +2191,7 @@ async function runBrowserDevHmrGate() {
 
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "omena-vite-hmr-browser-"));
   const srcRoot = path.join(tempRoot, "src");
+  const stage = scopedOutputWriter(tempRoot);
   const stylePath = path.join(srcRoot, "App.module.scss");
   const dependencyPath = path.join(srcRoot, "tokens.module.scss");
   const fixedDependencyTimestamp = new Date("2026-01-02T03:04:05.000Z");
@@ -2194,11 +2201,11 @@ async function runBrowserDevHmrGate() {
 
   try {
     fs.mkdirSync(srcRoot, { recursive: true });
-    fs.writeFileSync(
+    stage(
       path.join(tempRoot, "index.html"),
       `<script>sessionStorage.setItem("omena-vite-document-load-count", String(Number(sessionStorage.getItem("omena-vite-document-load-count") || "0") + 1));</script><div id="app"></div><script type="module" src="/src/main.js"></script>`,
     );
-    fs.writeFileSync(
+    stage(
       path.join(srcRoot, "main.js"),
       [
         `import styles, { root } from "./App.module.scss";`,
@@ -2221,12 +2228,11 @@ async function runBrowserDevHmrGate() {
         `window.__readOmenaBuildSummary = async () => (await import("virtual:omena-css/build-summary")).default;`,
       ].join("\n"),
     );
-    fs.writeFileSync(
+    stage(
       stylePath,
       '/* omena */\n@import "./tokens.module.scss";\n.root { color: var(--brand); }\n',
-      "utf8",
     );
-    fs.writeFileSync(dependencyPath, ":root { --brand: red; }\n", "utf8");
+    stage(dependencyPath, ":root { --brand: red; }\n");
     fs.utimesSync(dependencyPath, fixedDependencyTimestamp, fixedDependencyTimestamp);
 
     server = await createServer({
@@ -2287,7 +2293,7 @@ async function runBrowserDevHmrGate() {
 
     await ["green", "orange", "blue"].reduce(async (previousWrite, color) => {
       await previousWrite;
-      fs.writeFileSync(dependencyPath, `:root { --brand: ${color}; }\n`, "utf8");
+      stage(dependencyPath, `:root { --brand: ${color}; }\n`);
       fs.utimesSync(dependencyPath, fixedDependencyTimestamp, fixedDependencyTimestamp);
       await delay(35);
     }, Promise.resolve());
@@ -2339,7 +2345,7 @@ async function runBrowserDevHmrGate() {
 
 async function runResourceHmrGate() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omena-attributes-")));
-  const write = (name, data) => fs.writeFileSync(path.join(root, name), data);
+  const write = scopedOutputWriter(root);
   const paint = (color) => ".primary { color:" + color + "; } /* 같은 입력 😀 */\n";
   let server, chrome, page;
   try {
@@ -2412,7 +2418,7 @@ async function runResourceHmrGate() {
 async function runOpaqueResolutionGate() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omena-opaque-")));
   let server, page, chrome;
-  const write = (id, text) => fs.writeFileSync(path.join(root, id), text);
+  const write = scopedOutputWriter(root);
   const source = "entry.module.css",
     later = "late.module.css";
   try {
@@ -2479,7 +2485,7 @@ async function runOpaqueResolutionGate() {
 
 async function runAtomicRepairGate() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omena-retry-")));
-  const write = (file, body) => fs.writeFileSync(path.join(root, file), body);
+  const write = scopedOutputWriter(root);
   const style = (name, key) => `@value ${key} from "./d.module.css"; .${name}{color:${key}}`;
   let fail = false,
     server,
@@ -2583,7 +2589,7 @@ async function runAtomicRepairGate() {
 async function runComposedHmrGate() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "omena-composed-")));
   const file = (n) => path.join(root, n);
-  const write = (name, code) => fs.writeFileSync(file(name), code);
+  const write = scopedOutputWriter(root);
   const base = "base.module.css";
   const entry = "button.module.css";
   const compose = (name = "base", key = "primary") =>

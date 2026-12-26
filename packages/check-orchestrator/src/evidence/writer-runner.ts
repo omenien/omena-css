@@ -1,6 +1,13 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 export interface DigestPinnedWriterInput {
@@ -174,7 +181,55 @@ function restoreOutputs(repoRoot: string, snapshots: readonly OutputSnapshot[]):
     if (snapshot.bytes === null) {
       if (existsSync(absolutePath)) unlinkSync(absolutePath);
     } else {
-      writeFileSync(absolutePath, snapshot.bytes);
+      writeOutput(repoRoot, snapshot.outputPath, snapshot.bytes);
     }
   }
+}
+
+// Fixture staging, mutation replay, and restoring a snapshot share one write boundary.
+// Keep the lexical root for macOS /var aliases. Check every existing child against
+// the real root before writing. Callers own the private directory for its lifetime.
+export function scopedOutputWriter(root: string, options: { createOnly?: boolean } = {}) {
+  const base = path.resolve(root);
+  const actual = realpathSync(base);
+  const identity = lstatSync(actual, { bigint: true });
+  if (!identity.isDirectory()) throw new Error("expected a directory for staged outputs");
+  return (file: string, content: string | Buffer) => {
+    const current = lstatSync(actual, { bigint: true });
+    if (
+      current.ino !== identity.ino ||
+      current.dev !== identity.dev ||
+      !current.isDirectory() ||
+      realpathSync(base) !== actual
+    ) {
+      throw new Error("staging directory changed during the run");
+    }
+    const relative = path.relative(base, path.resolve(base, file));
+    writeOutput(actual, relative, content, options.createOnly);
+  };
+}
+
+function writeOutput(
+  root: string,
+  relative: string,
+  content: string | Buffer,
+  createOnly = false,
+): void {
+  if (!relative || path.isAbsolute(relative) || relative.split(path.sep).includes("..")) {
+    throw new Error("output escaped its staging root: " + relative);
+  }
+  const base = realpathSync(root);
+  const absolutePath = path.resolve(base, relative);
+  let parent = path.dirname(absolutePath);
+  while (parent !== base) {
+    if (!parent.startsWith(base + path.sep) || lstatSync(parent).isSymbolicLink()) {
+      throw new Error("linked output parent: " + parent);
+    }
+    parent = path.dirname(parent);
+  }
+  const previous = lstatSync(absolutePath, { throwIfNoEntry: false });
+  if (previous && (!previous.isFile() || previous.nlink !== 1)) {
+    throw new Error("refusing linked or special output: " + absolutePath);
+  }
+  writeFileSync(absolutePath, content, { flag: createOnly ? "wx" : "w" });
 }

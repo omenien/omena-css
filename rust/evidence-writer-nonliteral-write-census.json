@@ -3,11 +3,11 @@
   "generatedBy": "pnpm omena-check evidence-writers --write",
   "scope": {
     "pathspecs": ["scripts/**", "packages/check-orchestrator/src/**"],
-    "scannedScriptCount": 470,
+    "scannedScriptCount": 481,
     "registryWriterScriptCount": 70,
     "declaredWriterScriptCount": 26,
-    "broadWriterScriptCountWithNonLiteralSites": 114,
-    "broadNonLiteralWriteSiteCount": 310,
+    "broadWriterScriptCountWithNonLiteralSites": 113,
+    "broadNonLiteralWriteSiteCount": 300,
     "unsweptRegistryWriterScriptCount": 44,
     "unsweptRegistryWriterScriptsWithNonLiteralSites": 42,
     "unsweptRegistryNonLiteralWriteSiteCount": 71
@@ -197,7 +197,7 @@
     {
       "fingerprint": "91f39368183ba0a9fd6abf2f5db122763967d031d96ac9174c531eeaf2079eaa",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 940,
+      "line": 902,
       "writeApi": "writeFileSync",
       "writeExpression": "artifactPath",
       "disposition": "declared-writer-sweep"
@@ -205,7 +205,7 @@
     {
       "fingerprint": "2f5020e2a47017b5b4a629679e3e16ffb89a4037fe8e2dc146a2f8a034730752",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 987,
+      "line": 951,
       "writeApi": "appendFileSync",
       "writeExpression": "stepSummaryPath",
       "disposition": "declared-writer-sweep"
@@ -213,7 +213,7 @@
     {
       "fingerprint": "08f64c1fb66d950e9d78e5b464d51185832f81c4ffdb61b0535c9d38378984cc",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 1542,
+      "line": 1490,
       "writeApi": "writeFileSync",
       "writeExpression": "costLedgerPath(rootDir)",
       "disposition": "declared-writer-sweep"
@@ -221,7 +221,7 @@
     {
       "fingerprint": "ba3f5f272f0822487ab1d5e39434a2f26f383a3a5f2692263d8d0c2f8795f736",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 1623,
+      "line": 1571,
       "writeApi": "writeFileSync",
       "writeExpression": "inventoryPath",
       "disposition": "declared-writer-sweep"
@@ -229,7 +229,7 @@
     {
       "fingerprint": "5100bfea9e6848ab6e1d40304f8a835822c9a67f0129e42f59d00434a0897fb3",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 1648,
+      "line": 1596,
       "writeApi": "writeFileSync",
       "writeExpression": "manifestPath",
       "disposition": "declared-writer-sweep"
@@ -237,7 +237,7 @@
     {
       "fingerprint": "be69bbce2a7436cfaaff8828a6d17db0331a3de63870742ee80a1c3ed5ad961c",
       "writerScript": "packages/check-orchestrator/src/cli/main.ts",
-      "line": 1694,
+      "line": 1642,
       "writeApi": "writeFileSync",
       "writeExpression": "output.path",
       "disposition": "declared-writer-sweep"
@@ -261,7 +261,7 @@
     {
       "fingerprint": "6112165997a896ce1f4c987959cf4ae6864033996a6c6dd5f410daf4b51eb808",
       "writerScript": "packages/check-orchestrator/src/evidence/writer-runner.ts",
-      "line": 177,
+      "line": 234,
       "writeApi": "writeFileSync",
       "writeExpression": "absolutePath",
       "disposition": "outside-registry-writer"
@@ -269,7 +269,7 @@
     {
       "fingerprint": "9543ee8ca6813e025991ae6351e507136c9493645df2c17c5eba7bac01e6677f",
       "writerScript": "packages/check-orchestrator/src/manifest/ci-workflow.ts",
-      "line": 267,
+      "line": 284,
       "writeApi": "writeFileSync",
       "writeExpression": "ciWorkflowPath(rootDir)",
       "disposition": "declared-writer-sweep"
@@ -277,7 +277,7 @@
     {
       "fingerprint": "6cd22d63465984fd35662a76e532ba785a098c886376f1007f55b80a61c3f0e1",
       "writerScript": "packages/check-orchestrator/src/manifest/ci-workflow.ts",
-      "line": 275,
+      "line": 292,
       "writeApi": "writeFileSync",
       "writeExpression": "registryPath",
       "disposition": "declared-writer-sweep"
@@ -445,7 +445,7 @@
     {
       "fingerprint": "e7a85f6a5a84c8fcdd30f0d9f6a8b502f08890036ad103f42c4936543c8554d6",
       "writerScript": "scripts/check-js-bundler-host-parity.ts",
-      "line": 137,
+      "line": 138,
       "writeApi": "writeFileSync",
       "writeExpression": "filePath",
       "disposition": "outside-registry-writer"
@@ -453,7 +453,7 @@
     {
       "fingerprint": "c813366036fd9eab801fc4e3ab5bd2953a4d1ab8af7ae758e3a6e29bbd2e7aa6",
       "writerScript": "scripts/check-js-bundler-host-parity.ts",
-      "line": 271,
+      "line": 284,
       "writeApi": "writeFileSync",
       "writeExpression": "runtimePath",
       "disposition": "outside-registry-writer"
@@ -461,7 +461,7 @@
     {
       "fingerprint": "2aad501b53f1e1de0e19f37f1b6ff20114bf7d536c77c59260ed7844d1a5bc92",
       "writerScript": "scripts/check-js-bundler-host-parity.ts",
-      "line": 433,
+      "line": 446,
       "writeApi": "writeFileSync",
       "writeExpression": "consumerPath",
       "disposition": "outside-registry-writer"
@@ -469,7 +469,7 @@
     {
       "fingerprint": "445854d54c5df1aa214f3c6d71b7871910792909a62eb99a61e890963d430475",
       "writerScript": "scripts/check-omena-plugin-package-staging.mjs",
-      "line": 90,
+      "line": 143,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(consumerRoot, \"package.json\")",
       "disposition": "outside-registry-writer"
@@ -485,7 +485,7 @@
     {
       "fingerprint": "213d56a9c89af1c261290b43a8bb64ed5f1196be4445977863fc1ac825f351d6",
       "writerScript": "scripts/check-packaged-omena-napi-crossplatform.mjs",
-      "line": 174,
+      "line": 143,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(consumerDir, \"package.json\")",
       "disposition": "outside-registry-writer"
@@ -557,7 +557,7 @@
     {
       "fingerprint": "1cec002bb02c7f9e0d8beef66e51bc035ca55e71a7833dd9a31e696a9b15118f",
       "writerScript": "scripts/check-rust-census-instrument-s0.ts",
-      "line": 389,
+      "line": 401,
       "writeApi": "writeFileSync",
       "writeExpression": "file",
       "disposition": "outside-registry-writer"
@@ -565,7 +565,7 @@
     {
       "fingerprint": "a0870938ce472af731c6c037ab2eea638244f2ea5ce41c580ca1a5edcb5b0221",
       "writerScript": "scripts/check-rust-census-instrument-s0.ts",
-      "line": 395,
+      "line": 407,
       "writeApi": "writeFileSync",
       "writeExpression": "file",
       "disposition": "outside-registry-writer"
@@ -573,7 +573,7 @@
     {
       "fingerprint": "a7181fcf7bb4b4b36bdf77b1052e0f8eaaf3a76c0c94b82e707ba7da5506287e",
       "writerScript": "scripts/check-rust-census-instrument-s0.ts",
-      "line": 421,
+      "line": 433,
       "writeApi": "writeFileSync",
       "writeExpression": "file",
       "disposition": "outside-registry-writer"
@@ -581,7 +581,7 @@
     {
       "fingerprint": "3f2cad229dc64c6f58312c03c33e67bc7a1e8cc8e763d02ff01ad95ded40e288",
       "writerScript": "scripts/check-rust-census-instrument-s0.ts",
-      "line": 432,
+      "line": 444,
       "writeApi": "writeFileSync",
       "writeExpression": "file",
       "disposition": "outside-registry-writer"
@@ -589,7 +589,7 @@
     {
       "fingerprint": "33e022ff8b15f504eafe6e3f627ed7f051f2f6b25f040a3fa7a780874c6396c3",
       "writerScript": "scripts/check-rust-census-instrument-s0.ts",
-      "line": 442,
+      "line": 454,
       "writeApi": "writeFileSync",
       "writeExpression": "file",
       "disposition": "outside-registry-writer"
@@ -597,7 +597,7 @@
     {
       "fingerprint": "2851b0739b13e55078e2b786252216e0a674f549582c400fac919860f11b5c63",
       "writerScript": "scripts/check-rust-census-instrument-s0.ts",
-      "line": 947,
+      "line": 1187,
       "writeApi": "writeFileSync",
       "writeExpression": "checker",
       "disposition": "outside-registry-writer"
@@ -605,7 +605,7 @@
     {
       "fingerprint": "f8a2a830fc782fbfbdef9aa2e41bb06aea1d752984e0f989e887aa11f995f2fc",
       "writerScript": "scripts/check-rust-census-instrument-s0.ts",
-      "line": 955,
+      "line": 1195,
       "writeApi": "writeFileSync",
       "writeExpression": "checker",
       "disposition": "outside-registry-writer"
@@ -613,7 +613,7 @@
     {
       "fingerprint": "61515795dad5499d655698ea35795bc08c0c675d45d799b889a77bddee96bdfe",
       "writerScript": "scripts/check-rust-census-instrument-s0.ts",
-      "line": 996,
+      "line": 1250,
       "writeApi": "symlinkSync",
       "writeExpression": "nodeModules",
       "disposition": "outside-registry-writer"
@@ -621,7 +621,7 @@
     {
       "fingerprint": "700292dcfa6e5e1ba8a05fb8a658266814d288e17b9fd326ddd443c545bc11d1",
       "writerScript": "scripts/check-rust-census-instrument-s0.ts",
-      "line": 1455,
+      "line": 1749,
       "writeApi": "writeFileSync",
       "writeExpression": "target",
       "disposition": "outside-registry-writer"
@@ -805,7 +805,7 @@
     {
       "fingerprint": "7b7c74ae9d3592adb1f07d8483da42eec06006ed6d60ce836bc2f1e5403902ea",
       "writerScript": "scripts/check-rust-omena-cli-bundle-origin-chain.ts",
-      "line": 101,
+      "line": 109,
       "writeApi": "writeFileSync",
       "writeExpression": "contextPath",
       "disposition": "outside-registry-writer"
@@ -813,7 +813,7 @@
     {
       "fingerprint": "aae06a97256b586c10975f1305880dab12b52eaca28aa01ee231e6be72520534",
       "writerScript": "scripts/check-rust-omena-cli-bundle-origin-chain.ts",
-      "line": 105,
+      "line": 149,
       "writeApi": "writeFileSync",
       "writeExpression": "appAssetPath",
       "disposition": "outside-registry-writer"
@@ -821,7 +821,7 @@
     {
       "fingerprint": "b50b44ce5ffd1c7eaca27acdb2b9e2ed1b6dd884ae840206d2f08a415c7b933e",
       "writerScript": "scripts/check-rust-omena-cli-bundle-origin-chain.ts",
-      "line": 106,
+      "line": 150,
       "writeApi": "writeFileSync",
       "writeExpression": "tokenAssetPath",
       "disposition": "outside-registry-writer"
@@ -1299,17 +1299,9 @@
       "disposition": "unswept-registry-writer"
     },
     {
-      "fingerprint": "9b0f0d632d2c26171785f33a5b1b58b50f56b6f835b3c1350249385db4b0bef9",
-      "writerScript": "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
-      "line": 1095,
-      "writeApi": "copyFileSync",
-      "writeExpression": "path.join(repoRoot, file)",
-      "disposition": "outside-registry-writer"
-    },
-    {
       "fingerprint": "c49f2c32af612a8f253229849b9afe695a19688174064d4aa700ad39b942d28d",
       "writerScript": "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
-      "line": 1098,
+      "line": 1126,
       "writeApi": "writeFileSync",
       "writeExpression": "mutationTarget",
       "disposition": "outside-registry-writer"
@@ -1413,7 +1405,7 @@
     {
       "fingerprint": "25b477fecc83a67b4b52a1f8f2694ea801ba15f9455ddaf937a48e12a96d3137",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.selftest.mjs",
-      "line": 993,
+      "line": 1376,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "outside-registry-writer"
@@ -1421,7 +1413,7 @@
     {
       "fingerprint": "dd864a5508bac85b6461fd70ed5de2162d3c7ffb4443556c319db3517852dc01",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.selftest.mjs",
-      "line": 1067,
+      "line": 1552,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "outside-registry-writer"
@@ -1429,7 +1421,7 @@
     {
       "fingerprint": "a96e7b0d11ec96c71f24aab616cbfbb06927db03abdb200ad09cf312557f9f56",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.selftest.mjs",
-      "line": 1207,
+      "line": 1630,
       "writeApi": "writeFileSync",
       "writeExpression": "generatedManifestPath",
       "disposition": "outside-registry-writer"
@@ -1437,7 +1429,7 @@
     {
       "fingerprint": "a48acbc63088f31f0c7e83f3cbeec5b0690fd00aa18d6b70da2057717796bae2",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.ts",
-      "line": 2097,
+      "line": 2291,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "declared-writer-sweep"
@@ -1741,7 +1733,7 @@
     {
       "fingerprint": "d3f59b8e8977062aa8d4c51061eae4b38c822880f5e46a0a653dd4e34b577b56",
       "writerScript": "scripts/check-rust-omena-lsp-server-runtime-loop.ts",
-      "line": 116,
+      "line": 143,
       "writeApi": "writeFileSync",
       "writeExpression": "sourcePath",
       "disposition": "outside-registry-writer"
@@ -1749,7 +1741,7 @@
     {
       "fingerprint": "dbed6bb8452140b2735846dc968cd0c2226509d6df4c66b4ebbf76109c0ea269",
       "writerScript": "scripts/check-rust-omena-lsp-server-runtime-loop.ts",
-      "line": 117,
+      "line": 144,
       "writeApi": "writeFileSync",
       "writeExpression": "stylePath",
       "disposition": "outside-registry-writer"
@@ -1757,7 +1749,7 @@
     {
       "fingerprint": "5f68350edd64a2e4cfe56223ceca6b4073a4fd97436b352bbc120ab9a349940d",
       "writerScript": "scripts/check-rust-omena-lsp-server-runtime-loop.ts",
-      "line": 118,
+      "line": 145,
       "writeApi": "writeFileSync",
       "writeExpression": "peerStylePath",
       "disposition": "outside-registry-writer"
@@ -1765,7 +1757,7 @@
     {
       "fingerprint": "1a3f14c5689c9814846b48e442035a72db14fb7dd599e01a9914c0f41500bb76",
       "writerScript": "scripts/check-rust-omena-lsp-server-runtime-loop.ts",
-      "line": 119,
+      "line": 146,
       "writeApi": "writeFileSync",
       "writeExpression": "sharedPartialPath",
       "disposition": "outside-registry-writer"
@@ -1773,7 +1765,7 @@
     {
       "fingerprint": "911aa127d5b71301f26be7121a3c15fd0c5ba608c1a843f7787b1bc9a001703c",
       "writerScript": "scripts/check-rust-omena-lsp-server-runtime-loop.ts",
-      "line": 121,
+      "line": 148,
       "writeApi": "writeFileSync",
       "writeExpression": "filePath",
       "disposition": "outside-registry-writer"
@@ -1781,7 +1773,7 @@
     {
       "fingerprint": "b0d65e20a914aa297ec153156388cca74681487729d4080d437d77bee8ef2272",
       "writerScript": "scripts/check-rust-omena-lsp-server-runtime-loop.ts",
-      "line": 123,
+      "line": 150,
       "writeApi": "writeFileSync",
       "writeExpression": "bridgePath",
       "disposition": "outside-registry-writer"
@@ -1789,7 +1781,7 @@
     {
       "fingerprint": "13056e579b0e3ab0ef432d4903086d0287b26fe1db451f517bbff968b2aa0206",
       "writerScript": "scripts/check-rust-omena-lsp-server-runtime-loop.ts",
-      "line": 124,
+      "line": 151,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(workspaceRoot, \"omena.lock\")",
       "disposition": "outside-registry-writer"
@@ -2165,7 +2157,7 @@
     {
       "fingerprint": "3ba96854fb5109f8f9dc3d4038f8b24fd4c93606c5bf8051c51d48dd9259d6c1",
       "writerScript": "scripts/check-rust-two-tier-identity-contract.ts",
-      "line": 112,
+      "line": 114,
       "writeApi": "writeFileSync",
       "writeExpression": "inventoryFullPath",
       "disposition": "unswept-registry-writer"
@@ -2185,78 +2177,6 @@
       "writeApi": "writeFileSync",
       "writeExpression": "reportPath",
       "disposition": "unswept-registry-writer"
-    },
-    {
-      "fingerprint": "ced16e245e1b60ce0f3c2fa2a384bccf2dcf914572888b1c5253a613d8f81b98",
-      "writerScript": "scripts/check-vite-plugin-hmr.mjs",
-      "line": 30,
-      "writeApi": "writeFileSync",
-      "writeExpression": "path.join(tempRoot, \"index.html\")",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "8884d273d4c2182e200a4c5c9dadc78cca111f3e824e21b1d970bad4e1796fd6",
-      "writerScript": "scripts/check-vite-plugin-hmr.mjs",
-      "line": 34,
-      "writeApi": "writeFileSync",
-      "writeExpression": "path.join(srcRoot, \"main.js\")",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "2872522a9eb5076121bb94eb34283d1555dc62e05886fb8ec267068b7d083ffc",
-      "writerScript": "scripts/check-vite-plugin-hmr.mjs",
-      "line": 38,
-      "writeApi": "writeFileSync",
-      "writeExpression": "stylePath",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "9b9a961af82d252cbff9de3a4769d06f1f53552e8d4c2e67698f7b80ccc43816",
-      "writerScript": "scripts/check-vite-plugin-hmr.mjs",
-      "line": 73,
-      "writeApi": "writeFileSync",
-      "writeExpression": "stylePath",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "9c78d407a45ec7efcc29f7aa80d40bb7bccee9ad1aff02103563c95ab55bedd2",
-      "writerScript": "scripts/check-vite-plugin-hmr.mjs",
-      "line": 127,
-      "writeApi": "writeFileSync",
-      "writeExpression": "path.join(tempRoot, \"index.html\")",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "105edc72bc75fbaba80ca9c29601b2246a8111938c13e20956a87eea8abd607d",
-      "writerScript": "scripts/check-vite-plugin-hmr.mjs",
-      "line": 131,
-      "writeApi": "writeFileSync",
-      "writeExpression": "path.join(srcRoot, \"main.js\")",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "052d8e3d45441f2b7d74c4e9bb4a7b9602a6945117f6fd52a96f004c861fb905",
-      "writerScript": "scripts/check-vite-plugin-hmr.mjs",
-      "line": 154,
-      "writeApi": "writeFileSync",
-      "writeExpression": "stylePath",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "2e5184f7be502646f8ad59069adc2647dea30a0ba1928cbc12308d67d6d19fb4",
-      "writerScript": "scripts/check-vite-plugin-hmr.mjs",
-      "line": 159,
-      "writeApi": "writeFileSync",
-      "writeExpression": "dependencyPath",
-      "disposition": "outside-registry-writer"
-    },
-    {
-      "fingerprint": "aa3ad5f134ec12a34cdeefb4b785fb385c4b2f3613abb30d0fa3bf9dec6b143a",
-      "writerScript": "scripts/check-vite-plugin-hmr.mjs",
-      "line": 220,
-      "writeApi": "writeFileSync",
-      "writeExpression": "dependencyPath",
-      "disposition": "outside-registry-writer"
     },
     {
       "fingerprint": "13da20d3650d634fd4f39646d89a689fc937f4edae63da33a0dbfeab756802e2",
@@ -2333,7 +2253,7 @@
     {
       "fingerprint": "1a3f8c8e3968ecb733ee36d382b22b3bc49b211118d301c5ecaa347e6cc772af",
       "writerScript": "scripts/finalize-omena-plugin-pkgs.mjs",
-      "line": 94,
+      "line": 106,
       "writeApi": "copyFileSync",
       "writeExpression": "path.join(repoRoot, \"LICENSE\")",
       "disposition": "outside-registry-writer"
@@ -2341,7 +2261,7 @@
     {
       "fingerprint": "66d099de681af2eb129da658fb1f8dae6b447ea55aaf25f8bbcf4e6a6a89d32b",
       "writerScript": "scripts/finalize-omena-plugin-pkgs.mjs",
-      "line": 99,
+      "line": 111,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(outputDir, \"package.json\")",
       "disposition": "outside-registry-writer"
@@ -2349,7 +2269,7 @@
     {
       "fingerprint": "077bb025013af0994fdda59ef728cb76a6607f67f17f5197a338248d5474216a",
       "writerScript": "scripts/finalize-omena-plugin-pkgs.mjs",
-      "line": 113,
+      "line": 125,
       "writeApi": "copyFileSync",
       "writeExpression": "sourcePath",
       "disposition": "outside-registry-writer"
@@ -2357,7 +2277,7 @@
     {
       "fingerprint": "a795b5a7a3c70806570e21e241b9745f1cd9fd8231f6684d14af09e9c9621af9",
       "writerScript": "scripts/finalize-omena-plugin-pkgs.mjs",
-      "line": 119,
+      "line": 131,
       "writeApi": "copyFileSync",
       "writeExpression": "sourcePath",
       "disposition": "outside-registry-writer"
@@ -2453,7 +2373,7 @@
     {
       "fingerprint": "f9fac2603719afe8d180922b4619746dc0f554ee42781affdb0ec4e72d962c1b",
       "writerScript": "scripts/generate-rust-omena-transform-target-compat.ts",
-      "line": 857,
+      "line": 824,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(repoRoot, relativePath)",
       "disposition": "declared-writer-sweep"

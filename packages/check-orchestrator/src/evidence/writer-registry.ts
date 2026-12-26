@@ -2660,7 +2660,7 @@ export function detectNotPreviewableInputSeedsForSource(
       detail: "reviewAfter policy is evaluated from calendar state",
     });
   }
-  if (sourceReadsDynamicProcessEnvironment(sourceFile)) {
+  if (sourceReadsVariableExecutionInputs(sourceFile)) {
     seeds.push({
       ownerId: sourcePath,
       kind: "environment",
@@ -2728,21 +2728,28 @@ function sourceContainsIdentifier(
   return found;
 }
 
-function sourceReadsDynamicProcessEnvironment(sourceFile: tsTypes.SourceFile): boolean {
+function sourceReadsVariableExecutionInputs(sourceFile: tsTypes.SourceFile): boolean {
   let found = false;
   const visit = (node: tsTypes.Node): void => {
+    // Both a computed environment key and a fixed flag selecting test coverage
+    // make file-only previews incomplete. Ordinary named, inert options stay local.
     if (
-      ts.isElementAccessExpression(node) &&
+      (ts.isElementAccessExpression(node) || ts.isPropertyAccessExpression(node)) &&
       ts.isPropertyAccessExpression(node.expression) &&
       ts.isIdentifier(node.expression.expression) &&
       node.expression.expression.text === "process" &&
-      node.expression.name.text === "env" &&
-      node.argumentExpression !== undefined &&
-      !ts.isStringLiteral(node.argumentExpression) &&
-      !ts.isNoSubstitutionTemplateLiteral(node.argumentExpression)
+      node.expression.name.text === "env"
     ) {
-      found = true;
-      return;
+      const key = ts.isPropertyAccessExpression(node)
+        ? node.name.text
+        : ts.isStringLiteral(node.argumentExpression) ||
+            ts.isNoSubstitutionTemplateLiteral(node.argumentExpression)
+          ? node.argumentExpression.text
+          : undefined;
+      if (!key || /(?:^|_)(?:SKIP|INCLUDE|ONLY|REQUIRE|REQUIRED)(?:_|$)/u.test(key)) {
+        found = true;
+        return;
+      }
     }
     if (!found) ts.forEachChild(node, visit);
   };

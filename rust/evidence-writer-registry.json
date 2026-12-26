@@ -33,6 +33,7 @@
         "packages/check-orchestrator/src/evidence/scanner-analysis.ts",
         "packages/check-orchestrator/src/evidence/writer-registry.ts",
         "packages/check-orchestrator/src/evidence/writer-runner.ts",
+        "packages/check-orchestrator/src/manifest/actions.ts",
         "packages/check-orchestrator/src/manifest/cost-ledger.ts",
         "packages/check-orchestrator/src/manifest/index.ts",
         "packages/check-orchestrator/src/manifest/shards.ts",
@@ -246,6 +247,9 @@
         "release/package/prepared",
         "rust/crate-documentation",
         "rust/evidence-graph-single-authority",
+        "rust/omena-cascade/formalization-cli",
+        "rust/omena-cascade/formalization-history",
+        "rust/omena-cascade/formalization-mutations",
         "rust/omena-custom-property-fixed-point-formalization",
         "rust/omena-query/css-modules-resolution",
         "rust/omena-syntax/extraction-decision",
@@ -825,6 +829,7 @@
         "packages/check-orchestrator/src/evidence/scanner-analysis.ts",
         "packages/check-orchestrator/src/evidence/writer-registry.ts",
         "packages/check-orchestrator/src/evidence/writer-runner.ts",
+        "packages/check-orchestrator/src/manifest/actions.ts",
         "packages/check-orchestrator/src/manifest/ci-workflow.ts",
         "packages/check-orchestrator/src/manifest/cost-ledger.ts",
         "packages/check-orchestrator/src/manifest/index.ts",
@@ -891,6 +896,7 @@
         "packages/check-orchestrator/src/evidence/scanner-analysis.ts",
         "packages/check-orchestrator/src/evidence/writer-registry.ts",
         "packages/check-orchestrator/src/evidence/writer-runner.ts",
+        "packages/check-orchestrator/src/manifest/actions.ts",
         "packages/check-orchestrator/src/manifest/ci-workflow.ts",
         "packages/check-orchestrator/src/manifest/index.ts",
         "packages/check-orchestrator/src/manifest/shards.ts",
@@ -941,6 +947,7 @@
         "packages/check-orchestrator/src/evidence/scanner-analysis.ts",
         "packages/check-orchestrator/src/evidence/writer-registry.ts",
         "packages/check-orchestrator/src/evidence/writer-runner.ts",
+        "packages/check-orchestrator/src/manifest/actions.ts",
         "packages/check-orchestrator/src/manifest/cost-ledger.ts",
         "packages/check-orchestrator/src/manifest/index.ts",
         "packages/check-orchestrator/src/manifest/shards.ts",
@@ -954,6 +961,7 @@
         "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
         "packages/check-orchestrator/src/manifest/ci-workflow.ts",
         "rust/evidence-writer-nonliteral-write-census.json",
+        "scripts/check-ci-required-results.mjs",
         "scripts/check-rust-benchmark-ci-reachability.ts",
         "scripts/check-rust-closure-fast-aggregation-complete.ts",
         "scripts/check-rust-product-test-coverage-classguard.ts",
@@ -1005,13 +1013,17 @@
         "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
         "scripts/check-js-bundler-host-no-regex-classmap.ts",
         "scripts/check-js-bundler-host-plugin-kind.ts",
+        "scripts/check-omena-plugin-package-staging.mjs",
         "scripts/check-rust-omena-query-bundle-execution-scope.ts",
         "scripts/engine-v2-contract-idl-files.ts",
+        "scripts/finalize-omena-plugin-pkgs.mjs",
         "scripts/generate-engine-v2-contract-idl.ts"
       ],
       "consumerGateIds": [
         "contract/engine-v2-contract-idl-generated",
         "contract/external-corpus-envelope-contract-idl-generated",
+        "core/build/omena-plugin-packages",
+        "plugin/package-staging",
         "rust/omena-cascade/property-metadata",
         "rust/omena-js-bundler-host-no-regex-classmap",
         "rust/omena-js-bundler-host-plugin-kind",
@@ -1781,6 +1793,9 @@
         "release/package/prepared",
         "rust/crate-documentation",
         "rust/evidence-graph-single-authority",
+        "rust/omena-cascade/formalization-cli",
+        "rust/omena-cascade/formalization-history",
+        "rust/omena-cascade/formalization-mutations",
         "rust/omena-custom-property-fixed-point-formalization",
         "rust/omena-query/css-modules-resolution",
         "rust/omena-syntax/extraction-decision",
@@ -2458,6 +2473,8 @@
       "writerGateIds": ["rust/omena-diff-test-wpt-extraction:update"],
       "consumerPaths": [
         "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
+        "rust/crates/omena-diff-test/examples/custom-bindings.mjs",
+        "rust/crates/omena-diff-test/examples/typed-math.mjs",
         "rust/crates/omena-diff-test/wpt-corpus/SCHEMA.md",
         "rust/crates/omena-diff-test/wpt-corpus/manifest.json",
         "scripts/extract-rust-omena-diff-test-wpt-tier-zero.ts",
@@ -3531,7 +3548,10 @@
         "rust/Cargo.toml",
         "rust/crates/omena-spec-audit/data/omena-spec-manifest.json",
         "rust/crates/omena-spec-audit/data/spec-sources.json",
-        "rust/crates/omena-transform-target/data/compat-feature-selections.json"
+        "rust/crates/omena-transform-passes/data/vendor-prefix-matrix.toml",
+        "rust/crates/omena-transform-target/data/compat-feature-selections.json",
+        "rust/crates/omena-transform-target/data/syntax-intervals.json",
+        "scripts/lib/transform-resolver-versions.ts"
       ],
       "inputScannerPaths": [],
       "inputArtifactPaths": [],
@@ -3572,7 +3592,10 @@
         "rust/Cargo.toml",
         "rust/crates/omena-spec-audit/data/omena-spec-manifest.json",
         "rust/crates/omena-spec-audit/data/spec-sources.json",
-        "rust/crates/omena-transform-target/data/compat-feature-selections.json"
+        "rust/crates/omena-transform-passes/data/vendor-prefix-matrix.toml",
+        "rust/crates/omena-transform-target/data/compat-feature-selections.json",
+        "rust/crates/omena-transform-target/data/syntax-intervals.json",
+        "scripts/lib/transform-resolver-versions.ts"
       ],
       "inputScannerPaths": [],
       "inputArtifactPaths": [],
@@ -3609,7 +3632,10 @@
         "rust/Cargo.toml",
         "rust/crates/omena-spec-audit/data/omena-spec-manifest.json",
         "rust/crates/omena-spec-audit/data/spec-sources.json",
-        "rust/crates/omena-transform-target/data/compat-feature-selections.json"
+        "rust/crates/omena-transform-passes/data/vendor-prefix-matrix.toml",
+        "rust/crates/omena-transform-target/data/compat-feature-selections.json",
+        "rust/crates/omena-transform-target/data/syntax-intervals.json",
+        "scripts/lib/transform-resolver-versions.ts"
       ],
       "inputScannerPaths": [],
       "inputArtifactPaths": [],
@@ -3792,6 +3818,7 @@
         "packages/check-orchestrator/src/evidence/scanner-analysis.ts",
         "packages/check-orchestrator/src/evidence/writer-registry.ts",
         "packages/check-orchestrator/src/evidence/writer-runner.ts",
+        "packages/check-orchestrator/src/manifest/actions.ts",
         "packages/check-orchestrator/src/manifest/ci-workflow.ts",
         "packages/check-orchestrator/src/manifest/cost-ledger.ts",
         "packages/check-orchestrator/src/manifest/index.ts",
@@ -3840,6 +3867,7 @@
         "packages/check-orchestrator/src/evidence/scanner-analysis.ts",
         "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
         "packages/check-orchestrator/src/evidence/writer-runner.ts",
+        "packages/check-orchestrator/src/manifest/actions.ts",
         "packages/check-orchestrator/src/manifest/ci-workflow.ts",
         "packages/check-orchestrator/src/manifest/cost-ledger.ts",
         "packages/check-orchestrator/src/manifest/index.ts",
@@ -3909,6 +3937,7 @@
         "packages/check-orchestrator/src/evidence/scanner-analysis.ts",
         "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
         "packages/check-orchestrator/src/evidence/writer-runner.ts",
+        "packages/check-orchestrator/src/manifest/actions.ts",
         "packages/check-orchestrator/src/manifest/ci-workflow.ts",
         "packages/check-orchestrator/src/manifest/cost-ledger.ts",
         "packages/check-orchestrator/src/manifest/index.ts",
@@ -4298,7 +4327,12 @@
         "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
         "scripts/measure-rust-omena-diagnostic-transition-attribution.ts"
       ],
-      "consumerGateIds": ["rust/omena-custom-property-fixed-point-formalization"]
+      "consumerGateIds": [
+        "rust/omena-cascade/formalization-cli",
+        "rust/omena-cascade/formalization-history",
+        "rust/omena-cascade/formalization-mutations",
+        "rust/omena-custom-property-fixed-point-formalization"
+      ]
     },
     {
       "artifactPath": "rust/omena-custom-property-fixed-point-gap-register.json",
@@ -4319,7 +4353,12 @@
         "docs/concepts/custom-property-bounded-substitution.md",
         "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts"
       ],
-      "consumerGateIds": ["rust/omena-custom-property-fixed-point-formalization"]
+      "consumerGateIds": [
+        "rust/omena-cascade/formalization-cli",
+        "rust/omena-cascade/formalization-history",
+        "rust/omena-cascade/formalization-mutations",
+        "rust/omena-custom-property-fixed-point-formalization"
+      ]
     },
     {
       "artifactPath": "rust/omena-debt-ledger.json",
@@ -4587,7 +4626,10 @@
         "rust/crates/omena-query/src/style/cascade_checker/runtime_state.rs",
         "rust/crates/omena-query/src/style/source_refs.rs",
         "rust/crates/omena-query/src/style/transform.rs",
+        "rust/crates/omena-query/src/style/transform/context.rs",
         "rust/crates/omena-query/src/style/transform/css_modules.rs",
+        "rust/crates/omena-query/src/style/transform/module_build.rs",
+        "rust/crates/omena-query/src/style/transform/usage_evidence.rs",
         "rust/crates/omena-query/src/types.rs",
         "rust/crates/omena-semantic/src/css_modules_cross_file.rs",
         "rust/crates/omena-semantic/src/lib.rs",
@@ -4600,7 +4642,9 @@
         "rust/crates/omena-transform-passes/src/model.rs",
         "rust/crates/omena-transform-passes/src/runtime/executor.rs",
         "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-        "scripts/lib/rust-cfg-test-mask.ts"
+        "scripts/lib/rust-cfg-test-mask.ts",
+        "scripts/lib/rust-identifier-flow.ts",
+        "scripts/lib/rust-identifier-syntax.ts"
       ],
       "inputScannerPaths": ["scripts/check-rust-omena-identifier-authority-census.ts"],
       "inputArtifactPaths": [
@@ -5698,6 +5742,30 @@
       "gateIds": ["tooling/evidence-affected-map"]
     },
     {
+      "ownerId": "scripts/check-eslint-plugin-smoke.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["plugin/eslint-plugin-smoke", "plugin/eslint-plugin-workspace-session"]
+    },
+    {
+      "ownerId": "scripts/check-lsp-server-smoke.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["editor/lsp-server-smoke"]
+    },
+    {
+      "ownerId": "scripts/check-packaged-omena-napi-crossplatform.mjs",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["release/check/packaged-omena-napi-crossplatform"]
+    },
+    {
+      "ownerId": "scripts/check-packaged-selected-query-default.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["release/check/packaged-selected-query-default"]
+    },
+    {
       "ownerId": "scripts/check-release-rehearsal-crate-dry-run.ts",
       "kind": "environment",
       "detail": "process environment is read by the governed module",
@@ -5713,7 +5781,18 @@
       "ownerId": "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
       "kind": "environment",
       "detail": "process environment is read by the governed module",
-      "gateIds": ["rust/omena-custom-property-fixed-point-formalization"]
+      "gateIds": [
+        "rust/omena-cascade/formalization-cli",
+        "rust/omena-cascade/formalization-history",
+        "rust/omena-cascade/formalization-mutations",
+        "rust/omena-custom-property-fixed-point-formalization"
+      ]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-diff-test-wpt-seed.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-diff-test-wpt-seed"]
     },
     {
       "ownerId": "scripts/check-rust-omena-identifier-authority-census.selftest.mjs",
@@ -5723,6 +5802,12 @@
         "rust/omena-identifier-authority-matrix",
         "rust/omena-identifier-authority-mutations"
       ]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-reactive-public-surface.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-reactive/public-surface", "rust/omena-reactive/public-surface:update"]
     },
     {
       "ownerId": "packages/check-orchestrator/src/evidence/scan-surface-registry.ts",

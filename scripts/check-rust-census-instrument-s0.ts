@@ -1133,15 +1133,13 @@ function preflight(authority: Authority, controls: readonly ProofControl[]) {
       const target = path.join(dir, recipe.id);
       mkdirSync(target);
       for (const relative of new Set(recipe.mutations.map((m) => m.file))) {
-        const file = safeRelativeFile(target, relative);
         if (!tree.has(relative)) continue;
         let text = contents.get(relative);
         if (text === undefined) {
           text = git(repoRoot, ["show", head + ":" + relative]);
           contents.set(relative, text);
         }
-        mkdirSync(path.dirname(file), { recursive: true });
-        writeFileSync(file, text);
+        applyMutations(target, [{ kind: "create", file: relative, text }]);
       }
       const touched = applyMutations(target, recipe.mutations);
       recipes.set(recipe.id, sha256(JSON.stringify(inputFiles(target, touched))));

@@ -1123,15 +1123,16 @@ function runSourceMutation(
   assert.notEqual(changed, original, "mutation failed to modify " + targetPath);
   const baseline = runCargo(root, cargoArgs, "pipe", process.env, target, true);
   assert.equal(baseline.status, 0);
+  const stage = (content: string) => writeFileSync(mutationTarget, content);
   try {
-    writeFileSync(mutationTarget, changed);
+    stage(changed);
     assert.equal(
       git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all"),
       " M " + targetPath + "\0",
     );
     return runCargo(root, cargoArgs, "pipe", process.env, target, false);
   } finally {
-    writeFileSync(mutationTarget, original);
+    stage(original);
     assert.equal(readFileSync(mutationTarget, "utf8"), original);
     verifyClean(root, head);
   }

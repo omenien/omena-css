@@ -1389,6 +1389,21 @@ describe("writer registry portability", () => {
     );
   });
 
+  it("retains environment coverage when a dynamic input is replaced by a named gate switch", () => {
+    for (const access of [
+      "process.env.OMENA_CUSTOM_PROPERTY_SKIP_MUTATIONS",
+      'process.env["OMENA_CUSTOM_PROPERTY_INCLUDE_MUTATIONS"]',
+      "process.env[key]",
+    ]) {
+      expect(detectNotPreviewableInputSeedsForSource("scripts/check.ts", access)).toContainEqual(
+        expect.objectContaining({ kind: "environment" }),
+      );
+    }
+    expect(
+      detectNotPreviewableInputSeedsForSource("scripts/check.ts", "process.env.NO_COLOR"),
+    ).toEqual([]);
+  });
+
   it("derives every detectable non-previewable class from source markers", () => {
     const detected = detectNotPreviewableInputSeedsForSource(
       "scripts/check-rust-omena-diff-test-derived-inputs.ts",
