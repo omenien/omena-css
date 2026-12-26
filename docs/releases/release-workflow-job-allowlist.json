@@ -42,7 +42,7 @@
     {
       "workflow": "census-instrument.yml",
       "job": "census-instrument",
-      "semanticDigest": "f50b90afcb821c86c503aaa533ac7d4832b99cccda2e90dcfdc34b784a164c09"
+      "semanticDigest": "9f4ec1e51bbb9f061498a5a51033aaf438a416f9829974681f5e23553f7534aa"
     },
     {
       "workflow": "ci-probe.yml",
@@ -309,5 +309,28 @@
       "job": "zizmor",
       "semanticDigest": "5ce0ea792a9755368b8e1ce1501357af6e0c108aea1034214af03336aa482511"
     }
-  ]
+  ],
+  "triggers": {
+    "_build-native-binaries.yml": "236752f972fd5efa17d7e6e649f52fe13ff84a59ef8ffed441c548b53788c6d4",
+    "_publish-crate-train.yml": "d8aa98ffe0a75d332cc6305b085e643fd6e248449f3bf46f48e6c80dc3f3a0ca",
+    "_publish-npm.yml": "291747d58a55821d4912b8f616d9a3befa2635387ca191f0dd1e1521a2506edd",
+    "benchmark-regression.yml": "4f60c6cdd82c797b10042c659d948936f15e8da99157a0c8ed5c4aec4edaec32",
+    "census-instrument.yml": "467043eadcff56d98ae605b68f675ac26dcdc73c39ec51cba739c5f63b405020",
+    "ci-probe.yml": "1c5865f5105c9fb687d29da57625f0da5d64752eeb716283ddca23af5692d94b",
+    "ci.yml": "3769ab6e1c006e8630ea866592e31bad6789105d5108a0eaa6b1eb2dd9aa574d",
+    "docs-pages.yml": "d037d348dbc7299d42048dc73b36f466b52ebdc3f4312aab01634163af82dfd4",
+    "nightly-soak.yml": "0a4400a09ac567e90adf8be1232eef1f14e36efd8dba3e143aa6e36f5b7a36f5",
+    "omena-css-drift.yml": "cac5e4d31c9bc54d857e5578b76569ac1f34b50143b87e24cf8bc111cb0d059b",
+    "postcss-compatibility-soak.yml": "e6049ebade903d6533f32dde253d0586aeb775630ea4d294815b9d308bc0f044",
+    "precision-floor-mutations.yml": "0a3cc2c97958f5cd6530706df36c06c81d804fc145f98a63a5ca6aa3f4cd68de",
+    "publish-extension.yml": "9114e0221dc0358a885c9f85137c197c8dc954cd5495b89f4a908ba1348e26fe",
+    "register-crate-trusted-publishers.yml": "0a3cc2c97958f5cd6530706df36c06c81d804fc145f98a63a5ca6aa3f4cd68de",
+    "release-cli.yml": "1e5759f9f29e454aa4fc96ca8dd20f6a73cea4d5ed2313ba365af30bdd60bcda",
+    "release-plan.yml": "d54cfa58272f4f570d34fbff92c9d022faa6ae1dbea59a78d5ab61705a5a0620",
+    "release-rehearsal.yml": "e6c21565ebd2216348bbb3fc0657a0f60b0123ef8f62e8a00f6ef6fb5eaf0e8d",
+    "sccache-divergence.yml": "2f4ce59a8cf618322485faa2beb295a029d86601305d836c1093c02810bf7eaf",
+    "security-audit.yml": "63e782c6f8402f94a3e651dae709fd0d2f51854f4f48103e8ae9e8aa1f101b49",
+    "sif-keyless-attestation.yml": "8826e66a8d13309b250f7c3a8e0a0f14a2dde81b3fb0ec15e0c5088c9e1352cf",
+    "workflow-security.yml": "601757128f2bb46b83ea22a2becefd732c4acc7afd628606442f3fc6abdcc919"
+  }
 }

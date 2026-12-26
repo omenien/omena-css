@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -131,6 +131,20 @@ describe("check orchestrator command execution", () => {
         path.join(tempDir, "output.cjs"),
         `process.stdout.write(${JSON.stringify(payload)}); process.exitCode = ${code};\n`,
       );
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: tempDir, encoding: "utf8" });
+      git("init", "--quiet");
+      git("add", "output.cjs", "package.json");
+      git(
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "--no-gpg-sign",
+        "-qm",
+        "summary fixture",
+      );
       const cli = path.resolve("packages/check-orchestrator/src/cli/main.ts");
       const tsx = createRequire(import.meta.url).resolve("tsx");
       const result = await new Promise<{ code: number | null; output: string; error: string }>(
@@ -143,6 +157,8 @@ describe("check orchestrator command execution", () => {
               env: {
                 ...process.env,
                 GITHUB_ACTIONS: "true",
+                GITHUB_SHA: git("rev-parse", "HEAD").trim(),
+                GITHUB_WORKSPACE: tempDir,
                 OMENA_CHECK_SUMMARY_JSON: path.join(tempDir, "summary.json"),
               },
               stdio: ["ignore", "pipe", "pipe"],

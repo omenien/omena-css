@@ -236,7 +236,11 @@ describe("consolidated CI graph (g131-S3)", () => {
         try {
           execFileSync("node", ["./scripts/check-ci-required-results.mjs"], {
             cwd: repoRoot,
-            env: { ...process.env, OMENA_CI_REQUIRED_RESULTS: JSON.stringify(results) },
+            env: {
+              ...process.env,
+              GITHUB_JOB: "ci-required",
+              OMENA_CI_REQUIRED_RESULTS: JSON.stringify(results),
+            },
             stdio: "pipe",
           });
           return 0;

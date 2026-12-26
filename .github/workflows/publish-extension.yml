@@ -50,6 +50,7 @@ jobs:
   publish:
     # omena-ci-tier: release
     needs: native-runner-matrix
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

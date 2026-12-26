@@ -26,7 +26,7 @@ authoritative manifests and release gates.
 | `extensionTagPrefix`           | `vscode-v`                                                                                                                                                           | release tag grammar gate                                    |
 | `linkedEmissionTargetRelease`  | `0.5.0`                                                                                                                                                              | linked-emission default-surfaces contract                   |
 | `changesetIgnoredPackages`     | `@omena/check-orchestrator, @omena/checker, @omena/eslint-plugin, @omena/oxlint-plugin, @omena/stylelint-plugin, @omena/vite-plugin, @omena/vitest, @omena/examples` | `.changeset/config.json`                                    |
-| `separateFirstPublishPackages` | `@omena/css-build-adapter, @omena/postcss-plugin`                                                                                                                    | private package manifests outside the Changesets ignore set |
+| `separateFirstPublishPackages` | `@omena/css-build-adapter, @omena/postcss-plugin, @omena/typescript-content-mapper`                                                                                  | private package manifests outside the Changesets ignore set |
 | `releaseManagedNpmBindings`    | `@omena/napi, @omena/napi-*, @omena/wasm`                                                                                                                            | npm publish workflow                                        |
 
 ## Independent axes
@@ -65,13 +65,13 @@ runtime-contract, and default-emission changes.
 
 ## Publish status
 
-| Surface                                             | Release policy                                                                                                       |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Publishable Rust crates                             | One exact workspace version and one dependency-ordered `release-vX.Y.Z` train.                                       |
-| Never-published Rust crate names                    | Explicit first-publish members of the same train; they select protected bootstrap authentication until registered.   |
-| `@omena/wasm`, `@omena/napi`, `@omena/napi-*`       | Generated from the Rust workspace version and selected explicitly in the npm publish workflow.                       |
-| Changeset-ignored tooling packages                  | Excluded from this coordinated train; their package-local `0.0.x` versions do not follow the root extension version. |
-| `@omena/css-build-adapter`, `@omena/postcss-plugin` | Private, package-local `0.0.x` surfaces. Their first public publish requires a separate decision.                    |
+| Surface                                                                                 | Release policy                                                                                                       |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Publishable Rust crates                                                                 | One exact workspace version and one dependency-ordered `release-vX.Y.Z` train.                                       |
+| Never-published Rust crate names                                                        | Explicit first-publish members of the same train; they select protected bootstrap authentication until registered.   |
+| `@omena/wasm`, `@omena/napi`, `@omena/napi-*`                                           | Generated from the Rust workspace version and selected explicitly in the npm publish workflow.                       |
+| Changeset-ignored tooling packages                                                      | Excluded from this coordinated train; their package-local `0.0.x` versions do not follow the root extension version. |
+| `@omena/css-build-adapter`, `@omena/postcss-plugin`, `@omena/typescript-content-mapper` | Private, package-local `0.0.x` surfaces. Their first public publish requires a separate decision.                    |
 
 Registry publication is non-atomic and irreversible. A version commit and a
 successful dry run are preparation evidence, not registry publication evidence;

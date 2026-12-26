@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       compare:
-        description: Also compare serial and concurrent replay with cold and warm Cargo targets
+        description: Compare serial and concurrent replay with cold and warm Cargo targets
         type: boolean
         default: false
   schedule:
@@ -25,7 +25,7 @@ jobs:
   census-instrument:
     # omena-ci-tier: scheduled
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.compare && 240 || 60 }}
+    timeout-minutes: ${{ inputs.compare && 350 || 60 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,6 +34,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
       - uses: ./.github/actions/cache-rust
       - run: pnpm omena-check run rust/census-instrument-s0 --summary
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.compare }}
         env:
           OMENA_CENSUS_READ_LANE: "1"
       - name: Measure both schedules with fresh and reused local targets

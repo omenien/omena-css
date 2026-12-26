@@ -18,6 +18,7 @@ export function releaseWorkflowJobFacts(rootDir: string): readonly ReleaseWorkfl
     workflowPermissions: view.workflowPermissions,
     workflowEnv: view.workflowEnv,
     workflowCallInputs: view.workflowCallInputs,
+    workflowTriggers: view.workflowTriggers,
     job: view.job,
     key: `${view.workflowFile}:${view.jobName}`,
     semanticDigest: releaseWorkflowJobDigest(view),
@@ -34,6 +35,14 @@ export function releaseWorkflowJobDigest(view: ParsedWorkflowJobView): string {
     job: view.job,
   });
   return createHash("sha256").update(JSON.stringify(semanticInput)).digest("hex");
+}
+
+// One reviewed pin per file also covers dispatch-only jobs without a listed
+// sibling. Keep every branch/path filter, input default and declared secret.
+export function releaseTriggerDigest(view: ParsedWorkflowJobView): string {
+  return createHash("sha256")
+    .update(JSON.stringify(normalizeSemanticValue(view.workflowTriggers)))
+    .digest("hex");
 }
 
 function normalizeSemanticValue(value: unknown, parentKey = ""): unknown {

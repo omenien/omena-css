@@ -1707,6 +1707,7 @@ export interface ParsedWorkflowJobView {
   readonly workflowPermissions: unknown;
   readonly workflowEnv: unknown;
   readonly workflowCallInputs: unknown;
+  readonly workflowTriggers: unknown;
   readonly job: Readonly<Record<string, unknown>>;
 }
 
@@ -1736,6 +1737,7 @@ export function collectParsedWorkflowJobs(rootDir: string): readonly ParsedWorkf
         workflowPermissions: document.permissions,
         workflowEnv: document.env,
         workflowCallInputs: workflowCall.inputs,
+        workflowTriggers: document.on,
         job: asRecord(job),
       }));
     });

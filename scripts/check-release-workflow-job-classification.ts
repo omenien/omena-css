@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  releaseTriggerDigest,
   releaseWorkflowJobDigest,
   releaseWorkflowJobFacts,
   type ReleaseWorkflowJobFact,
@@ -20,6 +21,7 @@ interface Allowlist {
   readonly product: "release.non-publishing-workflow-jobs";
   readonly expectedEnvironmentProtection: boolean;
   readonly entryCount: number;
+  readonly triggers: Readonly<Record<string, string>>;
   readonly entries: readonly AllowlistEntry[];
 }
 
@@ -30,6 +32,21 @@ const mutation = process.argv.find((arg) => arg.startsWith("--inject-"));
 const facts = releaseWorkflowJobFacts(repoRoot).map(cloneFact);
 const entries = allowlist.entries.map((entry) => ({ ...entry }));
 
+if (mutation === "--inject-trigger-filter") {
+  Reflect.set(requiredFact(facts, "docs-pages.yml:deploy"), "workflowTriggers", {
+    push: { branches: ["*"] },
+  });
+}
+if (mutation === "--inject-publication-caller") {
+  Reflect.set(
+    requiredFact(facts, "ci.yml:preflight").job,
+    "uses",
+    "./.github/workflows/_publish-npm.yml",
+  );
+}
+if (mutation === "--inject-unprotected-registry") {
+  Reflect.deleteProperty(requiredFact(facts, "publish-extension.yml:publish").job, "environment");
+}
 if (mutation === "--inject-unused-entry") {
   entries.push({ workflow: "missing.yml", job: "missing", semanticDigest: "0".repeat(64) });
 }
@@ -85,6 +102,45 @@ assert.equal(
 );
 
 const factByKey = new Map(facts.map((fact) => [fact.key, fact]));
+const listedKeys = new Set(entries.map(entryKey));
+const unlisted = facts.filter((fact) => !listedKeys.has(fact.key));
+// Follow local reusable calls backwards, including a bridge workflow with no
+// publishing steps of its own. A reviewed caller still cannot publish on push.
+const dispatchOnly = new Set(unlisted.map((fact) => fact.workflowFile));
+for (const workflow of dispatchOnly) {
+  for (const fact of facts) {
+    if (fact.workflowFile === workflow) {
+      assert.ok(
+        fact.events.length > 0 &&
+          fact.events.every((event) => event === "workflow_dispatch" || event === "workflow_call"),
+        `${fact.key} publication-capable job must be reachable only by workflow_dispatch/workflow_call`,
+      );
+    }
+    const target = fact.job.uses;
+    if (
+      typeof target === "string" &&
+      target
+        .split("@")[0]
+        ?.toLowerCase()
+        .endsWith("/.github/workflows/" + workflow.toLowerCase())
+    ) {
+      dispatchOnly.add(fact.workflowFile);
+    }
+  }
+}
+assert.deepEqual(
+  Object.keys(allowlist.triggers).toSorted(),
+  [...new Set(facts.map((f) => f.workflowFile))].toSorted(),
+  "workflow trigger coverage drifted",
+);
+for (const fact of facts) {
+  assert.equal(
+    releaseTriggerDigest(fact),
+    allowlist.triggers[fact.workflowFile],
+    `${fact.key} workflow trigger contract drifted`,
+  );
+}
+
 for (const entry of entries) {
   const key = entryKey(entry);
   const fact = factByKey.get(key);
@@ -96,18 +152,26 @@ for (const entry of entries) {
   );
 }
 
-const listedKeys = new Set(entries.map(entryKey));
-const unlisted = facts.filter((fact) => !listedKeys.has(fact.key));
 for (const fact of unlisted) {
   assert.ok(
     looksPublicationCapable(fact),
     `${fact.key} is neither a reviewed non-publishing job nor recognizably publication-capable`,
   );
-  assert.ok(
-    fact.events.length > 0 &&
-      fact.events.every((event) => event === "workflow_dispatch" || event === "workflow_call"),
-    `${fact.key} publication-capable job must be reachable only by workflow_dispatch/workflow_call`,
-  );
+  if (fact.key === "sif-keyless-attestation.yml:generate-and-attest") {
+    // Provenance only. Any new operation requires a new classification.
+    assert.equal(
+      releaseWorkflowJobDigest(fact),
+      "11f330ed6ba11c621bc79baccc42ab6fe55cd8eee5924ef4e8a05ca4399bd0bc",
+      "SIF attestation role changed",
+    );
+  } else {
+    const environment = fact.job.environment;
+    assert.equal(
+      typeof environment === "string" ? environment : asRecord(environment).name,
+      "release",
+      `${fact.key} requires the release environment`,
+    );
+  }
 }
 
 process.stdout.write(
@@ -116,6 +180,11 @@ process.stdout.write(
       schemaVersion: "0",
       product: "release.workflow-job-classification",
       workflowJobCount: facts.length,
+      governedTriggerCount: Object.keys(allowlist.triggers).length,
+      governedSideEffects: {
+        siteDeployment: requiredFact(facts, "docs-pages.yml:deploy").key,
+        versionPullRequest: requiredFact(facts, "release-plan.yml:release-plan").key,
+      },
       nonPublishingAllowlistCount: entries.length,
       dispatchOnlyPublicationJobCount: unlisted.length,
       expectedEnvironmentProtection: allowlist.expectedEnvironmentProtection,
