@@ -68,6 +68,7 @@ pub fn analyze_omena_query_source_document(
     )
 }
 
+pub use omena_bridge::SourceStyleResolutionV0;
 pub use omena_resolver::SourceStyleViewV0;
 
 pub fn analyze_source_in_view(
@@ -199,6 +200,19 @@ pub fn resolve_omena_query_style_uri_for_specifier_with_resolution_inputs(
         specifier,
         &bridge_inputs,
     )
+}
+
+impl OmenaQueryStyleResolutionInputsV0 {
+    /// A positive choice depends on all earlier probes, a miss on all probes.
+    /// Use the exact same resolution as the compatibility target-only query.
+    pub fn observe_style_resolution_in_view(
+        &self,
+        source_uri: &str,
+        specifier: &str,
+        view: &SourceStyleViewV0,
+    ) -> SourceStyleResolutionV0 {
+        omena_bridge::observe_style_in_view(source_uri, specifier, &bridge_route_inputs(self), view)
+    }
 }
 
 fn bridge_resolution_inputs(

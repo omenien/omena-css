@@ -1125,25 +1125,31 @@ fn stale_workspace_index_result_ends_progress_without_continuation() -> Result<(
     let (result_sender, result_receiver) = mpsc::channel();
     let (job_sender, job_receiver) = mpsc::channel();
     result_sender
-        .send(LspWorkspaceIndexResultV0 {
-            revision: stale_job.revision,
-            progress_token: stale_job.progress_token.clone(),
-            documents: Vec::new(),
-            pending_file_uris: vec!["file:///workspace/src/Late.module.scss".to_string()],
-            indexed_count: 0,
-            pending_file_count: 1,
-            exhausted: true,
+        .send(crate::workspace_index::IndexBatch {
+            coverage: Default::default(),
+            result: crate::LspWorkspaceIndexResultV0 {
+                revision: stale_job.revision,
+                progress_token: stale_job.progress_token.clone(),
+                documents: Vec::new(),
+                pending_file_uris: vec!["file:///workspace/src/Late.module.scss".to_string()],
+                indexed_count: 0,
+                pending_file_count: 1,
+                exhausted: true,
+            },
         })
         .map_err(|error| error.to_string())?;
     result_sender
-        .send(LspWorkspaceIndexResultV0 {
-            revision: current_job.revision,
-            progress_token: current_job.progress_token.clone(),
-            documents: Vec::new(),
-            pending_file_uris: Vec::new(),
-            indexed_count: 0,
-            pending_file_count: 0,
-            exhausted: false,
+        .send(crate::workspace_index::IndexBatch {
+            coverage: Default::default(),
+            result: crate::LspWorkspaceIndexResultV0 {
+                revision: current_job.revision,
+                progress_token: current_job.progress_token.clone(),
+                documents: Vec::new(),
+                pending_file_uris: Vec::new(),
+                indexed_count: 0,
+                pending_file_count: 0,
+                exhausted: false,
+            },
         })
         .map_err(|error| error.to_string())?;
 
@@ -2260,5 +2266,25 @@ fn tide_r7_stale_item_cannot_publish_over_a_new_document_or_write_behind() -> Re
         .ok_or("missing stale document")?;
     doc.version += 1;
     assert!(apply_tide_workspace_republish_item(&mut state, stale).is_empty());
+    Ok(())
+}
+
+#[test]
+fn partial_index_drains_at_eof_without_reporting_complete() -> Result<(), String> {
+    let root = std::env::temp_dir().join(format!("omena-eof-gap-{}", std::process::id()));
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    std::fs::write(root.join("gap.ts"), [255]).map_err(|e| e.to_string())?;
+    let uri = crate::protocol::path_to_file_uri(&root);
+    let frames = run_script(&[
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"name":"gap","uri":uri}]}}),
+        serde_json::json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+    ])?;
+    let status = frames
+        .iter()
+        .rev()
+        .find(|f| f["method"] == "omena/status")
+        .ok_or("status missing")?;
+    assert_eq!(status["params"]["settled"], false, "{status}");
+    std::fs::remove_dir_all(root).map_err(|e| e.to_string())?;
     Ok(())
 }

@@ -7,6 +7,7 @@ fn style_diagnostics_streaming_does_not_recompute_without_committed_summary() ->
     let app_uri = "file:///workspace-a/src/App.module.scss";
     let app_source = r#".app { composes: base from "./Base.module.scss"; }"#;
     let inputs = crate::style_diagnostics_snapshot::LspStyleDiagnosticsRenderInputsV0 {
+        coverage: Default::default(),
         document_uri: app_uri,
         document_text: app_source,
         query_candidates: &[],
@@ -41,6 +42,7 @@ fn style_diagnostics_render_reports_workspace_snapshot_id() -> TestResult {
         omena_incremental::IncrementalRevisionV0 { value: 7 },
     );
     let inputs = crate::style_diagnostics_snapshot::LspStyleDiagnosticsRenderInputsV0 {
+        coverage: Default::default(),
         document_uri: "file:///workspace-a/src/App.module.scss",
         document_text: ".app { color: red; }",
         query_candidates: &[],
@@ -5227,7 +5229,8 @@ fn workspace_occurrence_ram_memo_shadow_repairs_content_divergence() -> TestResu
     let shadow_mismatch_count = {
         let mut memo = state.workspace_occurrence_index_memo_lock();
         let memo = memo.as_mut().ok_or("missing workspace occurrence memo")?;
-        memo.document_entries
+        std::sync::Arc::make_mut(memo)
+            .document_entries
             .get_mut(&usage_file_id)
             .ok_or("missing source memo entry")?
             .occurrences
@@ -5647,6 +5650,10 @@ fn workspace_occurrence_sampled_read_set_fixture(
                 crate::style_symbol_provider::style_symbol_occurrence_read_set(
                     &fixture.state,
                     document,
+                    crate::workspace_occurrence_cache::workspace_occurrence_dependency_digest(
+                        &fixture.state.resolution.external_sifs,
+                    )
+                    .as_deref(),
                 )
                 .dependency_digest
             }
@@ -6074,5 +6081,524 @@ console.log(button, alias.button, s[key]);"#;
         lines[4],
         r#"console.log(button, alias.action, s["action"]);"#
     );
+    Ok(())
+}
+
+#[test]
+fn workspace_occurrence_reads_include_absence_and_earlier_sass_candidates() -> TestResult {
+    crate::workspace_occurrence_cache::with_workspace_occurrence_shadow_none_for_test(|| {
+        let WorkspaceOccurrenceReadSetFixtureV0 {
+            mut state,
+            workspace_root,
+            workspace_uri,
+            app_uri,
+            ..
+        } = workspace_occurrence_read_set_fixture("negative-read")?;
+        let check = |state: &LspShellState, event: &str| -> TestResult {
+            let _index = crate::workspace_occurrences::workspace_occurrence_indexes_from_documents(
+                state,
+                Some(&workspace_uri),
+            );
+            let doc = state.document(&app_uri).ok_or("absent app")?;
+            let expected = crate::style_symbol_provider::extract_fresh_style_symbol_workspace_occurrences_for_document(
+                state,doc,Some(&workspace_uri),
+            );
+            let memo = state.workspace_occurrence_index_memo_lock();
+            let entry = memo
+                .as_ref()
+                .ok_or("no aggregate")?
+                .document_entries
+                .values()
+                .find(|entry| entry.document_key.uri == app_uri)
+                .ok_or("no reader")?;
+            assert_eq!(entry.occurrences, expected, "stale {event}");
+            Ok(())
+        };
+        check(&state, "initial absence")?;
+        let provider = workspace_root.join("src/_missing.scss");
+        let provider_uri = path_to_file_uri(&provider);
+        std::fs::write(&provider, "$tone: red;")?;
+        check(&state, "created on disk")?;
+        open_occurrence_style_document(&mut state, &provider_uri, "$tone: red;");
+        check(&state, "admitted")?;
+        change_occurrence_style_document(&mut state, &provider_uri, 2, "$other: blue;");
+        check(&state, "overlay supersedes disk")?;
+        let before = workspace_root.join("src/missing.scss");
+        std::fs::write(&before, "$tone: purple;")?;
+        check(&state, "earlier candidate")?;
+        std::fs::remove_file(&before)?;
+        check(&state, "remove earlier candidate")?;
+        std::fs::remove_dir_all(workspace_root)?;
+        Ok(())
+    })
+}
+
+#[test]
+fn workspace_index_failed_reads_do_not_authorize_absence() -> TestResult {
+    let WorkspaceOccurrenceReadSetFixtureV0 {
+        mut state,
+        workspace_root,
+        app_uri,
+        ..
+    } = workspace_occurrence_read_set_fixture("read-failure")?;
+    let file = workspace_root.join("src/Unreadable.ts");
+    std::fs::write(&file, [0xff, 0xf0, 0xc3])?;
+    let job = crate::prepare_background_workspace_index_job(&mut state);
+    let result = crate::collect_background_workspace_index(job);
+    assert!(crate::apply_background_workspace_index_result(
+        &mut state, result
+    ));
+    assert!(
+        state.source_type_fact_workspace_index_incomplete,
+        "an unreadable source must not certify absence at pending=0"
+    );
+    let before = crate::resolve_style_diagnostics_for_uri(&state, &app_uri);
+    assert!(!before.to_string().contains("unusedSelector"));
+    std::fs::write(&file, "export {};")?;
+    let job = crate::prepare_background_workspace_index_job(&mut state);
+    let result = crate::collect_background_workspace_index(job);
+    assert!(crate::apply_background_workspace_index_result(
+        &mut state, result
+    ));
+    assert!(!state.source_type_fact_workspace_index_incomplete);
+    std::fs::remove_dir_all(workspace_root)?;
+    Ok(())
+}
+
+#[test]
+fn partial_index_retains_local_errors_and_recovers_transitive_sass() -> TestResult {
+    let mut state = LspShellState::default();
+    let root =
+        std::env::temp_dir().join(format!("omena-sass-index-recovery-{}", std::process::id()));
+    std::fs::create_dir_all(&root)?;
+    let root_uri = path_to_file_uri(&root);
+    handle_lsp_message(
+        &mut state,
+        json!({
+            "jsonrpc":"2.0","method":"initialize","id":1,
+            "params":{"workspaceFolders":[{"uri":root_uri,"name":"sass"}]},
+        }),
+    );
+    let target = path_to_file_uri(&root.join("A.module.scss"));
+    let face = path_to_file_uri(&root.join("_face.scss"));
+    let provider = root.join("_provider.scss");
+    open_occurrence_style_document(
+        &mut state,
+        &target,
+        "@use './face' as t; .a {color:t.$brand; background:t.$ghost; border:$localMissing;}",
+    );
+    open_occurrence_style_document(&mut state, &face, "@forward './provider';");
+    std::fs::write(&provider, "$brand:red;")?;
+    let first = prepare_background_workspace_index_job(&mut state);
+    let before = crate::resolve_style_diagnostics_for_uri(&state, &target).to_string();
+    assert!(before.contains("localMissing"), "{before}");
+    assert!(
+        !before.contains("brand") && !before.contains("ghost"),
+        "{before}"
+    );
+    assert!(!crate::workspace_status_snapshot(&state).2);
+    let result = collect_background_workspace_index(first);
+    assert!(apply_background_workspace_index_result(&mut state, result));
+    let after = crate::resolve_style_diagnostics_for_uri(&state, &target).to_string();
+    assert!(
+        after.contains("localMissing") && after.contains("ghost"),
+        "{after}"
+    );
+    assert!(!after.contains("brand"), "{after}");
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn index_continuation_keeps_io_failures_separate_from_pending_work() -> TestResult {
+    use crate::workspace_index::{apply_index_batch, collect_index_batch};
+    let WorkspaceOccurrenceReadSetFixtureV0 {
+        mut state,
+        workspace_root,
+        app_uri,
+        ..
+    } = workspace_occurrence_read_set_fixture("failed-batch")?;
+    let broken = workspace_root.join("src/0Unreadable.ts");
+    std::fs::write(&broken, [0xff])?;
+    for i in 0..520 {
+        std::fs::write(workspace_root.join(format!("src/f{i}.ts")), "export {};")?;
+    }
+    let mut job = prepare_background_workspace_index_job(&mut state);
+    let mut batches = 0;
+    loop {
+        let next = collect_index_batch(
+            &job,
+            &crate::prepare_background_workspace_index_cache_storage(&state),
+            false,
+        );
+        let pending = next.result.pending_file_uris.clone();
+        assert!(pending.len() < job.pending_file_uris.len() || batches == 0);
+        assert!(!pending.contains(&path_to_file_uri(&broken)));
+        assert!(apply_index_batch(&mut state, next));
+        batches += 1;
+        if pending.is_empty() {
+            break;
+        }
+        job = prepare_background_workspace_index_continuation_job(&mut state, pending);
+    }
+    assert!(batches >= 2);
+    assert!(state.source_type_fact_workspace_index_incomplete);
+    assert!(!state.style_index_incomplete);
+    assert!(!crate::workspace_status_snapshot(&state).2);
+    let messages = crate::resolve_style_diagnostics_for_uri(&state, &app_uri).to_string();
+    assert!(
+        messages.contains("missing-module") || messages.contains("missingSassSymbol"),
+        "{messages}"
+    );
+    assert!(!messages.contains("unusedSelector"));
+    std::fs::remove_dir_all(workspace_root)?;
+    Ok(())
+}
+
+#[test]
+fn partial_style_scope_keeps_local_composition_and_avoids_value_false_positive() -> TestResult {
+    let mut state = LspShellState::default();
+    let target = "file:///workspace/A.module.scss";
+    let input = "@value brand from './Colors.module.css'; .a {composes: ghost; color:brand;} .b{composes: external from './other.module.css';}";
+    open_occurrence_style_document(&mut state, target, input);
+    state.style_index_incomplete = true;
+    let diagnostics = crate::resolve_style_diagnostics_for_uri(&state, target).to_string();
+    assert!(diagnostics.contains("ghost"), "{diagnostics}");
+    for code in [
+        "missingComposedModule",
+        "missingImportedValue",
+        "missingValueModule",
+    ] {
+        assert!(!diagnostics.contains(code), "{diagnostics}");
+    }
+    Ok(())
+}
+
+#[test]
+fn sass_occurrences_track_editor_only_partials_and_evicted_projections() -> TestResult {
+    let WorkspaceOccurrenceReadSetFixtureV0 {
+        mut state,
+        workspace_root,
+        workspace_uri,
+        app_uri,
+        ..
+    } = workspace_occurrence_read_set_fixture("overlay-miss")?;
+    let partial = path_to_file_uri(&workspace_root.join("src/_missing.scss"));
+    let subject = state.document(&app_uri).ok_or("app")?;
+    let snapshot = state.query_snapshot();
+    let before = crate::resolve_lsp_style_uri_for_specifier(&state, subject, "./missing");
+    assert_ne!(before.as_deref(), Some(partial.as_str()));
+    let _ = crate::workspace_occurrences::workspace_occurrence_indexes_from_documents(
+        &state,
+        Some(&workspace_uri),
+    );
+    let large = format!("/*{}*/$tone: rebeccapurple;", " ".repeat(65537));
+    open_occurrence_style_document(&mut state, &partial, &large);
+    let subject = state.document(&app_uri).ok_or("app")?;
+    assert_eq!(
+        crate::resolve_lsp_style_uri_for_specifier(&state, subject, "./missing").as_deref(),
+        Some(partial.as_str())
+    );
+    assert_eq!(
+        crate::resolve_lsp_style_uri_for_specifier(&snapshot, subject, "./missing"),
+        before
+    );
+    state
+        .document_mut(&app_uri)
+        .ok_or("app")?
+        .style_candidates
+        .clear();
+    let _ = crate::workspace_occurrences::workspace_occurrence_indexes_from_documents(
+        &state,
+        Some(&workspace_uri),
+    );
+    let memo = state.workspace_occurrence_index_memo_lock();
+    let entries = &memo.as_ref().ok_or("aggregate")?.document_entries;
+    let sites = |uri: &str| {
+        entries
+            .values()
+            .find(|e| e.document_key.uri == uri)
+            .map(|e| e.occurrences.as_slice())
+            .unwrap_or_default()
+    };
+    assert!(
+        !sites(&partial).is_empty(),
+        "large file must still define its variable"
+    );
+    assert!(
+        sites(&app_uri)
+            .iter()
+            .any(|s| sites(&partial).iter().any(|p| s.moniker == p.moniker)),
+        "evicted projection lost a reference"
+    );
+    std::fs::remove_dir_all(workspace_root)?;
+    Ok(())
+}
+
+#[test]
+fn workspace_occurrences_recheck_the_winner_of_a_source_style_request() -> TestResult {
+    crate::workspace_occurrence_cache::with_workspace_occurrence_shadow_none_for_test(|| {
+        let WorkspaceOccurrenceReadSetFixtureV0 {
+            mut state,
+            workspace_root,
+            workspace_uri,
+            ..
+        } = workspace_occurrence_read_set_fixture("source-choice")?;
+        let source = path_to_file_uri(&workspace_root.join("src/Picker.ts"));
+        let preferred = workspace_root.join("src/Card.module.scss");
+        let fallback = workspace_root.join("src/_Card.module.scss");
+        std::fs::write(&fallback, ".card { color: blue; }")?;
+        open_occurrence_source_document(
+            &mut state,
+            &source,
+            "import c from './Card.module.scss'; void c.card;",
+        );
+        let check = |target: &std::path::Path, stable: bool| -> TestResult {
+            let indexes = crate::workspace_occurrences::workspace_occurrence_indexes_from_documents(
+                &state,
+                Some(&workspace_uri),
+            );
+            let targets = indexes
+                .workspace_index
+                .by_moniker
+                .values()
+                .flatten()
+                .filter(|o| o.uri == source)
+                .filter_map(|o| o.target_style_uri.as_deref())
+                .collect::<std::collections::BTreeSet<_>>();
+            assert_eq!(
+                targets,
+                std::collections::BTreeSet::from([path_to_file_uri(target).as_str()])
+            );
+            assert_eq!(indexes.complete_for_edit, stable);
+            let memo = state.workspace_occurrence_index_memo_lock();
+            let reader = memo
+                .as_ref()
+                .ok_or("missing published index")?
+                .document_entries
+                .values()
+                .find(|entry| entry.document_key.uri == source)
+                .ok_or("missing reader")?;
+            assert!(
+                reader
+                    .occurrences
+                    .iter()
+                    .any(|o| o.target_style_uri.as_ref() == Some(&path_to_file_uri(&fallback)))
+            );
+            Ok(())
+        };
+        check(&fallback, true)?;
+        std::fs::write(&preferred, ".card { color: green; }")?;
+        check(&preferred, false)?;
+        check(&preferred, false)?;
+        std::fs::remove_file(&preferred)?;
+        check(&fallback, true)?;
+        std::fs::remove_dir_all(workspace_root)?;
+        Ok(())
+    })
+}
+
+#[test]
+fn foreign_budget_tracks_unadmitted_positive_reads_only_until_recovery() -> TestResult {
+    let WorkspaceOccurrenceReadSetFixtureV0 {
+        mut state,
+        workspace_root,
+        app_uri,
+        ..
+    } = workspace_occurrence_read_set_fixture("admission-limit")?;
+    change_occurrence_style_document(
+        &mut state,
+        &app_uri,
+        2,
+        "@use '../node_modules/colors/one' as one; @use '../node_modules/colors/two' as two;",
+    );
+    let dir = workspace_root.join("node_modules/colors");
+    std::fs::create_dir_all(&dir)?;
+    for name in ["_one.scss", "_two.scss"] {
+        std::fs::write(dir.join(name), "$tone: green;")?;
+    }
+    let run = |state: &mut LspShellState, limit| {
+        crate::document_refresh::admit_foreign_with_budget(state, vec![app_uri.clone()], limit)
+    };
+    assert_eq!(run(&mut state, 1).len(), 1);
+    assert_eq!(
+        state.foreign_read_gaps.get(&app_uri).map(|g| g.len()),
+        Some(1)
+    );
+    let before = state.query_snapshot();
+    assert!(crate::workspace_index::IndexCoverage::from_view(&before).style_failed);
+    assert!(!crate::workspace_status_snapshot(&state).2);
+    // A value-only edit keeps the external topology and must not convert
+    // the outstanding positive read to a proof of absence.
+    change_occurrence_style_document(
+        &mut state,
+        &app_uri,
+        3,
+        "@use '../node_modules/colors/one' as one; @use '../node_modules/colors/two' as two; .local {color: red}",
+    );
+    assert!(crate::workspace_index::IndexCoverage::from_view(&state).style_failed);
+    assert_eq!(run(&mut state, 1).len(), 1);
+    assert!(state.foreign_read_gaps.is_empty());
+    assert!(!crate::workspace_index::IndexCoverage::from_view(&state).style_failed);
+    assert!(crate::workspace_index::IndexCoverage::from_view(&before).style_failed);
+    assert!(run(&mut state, 0).is_empty());
+    assert!(state.foreign_read_gaps.is_empty());
+    std::fs::remove_dir_all(workspace_root)?;
+    Ok(())
+}
+
+#[cfg(feature = "parallel-style-diagnostics")]
+#[test]
+fn config_watcher_keeps_interactive_updates_and_queues_closed_styles_on_tide() -> TestResult {
+    use crate::diagnostics_scheduler::{
+        DiagnosticsScheduleEvent, run_diagnostics_schedule_effects,
+    };
+    let WorkspaceOccurrenceReadSetFixtureV0 {
+        mut state,
+        workspace_root,
+        app_uri,
+        usage_uri,
+        ..
+    } = workspace_occurrence_read_set_fixture("resolution-wave")?;
+    let mut closed = std::collections::BTreeSet::new();
+    for i in 0..12 {
+        let f = workspace_root.join(format!("src/Closed{i}.module.scss"));
+        std::fs::write(&f, format!(".test{i} {{ color: red; }}"))?;
+        let uri = path_to_file_uri(&f);
+        assert!(crate::reload_indexed_style_document_from_disk(
+            &mut state, &uri
+        ));
+        closed.insert(uri);
+    }
+    let serial = state.query_snapshot();
+    crate::enable_deferred_external_sif_refresh(&mut state);
+    let event = || DiagnosticsScheduleEvent::WatchedFiles {
+        uris: vec![path_to_file_uri(&workspace_root.join("package.json"))],
+    };
+    let actual = run_diagnostics_schedule_effects(&mut state, event());
+    let dispatched = actual
+        .deferred_diagnostics
+        .iter()
+        .map(|d| d.uri.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert!(
+        dispatched.is_disjoint(&closed),
+        "closed documents entered per-file dispatch"
+    );
+    let immediate = actual
+        .outputs
+        .iter()
+        .filter_map(|o| o.value.pointer("/params/uri")?.as_str().map(str::to_string))
+        .chain(dispatched)
+        .collect::<std::collections::BTreeSet<_>>();
+    assert!(immediate.contains(&app_uri));
+    assert!(immediate.contains(&usage_uri));
+    let demand = state.tide_republish_lane.pending_for_replay();
+    let covered = crate::diagnostics_follow_up::tide_republish_target_uris(&state, demand)
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>();
+    assert!(closed.is_subset(&covered));
+    // An independent enumeration of admitted local inputs is the lower bound.
+    for d in serial.query_documents().values() {
+        assert!(
+            immediate.contains(&d.uri) || covered.contains(&d.uri),
+            "lost {}",
+            d.uri
+        );
+    }
+    std::fs::remove_dir_all(workspace_root)?;
+    Ok(())
+}
+
+#[test]
+fn coverage_recovery_is_per_read_and_republishes_the_whole_scope() -> TestResult {
+    use crate::workspace_index::{apply_index_batch, collect_index_batch};
+    let WorkspaceOccurrenceReadSetFixtureV0 {
+        mut state,
+        workspace_root,
+        ..
+    } = workspace_occurrence_read_set_fixture("index-recovery")?;
+    let bad = workspace_root.join("src/Unreadable.ts");
+    let style = workspace_root.join("src/Gone.module.css");
+    for file in [&bad, &style] {
+        std::fs::write(file, [0xff])?;
+    }
+    crate::enable_deferred_external_sif_refresh(&mut state);
+    let job = prepare_background_workspace_index_job(&mut state);
+    let batch = collect_index_batch(
+        &job,
+        &crate::prepare_background_workspace_index_cache_storage(&state),
+        false,
+    );
+    assert!(apply_index_batch(&mut state, batch));
+    assert!(state.source_type_fact_workspace_index_incomplete && state.style_index_incomplete);
+    assert_eq!(
+        state.tide_republish_lane.pending_for_replay(),
+        &crate::tide::TideRepublishDemandV0::All,
+        "a partial final batch still changes positive evidence"
+    );
+    let watched = |state: &mut LspShellState, path: &std::path::Path, kind: u64| {
+        crate::did_change_watched_files(
+            state,
+            Some(&json!({"changes":[{"uri":path_to_file_uri(path),"type":kind}]})),
+        );
+    };
+    std::fs::write(&bad, "export const ok = true;")?;
+    watched(&mut state, &bad, 2);
+    assert!(!state.source_type_fact_workspace_index_incomplete && state.style_index_incomplete);
+    std::fs::remove_file(&style)?;
+    watched(&mut state, &style, 3);
+    assert!(!state.style_index_incomplete);
+    // Watching a new unreadable version must also revoke an older success.
+    std::fs::write(&bad, [0xff])?;
+    watched(&mut state, &bad, 2);
+    assert!(state.source_type_fact_workspace_index_incomplete);
+    assert!(!state.contains_document_uri(&path_to_file_uri(&bad)));
+    let job = prepare_background_workspace_index_job(&mut state);
+    let stale = collect_index_batch(
+        &job,
+        &crate::prepare_background_workspace_index_cache_storage(&state),
+        false,
+    );
+    std::fs::write(&bad, "export const repaired = true;")?;
+    watched(&mut state, &bad, 2);
+    assert!(apply_index_batch(&mut state, stale));
+    assert!(!state.source_type_fact_workspace_index_incomplete);
+    // A successful result computed before a deletion is equally obsolete.
+    let later = workspace_root.join("src/Late.ts");
+    std::fs::write(&later, "export {}")?;
+    let job = prepare_background_workspace_index_job(&mut state);
+    let stale = collect_index_batch(
+        &job,
+        &crate::prepare_background_workspace_index_cache_storage(&state),
+        false,
+    );
+    std::fs::remove_file(&later)?;
+    watched(&mut state, &later, 3);
+    assert!(apply_index_batch(&mut state, stale));
+    assert!(!state.contains_document_uri(&path_to_file_uri(&later)));
+    std::fs::remove_dir_all(workspace_root)?;
+    Ok(())
+}
+
+#[test]
+fn closing_foreign_gap_owner_releases_suppressed_diagnostics() -> TestResult {
+    let WorkspaceOccurrenceReadSetFixtureV0 {
+        mut state,
+        workspace_root,
+        app_uri,
+        ..
+    } = workspace_occurrence_read_set_fixture("gap-close")?;
+    state.foreign_read_gaps.insert(
+        app_uri.clone(),
+        [String::from("file:///missing.scss")].into_iter().collect(),
+    );
+    crate::enable_deferred_external_sif_refresh(&mut state);
+    state.remove_document_uri(&app_uri);
+    assert_eq!(
+        state.tide_republish_lane.pending_for_replay(),
+        &crate::tide::TideRepublishDemandV0::All
+    );
+    std::fs::remove_dir_all(workspace_root)?;
     Ok(())
 }

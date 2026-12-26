@@ -190,13 +190,36 @@ fn collect_tide_workspace_republish_streaming_inner(
                 final_chunk: false,
             });
         };
-    let _ = crate::parallel_style_wave::resolved_parallel_style_wave_targets_from_read_view_with_abort_and_sink(
-        &job.snapshot,
-        job.uris.as_slice(),
-        crate::parallel_style_wave::PARALLEL_STYLE_WAVE_MIN_PARALLEL_TARGETS,
-        Some((job.gen_watch.as_ref(), job.generation)),
-        Some(&sink),
-    );
+    // A worker owns one mutable memo host per frozen root. Targets in
+    // another root must not inherit that host or flood the serial fallback.
+    // Keep first-seen root order and map sink indices back to the original
+    // positions so versions, receipts and uncovered targets stay aligned.
+    let mut groups = std::collections::BTreeMap::new();
+    for (index, uri) in job.uris.iter().enumerate() {
+        let root = job
+            .snapshot
+            .state
+            .document(uri)
+            .and_then(|doc| doc.workspace_folder_uri.as_deref());
+        groups.entry(root).or_insert_with(Vec::new).push(index);
+    }
+    let mut ordered = groups.into_values().collect::<Vec<_>>();
+    ordered.sort_by_key(|g| g.first().copied());
+    for indices in ordered {
+        if job.gen_watch.load(Ordering::Relaxed) != job.generation {
+            break;
+        }
+        let uris = indices
+            .iter()
+            .map(|i| job.uris[*i].clone())
+            .collect::<Vec<_>>();
+        let publish = |index: usize, diagnostics, disk_cache_slot| {
+            sink(indices[index], diagnostics, disk_cache_slot)
+        };
+        let _=crate::parallel_style_wave::resolved_parallel_style_wave_targets_from_read_view_with_abort_and_sink(
+          &job.snapshot,&uris,crate::parallel_style_wave::PARALLEL_STYLE_WAVE_MIN_PARALLEL_TARGETS,
+          Some((job.gen_watch.as_ref(),job.generation)),Some(&publish));
+    }
     let covered = covered.into_inner().unwrap_or_default();
     let uncovered_uris = job
         .uris

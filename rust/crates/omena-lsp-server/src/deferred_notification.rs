@@ -11,6 +11,7 @@ use crate::style_diagnostics::owned_style_diagnostics_render_inputs_for_uri;
 impl LspOwnedStyleDiagnosticsRenderInputsV0 {
     pub(crate) fn borrowed(&self) -> LspStyleDiagnosticsRenderInputsV0<'_> {
         LspStyleDiagnosticsRenderInputsV0 {
+            coverage: Default::default(),
             document_uri: self.document_uri.as_str(),
             document_text: self.document_text.as_str(),
             query_candidates: self.query_candidates.as_slice(),
@@ -135,6 +136,7 @@ pub fn resolve_deferred_diagnostics_notification_with_reverse_refresh(
                 })
                 .unwrap_or((None, None, None));
             let render_inputs = LspStyleDiagnosticsRenderInputsV0 {
+                coverage: crate::workspace_index::IndexCoverage::from_view(snapshot_state),
                 snapshot_id: dispatch.workspace_snapshot_id.or(snapshot_id),
                 ..inputs.borrowed()
             };

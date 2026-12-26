@@ -33,22 +33,57 @@ pub(crate) fn lsp_text_document_state(
 
 #[derive(Default)]
 pub(crate) struct DocumentReadView {
-    pub(crate) sources: omena_query::SourceStyleViewV0,
+    pub(crate) sources: std::sync::Arc<omena_query::SourceStyleViewV0>,
     pub(crate) engine: omena_query::OmenaWorkspaceEngineV0,
+    // A view never outlives a single collection/refresh. A config change
+    // creates a new view rather than borrowing another root's facts.
+    pub(crate) utilities: std::cell::RefCell<
+        std::collections::BTreeMap<
+            std::path::PathBuf,
+            omena_query::OmenaQueryUtilityClassIntelligenceReportV0,
+        >,
+    >,
 }
 
-pub(crate) fn open_style_view(state: &crate::LspShellState) -> DocumentReadView {
+pub(crate) fn open_style_view(state: &dyn crate::LspQueryReadView) -> DocumentReadView {
     DocumentReadView {
-        engine: state.workspace_engine.clone(),
-        sources: omena_query::SourceStyleViewV0::live(
-            state
-                .open_document_uris
-                .iter()
-                .filter_map(|id| state.document_for_file_id(*id))
-                .filter(|doc| crate::protocol::is_style_document_uri(&doc.uri))
-                .map(|doc| doc.uri.as_str()),
-        ),
+        engine: state.query_workspace_engine().clone(),
+        sources: state.query_open_style_paths(),
+        utilities: Default::default(),
     }
+}
+
+pub(crate) fn overlay_membership<T: crate::LspQueryReadView + ?Sized>(
+    state: &T,
+) -> std::sync::Arc<omena_query::SourceStyleViewV0> {
+    std::sync::Arc::new(omena_query::SourceStyleViewV0::live(
+        state
+            .query_open_document_uris()
+            .iter()
+            .filter_map(|id| state.document_for_file_id(*id))
+            .filter(|doc| crate::protocol::is_style_document_uri(&doc.uri))
+            .map(|doc| doc.uri.as_str()),
+    ))
+}
+
+/// Losing a winner also invalidates type facts for that resolution.
+/// A read-only worker may rebuild its own syntax, never retarget the
+/// old typed candidates to a different module.
+pub(crate) fn source_route_is_current(
+    document: &LspTextDocumentState,
+    inputs: &OmenaQueryStyleResolutionInputsV0,
+    view: &DocumentReadView,
+) -> bool {
+    document
+        .source_syntax_index
+        .module_reads
+        .as_ref()
+        .is_some_and(|reads| {
+            reads.complete
+                && reads.source_path == document.uri
+                && reads.text_digest == document.text_hash
+                && omena_query::source_reads_are_current(reads, inputs, &view.sources)
+        })
 }
 
 pub(crate) fn document_in_view(

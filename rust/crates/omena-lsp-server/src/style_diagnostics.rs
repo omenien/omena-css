@@ -129,6 +129,7 @@ pub(crate) fn resolve_style_diagnostics_for_uri(
     let workspace_snapshot_id = None;
     let diagnostics = finish_style_diagnostics_value(
         &LspStyleDiagnosticsRenderInputsV0 {
+            coverage: crate::workspace_index::IndexCoverage::from_view(state),
             document_uri: document.uri.as_str(),
             document_text: document.text.as_str(),
             query_candidates: query_candidates.as_slice(),
@@ -225,6 +226,7 @@ pub(crate) fn prepare_deferred_style_diagnostics_for_uri(
         );
         baseline_summary.diagnostic_count = baseline_summary.diagnostics.len();
         let baseline_render_inputs = LspStyleDiagnosticsRenderInputsV0 {
+            coverage: crate::workspace_index::IndexCoverage::from_view(state),
             document_uri: document.uri.as_str(),
             document_text: document.text.as_str(),
             query_candidates: query_candidates.as_slice(),
@@ -358,8 +360,17 @@ pub(crate) fn finish_style_diagnostics_value_with_shared_reachability(
 
 fn render_style_diagnostics_summary_value(
     inputs: &LspStyleDiagnosticsRenderInputsV0<'_>,
-    diagnostics_summary: omena_query::OmenaQueryStyleDiagnosticsForFileV0,
+    mut diagnostics_summary: omena_query::OmenaQueryStyleDiagnosticsForFileV0,
 ) -> Value {
+    if inputs.coverage.any() {
+        diagnostics_summary.retain_observed_diagnostics(
+            inputs.document_uri,
+            inputs.document_text,
+            inputs.query_candidates,
+            !inputs.coverage.source_failed,
+            !inputs.coverage.style_failed,
+        );
+    }
     let diagnostics = diagnostics_summary
         .diagnostics
         .into_iter()

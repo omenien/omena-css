@@ -55,12 +55,230 @@ pub struct LspWorkspaceIndexResultV0 {
     pub exhausted: bool,
 }
 
+/// Bounded worker completion. Pending work and incomplete evidence are
+/// orthogonal. Failed reads never re-enter the continuation queue.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct IndexCoverage {
+    pub(crate) source_failed: bool,
+    pub(crate) style_failed: bool,
+}
+impl IndexCoverage {
+    pub(crate) fn from_view(state: &dyn crate::LspQueryReadView) -> Self {
+        Self {
+            source_failed: state.query_source_type_fact_workspace_index_incomplete(),
+            style_failed: state.query_style_index_incomplete(),
+        }
+    }
+    pub(crate) fn any(&self) -> bool {
+        self.source_failed || self.style_failed
+    }
+}
+
+/// A set of precise failed reads, separate from work left to run. A watcher
+/// may repair one path, but cannot certify a directory it never enumerated.
+#[derive(Debug, Default)]
+pub(crate) struct IndexFailures {
+    sources: BTreeSet<String>,
+    styles: BTreeSet<String>,
+    directories: BTreeSet<PathBuf>,
+    unknown: bool,
+}
+
+impl IndexFailures {
+    fn record(&mut self, path: &Path) {
+        let uri = path_to_file_uri(path);
+        if workspace_index_language_id_for_path(path).is_none() {
+            self.unknown = true;
+        } else if is_style_document_uri(&uri) {
+            self.styles.insert(uri);
+        } else {
+            self.sources.insert(uri);
+        }
+    }
+    fn any(&self) -> bool {
+        self.unknown
+            || !self.directories.is_empty()
+            || !self.styles.is_empty()
+            || !self.sources.is_empty()
+    }
+    fn clear_uri(&mut self, uri: &str) -> bool {
+        self.styles.remove(uri) || self.sources.remove(uri)
+    }
+    fn merge(&mut self, other: Self, superseded: &BTreeSet<String>) {
+        self.unknown |= other.unknown;
+        self.directories.extend(other.directories);
+        self.styles.extend(
+            other
+                .styles
+                .into_iter()
+                .filter(|uri| !superseded.contains(uri)),
+        );
+        self.sources.extend(
+            other
+                .sources
+                .into_iter()
+                .filter(|uri| !superseded.contains(uri)),
+        );
+    }
+    pub(crate) fn requires_rescan(&self, uri: &str) -> bool {
+        if self.unknown {
+            return true;
+        }
+        !self.directories.is_empty()
+            && file_uri_to_path(uri).is_some_and(|path| {
+                self.directories
+                    .iter()
+                    .any(|dir| path.starts_with(dir) || dir.starts_with(&path))
+            })
+    }
+}
+
+/// Edits seen after dispatch outrank either a worker success or failure.
+/// Keep the journal only until this batch is admitted or superseded.
+pub(crate) fn observe_index_edit(state: &mut LspShellState, uri: &str, readable_or_deleted: bool) {
+    if state.index_pending {
+        state.index_edits.insert(uri.to_owned());
+    }
+    let repaired = state.index_coverage.clear_uri(uri);
+    if !readable_or_deleted
+        && let Some(path) = file_uri_to_path(uri)
+        && workspace_index_language_id_for_path(&path).is_some()
+    {
+        state.index_coverage.record(&path);
+    } else if !repaired {
+        return;
+    }
+    update_index_coverage(state, state.index_pending, false);
+}
+
+pub(crate) fn foreign_coverage_changed(state: &mut LspShellState, was_complete: bool) {
+    if was_complete != state.foreign_read_gaps.is_empty() && !state.style_index_incomplete {
+        coverage_changed(state, false);
+    }
+}
+
+fn coverage_changed(state: &mut LspShellState, membership_advanced: bool) {
+    state.mark_style_workspace_snapshot_changed();
+    if !state.external_sif_refresh_deferred {
+        return;
+    }
+    let kind = crate::tide::TideInputKindV0::DocumentSet;
+    if !membership_advanced {
+        state.tide_input_changed(kind);
+        if state.tide_republish_lane.in_flight() {
+            state.tide_reopen_republish_window(crate::tide::TideDisownCauseV0::all(kind));
+        }
+    }
+    if !state.index_pending {
+        state
+            .tide_republish_lane
+            .deposit(crate::tide::TideRepublishDemandV0::All, state.tide_tick);
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct IndexBatch {
+    pub(crate) result: LspWorkspaceIndexResultV0,
+    pub(crate) coverage: IndexFailures,
+}
+
+/// An exhausted V0 result can carry either pending work or a terminal
+/// partial index. Never use queue length as a completeness proof.
+#[derive(Default)]
+struct IndexScan {
+    visited: BTreeSet<PathBuf>,
+    coverage: IndexFailures,
+}
+
+impl IndexScan {
+    fn entries(&mut self, dir: &Path) -> Vec<fs::DirEntry> {
+        let Ok(actual) = fs::canonicalize(dir) else {
+            self.coverage.directories.insert(dir.to_owned());
+            return Vec::new();
+        };
+        if !self.visited.insert(actual) {
+            return Vec::new();
+        }
+        let Ok(entries) = fs::read_dir(dir) else {
+            self.coverage.directories.insert(dir.to_owned());
+            return Vec::new();
+        };
+        let mut result = Vec::new();
+        for entry in entries {
+            match entry {
+                Ok(e) => result.push(e),
+                Err(_) => {
+                    self.coverage.directories.insert(dir.to_owned());
+                }
+            }
+        }
+        result.sort_by_key(|entry| entry.path());
+        result
+    }
+
+    fn read(&mut self, path: &Path) -> Option<String> {
+        match fs::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(_) => {
+                self.coverage.record(path);
+                None
+            }
+        }
+    }
+}
+
+fn update_index_coverage(state: &mut LspShellState, pending: bool, membership_advanced: bool) {
+    let unknown =
+        pending || state.index_coverage.unknown || !state.index_coverage.directories.is_empty();
+    let source_incomplete = unknown || !state.index_coverage.sources.is_empty();
+    let style_incomplete = unknown || !state.index_coverage.styles.is_empty();
+    let finished = state.index_pending && !pending;
+    state.index_pending = pending;
+    if !finished
+        && state.source_type_fact_workspace_index_incomplete == source_incomplete
+        && state.style_index_incomplete == style_incomplete
+    {
+        return;
+    }
+    state.source_type_fact_workspace_index_incomplete = source_incomplete;
+    state.style_index_incomplete = style_incomplete;
+    // Completing even a partial scan admits positive facts. Unchanged
+    // negative-evidence masks do not mean already published values agree.
+    coverage_changed(state, membership_advanced);
+}
+
 pub fn prepare_background_workspace_index_job(state: &mut LspShellState) -> LspWorkspaceIndexJobV0 {
-    state.workspace_index_revision = state.workspace_index_revision.saturating_add(1);
-    LspWorkspaceIndexJobV0 {
+    state.index_coverage = IndexFailures::default();
+    begin_background_job(state)
+}
+
+/// The loop and its worker share a monotonic origin. A completed worker
+/// result is not evidence that the loop has admitted its documents.
+pub(crate) fn trace_phase(revision: u64, phase: &str, documents: usize) {
+    if !crate::omena_loop_trace_enabled() {
+        return;
+    }
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    crate::loop_trace!(
+        "index-phase rev={} phase={} us={} count={}",
+        revision,
+        phase,
+        START.get_or_init(Instant::now).elapsed().as_micros(),
+        documents
+    );
+}
+
+fn begin_background_job(state: &mut LspShellState) -> LspWorkspaceIndexJobV0 {
+    let revision = state.workspace_index_revision.saturating_add(1);
+    trace_phase(revision, "request", state.documents.len());
+    let folders = state.workspace_runtime_registry.folder_snapshots();
+    state.index_edits.clear();
+    update_index_coverage(state, !folders.is_empty(), false);
+    state.workspace_index_revision = revision;
+    let job = LspWorkspaceIndexJobV0 {
         revision: state.workspace_index_revision,
         progress_token: None,
-        folders: state.workspace_runtime_registry.folder_snapshots(),
+        folders,
         resolution_inputs_by_workspace_uri: state
             .resolution
             .workspace_style_resolution_inputs
@@ -87,7 +305,13 @@ pub fn prepare_background_workspace_index_job(state: &mut LspShellState) -> LspW
             })
             .collect(),
         pending_file_uris: Vec::new(),
-    }
+    };
+    trace_phase(
+        revision,
+        "admitted",
+        job.indexed_document_hashes_by_uri.len(),
+    );
+    job
 }
 
 pub fn prepare_background_workspace_index_cache_storage(
@@ -103,7 +327,7 @@ pub fn prepare_background_workspace_index_continuation_job(
     state: &mut LspShellState,
     pending_file_uris: Vec<String>,
 ) -> LspWorkspaceIndexJobV0 {
-    let mut job = prepare_background_workspace_index_job(state);
+    let mut job = begin_background_job(state);
     job.pending_file_uris = pending_file_uris;
     job
 }
@@ -124,30 +348,56 @@ pub fn collect_background_workspace_index_with_cache_storage(
     job: LspWorkspaceIndexJobV0,
     cache_storage: LspWorkspaceIndexCacheStorageV0,
 ) -> LspWorkspaceIndexResultV0 {
+    // V0 callers have no typed failure channel. Complete the outstanding
+    // finite list after a read failure so a later V0 batch cannot silently
+    // declare success. The stdio worker uses the bounded batch API below.
+    let batch = collect_index_batch(&job, &cache_storage, true);
+    batch.result
+}
+
+pub(crate) fn collect_index_batch(
+    job: &LspWorkspaceIndexJobV0,
+    cache_storage: &LspWorkspaceIndexCacheStorageV0,
+    compatibility: bool,
+) -> IndexBatch {
     let mut documents = Vec::new();
+    let mut scan = IndexScan::default();
     let candidate_uris = if job.pending_file_uris.is_empty() {
-        collect_workspace_index_candidate_uris(&job)
+        collect_workspace_index_candidate_uris(job, &mut scan)
     } else {
         job.pending_file_uris.clone()
     };
     let mut budget = WorkspaceStyleIndexBudget::with_defaults();
-    let pending_file_uris = collect_workspace_index_documents_from_candidates(
-        &job,
-        &cache_storage,
+    let mut pending_file_uris = collect_workspace_index_documents_from_candidates(
+        job,
+        cache_storage,
         candidate_uris,
         &mut budget,
         &mut documents,
+        &mut scan,
     );
-    let indexed_count = documents.len();
-    let pending_file_count = pending_file_uris.len();
-    LspWorkspaceIndexResultV0 {
+    while compatibility && scan.coverage.any() && !pending_file_uris.is_empty() {
+        pending_file_uris = collect_workspace_index_documents_from_candidates(
+            job,
+            cache_storage,
+            pending_file_uris,
+            &mut WorkspaceStyleIndexBudget::with_defaults(),
+            &mut documents,
+            &mut scan,
+        );
+    }
+    let result = LspWorkspaceIndexResultV0 {
         revision: job.revision,
-        progress_token: job.progress_token,
+        progress_token: job.progress_token.clone(),
+        indexed_count: documents.len(),
         documents,
+        pending_file_count: pending_file_uris.len(),
+        exhausted: !pending_file_uris.is_empty() || scan.coverage.any(),
         pending_file_uris,
-        indexed_count,
-        pending_file_count,
-        exhausted: budget.exhausted,
+    };
+    IndexBatch {
+        result,
+        coverage: scan.coverage,
     }
 }
 
@@ -155,22 +405,42 @@ pub fn apply_background_workspace_index_result(
     state: &mut LspShellState,
     result: LspWorkspaceIndexResultV0,
 ) -> bool {
+    let unknown = result.exhausted && result.pending_file_uris.is_empty();
+    apply_index_batch(
+        state,
+        IndexBatch {
+            result,
+            coverage: IndexFailures {
+                unknown,
+                ..Default::default()
+            },
+        },
+    )
+}
+
+pub(crate) fn apply_index_batch(state: &mut LspShellState, batch: IndexBatch) -> bool {
+    let IndexBatch { result, coverage } = batch;
     if result.revision != state.workspace_index_revision {
         return false;
     }
+    let mut skipped_owner = false;
+    let superseded = std::mem::take(&mut state.index_edits);
     let mut previous_bridge_sources = Vec::new();
     let mut indexed_style_uris = Vec::new();
     for document in result.documents {
-        if state.has_open_document_uri(document.uri.as_str()) {
+        if superseded.contains(&document.uri) || state.has_open_document_uri(document.uri.as_str())
+        {
             continue;
         }
         let Some(current_owner_uri) = state
             .workspace_runtime_registry
             .resolve_owner_uri(document.uri.as_str())
         else {
+            skipped_owner = true;
             continue;
         };
         if document.workspace_folder_uri.as_deref() != Some(current_owner_uri.as_str()) {
+            skipped_owner = true;
             continue;
         }
         let uri = document.uri.clone();
@@ -239,8 +509,15 @@ pub fn apply_background_workspace_index_result(
         result.exhausted
     );
     state.workspace_index_pending_file_count = result.pending_file_count;
-    state.source_type_fact_workspace_index_incomplete =
-        result.exhausted || result.pending_file_count > 0;
+    state.index_coverage.merge(coverage, &superseded);
+    if skipped_owner {
+        state.index_coverage.unknown = true;
+    }
+    update_index_coverage(
+        state,
+        result.pending_file_count > 0 || !result.pending_file_uris.is_empty(),
+        !bridge_source_uris.is_empty(),
+    );
     if result.exhausted {
         state.workspace_style_index_exhausted_count += 1;
     }
@@ -252,6 +529,7 @@ pub(crate) fn index_workspace_style_files_with_budget(
     budget: &mut WorkspaceStyleIndexBudget,
 ) {
     let folders = state.workspace_runtime_registry.folder_snapshots();
+    let mut scan = IndexScan::default();
     for folder in folders {
         if budget.should_stop() {
             break;
@@ -259,14 +537,20 @@ pub(crate) fn index_workspace_style_files_with_budget(
         let Some(path) = file_uri_to_path(folder.uri.as_str()) else {
             continue;
         };
-        index_workspace_style_files_from_dir(state, folder.uri.as_str(), path.as_path(), budget);
+        index_workspace_style_files_from_dir(
+            state,
+            folder.uri.as_str(),
+            path.as_path(),
+            budget,
+            &mut scan,
+        );
     }
     if budget.exhausted {
         state.workspace_style_index_exhausted_count += 1;
-        state.source_type_fact_workspace_index_incomplete = true;
-    } else {
-        state.source_type_fact_workspace_index_incomplete = false;
     }
+    state.index_coverage = scan.coverage;
+    state.index_edits.clear();
+    update_index_coverage(state, budget.exhausted, false);
 }
 
 fn index_workspace_style_files_from_dir(
@@ -274,17 +558,13 @@ fn index_workspace_style_files_from_dir(
     workspace_folder_uri: &str,
     dir: &Path,
     budget: &mut WorkspaceStyleIndexBudget,
+    scan: &mut IndexScan,
 ) {
     if budget.should_stop() || should_skip_workspace_index_dir(dir) {
         return;
     }
     budget.consume_dir();
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut entries = entries.flatten().collect::<Vec<_>>();
-    entries.sort_by_key(|entry| entry.path());
-    for entry in entries {
+    for entry in scan.entries(dir) {
         if budget.should_stop() {
             return;
         }
@@ -295,6 +575,7 @@ fn index_workspace_style_files_from_dir(
                 workspace_folder_uri,
                 path.as_path(),
                 budget,
+                scan,
             );
             continue;
         }
@@ -305,7 +586,7 @@ fn index_workspace_style_files_from_dir(
         if state.contains_document_uri(uri.as_str()) {
             continue;
         }
-        let Ok(text) = fs::read_to_string(path.as_path()) else {
+        let Some(text) = scan.read(path.as_path()) else {
             continue;
         };
         let workspace_owner_uri = state
@@ -334,13 +615,16 @@ fn index_workspace_style_files_from_dir(
     }
 }
 
-fn collect_workspace_index_candidate_uris(job: &LspWorkspaceIndexJobV0) -> Vec<String> {
+fn collect_workspace_index_candidate_uris(
+    job: &LspWorkspaceIndexJobV0,
+    scan: &mut IndexScan,
+) -> Vec<String> {
     let mut uris = Vec::new();
     for folder in &job.folders {
         let Some(path) = file_uri_to_path(folder.uri.as_str()) else {
             continue;
         };
-        collect_workspace_index_candidate_uris_from_dir(job, path.as_path(), uris.as_mut());
+        collect_workspace_index_candidate_uris_from_dir(job, path.as_path(), uris.as_mut(), scan);
     }
     sort_workspace_index_candidate_uris(job, uris.as_mut_slice());
     uris.dedup();
@@ -385,19 +669,15 @@ fn collect_workspace_index_candidate_uris_from_dir(
     job: &LspWorkspaceIndexJobV0,
     dir: &Path,
     uris: &mut Vec<String>,
+    scan: &mut IndexScan,
 ) {
     if should_skip_workspace_index_dir(dir) {
         return;
     }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut entries = entries.flatten().collect::<Vec<_>>();
-    entries.sort_by_key(|entry| entry.path());
-    for entry in entries {
+    for entry in scan.entries(dir) {
         let path = entry.path();
         if path.is_dir() {
-            collect_workspace_index_candidate_uris_from_dir(job, path.as_path(), uris);
+            collect_workspace_index_candidate_uris_from_dir(job, path.as_path(), uris, scan);
             continue;
         }
         if workspace_index_language_id_for_path(path.as_path()).is_none() {
@@ -421,18 +701,22 @@ fn collect_workspace_index_documents_from_candidates(
     candidate_uris: Vec<String>,
     budget: &mut WorkspaceStyleIndexBudget,
     documents: &mut Vec<LspTextDocumentState>,
+    scan: &mut IndexScan,
 ) -> Vec<String> {
     let cache_storage = &storage.cache_storage;
     let view = crate::document_state::DocumentReadView {
         engine: storage.engine.clone(),
+        utilities: Default::default(),
         sources: omena_query::SourceStyleViewV0::live(
             job.open_document_uris
                 .iter()
                 .filter(|uri| is_style_document_uri(uri))
                 .map(String::as_str),
-        ),
+        )
+        .into(),
     };
     let mut pending_file_uris = Vec::new();
+    let mut attempted = false;
     for uri in candidate_uris {
         if job.open_document_uris.contains(uri.as_str())
             || job
@@ -441,17 +725,20 @@ fn collect_workspace_index_documents_from_candidates(
         {
             continue;
         }
-        if budget.should_stop() {
+        if attempted && budget.should_stop() {
             pending_file_uris.push(uri);
             continue;
         }
+        attempted = true;
         let Some(path) = file_uri_to_path(uri.as_str()) else {
+            scan.coverage.unknown = true;
             continue;
         };
         let Some(language_id) = workspace_index_language_id_for_path(path.as_path()) else {
+            scan.coverage.record(&path);
             continue;
         };
-        let Ok(text) = fs::read_to_string(path.as_path()) else {
+        let Some(text) = scan.read(path.as_path()) else {
             continue;
         };
         let workspace_owner_uri = resolve_background_workspace_owner_uri(job, uri.as_str())

@@ -166,6 +166,64 @@ pub(in crate::style) use substrate::{
 };
 pub use types::OmenaQueryExternalModuleModeV0;
 
+impl OmenaQueryStyleDiagnosticsForFileV0 {
+    /// Limit absence claims to a host's actual index coverage. Local
+    /// composition and local Sass checks retain their independent proof.
+    pub fn retain_observed_diagnostics(
+        &mut self,
+        uri: &str,
+        text: &str,
+        candidates: &[OmenaQueryStyleHoverCandidateV0],
+        source_complete: bool,
+        style_complete: bool,
+    ) {
+        if source_complete && style_complete {
+            return;
+        }
+        let imports = std::cell::OnceCell::new();
+        let local = std::cell::OnceCell::new();
+        let imports = || {
+            *imports.get_or_init(|| {
+                summarize_omena_query_sass_module_sources(uri, text).map_or((true, true), |s| {
+                    (
+                        !s.module_use_edges.is_empty() || !s.module_forward_sources.is_empty(),
+                        s.module_use_edges
+                            .iter()
+                            .any(|edge| edge.namespace_kind == "wildcard"),
+                    )
+                })
+            })
+        };
+        self.diagnostics.retain(|d| match d.code {
+            "unusedSelector" | "unusedModuleExport" | "unusedOmenaExpectError" => false,
+            _ if style_complete => true,
+            "missing-module"
+            | "missingComposedModule"
+            | "missingImportedValue"
+            | "missingValueModule"
+            | "missingKeyframes"
+            | "missingCustomProperty" => false,
+            "missingComposedSelector" => local
+                .get_or_init(|| {
+                    summarize_omena_query_css_modules_local_composes_style_diagnostics(uri, text)
+                })
+                .iter()
+                .any(|d0| d0.range == d.range && d0.code == d.code),
+            "missingExtendTarget" => !imports().0,
+            "missingSassSymbol" => {
+                !imports().1
+                    && candidates.iter().any(|c| {
+                        c.range == d.range
+                            && c.namespace.is_none()
+                            && is_omena_query_sass_symbol_reference_kind(c.kind)
+                    })
+            }
+            _ => true,
+        });
+        self.diagnostic_count = self.diagnostics.len();
+    }
+}
+
 pub fn summarize_omena_query_style_diagnostics_for_file(
     style_uri: &str,
     source: &str,

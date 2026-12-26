@@ -26,8 +26,10 @@ static OVERSIZED_STYLE_HOVER_INDEX_SKIP_COUNT: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 
 #[cfg(test)]
-static OVERSIZED_STYLE_HOVER_INDEX_MEASUREMENT_LOCK: std::sync::Mutex<()> =
-    std::sync::Mutex::new(());
+thread_local! {
+    // Other tests can independently exercise the same large-file policy.
+    static LOCAL_OVERSIZED_SKIPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -211,12 +213,14 @@ pub(crate) fn refresh_document_reusable_indexes(
         .as_deref()
         .and_then(file_uri_to_path)
     {
-        let utility_intelligence =
-            load_omena_query_workspace_utility_class_intelligence(workspace_root.as_path(), None);
+        let mut by_root = view.utilities.borrow_mut();
+        let utility_intelligence = by_root.entry(workspace_root).or_insert_with_key(|root| {
+            load_omena_query_workspace_utility_class_intelligence(root.as_path(), None)
+        });
         append_omena_query_utility_class_intelligence(
             &mut source_syntax_index,
             document.text.as_str(),
-            &utility_intelligence,
+            utility_intelligence,
         );
     }
     document.has_unresolved_style_import = unresolved;
@@ -270,6 +274,8 @@ fn style_hover_index_is_oversized(source_bytes: usize) -> bool {
 }
 
 fn record_oversized_style_hover_index_skip(uri: &str, source_bytes: usize) {
+    #[cfg(test)]
+    LOCAL_OVERSIZED_SKIPS.set(LOCAL_OVERSIZED_SKIPS.get() + 1);
     let skip_count = OVERSIZED_STYLE_HOVER_INDEX_SKIP_COUNT
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         .saturating_add(1);
@@ -379,10 +385,7 @@ mod oversized_style_hover_index_tests {
 
     #[test]
     fn ordinary_style_source_keeps_hover_indexing_enabled() {
-        let _guard = OVERSIZED_STYLE_HOVER_INDEX_MEASUREMENT_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        OVERSIZED_STYLE_HOVER_INDEX_SKIP_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
+        LOCAL_OVERSIZED_SKIPS.set(0);
         let document = crate::lsp_text_document_state(
             "file:///workspace/card.module.css".to_string(),
             Some("file:///workspace".to_string()),
@@ -392,18 +395,12 @@ mod oversized_style_hover_index_tests {
             &OmenaQueryStyleResolutionInputsV0::default(),
         );
         assert_eq!(document.style_candidates.len(), 1);
-        assert_eq!(
-            OVERSIZED_STYLE_HOVER_INDEX_SKIP_COUNT.load(std::sync::atomic::Ordering::SeqCst),
-            0
-        );
+        assert_eq!(LOCAL_OVERSIZED_SKIPS.get(), 0);
     }
 
     #[test]
     fn one_megabyte_style_source_skips_hover_indexing_with_a_counted_policy() {
-        let _guard = OVERSIZED_STYLE_HOVER_INDEX_MEASUREMENT_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        OVERSIZED_STYLE_HOVER_INDEX_SKIP_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
+        LOCAL_OVERSIZED_SKIPS.set(0);
         let rule = ".oversized { color: red; }\n";
         let source = rule.repeat((1024 * 1024 / rule.len()) + 1);
         assert!(source.len() >= 1024 * 1024);
@@ -419,10 +416,7 @@ mod oversized_style_hover_index_tests {
         let elapsed = started.elapsed();
         assert!(document.style_summary.is_some());
         assert!(document.style_candidates.is_empty());
-        assert_eq!(
-            OVERSIZED_STYLE_HOVER_INDEX_SKIP_COUNT.load(std::sync::atomic::Ordering::SeqCst),
-            1
-        );
+        assert_eq!(LOCAL_OVERSIZED_SKIPS.get(), 1);
         println!(
             "{{\"schemaVersion\":\"0\",\"product\":\"omena-lsp-server.style-hover-index-measurement\",\"fixtureKind\":\"styleDocument\",\"sourceBytes\":{},\"maximumSourceBytes\":{},\"hoverIndexAttempted\":false,\"oversizedSkipCount\":1,\"elapsedMicros\":{}}}",
             document.text.len(),
@@ -433,10 +427,7 @@ mod oversized_style_hover_index_tests {
 
     #[test]
     fn one_megabyte_vue_module_style_skips_hover_indexing_with_a_counted_policy() {
-        let _guard = OVERSIZED_STYLE_HOVER_INDEX_MEASUREMENT_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        OVERSIZED_STYLE_HOVER_INDEX_SKIP_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
+        LOCAL_OVERSIZED_SKIPS.set(0);
         let rule = ".embedded { color: blue; }\n";
         let embedded_source = rule.repeat((1024 * 1024 / rule.len()) + 1);
         assert!(embedded_source.len() >= 1024 * 1024);
@@ -455,10 +446,7 @@ mod oversized_style_hover_index_tests {
         let elapsed = started.elapsed();
         assert!(document.style_summary.is_some());
         assert!(document.style_candidates.is_empty());
-        assert_eq!(
-            OVERSIZED_STYLE_HOVER_INDEX_SKIP_COUNT.load(std::sync::atomic::Ordering::SeqCst),
-            1
-        );
+        assert_eq!(LOCAL_OVERSIZED_SKIPS.get(), 1);
         println!(
             "{{\"schemaVersion\":\"0\",\"product\":\"omena-lsp-server.style-hover-index-measurement\",\"fixtureKind\":\"vueEmbeddedStyleModule\",\"documentBytes\":{},\"embeddedSourceBytes\":{},\"maximumSourceBytes\":{},\"hoverIndexAttempted\":false,\"oversizedSkipCount\":1,\"elapsedMicros\":{}}}",
             document.text.len(),

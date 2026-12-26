@@ -18,7 +18,8 @@ use crate::{
         lsp_source_selector_candidate_from_query, query_definition_identity,
         query_source_selector_candidate_for_matching, query_style_selector_definition_for_matching,
     },
-    style_hover_candidates_for_document, style_hover_candidates_for_uri,
+    style_hover_candidates_for_uri,
+    style_symbol_provider::symbol_candidates,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,19 +176,18 @@ fn definitions_for_key(
         {
             continue;
         }
-        let Some((_, candidates)) = style_hover_candidates_for_document(document) else {
-            continue;
-        };
+        // An evicted hover projection says nothing about the presence of
+        // definitions. Read the same semantic projection as Sass references.
         definitions.extend(
-            candidates
-                .into_iter()
+            symbol_candidates(state, document)
+                .iter()
                 .filter(|candidate| {
                     candidate.kind == "selector"
                         && selector_key.is_none_or(|selector_key| {
                             candidate.selector_key.as_ref() == Some(selector_key)
                         })
                 })
-                .map(|candidate| (document.uri.clone(), candidate)),
+                .map(|candidate| (document.uri.clone(), candidate.clone())),
         );
     }
     definitions.sort_by_key(|(uri, candidate)| {
@@ -204,6 +204,13 @@ pub(crate) fn style_selector_definitions_from_uri(
     state: &dyn LspQueryReadView,
     uri: &str,
 ) -> Vec<(String, LspStyleHoverCandidate)> {
+    if let Some(document) = state.document(uri) {
+        return symbol_candidates(state, document)
+            .iter()
+            .filter(|candidate| candidate.kind == "selector")
+            .map(|candidate| (uri.to_string(), candidate.clone()))
+            .collect();
+    }
     style_hover_candidates_for_uri(state, uri)
         .map(|(_, candidates)| {
             candidates

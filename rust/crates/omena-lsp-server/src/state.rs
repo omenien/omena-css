@@ -727,6 +727,8 @@ pub(crate) struct LspWorkspaceOccurrenceIndexMemo {
 
 #[derive(Debug, Clone)]
 pub(crate) struct LspWorkspaceOccurrenceDocumentMemoEntry {
+    pub(crate) external: crate::style_symbol_provider::OccurrenceExternalReads,
+    pub(crate) reads_style_membership: bool,
     pub(crate) document_key: LspSourceSelectorOccurrenceDocumentKey,
     pub(crate) dependency_document_uris: BTreeSet<String>,
     pub(crate) dependency_digest: Option<String>,
@@ -841,11 +843,22 @@ pub trait LspQueryReadView {
     #[doc(hidden)]
     fn query_open_document_uris(&self) -> &BTreeSet<LspFileId>;
 
+    /// Share only overlay membership. Disk results and winner selection
+    /// remain observations of the request doing the lookup.
+    fn query_open_style_paths(&self) -> Arc<omena_query::SourceStyleViewV0> {
+        crate::document_state::overlay_membership(self)
+    }
+
     #[doc(hidden)]
     fn query_workspace_runtime_registry(&self) -> &WorkspaceRuntimeRegistry;
 
     #[doc(hidden)]
     fn query_tide_ledger(&self) -> &crate::tide::TideEpochLedgerV0;
+
+    #[doc(hidden)]
+    fn query_style_index_incomplete(&self) -> bool {
+        false
+    }
 
     #[doc(hidden)]
     fn query_source_type_fact_workspace_index_incomplete(&self) -> bool {
@@ -866,7 +879,7 @@ pub trait LspQueryReadView {
     #[doc(hidden)]
     fn query_workspace_occurrence_index_memo(
         &self,
-    ) -> &Arc<Mutex<Option<LspWorkspaceOccurrenceIndexMemo>>>;
+    ) -> &Arc<Mutex<Option<Arc<LspWorkspaceOccurrenceIndexMemo>>>>;
 
     #[cfg(feature = "parallel-style-diagnostics")]
     #[doc(hidden)]
@@ -897,7 +910,7 @@ pub trait LspQueryReadView {
 
     fn workspace_occurrence_index_memo_lock(
         &self,
-    ) -> MutexGuard<'_, Option<LspWorkspaceOccurrenceIndexMemo>> {
+    ) -> MutexGuard<'_, Option<Arc<LspWorkspaceOccurrenceIndexMemo>>> {
         self.query_workspace_occurrence_index_memo()
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -1002,6 +1015,13 @@ pub struct LspShellState {
     pub(crate) source_type_fact_workspace_index_incomplete: bool,
     pub(crate) source_type_fact_watched_files_observed: bool,
     pub(crate) workspace_index_pending_file_count: usize,
+    pub(crate) index_coverage: crate::workspace_index::IndexFailures,
+    pub(crate) index_pending: bool,
+    pub(crate) index_edits: BTreeSet<String>,
+    /// Positive foreign reads which were never admitted. The owner clears
+    /// its gaps on a successful retry or when its imports disappear.
+    pub(crate) foreign_read_gaps: BTreeMap<String, BTreeSet<String>>,
+    pub(crate) style_index_incomplete: bool,
     pub(crate) external_sif_bridge_generation_count: usize,
     pub(crate) external_sif_refresh_deferred: bool,
     /// Tide kernel (rfcs#111): the epoch ledger with per-input high-water
@@ -1032,6 +1052,7 @@ pub struct LspShellState {
     pub(crate) file_identity: Arc<LspFileIdentityInterner>,
     pub(crate) documents: BTreeMap<LspFileId, Arc<LspTextDocumentState>>,
     pub(crate) open_document_uris: BTreeSet<LspFileId>,
+    open_style_paths: std::sync::OnceLock<Arc<omena_query::SourceStyleViewV0>>,
     pub(crate) workspace_runtime_registry: WorkspaceRuntimeRegistry,
     pub(crate) tsgo_workspace_process_pool: TsgoWorkspaceProcessPoolV0,
     pub(crate) custom_type_fact_oracle: Option<LspCustomTypeFactOracleHandle>,
@@ -1055,7 +1076,8 @@ pub struct LspShellState {
     /// worker builds must be visible to the loop and the next worker —
     /// otherwise every dispatched codeLens rebuilds the workspace index.
     /// Self-validating by document-key compare; last-writer-wins is safe.
-    pub(crate) workspace_occurrence_index_memo: Arc<Mutex<Option<LspWorkspaceOccurrenceIndexMemo>>>,
+    pub(crate) workspace_occurrence_index_memo:
+        Arc<Mutex<Option<Arc<LspWorkspaceOccurrenceIndexMemo>>>>,
     /// documentColor cross-request cache, keyed by (document version, corpus
     /// text mark, corpus set mark) — shared into query snapshots (`Arc`) so
     /// dispatched requests hit it too.
@@ -1173,7 +1195,7 @@ impl LspShellState {
 
     pub(crate) fn workspace_occurrence_index_memo_lock(
         &self,
-    ) -> MutexGuard<'_, Option<LspWorkspaceOccurrenceIndexMemo>> {
+    ) -> MutexGuard<'_, Option<Arc<LspWorkspaceOccurrenceIndexMemo>>> {
         self.workspace_occurrence_index_memo
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -1231,14 +1253,18 @@ impl LspShellState {
     pub(crate) fn insert_open_document_uri(&mut self, uri: &str) -> String {
         self.invalidate_sdk_snapshots_before_owner_mutation();
         let (file_id, storage_uri) = self.intern_file_identity_uri(uri);
-        self.open_document_uris.insert(file_id);
+        if self.open_document_uris.insert(file_id) {
+            self.open_style_paths.take();
+        }
         storage_uri
     }
 
     pub(crate) fn remove_open_document_uri(&mut self, uri: &str) {
         self.invalidate_sdk_snapshots_before_owner_mutation();
-        if let Some(file_id) = self.file_identity.file_id_for_uri(uri) {
-            self.open_document_uris.remove(&file_id);
+        if let Some(file_id) = self.file_identity.file_id_for_uri(uri)
+            && self.open_document_uris.remove(&file_id)
+        {
+            self.open_style_paths.take();
         }
     }
 
@@ -1263,11 +1289,27 @@ impl LspShellState {
     ) -> Option<LspFileId> {
         self.invalidate_sdk_snapshots_before_owner_mutation();
         let (file_id, _) = self.intern_file_identity_uri(uri);
+        if self.open_document_uris.contains(&file_id)
+            && self
+                .documents
+                .get(&file_id)
+                .is_none_or(|previous| previous.uri != document.uri)
+        {
+            self.open_style_paths.take();
+        }
         let changed = self.documents.get(&file_id).is_none_or(|previous| {
             previous.text != document.text
                 || previous.language_id != document.language_id
                 || previous.workspace_folder_uri != document.workspace_folder_uri
         });
+        if !self.foreign_read_gaps.is_empty() {
+            self.foreign_read_gaps.retain(|_, gaps| {
+                gaps.remove(uri);
+                gaps.remove(&document.uri);
+                !gaps.is_empty()
+            });
+            crate::workspace_index::foreign_coverage_changed(self, false);
+        }
         self.documents.insert(file_id, Arc::new(document));
         if changed {
             self.mark_style_workspace_snapshot_changed();
@@ -1279,6 +1321,13 @@ impl LspShellState {
         self.invalidate_sdk_snapshots_before_owner_mutation();
         let file_id = self.file_identity.file_id_for_uri(uri)?;
         let document = self.documents.remove(&file_id).map(Arc::unwrap_or_clone)?;
+        if self.open_document_uris.contains(&file_id) {
+            self.open_style_paths.take();
+        }
+        let was_complete = self.foreign_read_gaps.is_empty();
+        self.foreign_read_gaps.remove(uri);
+        self.foreign_read_gaps.remove(&document.uri);
+        crate::workspace_index::foreign_coverage_changed(self, was_complete);
         self.tide_document_changed(file_id);
         self.mark_style_workspace_snapshot_changed();
         let memo = self.style_module_interface_memo.get_mut();
@@ -1493,6 +1542,7 @@ impl LspShellState {
                 file_identity: Arc::clone(&self.file_identity),
                 documents: self.documents.clone(),
                 open_document_uris: self.open_document_uris.clone(),
+                open_style_paths: self.open_style_paths.clone(),
                 workspace_runtime_registry: self.workspace_runtime_registry.clone(),
                 tide_ledger: self.tide_ledger.clone(),
                 style_workspace_snapshot_revision_hint: self.style_workspace_snapshot_revision_hint,
@@ -1503,6 +1553,7 @@ impl LspShellState {
                 workspace_occurrence_index_memo: Arc::clone(&self.workspace_occurrence_index_memo),
                 #[cfg(feature = "parallel-style-diagnostics")]
                 resolver_identity_index_memo: Arc::clone(&self.resolver_identity_index_memo),
+                style_index_incomplete: self.query_style_index_incomplete(),
                 source_type_fact_workspace_index_incomplete: self
                     .source_type_fact_workspace_index_incomplete,
                 ..LspShellState::default()
@@ -1541,6 +1592,13 @@ impl LspQueryReadView for LspShellState {
         &self.open_document_uris
     }
 
+    fn query_open_style_paths(&self) -> Arc<omena_query::SourceStyleViewV0> {
+        Arc::clone(
+            self.open_style_paths
+                .get_or_init(|| crate::document_state::overlay_membership(self)),
+        )
+    }
+
     fn query_workspace_runtime_registry(&self) -> &WorkspaceRuntimeRegistry {
         &self.workspace_runtime_registry
     }
@@ -1565,7 +1623,7 @@ impl LspQueryReadView for LspShellState {
 
     fn query_workspace_occurrence_index_memo(
         &self,
-    ) -> &Arc<Mutex<Option<LspWorkspaceOccurrenceIndexMemo>>> {
+    ) -> &Arc<Mutex<Option<Arc<LspWorkspaceOccurrenceIndexMemo>>>> {
         &self.workspace_occurrence_index_memo
     }
 
@@ -1574,6 +1632,10 @@ impl LspQueryReadView for LspShellState {
         &self,
     ) -> &Arc<Mutex<Option<LspResolverIdentityIndexMemo>>> {
         &self.resolver_identity_index_memo
+    }
+
+    fn query_style_index_incomplete(&self) -> bool {
+        self.style_index_incomplete || !self.foreign_read_gaps.is_empty()
     }
 
     fn query_source_type_fact_workspace_index_incomplete(&self) -> bool {
@@ -1629,6 +1691,10 @@ impl LspQueryReadView for LspQuerySnapshotV0 {
         &self.state.open_document_uris
     }
 
+    fn query_open_style_paths(&self) -> Arc<omena_query::SourceStyleViewV0> {
+        self.state.query_open_style_paths()
+    }
+
     fn query_workspace_runtime_registry(&self) -> &WorkspaceRuntimeRegistry {
         &self.state.workspace_runtime_registry
     }
@@ -1653,7 +1719,7 @@ impl LspQueryReadView for LspQuerySnapshotV0 {
 
     fn query_workspace_occurrence_index_memo(
         &self,
-    ) -> &Arc<Mutex<Option<LspWorkspaceOccurrenceIndexMemo>>> {
+    ) -> &Arc<Mutex<Option<Arc<LspWorkspaceOccurrenceIndexMemo>>>> {
         &self.state.workspace_occurrence_index_memo
     }
 
@@ -1662,6 +1728,10 @@ impl LspQueryReadView for LspQuerySnapshotV0 {
         &self,
     ) -> &Arc<Mutex<Option<LspResolverIdentityIndexMemo>>> {
         &self.state.resolver_identity_index_memo
+    }
+
+    fn query_style_index_incomplete(&self) -> bool {
+        self.state.style_index_incomplete
     }
 
     fn query_source_type_fact_workspace_index_incomplete(&self) -> bool {

@@ -28,6 +28,7 @@ pub(crate) fn did_open_text_document(state: &mut LspShellState, params: Option<&
     };
 
     state.insert_open_document_uri(uri);
+    crate::workspace_index::observe_index_edit(state, uri, true);
     let workspace_folder_uri = resolve_workspace_folder_uri(state, uri);
     let resolution_inputs =
         resolution_inputs_for_workspace_uri(state, workspace_folder_uri.as_deref());
@@ -201,12 +202,15 @@ pub(crate) fn did_close_text_document(state: &mut LspShellState, params: Option<
         *state.resolver_identity_index_memo_lock() = None;
     }
     state.remove_open_document_uri(uri);
+    let indexed = resolve_workspace_folder_uri(state, uri).is_some()
+        && crate::workspace_index_language_id_for_uri(uri).is_some();
     let previous_external_inputs = if is_style_document_uri(uri) {
         style_external_dependency_snapshot(state, uri)
     } else {
         StyleExternalDependencySnapshot::default()
     };
     if is_style_document_uri(uri) && reload_indexed_style_document_from_disk(state, uri) {
+        crate::workspace_index::observe_index_edit(state, uri, true);
         refresh_style_external_inputs_for_document_event(
             state,
             uri,
@@ -215,7 +219,18 @@ pub(crate) fn did_close_text_document(state: &mut LspShellState, params: Option<
         refresh_source_indexes_for_style_document_change(state, uri);
         return;
     }
-    state.remove_document_uri(uri);
+    // Dropping an overlay restores the actual file, including source readers.
+    let restored = indexed
+        && !is_style_document_uri(uri)
+        && reload_indexed_source_document_from_disk(state, uri);
+    if indexed {
+        let absent = crate::protocol::file_uri_to_path(uri)
+            .is_some_and(|p| matches!(p.try_exists(), Ok(false)));
+        crate::workspace_index::observe_index_edit(state, uri, restored || absent);
+    }
+    if !restored {
+        state.remove_document_uri(uri);
+    }
     if is_style_document_uri(uri) {
         refresh_style_external_inputs_after_document_removal(state, uri, previous_external_inputs);
         refresh_source_indexes_for_style_document_change(state, uri);
@@ -267,10 +282,11 @@ pub(crate) fn did_change_workspace_folders(
     reconcile_documents_after_workspace_folder_changes(state, removed_workspace_uris.as_slice());
     refresh_workspace_resolution_inputs(state);
     refresh_external_sifs_for_state(state);
-    if added_workspace_folder && index_added_workspace_folders {
+    let changed = added_workspace_folder || !removed_workspace_uris.is_empty();
+    if changed && index_added_workspace_folders {
         index_workspace_style_files(state);
     }
-    added_workspace_folder
+    changed
 }
 
 fn reconcile_documents_after_workspace_folder_changes(
@@ -291,9 +307,10 @@ fn remove_unowned_indexed_documents_for_removed_workspaces(
     let open_document_uris = state.open_document_uris.clone();
     let workspace_runtime_registry = state.workspace_runtime_registry.clone();
     let file_identity = state.file_identity.clone();
-    state.documents.retain(|file_id, document| {
+    let mut removed = Vec::new();
+    for (file_id, document) in &state.documents {
         if open_document_uris.contains(file_id) {
-            return true;
+            continue;
         }
         let uri = file_identity
             .storage_uri_for_file_id(*file_id)
@@ -307,8 +324,14 @@ fn remove_unowned_indexed_documents_for_removed_workspaces(
                         .iter()
                         .any(|removed_uri| removed_uri == workspace_uri)
                 });
-        !owned_by_removed_workspace || workspace_runtime_registry.resolve_owner_uri(uri).is_some()
-    });
+        if owned_by_removed_workspace && workspace_runtime_registry.resolve_owner_uri(uri).is_none()
+        {
+            removed.push(uri.to_owned());
+        }
+    }
+    for uri in removed {
+        state.remove_document_uri(&uri);
+    }
 }
 
 pub(crate) fn did_change_watched_files(state: &mut LspShellState, params: Option<&Value>) {
@@ -371,10 +394,14 @@ fn apply_watched_file_change_to_index(
         if state.has_open_document_uri(uri) {
             return false;
         }
-        if change_type == 3 {
+        let loaded = change_type != 3 && reload_indexed_source_document_from_disk(state, uri);
+        if !loaded {
             state.remove_document_uri(uri);
-        } else {
-            let _ = reload_indexed_source_document_from_disk(state, uri);
+        }
+        if crate::workspace_index_language_id_for_uri(uri).is_some()
+            && resolve_workspace_folder_uri(state, uri).is_some()
+        {
+            crate::workspace_index::observe_index_edit(state, uri, loaded || change_type == 3);
         }
         state.bump_source_type_fact_oracle_generation();
         state.source_type_fact_cache.clear();
@@ -386,6 +413,7 @@ fn apply_watched_file_change_to_index(
         return false;
     }
     if change_type == 3 {
+        crate::workspace_index::observe_index_edit(state, uri, true);
         let removed = state.remove_document_uri(uri).is_some();
         if removed {
             state.tide_input_changed(crate::tide::TideInputKindV0::DocumentSet);
@@ -396,12 +424,20 @@ fn apply_watched_file_change_to_index(
 
     let before = style_external_dependency_snapshot(state, uri);
     if reload_indexed_style_document_from_disk(state, uri) {
+        crate::workspace_index::observe_index_edit(state, uri, true);
         if before != style_external_dependency_snapshot(state, uri) {
             state.tide_input_changed(crate::tide::TideInputKindV0::DocumentSet);
         }
         admit_foreign_style_dependencies_for_style_uri(state, uri);
         refresh_source_indexes_for_style_document_change(state, uri);
         return true;
+    }
+    if resolve_workspace_folder_uri(state, uri).is_some() {
+        if state.remove_document_uri(uri).is_some() {
+            state.tide_input_changed(crate::tide::TideInputKindV0::DocumentSet);
+        }
+        crate::workspace_index::observe_index_edit(state, uri, false);
+        refresh_source_indexes_for_style_document_change(state, uri);
     }
     // An external type reader may observe an unindexed or newly created file.
     if state.custom_type_fact_oracle.is_some() {

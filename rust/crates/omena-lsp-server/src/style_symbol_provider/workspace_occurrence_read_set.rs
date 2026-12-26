@@ -11,16 +11,132 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::sync::atomic::AtomicU64;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct StyleSymbolOccurrenceDocumentReadV1 {
     uri: String,
-    text_hash: String,
+    text_hash: Option<String>,
     foreign_package_identity: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct OccurrenceRoute {
+    source_uri: String,
+    root: Option<String>,
+    specifier: String,
+    observed: omena_query::SourceStyleResolutionV0,
+}
+
+#[derive(Debug, Default, Clone, Serialize)]
+pub(crate) struct OccurrenceExternalReads {
+    routes: Vec<OccurrenceRoute>,
+    documents: Vec<StyleSymbolOccurrenceDocumentReadV1>,
+    foreign_owner: Option<(String, String)>,
+}
+
+fn foreign_identity(state: &dyn LspQueryReadView, uri: &str) -> Option<String> {
+    crate::foreign_style_identity::foreign_sass_package_identity_for_uri(state, uri).map(
+        |identity| {
+            format!(
+                "{}@{}/{}",
+                identity.package_name, identity.version, identity.subpath
+            )
+        },
+    )
+}
+
+impl OccurrenceExternalReads {
+    pub(crate) fn for_source(state: &dyn LspQueryReadView, targets: &BTreeSet<String>) -> Self {
+        let documents = targets
+            .iter()
+            .filter(|uri| state.document(uri).is_none())
+            .map(|uri| Self::read(state, uri))
+            .collect();
+        Self {
+            documents,
+            ..Self::default()
+        }
+    }
+
+    fn read(state: &dyn LspQueryReadView, uri: &str) -> StyleSymbolOccurrenceDocumentReadV1 {
+        let text_hash = if let Some(doc) = state.document(uri) {
+            Some(doc.text_hash.clone())
+        } else {
+            style_text_for_uri(state, uri)
+                .map(|s| crate::source_document_cache::source_document_text_hash(&s))
+        };
+        StyleSymbolOccurrenceDocumentReadV1 {
+            uri: uri.to_string(),
+            text_hash,
+            foreign_package_identity: foreign_identity(state, uri),
+        }
+    }
+
+    pub(crate) fn current(&self, state: &dyn LspQueryReadView) -> bool {
+        self.foreign_owner
+            .as_ref()
+            .is_none_or(|(uri, version)| foreign_identity(state, uri).as_ref() == Some(version))
+            && self.routes.iter().all(|route| {
+                crate::observe_lsp_style_route(
+                    state,
+                    &route.source_uri,
+                    route.root.as_deref(),
+                    &route.specifier,
+                ) == route.observed
+            })
+            && self
+                .documents
+                .iter()
+                .all(|doc| Self::read(state, &doc.uri) == *doc)
+    }
+
+    fn visit(
+        &mut self,
+        state: &dyn LspQueryReadView,
+        source: &LspTextDocumentState,
+        specifier: String,
+        visited: &mut BTreeSet<String>,
+    ) {
+        let observed = crate::observe_lsp_style_route(
+            state,
+            &source.uri,
+            source.workspace_folder_uri.as_deref(),
+            &specifier,
+        );
+        let target = observed.target.clone();
+        self.routes.push(OccurrenceRoute {
+            source_uri: source.uri.clone(),
+            root: source.workspace_folder_uri.clone(),
+            specifier,
+            observed,
+        });
+        let Some(uri) = target else { return };
+        if !visited.insert(uri.clone()) {
+            return;
+        }
+        let external;
+        let doc = if let Some(doc) = state.document(&uri) {
+            Some(doc)
+        } else {
+            external = style_document_from_disk_for_uri(state, &uri);
+            external.as_ref()
+        };
+        self.documents.push(StyleSymbolOccurrenceDocumentReadV1 {
+            uri: uri.clone(),
+            text_hash: doc.map(|d| d.text_hash.clone()),
+            foreign_package_identity: foreign_identity(state, &uri),
+        });
+        if let Some(doc) = doc {
+            for edge in sass_forward_edges_for_document(doc) {
+                self.visit(state, doc, edge.source, visited);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct StyleSymbolOccurrenceReadSetV1 {
+    pub(crate) external: OccurrenceExternalReads,
     pub(crate) dependency_digest: Option<String>,
     pub(crate) dependency_document_uris: BTreeSet<String>,
 }
@@ -30,10 +146,16 @@ pub(crate) fn style_symbol_workspace_occurrences_for_document(
     document: &LspTextDocumentState,
     workspace_folder_uri: Option<&str>,
     dependency_digest: Option<&str>,
+    resolution_inputs: &crate::workspace_occurrence_cache::OccurrenceResolutionDigest,
     shadow_mismatch_count: &AtomicU64,
 ) -> Vec<OmenaWorkspaceOccurrenceV0> {
-    let resolution_inputs =
-        resolution_inputs_for_workspace_uri(state, document.workspace_folder_uri.as_deref());
+    if dependency_digest.is_none() || !resolution_inputs.valid() {
+        return extract_fresh_style_symbol_workspace_occurrences_for_document(
+            state,
+            document,
+            workspace_folder_uri,
+        );
+    }
     if let Some(shard) = load_workspace_occurrence_shard(
         &state.query_resolution().cache_storage,
         document.workspace_folder_uri.as_deref(),
@@ -42,7 +164,7 @@ pub(crate) fn style_symbol_workspace_occurrences_for_document(
         document.language_id.as_str(),
         document.text_hash.as_str(),
         dependency_digest,
-        &resolution_inputs,
+        resolution_inputs,
     ) {
         if workspace_occurrence_shard_should_shadow(shard.key.as_str()) {
             #[cfg(test)]
@@ -89,7 +211,7 @@ pub(crate) fn style_symbol_workspace_occurrences_for_document(
                     document.language_id.as_str(),
                     document.text_hash.as_str(),
                     dependency_digest,
-                    &resolution_inputs,
+                    resolution_inputs,
                     fresh.as_slice(),
                 );
                 return fresh;
@@ -113,7 +235,7 @@ pub(crate) fn style_symbol_workspace_occurrences_for_document(
         document.language_id.as_str(),
         document.text_hash.as_str(),
         dependency_digest,
-        &resolution_inputs,
+        resolution_inputs,
         workspace_occurrences.as_slice(),
     );
     workspace_occurrences
@@ -122,96 +244,35 @@ pub(crate) fn style_symbol_workspace_occurrences_for_document(
 pub(crate) fn style_symbol_occurrence_read_set(
     state: &dyn LspQueryReadView,
     document: &LspTextDocumentState,
+    sifs: Option<&str>,
 ) -> StyleSymbolOccurrenceReadSetV1 {
     #[cfg(test)]
     record_workspace_occurrence_read_set_recomputation(document.uri.as_str());
-    let dependency_documents = style_symbol_occurrence_dependency_documents(state, document);
-    let dependency_document_uris = dependency_documents
-        .iter()
-        .map(|dependency| dependency.uri.clone())
-        .collect();
-    StyleSymbolOccurrenceReadSetV1 {
-        dependency_digest: workspace_occurrence_dependency_digest(&(
-            dependency_documents,
-            state.query_resolution().external_sifs.as_slice(),
-        )),
-        dependency_document_uris,
-    }
-}
-
-fn style_symbol_occurrence_dependency_documents(
-    state: &dyn LspQueryReadView,
-    document: &LspTextDocumentState,
-) -> Vec<StyleSymbolOccurrenceDocumentReadV1> {
-    let mut target_uris = BTreeSet::new();
-    let candidates = crate::collect_style_hover_candidates(document.uri.as_str(), &document.text)
-        .map(|(_, candidates)| candidates)
-        .unwrap_or_default();
-    for candidate in &candidates {
-        if !is_sass_symbol_reference_kind(candidate.kind) {
-            continue;
-        }
-        target_uris.extend(sass_module_target_uris_for_candidate(
-            state, document, candidate,
-        ));
-    }
-    let mut visited = BTreeSet::new();
-    let mut reads = Vec::new();
-    for target_uri in target_uris {
-        collect_style_symbol_occurrence_dependency_document(
-            state,
-            target_uri.as_str(),
-            &mut visited,
-            &mut reads,
-        );
-    }
-    reads.sort_by(|left, right| left.uri.cmp(&right.uri));
-    reads
-}
-
-fn collect_style_symbol_occurrence_dependency_document(
-    state: &dyn LspQueryReadView,
-    target_uri: &str,
-    visited: &mut BTreeSet<String>,
-    reads: &mut Vec<StyleSymbolOccurrenceDocumentReadV1>,
-) {
-    if !visited.insert(target_uri.to_string()) {
-        return;
-    }
-    let target_document = state
-        .document(target_uri)
-        .cloned()
-        .or_else(|| style_document_from_disk_for_uri(state, target_uri));
-    let Some(target_document) = target_document else {
-        return;
+    let mut external = OccurrenceExternalReads {
+        foreign_owner: foreign_identity(state, &document.uri).map(|v| (document.uri.clone(), v)),
+        ..Default::default()
     };
-    let foreign_package_identity =
-        crate::foreign_style_identity::foreign_sass_package_identity_for_uri(state, target_uri)
-            .map(|identity| {
-                format!(
-                    "{}@{}/{}",
-                    identity.package_name, identity.version, identity.subpath
-                )
-            });
-    reads.push(StyleSymbolOccurrenceDocumentReadV1 {
-        uri: target_document.uri.clone(),
-        text_hash: target_document.text_hash.clone(),
-        foreign_package_identity,
-    });
-    for forward_edge in sass_forward_edges_for_document(&target_document) {
-        let Some(forward_uri) = resolve_lsp_style_uri_for_specifier(
-            state,
-            &target_document,
-            forward_edge.source.as_str(),
-        ) else {
-            continue;
-        };
-        collect_style_symbol_occurrence_dependency_document(
-            state,
-            forward_uri.as_str(),
-            visited,
-            reads,
-        );
+    let mut visited = BTreeSet::new();
+    // Derive the read set from the syntax of the current input even when
+    // a host evicts its hover projection before rehydrating a disk shard.
+    // Include imports not yet consumed by a successfully resolved symbol.
+    let mut specifiers = BTreeSet::new();
+    if let Some(sources) = summarize_omena_query_sass_module_sources(&document.uri, &document.text)
+    {
+        specifiers.extend(sources.module_use_edges.into_iter().map(|e| e.source));
+        specifiers.extend(sources.module_forward_sources);
+    }
+    for specifier in specifiers {
+        external.visit(state, document, specifier, &mut visited);
+    }
+    for route in &external.routes {
+        visited.extend(route.observed.candidates.iter().cloned());
+    }
+    StyleSymbolOccurrenceReadSetV1 {
+        dependency_digest: sifs
+            .and_then(|sifs| workspace_occurrence_dependency_digest(&(&external, sifs))),
+        dependency_document_uris: visited,
+        external,
     }
 }
 

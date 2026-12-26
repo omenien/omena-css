@@ -225,6 +225,13 @@ pub(crate) fn disk_diagnostics_cache_wave_plan_with_view_v1(
     components: &DiskDiagnosticsCacheEnvironmentComponentsV1<'_>,
     state: Option<&dyn LspQueryReadView>,
 ) -> Option<DiskDiagnosticsCacheWavePlanV0> {
+    // No cross-session proof of absence for an incomplete index. Keep
+    // rendering the partial diagnostics but do not lend or persist them.
+    if state.is_some_and(|s| {
+        s.query_source_type_fact_workspace_index_incomplete() || s.query_style_index_incomplete()
+    }) {
+        return None;
+    }
     let mut style_paths = components
         .style_sources
         .iter()

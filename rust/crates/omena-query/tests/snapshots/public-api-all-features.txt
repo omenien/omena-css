@@ -47,7 +47,9 @@ impl omena_query::OmenaQueryModuleTreeShakeExplanationV0
 impl omena_query::OmenaQuerySourceDiagnosticV0
 impl omena_query::OmenaQuerySourceSelectorReferenceCandidateV0
 impl omena_query::OmenaQueryStyleDiagnosticV0
+impl omena_query::OmenaQueryStyleDiagnosticsForFileV0
 impl omena_query::OmenaQueryStyleMemoHostV0
+impl omena_query::OmenaQueryStyleResolutionInputsV0
 impl omena_query::OmenaQueryStyleWorkspaceTransactionV0
 impl omena_query::OmenaQueryTransformCatalogTransformExecuteSummaryV0
 impl omena_query::OmenaSdkWorkspaceV0
@@ -151,6 +153,7 @@ pub fn omena_query::OmenaQuerySourceSelectorReferenceCandidateV0::can_rename_key
 pub fn omena_query::OmenaQuerySourceSelectorReferenceCandidateV0::projection_surface(&self) -> omena_bridge::source_syntax::SourceSelectorReferenceSurfaceV0
 pub fn omena_query::OmenaQueryStyleDiagnosticV0::linear_provenance(&self) -> omena_abstract_value::types::LinearProvenanceV0<omena_abstract_value::semiring::NaturalCountProvenanceSemiringV0>
 pub fn omena_query::OmenaQueryStyleDiagnosticV0::polynomial_provenance(&self) -> omena_abstract_value::types::PolynomialProvenanceV0
+pub fn omena_query::OmenaQueryStyleDiagnosticsForFileV0::retain_observed_diagnostics(&mut self, &str, &str, &[omena_query::OmenaQueryStyleHoverCandidateV0], bool, bool)
 pub fn omena_query::OmenaQueryStyleDocumentSummaryV0::eq(&self, &Self) -> bool
 pub fn omena_query::OmenaQueryStyleHoverCandidateV0::cmp(&self, &Self) -> core::cmp::Ordering
 pub fn omena_query::OmenaQueryStyleHoverCandidateV0::eq(&self, &Self) -> bool
@@ -171,6 +174,7 @@ pub fn omena_query::OmenaQueryStyleMemoHostV0::workspace_revision_selector_with_
 pub fn omena_query::OmenaQueryStyleMemoHostV0::workspace_revision_selector_with_identity_index(&mut self, &[omena_query::OmenaQueryStyleSourceInputV0], &[omena_query::OmenaQuerySourceDocumentInputV0], &[omena_query::OmenaQueryStylePackageManifestV0], &[omena_query::OmenaQueryExternalSifInputV0], &omena_query::OmenaQueryStyleResolutionInputsV0, &omena_resolver::types::OmenaResolverStyleModuleConfirmationIdentityIndexV0) -> core::option::Option<omena_query::style::salsa_memo::OmenaQueryStyleRevisionSelectorV0>
 pub fn omena_query::OmenaQueryStyleMemoHostV0::workspace_style_diagnostics(&mut self, &str, &[omena_query::OmenaQueryStyleSourceInputV0], &[omena_query::OmenaQuerySourceDocumentInputV0], &[omena_query::OmenaQueryStylePackageManifestV0], &[omena_query::OmenaQueryExternalSifInputV0], &omena_query::OmenaQueryStyleResolutionInputsV0) -> core::option::Option<omena_query::OmenaQueryStyleDiagnosticsForFileV0>
 pub fn omena_query::OmenaQueryStyleMemoHostV0::workspace_style_diagnostics_with_selector(&mut self, &str, &[omena_query::OmenaQueryStyleSourceInputV0], &[omena_query::OmenaQuerySourceDocumentInputV0], &[omena_query::OmenaQueryStylePackageManifestV0], &[omena_query::OmenaQueryExternalSifInputV0], &omena_query::OmenaQueryStyleResolutionInputsV0) -> core::option::Option<omena_query::style::salsa_memo::OmenaQueryStyleDiagnosticsWithSelectorV0>
+pub fn omena_query::OmenaQueryStyleResolutionInputsV0::observe_style_resolution_in_view(&self, &str, &str, &omena_resolver::style_resolution::SourceStyleViewV0) -> omena_bridge::style_resolution::SourceStyleResolutionV0
 pub fn omena_query::OmenaQueryStyleWorkspaceTransactionV0::commit_revision(self, &mut omena_query::OmenaQueryStyleMemoHostV0) -> core::result::Result<omena_query::OmenaQueryStyleWorkspaceTransactionCommitV0, omena_query::style::salsa_memo::OmenaQueryStyleWorkspaceTransactionErrorV0>
 pub fn omena_query::OmenaQueryStyleWorkspaceTransactionV0::new() -> Self
 pub fn omena_query::OmenaQueryStyleWorkspaceTransactionV0::register_style_file(&mut self, impl core::convert::Into<alloc::string::String>) -> &mut Self
@@ -1818,6 +1822,7 @@ pub use omena_query::SourceAnalysisInputV2
 pub use omena_query::SourceDocumentV2
 pub use omena_query::SourceResolutionCanonicalProducerSignalV0
 pub use omena_query::SourceResolutionQueryFragmentsV0
+pub use omena_query::SourceStyleResolutionV0
 pub use omena_query::SourceStyleViewV0
 pub use omena_query::StringTypeFactsV2
 pub use omena_query::StyleAnalysisInputV2

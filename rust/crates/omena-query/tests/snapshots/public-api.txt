@@ -43,6 +43,8 @@ impl omena_query::OmenaQueryModuleTreeShakeExplanationV0
 impl omena_query::OmenaQuerySourceDiagnosticV0
 impl omena_query::OmenaQuerySourceSelectorReferenceCandidateV0
 impl omena_query::OmenaQueryStyleDiagnosticV0
+impl omena_query::OmenaQueryStyleDiagnosticsForFileV0
+impl omena_query::OmenaQueryStyleResolutionInputsV0
 impl omena_query::OmenaSdkWorkspaceV0
 impl omena_query::OmenaSdkWorkspaceV0
 impl omena_query::OmenaSdkWorkspaceV0
@@ -143,10 +145,12 @@ pub fn omena_query::OmenaQuerySourceSelectorReferenceCandidateV0::can_rename_key
 pub fn omena_query::OmenaQuerySourceSelectorReferenceCandidateV0::projection_surface(&self) -> omena_bridge::source_syntax::SourceSelectorReferenceSurfaceV0
 pub fn omena_query::OmenaQueryStyleDiagnosticV0::linear_provenance(&self) -> omena_abstract_value::types::LinearProvenanceV0<omena_abstract_value::semiring::NaturalCountProvenanceSemiringV0>
 pub fn omena_query::OmenaQueryStyleDiagnosticV0::polynomial_provenance(&self) -> omena_abstract_value::types::PolynomialProvenanceV0
+pub fn omena_query::OmenaQueryStyleDiagnosticsForFileV0::retain_observed_diagnostics(&mut self, &str, &str, &[omena_query::OmenaQueryStyleHoverCandidateV0], bool, bool)
 pub fn omena_query::OmenaQueryStyleDocumentSummaryV0::eq(&self, &Self) -> bool
 pub fn omena_query::OmenaQueryStyleHoverCandidateV0::cmp(&self, &Self) -> core::cmp::Ordering
 pub fn omena_query::OmenaQueryStyleHoverCandidateV0::eq(&self, &Self) -> bool
 pub fn omena_query::OmenaQueryStyleHoverCandidateV0::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+pub fn omena_query::OmenaQueryStyleResolutionInputsV0::observe_style_resolution_in_view(&self, &str, &str, &omena_resolver::style_resolution::SourceStyleViewV0) -> omena_bridge::style_resolution::SourceStyleResolutionV0
 pub fn omena_query::OmenaSdkWorkspaceV0::clone(&self) -> Self
 pub fn omena_query::OmenaSdkWorkspaceV0::engine(&self) -> &omena_query::OmenaWorkspaceEngineV0
 pub fn omena_query::OmenaSdkWorkspaceV0::ensure_snapshot_binding(&self, &omena_incremental::workspace_snapshot::OmenaWorkspaceSnapshotBindingV0) -> core::result::Result<(), omena_query::OmenaError>
@@ -1658,6 +1662,7 @@ pub use omena_query::SourceAnalysisInputV2
 pub use omena_query::SourceDocumentV2
 pub use omena_query::SourceResolutionCanonicalProducerSignalV0
 pub use omena_query::SourceResolutionQueryFragmentsV0
+pub use omena_query::SourceStyleResolutionV0
 pub use omena_query::SourceStyleViewV0
 pub use omena_query::StringTypeFactsV2
 pub use omena_query::StyleAnalysisInputV2

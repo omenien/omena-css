@@ -754,9 +754,9 @@ fn handle_lsp_message_for_background_workspace_index(
             None
         }
         Some("workspace/didChangeWorkspaceFolders") if message.get("id").is_none() => {
-            let added_workspace_folder =
+            let changed_workspace_folders =
                 did_change_workspace_folders(state, message.get("params"), false);
-            if added_workspace_folder {
+            if changed_workspace_folders {
                 let mut job = prepare_background_workspace_index_job(state);
                 effects
                     .outputs
@@ -764,6 +764,20 @@ fn handle_lsp_message_for_background_workspace_index(
                 effects.workspace_index_jobs.push(job);
             }
             None
+        }
+        Some("workspace/didChangeWatchedFiles") if message.get("id").is_none() => {
+            let rescan = watched_file_uris_from_message(message)
+                .iter()
+                .any(|uri| state.index_coverage.requires_rescan(uri));
+            let response = handle_lsp_message(state, message.clone());
+            if rescan {
+                let mut job = prepare_background_workspace_index_job(state);
+                effects
+                    .outputs
+                    .extend(workspace_index_progress_begin_outputs(state, &mut job));
+                effects.workspace_index_jobs.push(job);
+            }
+            response
         }
         _ => handle_lsp_message(state, message.clone()),
     }
@@ -812,6 +826,8 @@ pub fn workspace_index_progress_end_output(
             "Workspace index updated; continuing with {} remaining files in the background",
             result.pending_file_count
         )
+    } else if result.exhausted {
+        "Workspace index partial; some inputs could not be read".to_string()
     } else {
         "Workspace index updated".to_string()
     };

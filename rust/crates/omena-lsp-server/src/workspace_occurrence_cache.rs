@@ -23,6 +23,19 @@ const WORKSPACE_OCCURRENCE_SHARD_KEY_PRODUCT: &str =
 const WORKSPACE_OCCURRENCE_SHARD_DIR: &str = "workspace-occurrence-shards-v2";
 const WORKSPACE_OCCURRENCE_SHARD_LIMITS: PersistentCacheLimitsV0 = DEFAULT_PERSISTENT_CACHE_LIMITS;
 
+/// One canonical commitment per root per request. A failed encoding must
+/// disable reuse, not compare equal to an empty resolution environment.
+#[derive(Debug, Serialize)]
+pub(crate) struct OccurrenceResolutionDigest(Option<String>);
+impl OccurrenceResolutionDigest {
+    pub(crate) fn capture(inputs: &OmenaQueryStyleResolutionInputsV0) -> Self {
+        Self(workspace_occurrence_dependency_digest(inputs))
+    }
+    pub(crate) fn valid(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WorkspaceOccurrenceShardKeyInputV0<'a> {
@@ -35,7 +48,7 @@ struct WorkspaceOccurrenceShardKeyInputV0<'a> {
     language_id: &'a str,
     text_hash: &'a str,
     dependency_digest: Option<&'a str>,
-    resolution_inputs: &'a OmenaQueryStyleResolutionInputsV0,
+    resolution_digest: &'a str,
 }
 
 #[derive(Debug, Clone)]
@@ -53,7 +66,7 @@ pub(crate) fn load_workspace_occurrence_shard(
     language_id: &str,
     text_hash: &str,
     dependency_digest: Option<&str>,
-    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    resolution_inputs: &OccurrenceResolutionDigest,
 ) -> Option<LspWorkspaceOccurrenceShardLoadV0> {
     #[cfg(test)]
     record_workspace_occurrence_shard_read(document_uri);
@@ -134,7 +147,7 @@ pub(crate) fn store_workspace_occurrence_shard(
     language_id: &str,
     text_hash: &str,
     dependency_digest: Option<&str>,
-    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    resolution_inputs: &OccurrenceResolutionDigest,
     occurrences: &[OmenaWorkspaceOccurrenceV0],
 ) {
     let shard_workspace_folder_uri =
@@ -232,7 +245,7 @@ fn workspace_occurrence_shard_key(
     language_id: &str,
     text_hash: &str,
     dependency_digest: Option<&str>,
-    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    resolution_inputs: &OccurrenceResolutionDigest,
 ) -> Option<String> {
     let dependency_digest = workspace_occurrence_shard_key_dependency_digest(dependency_digest);
     let workspace_folder_uri =
@@ -247,7 +260,7 @@ fn workspace_occurrence_shard_key(
         language_id,
         text_hash,
         dependency_digest,
-        resolution_inputs,
+        resolution_digest: resolution_inputs.0.as_deref()?,
     };
     let bytes = write_omena_canonical_json_bytes_v1(&input).ok()?;
     Some(
@@ -274,7 +287,7 @@ pub(crate) fn workspace_occurrence_shard_key_for_test(
         language_id,
         text_hash,
         dependency_digest,
-        resolution_inputs,
+        &OccurrenceResolutionDigest::capture(resolution_inputs),
     )
 }
 
@@ -532,7 +545,8 @@ mod tests {
 
     #[test]
     fn workspace_occurrence_key_binds_the_extractor_workspace_scope() {
-        let resolution_inputs = OmenaQueryStyleResolutionInputsV0::default();
+        let resolution_inputs =
+            OccurrenceResolutionDigest::capture(&OmenaQueryStyleResolutionInputsV0::default());
         let scoped = workspace_occurrence_shard_key(
             Some("file:///workspace"),
             Some("file:///workspace"),
@@ -595,7 +609,8 @@ mod tests {
             location: crate::cache_root::CacheLocationV0::Editor,
             ..LspCacheStorageConfigV0::default()
         };
-        let resolution_inputs = OmenaQueryStyleResolutionInputsV0::default();
+        let resolution_inputs =
+            OccurrenceResolutionDigest::capture(&OmenaQueryStyleResolutionInputsV0::default());
         let default_document_uri = path_to_file_uri(root.join("src/default-limit.tsx").as_path());
         let default_path = workspace_occurrence_shard_path(
             &cache_storage,
@@ -682,7 +697,8 @@ mod tests {
             .as_str()
             .to_string();
         let dependency_digest = Some("blake3:dependency-contract");
-        let resolution_inputs = OmenaQueryStyleResolutionInputsV0::default();
+        let resolution_inputs =
+            OccurrenceResolutionDigest::capture(&OmenaQueryStyleResolutionInputsV0::default());
         let occurrences = vec![fixture_occurrence(document_uri.as_str())];
         let cache_storage = LspCacheStorageConfigV0::default();
 
@@ -777,7 +793,8 @@ mod tests {
         let workspace_uri = path_to_file_uri(root.as_path());
         let document_uri = path_to_file_uri(root.join("src/App.module.scss").as_path());
         let cache_storage = LspCacheStorageConfigV0::default();
-        let resolution_inputs = OmenaQueryStyleResolutionInputsV0::default();
+        let resolution_inputs =
+            OccurrenceResolutionDigest::capture(&OmenaQueryStyleResolutionInputsV0::default());
         let v2_path = workspace_occurrence_shard_path(
             &cache_storage,
             Some(workspace_uri.as_str()),

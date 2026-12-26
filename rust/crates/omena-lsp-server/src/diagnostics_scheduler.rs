@@ -5,13 +5,12 @@ use crate::{
     prepare_deferred_source_diagnostics_for_uri, prepare_deferred_style_diagnostics_for_uri,
     protocol::{canonical_file_uri, file_uri_equivalent, file_uri_to_path},
     reactive_shadow::ReactiveShadowStampsV0,
-    resolution_inputs_for_workspace_uri, resolve_document_diagnostics_for_uri,
-    resolve_source_diagnostics_for_uri, resolve_workspace_folder_uri, workspace_folder_compatible,
+    resolve_document_diagnostics_for_uri, resolve_source_diagnostics_for_uri,
+    resolve_workspace_folder_uri, workspace_folder_compatible,
 };
 #[cfg(feature = "salsa-style-diagnostics")]
 use omena_query::{apply_reverse_dependency_delta_v0, reverse_dependency_index_from_edges_v0};
 use omena_query::{
-    resolve_omena_query_style_uri_for_specifier_with_resolution_inputs,
     summarize_omena_query_analyzed_graph, summarize_omena_query_sass_module_sources,
 };
 use serde::Serialize;
@@ -187,6 +186,9 @@ pub(crate) fn run_diagnostics_schedule(
 
 #[derive(Debug, Default)]
 pub(crate) struct DiagnosticsScheduleEffectsV0 {
+    /// Exact targets already handed to the republish owner. Keep them in
+    /// the independent scheduling audit through the end of this flush.
+    tide_targets: BTreeSet<String>,
     pub(crate) outputs: Vec<ScheduledLspOutput>,
     pub(crate) deferred_diagnostics: Vec<LspDeferredDiagnosticsDispatchV0>,
 }
@@ -194,12 +196,14 @@ pub(crate) struct DiagnosticsScheduleEffectsV0 {
 impl DiagnosticsScheduleEffectsV0 {
     pub(crate) fn from_outputs(outputs: Vec<ScheduledLspOutput>) -> Self {
         Self {
+            tide_targets: BTreeSet::new(),
             outputs,
             deferred_diagnostics: Vec::new(),
         }
     }
 
     pub(crate) fn extend(&mut self, effects: DiagnosticsScheduleEffectsV0) {
+        self.tide_targets.extend(effects.tide_targets);
         self.outputs.extend(effects.outputs);
         self.deferred_diagnostics
             .extend(effects.deferred_diagnostics);
@@ -351,6 +355,7 @@ fn reactive_shadow_target_uris(effects: &DiagnosticsScheduleEffectsV0) -> BTreeS
                 .iter()
                 .map(|dispatch| dispatch.uri.clone()),
         )
+        .chain(effects.tide_targets.iter().cloned())
         .collect::<BTreeSet<_>>();
     #[cfg(test)]
     {
@@ -491,18 +496,51 @@ fn diagnostics_for_watched_files(
             document_uris_to_refresh.insert(peer_uri);
         }
     }
+    // A configuration edit may invalidate thousands of files. The
+    // bounded interactive queue is a poor place to enqueue one full
+    // snapshot per closed file: send their ids to the existing shared
+    // wave and keep precisely the interactive/unsupported work here.
+    // Only config invalidations take this path. Uncovered wave items
+    // come back as ordinary stylesheet events and cannot enqueue themselves.
+    let mut grouped = BTreeMap::new();
+    let wave = cfg!(feature = "parallel-style-diagnostics")
+        && enable_deferred_diagnostics
+        && state.external_sif_refresh_deferred;
     for uri in config_uris_to_refresh {
-        for document_uri in
-            document_uris_for_resolution_config_change_diagnostics(state, uri.as_str())
-        {
+        for document_uri in document_uris_for_resolution_config_change_diagnostics(state, &uri) {
+            if wave
+                && is_style_document_uri(&document_uri)
+                && !state.has_open_document_uri(&document_uri)
+                && let Some(id) = state.document_file_id(&document_uri)
+                && state
+                    .document_for_file_id(id)
+                    .is_some_and(|d| d.origin == crate::LspDocumentOrigin::Local)
+            {
+                document_uris_to_refresh.remove(&document_uri);
+                grouped.insert(id, document_uri);
+                continue;
+            }
             document_uris_to_refresh.insert(document_uri);
         }
     }
-    diagnostics_effects_for_document_uris(
+    if !grouped.is_empty() {
+        state.tide_republish_lane.deposit(
+            crate::tide::TideRepublishDemandV0::cone(grouped.keys().copied()),
+            state.tide_tick,
+        );
+        crate::loop_trace!(
+            "config-refresh immediate={} wave={}",
+            document_uris_to_refresh.len(),
+            grouped.len()
+        );
+    }
+    let mut effects = diagnostics_effects_for_document_uris(
         state,
         document_uris_to_refresh.into_iter().collect(),
         enable_deferred_diagnostics,
-    )
+    );
+    effects.tide_targets.extend(grouped.into_values());
+    effects
 }
 
 fn diagnostics_for_open_documents(
@@ -1123,12 +1161,6 @@ fn style_disk_import_closure_reaches(
     from_uri: &str,
     needle_uri: &str,
 ) -> bool {
-    let workspace_folder_uri = state
-        .document(from_uri)
-        .and_then(|document| document.workspace_folder_uri.clone())
-        .or_else(|| resolve_workspace_folder_uri(state, from_uri));
-    let resolution_inputs =
-        resolution_inputs_for_workspace_uri(state, workspace_folder_uri.as_deref());
     let mut visited = BTreeSet::from([from_uri.to_string()]);
     let mut queue = VecDeque::from([from_uri.to_string()]);
     let mut remaining_files = STYLE_PEER_DISK_WALK_MAX_FILES;
@@ -1167,12 +1199,18 @@ fn style_disk_import_closure_reaches(
             continue;
         }
         for specifier in specifiers {
-            let Some(resolved) = resolve_omena_query_style_uri_for_specifier_with_resolution_inputs(
-                uri.as_str(),
+            let workspace_folder_uri = state
+                .document(&uri)
+                .and_then(|d| d.workspace_folder_uri.clone())
+                .or_else(|| resolve_workspace_folder_uri(state, &uri));
+            let Some(resolved) = crate::observe_lsp_style_route(
+                state,
+                &uri,
                 workspace_folder_uri.as_deref(),
-                specifier.as_str(),
-                &resolution_inputs,
-            ) else {
+                &specifier,
+            )
+            .target
+            else {
                 continue;
             };
             if file_uri_equivalent(resolved.as_str(), needle_uri) {
@@ -1200,7 +1238,10 @@ fn document_uris_for_resolution_config_change_diagnostics(
             })
         })
         .filter(|document| {
-            is_style_document_uri(document.uri.as_str())
+            // Foreign styles contribute inputs, but a closed dependency is
+            // not a local publication target (same policy as Tide).
+            (document.origin == crate::LspDocumentOrigin::Local
+                && is_style_document_uri(&document.uri))
                 || state.has_open_document_uri(document.uri.as_str())
         })
         .map(|document| document.uri.clone())
@@ -1304,6 +1345,7 @@ fn deferred_diagnostics_for_uri(
         )]
     };
     Some(DiagnosticsScheduleEffectsV0 {
+        tide_targets: BTreeSet::new(),
         outputs,
         deferred_diagnostics: vec![dispatch],
     })
@@ -1326,6 +1368,7 @@ fn deferred_style_diagnostics_for_text_document_event(
     dispatch.coalesce_key = diagnostics_coalesce_key(uri);
     dispatch.tier_plan = tier_plan;
     Some(DiagnosticsScheduleEffectsV0 {
+        tide_targets: BTreeSet::new(),
         outputs: vec![publish_immediate_tier_diagnostics_output(
             state,
             uri,

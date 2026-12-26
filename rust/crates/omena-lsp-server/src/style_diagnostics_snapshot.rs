@@ -76,6 +76,7 @@ fn attach_workspace_snapshot_id_to_diagnostic_data(
 /// The full argument surface of [`crate::style_diagnostics::finish_style_diagnostics_value`]:
 /// plain `Send` data only, by design - no `&LspShellState`.
 pub(crate) struct LspStyleDiagnosticsRenderInputsV0<'inputs> {
+    pub(crate) coverage: crate::workspace_index::IndexCoverage,
     pub(crate) document_uri: &'inputs str,
     pub(crate) document_text: &'inputs str,
     pub(crate) query_candidates: &'inputs [omena_query::OmenaQueryStyleHoverCandidateV0],

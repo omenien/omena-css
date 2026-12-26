@@ -137,7 +137,6 @@ use omena_query::{
     resolve_omena_query_sass_module_use_sources_for_candidate,
     resolve_omena_query_sass_symbol_declarations,
     resolve_omena_query_source_candidate_selector_names,
-    resolve_omena_query_style_uri_for_specifier_with_resolution_inputs,
     summarize_omena_query_omena_parser_style_facts,
     summarize_omena_query_refs_for_class_from_occurrence_index,
     summarize_omena_query_rename_plan_from_occurrence_index,
@@ -719,19 +718,41 @@ pub(crate) fn query_style_dialect_for_uri(uri: &str) -> OmenaParserStyleDialect 
     }
 }
 
+pub(crate) fn observe_lsp_style_route(
+    state: &dyn LspQueryReadView,
+    source_uri: &str,
+    root: Option<&str>,
+    specifier: &str,
+) -> omena_query::SourceStyleResolutionV0 {
+    let fallback;
+    let inputs = if let Some(admitted) = root.and_then(|root| {
+        state
+            .query_resolution()
+            .workspace_style_resolution_inputs
+            .get(root)
+    }) {
+        admitted
+    } else {
+        fallback = resolution_inputs_for_workspace_uri(state, root);
+        &fallback
+    };
+    // Recorded disk identities describe a previous scan. Only overlays
+    // are injected as present in a live lookup, as for JS source requests.
+    inputs.observe_style_resolution_in_view(source_uri, specifier, &state.query_open_style_paths())
+}
+
 pub(crate) fn resolve_lsp_style_uri_for_specifier(
     state: &dyn LspQueryReadView,
     document: &LspTextDocumentState,
     specifier: &str,
 ) -> Option<String> {
-    let resolution_inputs =
-        resolution_inputs_for_workspace_uri(state, document.workspace_folder_uri.as_deref());
-    resolve_omena_query_style_uri_for_specifier_with_resolution_inputs(
-        document.uri.as_str(),
+    observe_lsp_style_route(
+        state,
+        &document.uri,
         document.workspace_folder_uri.as_deref(),
         specifier,
-        &resolution_inputs,
     )
+    .target
 }
 
 fn resolve_lsp_prepare_rename(state: &dyn LspQueryReadView, params: Option<&Value>) -> Value {
@@ -1550,7 +1571,9 @@ pub fn workspace_status_snapshot(state: &LspShellState) -> (usize, usize, bool, 
     (
         state.workspace_index_pending_file_count,
         state.document_count(),
-        diagnostics_follow_up::workspace_republish_frontier_passed(state)
+        !state.source_type_fact_workspace_index_incomplete
+            && !state.query_style_index_incomplete()
+            && diagnostics_follow_up::workspace_republish_frontier_passed(state)
             && !state.tide_republish_lane.has_demand()
             && !state.tide_republish_lane.in_flight(),
         state.resolution.external_sifs.len(),

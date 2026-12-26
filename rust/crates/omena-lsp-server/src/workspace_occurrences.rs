@@ -29,15 +29,16 @@ use crate::{
     style_symbol_provider::style_symbol_occurrence_read_set,
     style_symbol_workspace_occurrences_for_document,
     workspace_occurrence_cache::{
-        evict_workspace_occurrence_shard, load_workspace_occurrence_shard,
-        record_workspace_occurrence_shadow_mismatch, store_workspace_occurrence_shard,
-        workspace_occurrence_dependency_digest, workspace_occurrence_shadow_asserts_on_mismatch,
-        workspace_occurrence_shard_should_shadow,
+        OccurrenceResolutionDigest, evict_workspace_occurrence_shard,
+        load_workspace_occurrence_shard, record_workspace_occurrence_shadow_mismatch,
+        store_workspace_occurrence_shard, workspace_occurrence_dependency_digest,
+        workspace_occurrence_shadow_asserts_on_mismatch, workspace_occurrence_shard_should_shadow,
     },
 };
 
 #[derive(Debug, Clone)]
 pub(crate) struct WorkspaceOccurrenceIndexes {
+    pub(crate) complete_for_edit: bool,
     pub(crate) definitions: Vec<OmenaQueryStyleSelectorDefinitionV0>,
     pub(crate) source_selector_index: Arc<OmenaQuerySourceSelectorOccurrenceIndexV0>,
     pub(crate) workspace_index: Arc<omena_query::OmenaWorkspaceOccurrenceIndexV0>,
@@ -48,6 +49,49 @@ pub(crate) fn workspace_occurrence_indexes_from_documents(
     workspace_folder_uri: Option<&str>,
 ) -> WorkspaceOccurrenceIndexes {
     let source_documents = occurrence_documents(state, workspace_folder_uri, false);
+    // A negative lookup can become a winner before a filesystem notification.
+    // Observe each source against this reader's overlays, including the roots
+    // used by cross-workspace requests. Keep the shell and its leases immutable.
+    let view = crate::document_state::open_style_view(state);
+    let mut roots = BTreeMap::new();
+    let replacements = source_documents
+        .iter()
+        .filter_map(|&(id, document)| {
+            let reads = document.source_syntax_index.module_reads.as_ref()?;
+            if reads.occurrences.is_empty() && reads.resources.is_empty() {
+                return None;
+            }
+            let root = document.workspace_folder_uri.as_deref();
+            let inputs = roots
+                .entry(root)
+                .or_insert_with(|| resolution_inputs_for_workspace_uri(state, root));
+            if crate::document_state::source_route_is_current(document, inputs, &view) {
+                return None;
+            }
+            Some((
+                *id,
+                crate::document_state::document_in_view(
+                    document.uri.clone(),
+                    document.workspace_folder_uri.clone(),
+                    document.language_id.clone(),
+                    document.version,
+                    document.text.clone(),
+                    inputs,
+                    &view,
+                ),
+            ))
+        })
+        .collect::<BTreeMap<_, _>>();
+    // A route may change ahead of the watcher. The local reparse can
+    // provide current syntax for navigation. It has no new type projection
+    // and cannot enter a shared cache, disk shard or multi-file edit.
+    let ephemeral = !replacements.is_empty();
+    let complete_for_edit =
+        !ephemeral && !crate::workspace_index::IndexCoverage::from_view(state).any();
+    let source_documents = source_documents
+        .into_iter()
+        .map(|(id, d)| (id, replacements.get(id).unwrap_or(d)))
+        .collect::<Vec<_>>();
     let style_documents = occurrence_documents(state, workspace_folder_uri, true);
     let source_document_keys = source_documents
         .iter()
@@ -58,10 +102,30 @@ pub(crate) fn workspace_occurrence_indexes_from_documents(
         .map(|(_, document)| occurrence_document_key(document))
         .collect::<Vec<_>>();
     let memo_workspace_folder_uri = workspace_folder_uri.map(str::to_string);
-    let environment_digest = workspace_occurrence_dependency_digest(&(
-        &state.query_resolution().external_sifs,
-        &resolution_inputs_for_workspace_uri(state, workspace_folder_uri),
-    ));
+    // An unscoped request may have several owners. Capture each exactly
+    // once, including owners with only style documents and no JS imports.
+    for root in std::iter::once(workspace_folder_uri).chain(
+        source_documents
+            .iter()
+            .chain(&style_documents)
+            .map(|(_, document)| document.workspace_folder_uri.as_deref()),
+    ) {
+        roots
+            .entry(root)
+            .or_insert_with(|| resolution_inputs_for_workspace_uri(state, root));
+    }
+    let commitments = roots
+        .iter()
+        .map(|(root, inputs)| (*root, OccurrenceResolutionDigest::capture(inputs)))
+        .collect::<BTreeMap<_, _>>();
+    let sifs = workspace_occurrence_dependency_digest(&state.query_resolution().external_sifs);
+    // Encode roots as pairs: None must not collide with an empty URI.
+    let environment_digest = sifs.as_ref().and_then(|digest| {
+        if commitments.values().any(|entry| !entry.valid()) {
+            return None;
+        }
+        workspace_occurrence_dependency_digest(&(digest, commitments.iter().collect::<Vec<_>>()))
+    });
     let memo_revision_digest = workspace_occurrence_dependency_digest(&(
         &memo_workspace_folder_uri,
         &environment_digest,
@@ -71,38 +135,54 @@ pub(crate) fn workspace_occurrence_indexes_from_documents(
     let memo_revision_should_shadow = memo_revision_digest
         .as_deref()
         .is_some_and(workspace_occurrence_shard_should_shadow);
-    let prior_memo = {
-        let memo = state.workspace_occurrence_index_memo_lock();
-        if let Some(memo) = memo.as_ref()
-            && memo.workspace_folder_uri == memo_workspace_folder_uri
-            && memo.environment_digest == environment_digest
-            && memo.source_document_keys == source_document_keys
-            && memo.style_document_keys == style_document_keys
-            && (!memo_revision_should_shadow
-                || memo.shadow_verified_revision_digest == memo_revision_digest)
-        {
-            return WorkspaceOccurrenceIndexes {
-                definitions: memo.definitions.clone(),
-                source_selector_index: Arc::clone(&memo.source_selector_index),
-                workspace_index: Arc::clone(&memo.workspace_index),
-            };
-        }
-        memo.clone()
-    };
+    // Take a revision lease before probing the filesystem. Never keep
+    // the mutex across a disk read or clone the whole index on an edit.
+    let prior_memo = state.workspace_occurrence_index_memo_lock().clone();
+    let environment_matches = !ephemeral
+        && environment_digest.is_some()
+        && prior_memo.as_ref().is_some_and(|memo| {
+            memo.workspace_folder_uri == memo_workspace_folder_uri
+                && memo.environment_digest == environment_digest
+        });
+    let invalid_external = prior_memo
+        .as_ref()
+        .filter(|_| environment_matches)
+        .into_iter()
+        .flat_map(|m| m.document_entries.iter())
+        .filter_map(|(id, e)| (!e.external.current(state)).then_some(*id))
+        .collect::<BTreeSet<_>>();
+    if environment_matches
+        && invalid_external.is_empty()
+        && let Some(memo) = prior_memo.as_ref()
+        && memo.source_document_keys == source_document_keys
+        && memo.style_document_keys == style_document_keys
+        && (!memo_revision_should_shadow
+            || memo.shadow_verified_revision_digest == memo_revision_digest)
+    {
+        return WorkspaceOccurrenceIndexes {
+            complete_for_edit,
+            definitions: memo.definitions.clone(),
+            source_selector_index: Arc::clone(&memo.source_selector_index),
+            workspace_index: Arc::clone(&memo.workspace_index),
+        };
+    }
+    let membership_changed = prior_memo.as_ref().is_none_or(|memo| {
+        !memo
+            .style_document_keys
+            .iter()
+            .map(|d| &d.uri)
+            .eq(style_document_keys.iter().map(|d| &d.uri))
+    });
     let verify_reused_entries = memo_revision_should_shadow
         && prior_memo
             .as_ref()
             .is_some_and(|memo| memo.shadow_verified_revision_digest != memo_revision_digest);
-    let environment_matches = prior_memo.as_ref().is_some_and(|memo| {
-        memo.workspace_folder_uri == memo_workspace_folder_uri
-            && memo.environment_digest == environment_digest
-    });
     let shadow_mismatch_count = prior_memo
         .as_ref()
         .map(|memo| Arc::clone(&memo.shadow_mismatch_count))
         .unwrap_or_else(|| Arc::new(AtomicU64::new(0)));
     let changed_document_uris = changed_occurrence_document_uris(
-        prior_memo.as_ref(),
+        prior_memo.as_deref(),
         source_document_keys.as_slice(),
         style_document_keys.as_slice(),
     );
@@ -122,54 +202,73 @@ pub(crate) fn workspace_occurrence_indexes_from_documents(
             .flatten();
         let reusable_entry = prior_entry.filter(|entry| {
             entry.document_key == document_key
+                && !invalid_external.contains(file_id)
+                && !(entry.reads_style_membership && membership_changed)
                 && entry
                     .dependency_document_uris
                     .is_disjoint(&changed_document_uris)
         });
-        let (document_occurrences, dependency_document_uris, dependency_digest) =
-            if let Some(entry) = reusable_entry {
-                #[cfg(test)]
-                record_workspace_occurrence_memo_hit(document.uri.as_str());
-                (
-                    workspace_occurrence_memo_value(
-                        document,
-                        entry,
-                        shadow_mismatch_count.as_ref(),
-                        verify_reused_entries,
-                        || {
-                            let read_set = source_selector_occurrence_read_set(
-                                state,
-                                document,
-                                definitions.as_slice(),
-                            );
-                            extract_shadow_source_selector_workspace_occurrences_for_document(
-                                state,
-                                document,
-                                read_set.definitions.as_slice(),
-                            )
-                        },
-                    ),
-                    entry.dependency_document_uris.clone(),
-                    entry.dependency_digest.clone(),
+        let (
+            document_occurrences,
+            dependency_document_uris,
+            dependency_digest,
+            external,
+            reads_style_membership,
+        ) = if let Some(entry) = reusable_entry {
+            #[cfg(test)]
+            record_workspace_occurrence_memo_hit(document.uri.as_str());
+            (
+                workspace_occurrence_memo_value(
+                    document,
+                    entry,
+                    shadow_mismatch_count.as_ref(),
+                    verify_reused_entries,
+                    || {
+                        let read_set = source_selector_occurrence_read_set(
+                            state,
+                            document,
+                            definitions.as_slice(),
+                        );
+                        extract_shadow_source_selector_workspace_occurrences_for_document(
+                            state,
+                            document,
+                            read_set.definitions.as_slice(),
+                        )
+                    },
+                ),
+                entry.dependency_document_uris.clone(),
+                entry.dependency_digest.clone(),
+                entry.external.clone(),
+                entry.reads_style_membership,
+            )
+        } else {
+            let read_set =
+                source_selector_occurrence_read_set(state, document, definitions.as_slice());
+            let document_occurrences = if replacements.contains_key(file_id) {
+                extract_fresh_source_selector_workspace_occurrences_for_document(
+                    state,
+                    document,
+                    &read_set.definitions,
                 )
             } else {
-                let read_set =
-                    source_selector_occurrence_read_set(state, document, definitions.as_slice());
-                let document_occurrences =
-                    cached_source_selector_workspace_occurrences_for_document(
-                        state,
-                        document,
-                        workspace_folder_uri,
-                        read_set.definitions.as_slice(),
-                        read_set.dependency_digest.as_deref(),
-                        shadow_mismatch_count.as_ref(),
-                    );
-                (
-                    document_occurrences,
-                    read_set.dependency_document_uris,
-                    read_set.dependency_digest,
+                cached_source_selector_workspace_occurrences_for_document(
+                    state,
+                    document,
+                    workspace_folder_uri,
+                    read_set.definitions.as_slice(),
+                    read_set.dependency_digest.as_deref(),
+                    &commitments[&document.workspace_folder_uri.as_deref()],
+                    shadow_mismatch_count.as_ref(),
                 )
             };
+            (
+                document_occurrences,
+                read_set.dependency_document_uris,
+                read_set.dependency_digest,
+                read_set.external,
+                read_set.reads_style_membership,
+            )
+        };
         workspace_occurrences.extend(document_occurrences.clone());
         source_occurrences.extend(
             document_occurrences
@@ -180,6 +279,8 @@ pub(crate) fn workspace_occurrence_indexes_from_documents(
         document_entries.insert(
             *file_id,
             LspWorkspaceOccurrenceDocumentMemoEntry {
+                external,
+                reads_style_membership,
                 document_key,
                 dependency_document_uris,
                 dependency_digest,
@@ -197,15 +298,19 @@ pub(crate) fn workspace_occurrence_indexes_from_documents(
             .flatten();
         let reusable_entry = prior_entry.filter(|entry| {
             entry.document_key == document_key
+                && !invalid_external.contains(file_id)
+                && !(entry.reads_style_membership && membership_changed)
                 && entry
                     .dependency_document_uris
                     .is_disjoint(&changed_document_uris)
         });
-        let (document_occurrences, dependency_document_uris, dependency_digest) = if let Some(
-            entry,
-        ) =
-            reusable_entry
-        {
+        let (
+            document_occurrences,
+            dependency_document_uris,
+            dependency_digest,
+            external,
+            reads_style_membership,
+        ) = if let Some(entry) = reusable_entry {
             #[cfg(test)]
             record_workspace_occurrence_memo_hit(document.uri.as_str());
             (
@@ -224,26 +329,33 @@ pub(crate) fn workspace_occurrence_indexes_from_documents(
                 ),
                 entry.dependency_document_uris.clone(),
                 entry.dependency_digest.clone(),
+                entry.external.clone(),
+                entry.reads_style_membership,
             )
         } else {
-            let read_set = style_symbol_occurrence_read_set(state, document);
+            let read_set = style_symbol_occurrence_read_set(state, document, sifs.as_deref());
             let occurrences = style_symbol_workspace_occurrences_for_document(
                 state,
                 document,
                 workspace_folder_uri,
                 read_set.dependency_digest.as_deref(),
+                &commitments[&document.workspace_folder_uri.as_deref()],
                 shadow_mismatch_count.as_ref(),
             );
             (
                 occurrences,
                 read_set.dependency_document_uris,
                 read_set.dependency_digest,
+                read_set.external,
+                false,
             )
         };
         workspace_occurrences.extend(document_occurrences.clone());
         document_entries.insert(
             *file_id,
             LspWorkspaceOccurrenceDocumentMemoEntry {
+                external,
+                reads_style_membership,
                 document_key,
                 dependency_document_uris,
                 dependency_digest,
@@ -288,7 +400,9 @@ pub(crate) fn workspace_occurrence_indexes_from_documents(
         ],
     };
     let index = Arc::new(index);
-    *state.workspace_occurrence_index_memo_lock() = Some(LspWorkspaceOccurrenceIndexMemo {
+    // Queries from a previous snapshot share this slot. A late calculation
+    // must never replace a memo committed by another reader while we did IO.
+    let next = Arc::new(LspWorkspaceOccurrenceIndexMemo {
         workspace_folder_uri: memo_workspace_folder_uri,
         environment_digest,
         source_document_keys,
@@ -302,6 +416,17 @@ pub(crate) fn workspace_occurrence_indexes_from_documents(
         workspace_index: Arc::clone(&workspace_index),
         shadow_mismatch_count,
     });
+    {
+        let mut slot = state.workspace_occurrence_index_memo_lock();
+        let unchanged = match (&*slot, &prior_memo) {
+            (Some(current), Some(expected)) => Arc::ptr_eq(current, expected),
+            (None, None) => true,
+            _ => false,
+        };
+        if unchanged && !ephemeral {
+            *slot = Some(next);
+        }
+    }
     crate::loop_trace!(
         "occ-index-rebuild source_ms={} style_ms={} aggregate_ms={} total_ms={}",
         source_phase_ms,
@@ -310,6 +435,7 @@ pub(crate) fn workspace_occurrence_indexes_from_documents(
         rebuild_started.elapsed().as_millis()
     );
     WorkspaceOccurrenceIndexes {
+        complete_for_edit,
         definitions,
         source_selector_index: index,
         workspace_index,
@@ -318,6 +444,8 @@ pub(crate) fn workspace_occurrence_indexes_from_documents(
 
 #[derive(Debug, Clone)]
 struct SourceSelectorOccurrenceReadSetV1 {
+    external: crate::style_symbol_provider::OccurrenceExternalReads,
+    reads_style_membership: bool,
     definitions: Vec<OmenaQueryStyleSelectorDefinitionV0>,
     dependency_document_uris: BTreeSet<String>,
     dependency_digest: Option<String>,
@@ -421,6 +549,17 @@ fn source_selector_occurrence_read_set(
     } else {
         workspace_occurrence_dependency_digest(&definitions)
     };
+    // A disk shard must carry the route even if neither target currently
+    // contributes a definition (missing selectors and unresolved sources).
+    let dependency_digest = dependency_digest.and_then(|digest| {
+        let Some(reads) = document.source_syntax_index.module_reads.as_deref() else {
+            return Some(digest);
+        };
+        if reads.resources.is_empty() {
+            return Some(digest);
+        }
+        workspace_occurrence_dependency_digest(&(&digest, &reads.resources))
+    });
     let dependency_document_uris = target_uris
         .iter()
         .map(|target_uri| {
@@ -433,6 +572,11 @@ fn source_selector_occurrence_read_set(
         })
         .collect();
     SourceSelectorOccurrenceReadSetV1 {
+        external: crate::style_symbol_provider::OccurrenceExternalReads::for_source(
+            state,
+            &target_uris,
+        ),
+        reads_style_membership: requires_workspace_fallback,
         definitions,
         dependency_document_uris,
         dependency_digest,
@@ -532,7 +676,10 @@ fn occurrence_document_key(
         language_id: document.language_id.clone(),
         version: document.version,
         text_hash: document.text_hash.clone(),
-        source_type_fact_digest: source_type_fact_occurrence_digest(document),
+        source_type_fact_digest: workspace_occurrence_dependency_digest(&(
+            source_type_fact_occurrence_digest(document),
+            document.source_syntax_index.module_reads.as_deref(),
+        )),
     }
 }
 
@@ -569,10 +716,16 @@ fn cached_source_selector_workspace_occurrences_for_document(
     workspace_folder_uri: Option<&str>,
     definitions: &[OmenaQueryStyleSelectorDefinitionV0],
     dependency_digest: Option<&str>,
+    resolution_inputs: &crate::workspace_occurrence_cache::OccurrenceResolutionDigest,
     shadow_mismatch_count: &AtomicU64,
 ) -> Vec<OmenaWorkspaceOccurrenceV0> {
-    let resolution_inputs =
-        resolution_inputs_for_workspace_uri(state, document.workspace_folder_uri.as_deref());
+    if dependency_digest.is_none() || !resolution_inputs.valid() {
+        return extract_fresh_source_selector_workspace_occurrences_for_document(
+            state,
+            document,
+            definitions,
+        );
+    }
     if let Some(shard) = load_workspace_occurrence_shard(
         &state.query_resolution().cache_storage,
         document.workspace_folder_uri.as_deref(),
@@ -581,7 +734,7 @@ fn cached_source_selector_workspace_occurrences_for_document(
         document.language_id.as_str(),
         document.text_hash.as_str(),
         dependency_digest,
-        &resolution_inputs,
+        resolution_inputs,
     ) {
         if workspace_occurrence_shard_should_shadow(shard.key.as_str()) {
             #[cfg(test)]
@@ -630,7 +783,7 @@ fn cached_source_selector_workspace_occurrences_for_document(
                     document.language_id.as_str(),
                     document.text_hash.as_str(),
                     dependency_digest,
-                    &resolution_inputs,
+                    resolution_inputs,
                     fresh.as_slice(),
                 );
                 return fresh;
@@ -656,7 +809,7 @@ fn cached_source_selector_workspace_occurrences_for_document(
         document.language_id.as_str(),
         document.text_hash.as_str(),
         dependency_digest,
-        &resolution_inputs,
+        resolution_inputs,
         occurrences.as_slice(),
     );
     occurrences

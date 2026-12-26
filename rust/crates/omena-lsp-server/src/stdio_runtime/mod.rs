@@ -1,3 +1,4 @@
+use crate::workspace_index::trace_phase;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::ops::DerefMut;
@@ -17,10 +18,8 @@ use crate::tide_workspace_republish_flush_effects;
 use crate::{
     DiagnosticsPublishReceiptV0, LspExternalSifRefreshCacheStorageV0, LspExternalSifRefreshJobV0,
     LspExternalSifRefreshResultV0, LspLoopTurnV0, LspQueryDispatchV0, LspShellState,
-    LspWorkspaceIndexCacheStorageV0, LspWorkspaceIndexJobV0, LspWorkspaceIndexResultV0,
-    REACTIVE_SHADOW_ENV, ScheduledLspOutput, apply_background_workspace_index_result,
-    apply_deferred_external_sif_refresh_result,
-    collect_background_workspace_index_with_cache_storage,
+    LspWorkspaceIndexCacheStorageV0, LspWorkspaceIndexJobV0, REACTIVE_SHADOW_ENV,
+    ScheduledLspOutput, apply_deferred_external_sif_refresh_result,
     collect_deferred_external_sif_refresh_with_cache_storage, complete_dispatched_query_response,
     dispatched_query_internal_error_response, enable_deferred_external_sif_refresh,
     handle_lsp_message_scheduled_outputs_or_dispatch,
@@ -130,7 +129,7 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
     let (workspace_index_sender, workspace_index_receiver) =
         mpsc::channel::<(LspWorkspaceIndexJobV0, LspWorkspaceIndexCacheStorageV0)>();
     let (workspace_index_result_sender, workspace_index_result_receiver) =
-        mpsc::channel::<LspWorkspaceIndexResultV0>();
+        mpsc::channel::<crate::workspace_index::IndexBatch>();
     let (external_sif_refresh_sender, external_sif_refresh_receiver) = mpsc::channel::<(
         LspExternalSifRefreshJobV0,
         LspExternalSifRefreshCacheStorageV0,
@@ -139,7 +138,9 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
         mpsc::channel::<LspExternalSifRefreshResultV0>();
     let workspace_index_worker: JoinHandle<Result<(), String>> = thread::spawn(move || {
         while let Ok((job, cache_storage)) = workspace_index_receiver.recv() {
-            let result = collect_background_workspace_index_with_cache_storage(job, cache_storage);
+            trace_phase(job.revision, "started", job.pending_file_uris.len());
+            let result = crate::workspace_index::collect_index_batch(&job, &cache_storage, false);
+            trace_phase(job.revision, "ready", result.result.documents.len());
             workspace_index_result_sender
                 .send(result)
                 .map_err(|_| "workspace index result receiver dropped".to_string())?;
@@ -421,7 +422,12 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
             .map_err(|error| error.to_string())?;
         }
         if input_closed {
-            if !work_in_flight && (frontier_settled || pending_files > 0) {
+            // Partial input coverage is terminal when the queues are drained.
+            // It cannot be labelled settled or used to keep EOF spinning.
+            let drained = crate::diagnostics_follow_up::workspace_republish_frontier_passed(&state)
+                && !state.tide_republish_lane.has_demand()
+                && !state.tide_republish_lane.in_flight();
+            if !work_in_flight && (drained || pending_files > 0) {
                 break;
             }
             thread::sleep(Duration::from_millis(5));
@@ -474,6 +480,7 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
                     write_scheduled_lsp_output(&writer, &coalescer, output, &mut delayed_outputs)?;
                 }
                 for job in workspace_index_jobs {
+                    trace_phase(job.revision, "dispatch", job.pending_file_uris.len());
                     workspace_index_sender
                         .send((
                             job,
@@ -749,18 +756,26 @@ fn drain_and_pump_tide_republish<W: Write + Send + 'static>(
 
 fn drain_workspace_index_results<W: Write + Send + 'static>(
     state: &mut LspShellState,
-    receiver: &mpsc::Receiver<LspWorkspaceIndexResultV0>,
+    receiver: &mpsc::Receiver<crate::workspace_index::IndexBatch>,
     sender: &mpsc::Sender<(LspWorkspaceIndexJobV0, LspWorkspaceIndexCacheStorageV0)>,
     in_flight: &mut usize,
     writer: &Arc<Mutex<W>>,
     coalescer: &Arc<Mutex<ScheduledOutputCoalescer>>,
     delayed_outputs: &mut DelayedOutputHandles,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    while let Ok(result) = receiver.try_recv() {
-        let progress_end = workspace_index_progress_end_output(&result);
+    while let Ok(batch) = receiver.try_recv() {
+        let result = &batch.result;
+        let revision = result.revision;
+        trace_phase(revision, "apply-start", result.documents.len());
+        let progress_end = workspace_index_progress_end_output(result);
         let continuation_file_uris = result.pending_file_uris.clone();
         let is_exhausted = result.exhausted;
-        let applied = apply_background_workspace_index_result(state, result);
+        let applied = crate::workspace_index::apply_index_batch(state, batch);
+        trace_phase(
+            revision,
+            if applied { "applied" } else { "discarded" },
+            state.document_count(),
+        );
         *in_flight = in_flight.saturating_sub(1);
         if let Some(output) = progress_end {
             write_scheduled_lsp_output(writer, coalescer, output, delayed_outputs)?;
@@ -768,6 +783,7 @@ fn drain_workspace_index_results<W: Write + Send + 'static>(
         if applied && is_exhausted && !continuation_file_uris.is_empty() && !state.should_exit {
             let job =
                 prepare_background_workspace_index_continuation_job(state, continuation_file_uris);
+            trace_phase(job.revision, "dispatch", job.pending_file_uris.len());
             sender
                 .send((job, prepare_background_workspace_index_cache_storage(state)))
                 .map_err(|_| "workspace index worker exited before continuation")?;

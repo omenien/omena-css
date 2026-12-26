@@ -48,17 +48,17 @@ pub(crate) fn refresh_source_indexes_for_resolution_config_change(
         .collect::<BTreeSet<_>>();
     crate::source_type_facts::refresh_type_readers(state, config_uri, &source_uris);
     let view = crate::document_state::open_style_view(state);
+    let mut by_root = std::collections::BTreeMap::new();
     for source_uri in source_uris {
-        let resolution_inputs = state
-            .document(source_uri.as_str())
-            .map(|document| {
-                resolution_inputs_for_workspace_uri(state, document.workspace_folder_uri.as_deref())
-            })
-            .unwrap_or_else(|| {
-                resolution_inputs_for_workspace_uri(state, workspace_folder_uri.as_deref())
-            });
+        let Some(doc) = state.document(&source_uri) else {
+            continue;
+        };
+        let root = doc.workspace_folder_uri.clone();
+        let resolution_inputs = by_root
+            .entry(root)
+            .or_insert_with_key(|root| resolution_inputs_for_workspace_uri(state, root.as_deref()));
         if let Some(document) = state.document_mut(source_uri.as_str()) {
-            refresh_document_reusable_indexes(document, &resolution_inputs, &view);
+            refresh_document_reusable_indexes(document, resolution_inputs, &view);
         }
         refresh_source_type_fact_candidates_for_document(state, source_uri.as_str());
     }
@@ -74,15 +74,17 @@ pub(crate) fn refresh_source_indexes_for_resolution_settings_change(state: &mut 
         .map(|document| document.uri.clone())
         .collect::<Vec<_>>();
     let view = crate::document_state::open_style_view(state);
+    let mut by_root = std::collections::BTreeMap::new();
     for source_uri in source_uris {
-        let resolution_inputs = state
-            .document(source_uri.as_str())
-            .map(|document| {
-                resolution_inputs_for_workspace_uri(state, document.workspace_folder_uri.as_deref())
-            })
-            .unwrap_or_else(|| resolution_inputs_for_workspace_uri(state, None));
+        let Some(doc) = state.document(&source_uri) else {
+            continue;
+        };
+        let root = doc.workspace_folder_uri.clone();
+        let resolution_inputs = by_root
+            .entry(root)
+            .or_insert_with_key(|root| resolution_inputs_for_workspace_uri(state, root.as_deref()));
         if let Some(document) = state.document_mut(source_uri.as_str()) {
-            refresh_document_reusable_indexes(document, &resolution_inputs, &view);
+            refresh_document_reusable_indexes(document, resolution_inputs, &view);
         }
         refresh_source_type_fact_candidates_for_document(state, source_uri.as_str());
     }
@@ -374,40 +376,53 @@ pub(crate) fn admit_foreign_style_dependencies_for_style_uris(
     state: &mut LspShellState,
     style_uris: Vec<String>,
 ) -> Vec<String> {
+    admit_foreign_with_budget(state, style_uris, FOREIGN_STYLE_DEPENDENCY_ADMISSION_LIMIT)
+}
+
+pub(crate) fn admit_foreign_with_budget(
+    state: &mut LspShellState,
+    style_uris: Vec<String>,
+    limit: usize,
+) -> Vec<String> {
     let mut queue = style_uris.into_iter().collect::<VecDeque<_>>();
     let mut visited = BTreeSet::new();
     let mut admitted_uris = Vec::new();
-    let mut admitted = 0usize;
     while let Some(current_uri) = queue.pop_front() {
-        if admitted >= FOREIGN_STYLE_DEPENDENCY_ADMISSION_LIMIT
-            || !visited.insert(current_uri.clone())
-        {
+        if !visited.insert(current_uri.clone()) {
             continue;
         }
         let dependency_uris = state
-            .document(current_uri.as_str())
+            .document(&current_uri)
             .map(|document| style_module_dependency_target_uris(state, document))
             .unwrap_or_default();
+        let mut gaps = BTreeSet::new();
         for dependency_uri in dependency_uris {
-            if admitted >= FOREIGN_STYLE_DEPENDENCY_ADMISSION_LIMIT {
-                break;
-            }
-            if !is_foreign_style_document_uri(dependency_uri.as_str()) {
+            if !is_foreign_style_document_uri(&dependency_uri) {
                 continue;
             }
-            if !state.contains_document_uri(dependency_uri.as_str())
-                && reload_indexed_style_document_from_disk(state, dependency_uri.as_str())
-            {
-                admitted += 1;
+            if !state.contains_document_uri(&dependency_uri) {
+                if admitted_uris.len() >= limit
+                    || !reload_indexed_style_document_from_disk(state, &dependency_uri)
+                {
+                    gaps.insert(dependency_uri);
+                    continue;
+                }
                 admitted_uris.push(dependency_uri.clone());
             }
             if state
-                .document(dependency_uri.as_str())
+                .document(&dependency_uri)
                 .is_some_and(|document| document.origin == LspDocumentOrigin::Foreign)
             {
                 queue.push_back(dependency_uri);
             }
         }
+        let was_complete = state.foreign_read_gaps.is_empty();
+        if gaps.is_empty() {
+            state.foreign_read_gaps.remove(&current_uri);
+        } else {
+            state.foreign_read_gaps.insert(current_uri, gaps);
+        }
+        crate::workspace_index::foreign_coverage_changed(state, was_complete);
     }
     admitted_uris
 }
@@ -430,7 +445,15 @@ fn style_module_dependency_target_uris(
         .map(|edge| edge.source.as_str())
         .chain(sources.module_forward_sources.iter().map(String::as_str));
     for source in module_sources {
-        if let Some(uri) = resolve_lsp_style_uri_for_specifier(state, document, source) {
+        let route = crate::observe_lsp_style_route(
+            state,
+            &document.uri,
+            document.workspace_folder_uri.as_deref(),
+            source,
+        );
+        if route.confirmed
+            && let Some(uri) = route.target
+        {
             uris.push(uri);
         }
     }
@@ -467,35 +490,22 @@ pub(crate) fn refresh_source_indexes_for_style_document_change(
         .collect::<BTreeSet<_>>();
     crate::source_type_facts::refresh_type_readers(state, style_uri, &source_uris);
     let view = crate::document_state::open_style_view(state);
+    let mut by_root = std::collections::BTreeMap::new();
     for source_uri in source_uris {
-        let resolution_inputs = state
-            .document(source_uri.as_str())
-            .map(|document| {
-                resolution_inputs_for_workspace_uri(state, document.workspace_folder_uri.as_deref())
-            })
-            .unwrap_or_else(|| {
-                resolution_inputs_for_workspace_uri(state, workspace_folder_uri.as_deref())
-            });
+        let Some(doc) = state.document(&source_uri) else {
+            continue;
+        };
+        let root = doc.workspace_folder_uri.clone();
+        let resolution_inputs = by_root
+            .entry(root)
+            .or_insert_with_key(|root| resolution_inputs_for_workspace_uri(state, root.as_deref()));
         // Changing a declaration value or an origin need not reparse any
         // unchanged JS. External facts are still refreshed at the new revision.
         let current = state.document(&source_uri).is_some_and(|document| {
-            document
-                .source_syntax_index
-                .module_reads
-                .as_ref()
-                .is_some_and(|reads| {
-                    reads.complete
-                        && reads.source_path == document.uri
-                        && reads.text_digest == document.text_hash
-                        && omena_query::source_reads_are_current(
-                            reads,
-                            &resolution_inputs,
-                            &view.sources,
-                        )
-                })
+            crate::document_state::source_route_is_current(document, resolution_inputs, &view)
         });
         if !current && let Some(document) = state.document_mut(&source_uri) {
-            refresh_document_reusable_indexes(document, &resolution_inputs, &view);
+            refresh_document_reusable_indexes(document, resolution_inputs, &view);
         }
         refresh_source_type_fact_candidates_for_document(state, source_uri.as_str());
     }

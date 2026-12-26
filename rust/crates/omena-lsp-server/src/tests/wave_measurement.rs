@@ -146,3 +146,62 @@ fn paired_wave_measurement() -> Result<(), String> {
     measurement::select(None);
     Ok(())
 }
+
+#[test]
+fn tide_groups_interleaved_roots_and_returns_versions_to_the_original_targets() -> Result<(), String>
+{
+    let mut state = LspShellState::default();
+    crate::enable_deferred_external_sif_refresh(&mut state);
+    let mut expected = std::collections::BTreeMap::new();
+    for i in 0usize..12 {
+        let root = format!("file:///group-{}", i % 2);
+        state
+            .resolution
+            .workspace_style_resolution_inputs
+            .entry(root.clone())
+            .or_default();
+        let uri = format!("{root}/f{i}.module.css");
+        let version = i64::try_from(i).map_err(|e| e.to_string())? + 3;
+        enter(&mut state, &uri, generated(i).1, Some(root), version);
+        expected.insert(uri, (version, Value::Null));
+    }
+    for (uri, (_, diagnostics)) in &mut expected {
+        *diagnostics = crate::resolve_style_diagnostics_for_uri(&state, uri);
+    }
+    let sif =
+        crate::prepare_deferred_external_sif_refresh_job(&mut state).ok_or("no SIF demand")?;
+    crate::apply_deferred_external_sif_refresh_result(
+        &mut state,
+        crate::collect_deferred_external_sif_refresh(sif),
+    );
+    state
+        .tide_republish_lane
+        .deposit(crate::tide::TideRepublishDemandV0::All, 0);
+    let job =
+        crate::prepare_tide_workspace_republish_job(&mut state, true).ok_or("no publication")?;
+    assert_eq!(job.target_uris_for_test().len(), 12);
+    let chunks = std::sync::Mutex::new(Vec::new());
+    measurement::select(Some("shared"));
+    crate::collect_tide_workspace_republish_streaming(job, &|c| {
+        chunks.lock().is_ok_and(|mut v| {
+            v.push(c);
+            true
+        })
+    });
+    let received = chunks.into_inner().map_err(|e| e.to_string())?;
+    assert_eq!(received.iter().filter(|c| c.final_chunk).count(), 1);
+    assert_eq!(measurement::take().0, 2);
+    for chunk in received {
+        assert!(chunk.uncovered_uris.is_empty());
+        for item in chunk.items {
+            let (version, diagnostics) = expected.remove(&item.uri).ok_or("unexpected target")?;
+            assert_eq!(item.diagnostics, diagnostics);
+            let published = crate::apply_tide_workspace_republish_item(&mut state, item);
+            assert!(published.iter().any(|o| {
+                o.value.pointer("/params/version").and_then(Value::as_i64) == Some(version)
+            }));
+        }
+    }
+    assert!(expected.is_empty());
+    Ok(())
+}

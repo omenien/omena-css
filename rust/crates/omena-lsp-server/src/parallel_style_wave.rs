@@ -292,6 +292,7 @@ fn resolved_parallel_style_wave_targets_with_host(
 
     let package_manifests = state.query_resolution().package_manifests.as_slice();
     let external_sifs = state.query_resolution().external_sifs.as_slice();
+    let coverage = crate::workspace_index::IndexCoverage::from_view(state);
     let configured_severity = state.query_diagnostics().severity;
     let deep_analysis = state.query_diagnostics().deep_analysis;
 
@@ -617,6 +618,7 @@ fn resolved_parallel_style_wave_targets_with_host(
                         );
                         finish_style_diagnostics_value_with_shared_reachability(
                             &LspStyleDiagnosticsRenderInputsV0 {
+                                coverage: coverage.clone(),
                                 document_uri: plan.target_uri.as_str(),
                                 document_text: plan.document_text.as_str(),
                                 query_candidates: plan.query_candidates.as_slice(),

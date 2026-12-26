@@ -19,7 +19,7 @@ use crate::workspace_occurrences::{
 use omena_query::{StyleLanguage, summarize_omena_query_sass_module_sources};
 use std::collections::BTreeMap;
 pub(crate) use workspace_occurrence_read_set::{
-    extract_fresh_style_symbol_workspace_occurrences_for_document,
+    OccurrenceExternalReads, extract_fresh_style_symbol_workspace_occurrences_for_document,
     style_symbol_occurrence_read_set, style_symbol_workspace_occurrences_for_document,
 };
 #[cfg(test)]
@@ -167,10 +167,14 @@ pub(crate) fn resolve_style_symbol_rename(
     new_name: &str,
 ) -> Value {
     let monikers = style_symbol_monikers_for_candidate(state, document, candidate);
-    let occurrence_index = style_symbol_occurrence_index_from_documents(
+    let indexes = workspace_occurrence_indexes_from_documents(
         state,
         document.workspace_folder_uri.as_deref(),
     );
+    if !indexes.complete_for_edit {
+        return Value::Null;
+    }
+    let occurrence_index = indexes.workspace_index;
     let mut seen = BTreeSet::new();
     let mut changes: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     for occurrence in occurrences_for_monikers(&occurrence_index, &monikers) {
@@ -212,16 +216,37 @@ fn style_symbol_occurrence_index_from_documents(
     workspace_occurrence_indexes_from_documents(state, workspace_folder_uri).workspace_index
 }
 
+// Skipping eager hover indexing for large documents is not an assertion
+// that they have no symbols. Recover this projection only for a real read.
+pub(crate) fn symbol_candidates<'a>(
+    state: &dyn LspQueryReadView,
+    document: &'a LspTextDocumentState,
+) -> std::borrow::Cow<'a, [LspStyleHoverCandidate]> {
+    if !document.style_candidates.is_empty() || !is_style_document_uri(&document.uri) {
+        return std::borrow::Cow::Borrowed(&document.style_candidates);
+    }
+    std::borrow::Cow::Owned(state.query_workspace_engine().with_style_views(
+        &document.uri,
+        &document.text,
+        true,
+        |_, hover| {
+            hover
+                .into_iter()
+                .flat_map(|h| h.candidates.iter().cloned())
+                .map(lsp_style_hover_candidate_from_query)
+                .collect()
+        },
+    ))
+}
+
 fn extract_style_symbol_workspace_occurrences_for_document(
     state: &dyn LspQueryReadView,
     document: &LspTextDocumentState,
     workspace_folder_uri: Option<&str>,
 ) -> Vec<OmenaWorkspaceOccurrenceV0> {
     let mut style_occurrences = Vec::new();
-    let Some((_, candidates)) = style_hover_candidates_for_document(document) else {
-        return Vec::new();
-    };
-    for candidate in candidates {
+    let candidates = symbol_candidates(state, document);
+    for candidate in candidates.iter().cloned() {
         if candidate.kind.starts_with("customProperty") {
             style_occurrences.push(style_symbol_occurrence_for_candidate(
                 style_custom_property_moniker(
@@ -314,7 +339,7 @@ pub(crate) fn sass_symbol_definitions_for_candidate(
     }
 
     let mut definitions = if candidate.namespace.is_none() {
-        sass_symbol_declarations_in_document(document, symbol_kind, candidate)
+        sass_symbol_declarations_in_document(state, document, symbol_kind, candidate)
     } else {
         Vec::new()
     };
@@ -402,6 +427,7 @@ pub(crate) fn style_document_from_disk_for_uri(
         text,
         &resolution_inputs,
         &crate::document_state::DocumentReadView {
+            utilities: Default::default(),
             engine: state.query_workspace_engine().clone(),
             sources: Default::default(),
         },
@@ -409,12 +435,12 @@ pub(crate) fn style_document_from_disk_for_uri(
 }
 
 fn sass_symbol_declarations_in_document(
+    state: &dyn LspQueryReadView,
     document: &LspTextDocumentState,
     symbol_kind: &str,
     candidate: &LspStyleHoverCandidate,
 ) -> Vec<(String, LspStyleHoverCandidate)> {
-    let query_candidates = document
-        .style_candidates
+    let query_candidates = symbol_candidates(state, document)
         .iter()
         .map(query_style_hover_candidate_from_lsp)
         .collect::<Vec<_>>();
@@ -434,37 +460,46 @@ pub(crate) fn sass_module_target_uris_for_candidate(
     document: &LspTextDocumentState,
     candidate: &LspStyleHoverCandidate,
 ) -> Vec<String> {
-    let Some(sources) =
-        summarize_omena_query_sass_module_sources(document.uri.as_str(), document.text.as_str())
-    else {
-        return Vec::new();
-    };
     let mut uris = Vec::new();
-    for source in resolve_omena_query_sass_module_use_sources_for_candidate(
-        &sources,
-        candidate.namespace.as_deref(),
-    ) {
-        if let Some(uri) = resolve_lsp_style_uri_for_specifier(state, document, source.as_str()) {
-            uris.push(uri);
-        }
-    }
-    for forward_source in resolve_omena_query_sass_forward_sources(&sources) {
-        if let Some(uri) =
-            resolve_lsp_style_uri_for_specifier(state, document, forward_source.as_str())
-        {
-            uris.push(uri.clone());
-            if let Some(target_document) = state.document(uri.as_str()) {
+    for (source, forward) in sass_sources_for_candidate(document, candidate) {
+        if let Some(uri) = resolve_lsp_style_uri_for_specifier(state, document, &source) {
+            if forward && let Some(target) = state.document(&uri) {
                 uris.extend(sass_forward_module_target_uris(
                     state,
-                    target_document,
+                    target,
                     &mut BTreeSet::new(),
                 ));
             }
+            uris.push(uri);
         }
     }
     uris.sort();
     uris.dedup();
     uris
+}
+
+// Preserve the distinction between direct uses and forwarded module routes.
+fn sass_sources_for_candidate(
+    document: &LspTextDocumentState,
+    candidate: &LspStyleHoverCandidate,
+) -> Vec<(String, bool)> {
+    let Some(sources) =
+        summarize_omena_query_sass_module_sources(document.uri.as_str(), document.text.as_str())
+    else {
+        return Vec::new();
+    };
+    resolve_omena_query_sass_module_use_sources_for_candidate(
+        &sources,
+        candidate.namespace.as_deref(),
+    )
+    .into_iter()
+    .map(|s| (s, false))
+    .chain(
+        resolve_omena_query_sass_forward_sources(&sources)
+            .into_iter()
+            .map(|s| (s, true)),
+    )
+    .collect()
 }
 
 fn sass_symbol_declarations_with_forwards(
@@ -477,7 +512,8 @@ fn sass_symbol_declarations_with_forwards(
     if !visited.insert(document.uri.clone()) {
         return Vec::new();
     }
-    let mut definitions = sass_symbol_declarations_in_document(document, symbol_kind, candidate);
+    let mut definitions =
+        sass_symbol_declarations_in_document(state, document, symbol_kind, candidate);
     if summarize_omena_query_sass_module_sources(document.uri.as_str(), document.text.as_str())
         .is_none()
     {
@@ -616,6 +652,9 @@ pub(crate) fn resolve_selector_rename(
     let occurrence_index =
         source_selector_occurrence_index_from_open_documents(state, workspace_folder_uri);
     let query_target_style_uri = query_target_style_uri_for_matching(target_style_uri);
+    if !occurrence_index.complete_for_edit {
+        return Value::Null;
+    }
     let rename_plan = summarize_omena_query_rename_plan_from_occurrence_index(
         selector_name,
         new_name,
