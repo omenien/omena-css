@@ -315,6 +315,11 @@ mod tests {
         .map_err(|err| format!("{err:?}"))?;
         let json = serde_json::to_value(&bundle).map_err(|err| err.to_string())?;
 
+        let path = serde_json::json!({"module": "src/app.css", "configuration": "with:none"});
+        assert_eq!(json["entrypoints"][0], path);
+        assert_eq!(json["linkedModules"][0], path);
+        assert_eq!(json["reachability"]["moduleInstances"][0], path);
+        assert!(serde_json::from_value::<ModuleInstanceKeyV0>(path).is_err());
         assert!(json.get("interfaceHashes").is_none());
         assert!(json.get("sourcePrecision").is_none());
         assert!(bundle.interface_hashes().all_absent());

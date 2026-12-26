@@ -120,10 +120,50 @@ assertTaggedUnionFieldsMatch(
   generatedAdapterContract,
   "status",
 );
+// The SDK transports a display path. The engine identity carries additional
+// authority which must neither leak into V0 nor be reconstructed from its DTO.
+assert.deepEqual(
+  rustFieldNames(rustItemBody(closedWorldContract, "struct InstancePath<'a>")),
+  typescriptInterfaceFields(generatedAdapterContract, "OmenaModuleInstanceKeyV0"),
+  "SDK instance path fields drifted",
+);
+assert.deepEqual(rustStructFields(closedWorldContract, "ModuleInstanceKeyV0"), [
+  "canonicalId",
+  "configuration",
+  "module",
+]);
+for (const [source, item] of [
+  [closedWorldContract, "pub struct ClosedWorldComposesEdgeV0"],
+  [closedWorldContract, "pub struct ClosedWorldInterfaceHashEntryV0"],
+  [closedWorldContract, "pub struct ModuleQualifiedSymbolSetV0"],
+  [closedWorldContract, "pub struct ReachabilityIndexV0"],
+  [closedWorldContract, "pub struct ClosedWorldBundleV0"],
+  [queryTypes, "pub enum OmenaQueryClosedWorldBlockerV0"],
+  [queryTypes, "pub struct OmenaQueryBundleReachabilityEvidenceV0"],
+] as const) {
+  const lines = rustItemBody(source, item).split("\n");
+  let projected = 0;
+  for (const [index, line] of lines.entries()) {
+    const field = /^\s*(?:pub )?\w+: (Vec<)?(?:omena_parser::)?ModuleInstanceKeyV0>?,/u.exec(line);
+    if (!field) continue;
+    const serializer = field[1]
+      ? source === closedWorldContract
+        ? "serialize_instance_paths"
+        : "omena_parser::ModuleInstanceKeyV0::serialize_paths"
+      : (source === closedWorldContract ? "" : "omena_parser::") +
+        "ModuleInstanceKeyV0::serialize_path";
+    assert.equal(
+      lines[index - 1]?.trim(),
+      `#[serde(serialize_with = "${serializer}")]`,
+      `${item} must project ${line.trim()} through the SDK path serializer`,
+    );
+    projected++;
+  }
+  assert.ok(projected > 0, `${item} has no checked instance fields`);
+}
 for (const [rustSource, rustName, typescriptName] of [
   [queryTypes, "OmenaQueryClosedWorldDecisionParityV0", "OmenaClosedWorldDecisionParityV0"],
   [queryTypes, "OmenaQueryBundleEvidenceManifestV0", "OmenaBundleEvidenceManifestV0"],
-  [closedWorldContract, "ModuleInstanceKeyV0", "OmenaModuleInstanceKeyV0"],
   [closedWorldContract, "ModuleQualifiedSymbolSetV0", "OmenaModuleQualifiedSymbolSetV0"],
   [closedWorldContract, "ReachabilityIndexV0", "OmenaClosedWorldReachabilityIndexV0"],
   [closedWorldContract, "ClosedWorldInterfaceHashEntryV0", "OmenaClosedWorldInterfaceHashEntryV0"],
