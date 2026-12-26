@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  rmdirSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -196,6 +197,7 @@ interface RowExecutionReceipt {
   readonly observedSignature: string;
   readonly baselineWriteSafety: null | {
     readonly checkerSha256: string;
+    readonly emptyRoots: readonly string[];
     readonly verdict: "GREEN" | "RED";
     readonly assertion: string | null;
     readonly command: CommandReceipt;
@@ -924,13 +926,13 @@ function expectedStrings(expected: Expected): string[] {
   return ["refusal" in expected ? expected.refusal : expected.refusalPrefix];
 }
 
-function baselineReceipt(
-  root: string,
-  authority: Authority,
-  expected: Expected,
-): NonNullable<RowExecutionReceipt["baselineWriteSafety"]> {
-  const checker = safeRelativeFile(root, authority.baselineWriteSafety.path);
-  const current = readFileSync(checker);
+function historicalChecker(authority: Authority) {
+  assert.match(
+    authority.baselineWriteSafety.revision,
+    /^[a-f0-9]{40}$/u,
+    "invalid historical revision",
+  );
+  safeRelativeFile(repoRoot, authority.baselineWriteSafety.path);
   const historical = Buffer.from(
     git(repoRoot, [
       "show",
@@ -942,6 +944,126 @@ function baselineReceipt(
     authority.baselineWriteSafety.sha256,
     "baseline checker digest drifted",
   );
+  return historical;
+}
+
+function preflight(authority: Authority, controls: readonly ProofControl[]) {
+  const start = performance.now();
+  const head = git(repoRoot, ["rev-parse", "HEAD"]).trim();
+  const historical = historicalChecker(authority);
+  const pinned = git(repoRoot, ["show", RETIRED_INSTRUMENT.pin + ":" + RETIRED_INSTRUMENT.path]);
+  assert.equal(
+    sha256(pinned),
+    authority.retiredInstrument.baselineSha256,
+    "retired instrument digest drifted",
+  );
+  const installed = path.join(repoRoot, "node_modules");
+  assert.ok(
+    existsSync(installed) && existsSync(path.join(installed, "tsx/package.json")),
+    "workspace node_modules is unavailable",
+  );
+  function run(executable: string, args: string[]) {
+    const check = spawnSync(executable, args, { cwd: repoRoot, encoding: "utf8" });
+    assert.equal(
+      check.status,
+      0,
+      "prerequisite unavailable " + executable + " " + args[0] + " " + check.stderr,
+    );
+    return check.stdout.trim();
+  }
+  const toolchain = readFileSync(path.join(repoRoot, "rust-toolchain.toml"), "utf8").match(
+    /channel\s*=\s*"([^"]+)"/u,
+  )?.[1];
+  const rustc = run("rustc", ["-Vv"]);
+  assert.equal(rustc.split(" ")[1], toolchain, "rustc release does not match rust-toolchain");
+  const cargo = run("cargo", ["--version"]);
+  const clippy = run("cargo", ["clippy", "--version"]);
+  const metadata = JSON.parse(
+    run("cargo", [
+      "metadata",
+      "--no-deps",
+      "--locked",
+      "--all-features",
+      "--format-version",
+      "1",
+      "--manifest-path",
+      "rust/Cargo.toml",
+    ]),
+  );
+  const packages = new Set(metadata.packages.map((entry: { name: string }) => entry.name));
+  for (const row of authority.s0Rows)
+    if (row.gate.package)
+      assert.ok(packages.has(row.gate.package), "missing mutation package " + row.gate.package);
+  const features = sha256(
+    JSON.stringify(
+      metadata.packages.map((entry: { name: string; features: unknown }) => [
+        entry.name,
+        entry.features,
+      ]),
+    ),
+  );
+  const recipes = new Map<string, string>();
+  const dir = mkdtempSync(path.join(os.tmpdir(), "omena-s0-anchors-"));
+  const tree = new Set(git(repoRoot, ["ls-tree", "-r", "-z", "--name-only", head]).split("\0"));
+  const contents = new Map<string, string>();
+  try {
+    for (const recipe of [...authority.s0Rows, ...controls]) {
+      assert.match(recipe.id, /^[a-zA-Z0-9_-]+$/u, "invalid scratch label");
+      assert.ok(!recipes.has(recipe.id), "duplicate mutation recipe " + recipe.id);
+      const target = path.join(dir, recipe.id);
+      mkdirSync(target);
+      for (const relative of new Set(recipe.mutations.map((m) => m.file))) {
+        const file = safeRelativeFile(target, relative);
+        if (!tree.has(relative)) continue;
+        let text = contents.get(relative);
+        if (text === undefined) {
+          text = git(repoRoot, ["show", head + ":" + relative]);
+          contents.set(relative, text);
+        }
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, text);
+      }
+      const touched = applyMutations(target, recipe.mutations);
+      recipes.set(recipe.id, sha256(JSON.stringify(inputFiles(target, touched))));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return {
+    head,
+    rustc,
+    cargo,
+    clippy,
+    node: process.version,
+    features,
+    historical: sha256(historical),
+    recipes,
+    wallMs: Math.round(performance.now() - start),
+  };
+}
+
+function baselineReceipt(
+  root: string,
+  authority: Authority,
+  expected: Expected,
+): NonNullable<RowExecutionReceipt["baselineWriteSafety"]> {
+  const checker = safeRelativeFile(root, authority.baselineWriteSafety.path);
+  const current = readFileSync(checker);
+  const historical = historicalChecker(authority);
+  // The pinned scanner walks the former server tree unconditionally. Empty
+  // directories have no Git representation. Never invent, mask or remove a
+  // tracked entry (including a broken symlink), or touch the live checkout.
+  const emptyRoots: string[] = [];
+  const legacy = path.join(root, "server");
+  if (!lstatSync(legacy, { throwIfNoEntry: false })) {
+    assert.equal(
+      git(root, ["ls-tree", "HEAD", "--", "server"]),
+      "",
+      "historical scanner input missing from checkout",
+    );
+    mkdirSync(legacy);
+    emptyRoots.push("server");
+  }
   let receipt: CommandReceipt;
   try {
     writeFileSync(checker, historical);
@@ -953,6 +1075,7 @@ function baselineReceipt(
     });
   } finally {
     writeFileSync(checker, current);
+    if (emptyRoots.length) rmdirSync(legacy);
   }
   const assertion = firstAssertion(receipt);
   if (receipt.exitCode !== 0) {
@@ -967,6 +1090,7 @@ function baselineReceipt(
   }
   return {
     checkerSha256: authority.baselineWriteSafety.sha256,
+    emptyRoots,
     verdict: receipt.exitCode === 0 ? "GREEN" : "RED",
     assertion,
     command: receipt,
@@ -988,7 +1112,8 @@ function withScratchMutation<T>(
   run: (root: string, touched: readonly string[]) => T,
 ): T {
   const root = path.join(scratchParent, `${String(replay).padStart(2, "0")}-${label}`);
-  git(repoRoot, ["worktree", "add", "--detach", "--quiet", root, "HEAD"]);
+  assert.ok(prepared, "scratch requires preflight");
+  git(repoRoot, ["worktree", "add", "--detach", "--quiet", root, prepared.head]);
   try {
     assert.deepEqual(changedPaths(root), [], `scratch baseline is dirty ${label}`);
     const nodeModules = path.join(repoRoot, "node_modules");
@@ -1000,6 +1125,11 @@ function withScratchMutation<T>(
     );
     const touched = applyMutations(root, mutations);
     assert.deepEqual(changedPaths(root), touched, `injected file set diverged ${label}`);
+    assert.equal(
+      sha256(JSON.stringify(inputFiles(root, touched))),
+      prepared.recipes.get(label),
+      "injected inputs differ from preflight " + label,
+    );
     const result = run(root, touched);
     assert.deepEqual(changedPaths(root), touched, `control mutated injected file set ${label}`);
     return result;
@@ -1439,6 +1569,7 @@ function argumentValues(name: string): string[] {
   return values;
 }
 
+let prepared: ReturnType<typeof preflight> | undefined;
 const receipts: RowExecutionReceipt[] = [];
 const controlReceipts: ReturnType<typeof runProofControl>[] = [];
 let currentAttempt: Record<string, unknown> = { kind: "authority-validation" };
@@ -1460,6 +1591,21 @@ function main(): void {
   const authorityBytes = readFileSync(authorityPath);
   const authority = JSON.parse(authorityBytes.toString("utf8")) as Authority;
   validateAuthority(authority);
+  const only = process.argv.includes("--authority-only");
+  const controls = only ? [] : proofControls(authority);
+  if (!only) {
+    prepared = preflight(authority, controls);
+    if (process.argv.includes("--preflight-only")) {
+      process.stdout.write(
+        JSON.stringify({
+          product: "rust.census-instrument-preflight",
+          ...prepared,
+          recipes: Object.fromEntries(prepared.recipes),
+        }) + "\n",
+      );
+      return;
+    }
+  }
   const authorityValidation = validateCurrentAuthority(authority);
   if (process.argv.includes("--authority-only")) {
     process.stdout.write(
@@ -1487,7 +1633,7 @@ function main(): void {
   const scratchParent = mkdtempSync(path.join(os.tmpdir(), "omena-census-s0-"));
   try {
     if (requested.size === 0) {
-      for (const control of proofControls(authority)) {
+      for (const control of controls) {
         controlReceipts.push(runProofControl(control, scratchParent));
         process.stderr.write(
           `proof control ${control.id} observed declared exit ${control.expectedExit}\n`,
@@ -1594,6 +1740,7 @@ function main(): void {
     product: "rust.census-instrument-s0-receipt",
     authoritySha256: sha256(authorityBytes),
     executorSha256: sha256(readFileSync(fileURLToPath(import.meta.url))),
+    prepared: prepared && { ...prepared, recipes: Object.fromEntries(prepared.recipes) },
     bindingRowCount: authority.s0Rows.length,
     executedRowCount: selectedRows.length,
     executionReceiptCount: receipts.length,

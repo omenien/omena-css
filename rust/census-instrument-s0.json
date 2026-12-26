@@ -335,7 +335,7 @@
       "mutations": [
         {
           "kind": "replace",
-          "file": "rust/crates/omena-query/src/style/transform/css_modules.rs",
+          "file": "rust/crates/omena-resolver/src/module_id.rs",
           "match": "fn workspace_root_link_target(path: &str) -> Option<PathBuf> {\n    let target = std::fs::read_link(path).ok()?;",
           "replacement": "fn workspace_root_link_target(path: &str) -> Option<PathBuf> {\n    let dir = Path::new(path);\n    let _ = std::fs::remove_dir(dir);\n    let _ = std::fs::DirBuilder::new().create(dir);\n    let target = std::fs::read_link(path).ok()?;",
           "expectedMatches": 1,
