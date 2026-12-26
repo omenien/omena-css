@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     ConstraintDetailCounts, ConstraintDetailInput, EngineInputV2,
@@ -375,6 +375,7 @@ struct ExpressionDomainControlFlowGraphEntryV0 {
     file_path: String,
     expression_id: String,
     graph: omena_abstract_value::ClassValueControlFlowGraphV0,
+    expected: omena_abstract_value::AbstractClassValueV0,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -397,11 +398,37 @@ pub(crate) fn collect_expression_domain_selector_certainty_flow_hedges(
             .nodes
             .iter()
             .any(|node| abstract_value_contains_flow_iteration_limit(&node.value));
+        // Convergence of an opaque or conflicting observation is no proof
+        // of the caller's asserted finite facts.
+        let mut terminals = entry
+            .graph
+            .blocks
+            .iter()
+            .filter(|b| b.successor_block_ids.is_empty());
+        let confirmed = terminals
+            .next()
+            .and_then(|b| b.nodes.last())
+            .is_some_and(|end| {
+                terminals.next().is_none()
+                    && analysis.unreachable_block_ids.is_empty()
+                    && analysis.flow_analysis.nodes.iter().any(|node| {
+                        node.id == end.id
+                            && !matches!(
+                                node.value,
+                                omena_abstract_value::AbstractClassValueV0::Bottom
+                                    | omena_abstract_value::AbstractClassValueV0::Top { .. }
+                            )
+                            && omena_abstract_value::abstract_class_value_is_subset(
+                                &node.value,
+                                &entry.expected,
+                            )
+                    })
+            });
         let key = (entry.file_path, entry.expression_id);
         let previous = hedges.insert(
             key.clone(),
             ExpressionDomainSelectorCertaintyFlowHedgeV0 {
-                graph_converged: analysis.flow_analysis.converged,
+                graph_converged: analysis.flow_analysis.converged && confirmed,
                 contains_flow_iteration_limit,
             },
         );
@@ -458,6 +485,9 @@ fn collect_expression_domain_control_flow_graphs(
                     graph_id: graph_id.clone(),
                     file_path: entry.file_path.clone(),
                     expression_id: entry.expression_id.clone(),
+                    expected: omena_abstract_value::reduced_abstract_class_value_from_facts(
+                        &abstract_value_facts(&entry.facts),
+                    ),
                     graph: expression_domain_control_flow_graph_from_type_fact_graph(
                         &graph_id, entry, graph,
                     ),
@@ -533,6 +563,25 @@ fn expression_domain_control_flow_graph_from_type_fact_graph(
     entry: &TypeFactEntryV2,
     graph: &TypeFactControlFlowGraphV2,
 ) -> omena_abstract_value::ClassValueControlFlowGraphV0 {
+    let target = FlowTarget::for_graph(graph);
+    if matches!(target, FlowTarget::Invalid) {
+        // Caller-provided graphs never reach the core unique-id assertion.
+        let fallback = omena_abstract_value::ClassValueControlFlowBlockV0 {
+            id: "invalidGraph".to_owned(),
+            nodes: vec![omena_abstract_value::ClassValueFlowNodeV0 {
+                id: format!("{}:invalidGraph", entry.expression_id),
+                predecessors: vec![],
+                transfer: unknown_flow_write(),
+                boundary_effect: Default::default(),
+            }],
+            successor_block_ids: vec![],
+        };
+        return omena_abstract_value::ClassValueControlFlowGraphV0 {
+            context_key: Some(graph_id.to_string()),
+            entry_block_id: fallback.id.clone(),
+            blocks: vec![fallback],
+        };
+    }
     let predecessor_block_ids = control_flow_predecessor_block_ids(&graph.blocks);
     let block_node_ids = graph
         .blocks
@@ -564,7 +613,7 @@ fn expression_domain_control_flow_graph_from_type_fact_graph(
                     id: node_id,
                     predecessors,
                     boundary_effect: type_fact_class_boundary_effect(block),
-                    transfer: type_fact_control_flow_transfer(block, &entry.facts),
+                    transfer: type_fact_control_flow_transfer(block, target),
                 }],
                 successor_block_ids: block.successor_block_ids.clone(),
             }
@@ -600,26 +649,92 @@ fn type_fact_control_flow_node_id(
     format!("{}:{}", entry.expression_id, block.id)
 }
 
+#[derive(Clone, Copy)]
+enum FlowTarget {
+    // V2 predates symbol annotations. Anonymous graphs use the single
+    // expression's legacy transfer convention. Never mix both conventions.
+    Anonymous,
+    Symbol(usize),
+    Invalid,
+}
+impl FlowTarget {
+    fn for_graph(graph: &TypeFactControlFlowGraphV2) -> Self {
+        let ids = graph.blocks.iter().map(|b| &b.id).collect::<BTreeSet<_>>();
+        if ids.len() != graph.blocks.len()
+            || !ids.contains(&graph.entry_block_id)
+            || graph.blocks.iter().any(|b| {
+                b.id.is_empty() || b.successor_block_ids.iter().any(|id| !ids.contains(id))
+            })
+        {
+            return Self::Invalid;
+        }
+        let symbols = graph
+            .blocks
+            .iter()
+            .filter_map(|b| b.symbol_ordinal)
+            .collect::<BTreeSet<_>>();
+        if symbols.is_empty() {
+            return Self::Anonymous;
+        }
+        let mut exits = graph
+            .blocks
+            .iter()
+            .filter(|b| b.successor_block_ids.is_empty());
+        if let Some(exit) = exits.next()
+            && exits.next().is_none()
+            && exit.kind == "exit"
+            && exit.transfer_kind == "exit"
+            && let Some(id) = exit.symbol_ordinal
+        {
+            return Self::Symbol(id);
+        }
+        // An unscoped historical block list cannot identify which binding
+        // was observed, including a parameter never written in the graph.
+        Self::Invalid
+    }
+}
+
+fn unknown_flow_write() -> omena_abstract_value::ClassValueFlowTransferV0 {
+    omena_abstract_value::ClassValueFlowTransferV0::AssignFacts(
+        omena_abstract_value::external_string_type_facts_from_abstract_class_value(
+            &omena_abstract_value::top_class_value(),
+        ),
+    )
+}
+
 fn type_fact_control_flow_transfer(
     block: &TypeFactControlFlowBlockV2,
-    facts: &StringTypeFactsV2,
+    target: FlowTarget,
 ) -> omena_abstract_value::ClassValueFlowTransferV0 {
-    if let Some(block_facts) = &block.facts
-        && matches!(block.transfer_kind.as_str(), "assignFacts" | "concatFacts")
-    {
-        return omena_abstract_value::ClassValueFlowTransferV0::AssignFacts(abstract_value_facts(
-            block_facts,
-        ));
+    use omena_abstract_value::ClassValueFlowTransferV0 as Transfer;
+    let kind = block.transfer_kind.as_str();
+    if let FlowTarget::Symbol(symbol) = target {
+        if block.symbol_ordinal.is_some_and(|id| id != symbol) {
+            return Transfer::Join;
+        }
+        if kind == "entry"
+            || (block.symbol_ordinal.is_none()
+                && matches!(kind, "assignFacts" | "concatFacts" | "compoundAppendFacts"))
+        {
+            return unknown_flow_write();
+        }
     }
-
-    match block.transfer_kind.as_str() {
-        "assignFacts" => {
-            omena_abstract_value::ClassValueFlowTransferV0::AssignFacts(abstract_value_facts(facts))
+    match (kind, block.facts.as_ref()) {
+        // A source concat is the evaluated RHS. Only += depends on the
+        // incoming binding value. Missing source values are unknown writes.
+        ("assignFacts" | "concatFacts", Some(value)) => {
+            Transfer::AssignFacts(abstract_value_facts(value))
         }
-        "concatFacts" => {
-            omena_abstract_value::ClassValueFlowTransferV0::ConcatFacts(abstract_value_facts(facts))
+        ("compoundAppendFacts", Some(value)) => Transfer::ConcatFacts(abstract_value_facts(value)),
+        ("concatFacts", None) if matches!(target, FlowTarget::Anonymous) => Transfer::ConcatFacts(
+            omena_abstract_value::external_string_type_facts_from_abstract_class_value(
+                &omena_abstract_value::top_class_value(),
+            ),
+        ),
+        ("entry" | "branch" | "join" | "loop" | "break" | "continue" | "terminate" | "exit", _) => {
+            Transfer::Join
         }
-        _ => omena_abstract_value::ClassValueFlowTransferV0::Join,
+        _ => unknown_flow_write(),
     }
 }
 
@@ -1014,6 +1129,70 @@ mod tests {
             .iter()
             .any(|node| node.id == "expr-branchy:then:0"
                 && node.transfer_kind == "concatFacts"));
+    }
+
+    #[test]
+    fn wire_flow_distinguishes_the_observed_binding_from_auxiliary_assignments() {
+        let mut input = sample_input();
+        let mut fact = exact_type_fact("read", "ab");
+        let mut blocks = vec![
+            type_fact_control_flow_block("entry", "entry", "entry", &["a"]),
+            type_fact_control_flow_block("a", "assignment", "assignFacts", &["add"]),
+            type_fact_control_flow_block("add", "assignment", "compoundAppendFacts", &["other"]),
+            type_fact_control_flow_block("other", "assignment", "assignFacts", &["exit"]),
+            type_fact_control_flow_block("exit", "exit", "exit", &[]),
+        ];
+        for (block, key, name) in [(1, 71, "a"), (2, 71, "b"), (3, 72, "wrong")] {
+            blocks[block].symbol_ordinal = Some(key);
+            blocks[block].facts = Some(exact_type_fact("x", name).facts);
+        }
+        blocks[4].symbol_ordinal = Some(71);
+        let mut check = |blocks: Vec<TypeFactControlFlowBlockV2>, valid| {
+            fact.control_flow_graph = Some(TypeFactControlFlowGraphV2 {
+                entry_block_id: "entry".to_owned(),
+                blocks,
+            });
+            input.type_facts = vec![fact.clone()];
+            let summary = summarize_expression_domain_control_flow_analysis_input(&input);
+            let flow = &summary.analyses[0].analysis.flow_analysis;
+            let last = flow
+                .nodes
+                .iter()
+                .find(|node| node.id == "read:exit")
+                .or_else(|| flow.nodes.first());
+            if valid {
+                assert!(
+                    matches!(last.map(|v|&v.value),Some(AbstractClassValueV0::Exact{value}) if value=="ab")
+                );
+            } else {
+                assert!(matches!(
+                    last.map(|v| &v.value),
+                    Some(AbstractClassValueV0::Top { .. })
+                ));
+            }
+            let hedge = collect_expression_domain_selector_certainty_flow_hedges(&input);
+            assert!(hedge.values().all(|entry| entry.graph_converged == valid));
+        };
+        check(blocks.clone(), true);
+        for op in [
+            "opaqueEffect",
+            "assignFacts",
+            "unsupported",
+            "compoundAppendFacts",
+        ] {
+            let mut modified = blocks.clone();
+            modified[2].transfer_kind = op.to_owned();
+            modified[2].facts = None;
+            check(modified, false);
+        }
+        let mut absent = blocks.clone();
+        absent[4].symbol_ordinal = None;
+        check(absent, false);
+        let mut invalid = blocks.clone();
+        invalid[2].successor_block_ids = vec!["ghost".into()];
+        check(invalid, false);
+        blocks[3].id = "add".into();
+        check(blocks, false);
     }
 
     #[test]

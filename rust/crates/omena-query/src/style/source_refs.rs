@@ -331,7 +331,10 @@ pub fn summarize_omena_query_rename_plan_from_occurrence_index(
     let references =
         source_selector_occurrences_for_query(occurrence_index, selector_name, target_style_uri)
             .into_iter()
-            .filter(|occurrence| occurrence.rename_target)
+            .filter(|occurrence| {
+                occurrence.rename_target
+                    || occurrence.kind == OmenaWorkspaceOccurrenceKindV0::SourceModuleFlowKey
+            })
             .map(|occurrence| OmenaQuerySourceSelectorReferenceEditTargetV0 {
                 syntax: occurrence.kind.key_syntax(),
                 uri: occurrence.uri.clone(),
@@ -2317,6 +2320,15 @@ pub fn resolve_omena_query_selector_rename_edits(
     }
     // A partial rename can leave valid CSS but invalid JS or change a local
     // binding. Refuse the entire edit if a key cannot be expressed in place.
+    // One observed expression can produce several public keys. Editing
+    // the CSS alone would break the branch that still computes the old key.
+    if references.iter().any(|r| {
+        r.syntax == omena_bridge::SourceKeySyntaxV0::FlowKey
+            && class_names_match(&r.name, selector_name)
+            && source_reference_matches_target_style(r, target_style_uri)
+    }) {
+        return Vec::new();
+    }
     if !direct_key
         && references.iter().any(|r| {
             class_names_match(&r.name, selector_name)
@@ -2325,6 +2337,7 @@ pub fn resolve_omena_query_selector_rename_edits(
                 && matches!(
                     r.syntax,
                     omena_bridge::SourceKeySyntaxV0::Direct
+                        | omena_bridge::SourceKeySyntaxV0::NamedComputed
                         | omena_bridge::SourceKeySyntaxV0::ImportShorthand
                 )
         })
@@ -2359,7 +2372,8 @@ pub fn resolve_omena_query_selector_rename_edits(
                             | omena_bridge::SourceKeySyntaxV0::StringContent => {
                                 replacement.to_string()
                             }
-                            omena_bridge::SourceKeySyntaxV0::Observed => return None,
+                            omena_bridge::SourceKeySyntaxV0::Observed
+                            | omena_bridge::SourceKeySyntaxV0::FlowKey => return None,
                             omena_bridge::SourceKeySyntaxV0::ImportShorthand => {
                                 format!("{replacement} as {}", reference.name)
                             }
@@ -2374,7 +2388,8 @@ pub fn resolve_omena_query_selector_rename_edits(
                                     )
                                 }
                             }
-                            omena_bridge::SourceKeySyntaxV0::Computed => {
+                            omena_bridge::SourceKeySyntaxV0::Computed
+                            | omena_bridge::SourceKeySyntaxV0::NamedComputed => {
                                 serde_json::Value::String(replacement.to_string()).to_string()
                             }
                         },
@@ -2552,6 +2567,10 @@ fn workspace_occurrence_kind_from_source_reference_kind(
         }
         "sourceModuleShorthand" => Some(OmenaWorkspaceOccurrenceKindV0::SourceModuleShorthand),
         "sourceModuleComputedKey" => Some(OmenaWorkspaceOccurrenceKindV0::SourceModuleComputedKey),
+        "sourceModuleFlowKey" => Some(OmenaWorkspaceOccurrenceKindV0::SourceModuleFlowKey),
+        "sourceModuleNamedComputedKey" => {
+            Some(OmenaWorkspaceOccurrenceKindV0::SourceModuleNamedComputedKey)
+        }
         "sourceSelectorStringContent" => {
             Some(OmenaWorkspaceOccurrenceKindV0::SourceSelectorStringContent)
         }

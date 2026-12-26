@@ -78,6 +78,11 @@ pub enum SourceKeySyntaxV0 {
     StringContent,
     /// Inferred value at an expression, without an editable key at its range.
     Observed,
+    /// A finite observation constrains usage. Replacing the expression
+    /// would also change its other possible values or evaluation effects.
+    FlowKey,
+    /// The target must remain a named ESM export after a rename.
+    NamedComputed,
 }
 
 impl SourceKeySyntaxV0 {
@@ -92,6 +97,8 @@ impl SourceKeySyntaxV0 {
             Self::Computed => "sourceModuleComputedKey",
             Self::StringContent => "sourceSelectorStringContent",
             Self::Observed => "sourceSelectorObservation",
+            Self::FlowKey => "sourceModuleFlowKey",
+            Self::NamedComputed => "sourceModuleNamedComputedKey",
         }
     }
 }
@@ -232,6 +239,8 @@ fn pattern_key<'a>(semantic: &Semantic<'a>, prop: &oxc_ast::ast::BindingProperty
 
 struct Projection<'s, 'a, 'b> {
     semantic: &'s Semantic<'a>,
+    program: &'s Program<'a>,
+    remaining_queries: &'s mut usize,
     binding: &'b SourceModuleBindingV0,
     uri: &'b str,
     end: usize,
@@ -255,12 +264,10 @@ impl<'a> Projection<'_, 'a, '_> {
             key_span: key.span,
             // Quoting a namespace access cannot make a missing named
             // export available. The binding policy still requires a JS name.
-            syntax: if namespace == Namespace::Named
-                && key.syntax == SourceKeySyntaxV0::StringContent
-            {
-                SourceKeySyntaxV0::Direct
-            } else {
-                key.syntax
+            syntax: match (namespace, key.syntax) {
+                (Namespace::Named, SourceKeySyntaxV0::StringContent) => SourceKeySyntaxV0::Direct,
+                (Namespace::Named, SourceKeySyntaxV0::Computed) => SourceKeySyntaxV0::NamedComputed,
+                (_, syntax) => syntax,
             },
             reads,
         })
@@ -338,8 +345,25 @@ impl<'a> Projection<'_, 'a, '_> {
                 | AstKind::ChainExpression(_)=>None,
                 AstKind::StaticMemberExpression(m) if m.object.span()==receiver=>
                     Some(direct(Some(m.property.name.to_string()),m.property.span)),
-                AstKind::ComputedMemberExpression(m) if m.object.span()==receiver=>
-                    Some(computed_key(semantic,&m.expression)),
+                AstKind::ComputedMemberExpression(m) if m.object.span()==receiver=>{
+                    let key=computed_key(semantic,&m.expression);
+                    // Resolve only an already selected class table. On a
+                    // namespace, the key could itself be a table selector.
+                    if key.name.is_none() && table==Some(Namespace::Class)
+                        && let Expression::Identifier(id)=m.expression.get_inner_expression()
+                        && *self.remaining_queries>0
+                    {
+                        *self.remaining_queries-=1;
+                        if let Some(values)=crate::source_cfg::read_class_keys(self.program,semantic.scoping(),id) {
+                            for name in values {
+                                let span=parser_byte_span(id.span);
+                                self.record(Namespace::Class,Key{name:Some(name),span,syntax:SourceKeySyntaxV0::FlowKey},vec![span]);
+                            }
+                            return;
+                        }
+                    }
+                    Some(key)
+                },
                 AstKind::VariableDeclarator(d) if d.init.as_ref().is_some_and(|v|v.span()==receiver)=>{
                     // A re-export exposes the table to readers outside this
                     // document, even when there are also local reads.
@@ -401,9 +425,9 @@ fn symbol_reads(
     })
 }
 
-pub(super) fn collect(
-    semantic: &Semantic<'_>,
-    program: &Program<'_>,
+pub(super) fn collect<'a>(
+    semantic: &Semantic<'a>,
+    program: &Program<'a>,
     bindings: Vec<(&SourceModuleBindingV0, &str)>,
     end: usize,
     bound_utilities: &BTreeSet<SymbolId>,
@@ -413,6 +437,7 @@ pub(super) fn collect(
     }
     let symbols = import_local_symbol_ids_by_name(program);
     let mut accesses = Vec::new();
+    let mut remaining_queries = 32;
     for (binding, uri) in bindings {
         let Some(&id) = symbols.get(&binding.local.binding) else {
             continue;
@@ -427,6 +452,8 @@ pub(super) fn collect(
         };
         let mut projection = Projection {
             semantic,
+            program,
+            remaining_queries: &mut remaining_queries,
             binding,
             uri,
             end,

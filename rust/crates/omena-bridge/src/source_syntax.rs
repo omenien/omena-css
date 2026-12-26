@@ -1153,12 +1153,14 @@ pub(crate) fn summarize_source_control_flow_graph_with_semantic(
     source_language: Option<&str>,
     variable_name: &str,
     reference_byte_offset: usize,
-) -> Option<crate::source_cfg::SourceControlFlowGraphCaptureV0> {
+    demand: crate::source_cfg::Demand,
+) -> Option<crate::source_cfg::SourceFlowResolutionV0> {
     let projected_source = project_source_for_language(source_path, source, source_language);
     let allocator = Allocator::default();
     let ParserReturn {
         program,
         fatal_error,
+        diagnostics,
         ..
     } = Parser::new(
         &allocator,
@@ -1166,7 +1168,7 @@ pub(crate) fn summarize_source_control_flow_graph_with_semantic(
         source_type_for_language(source_path, source_language),
     )
     .parse();
-    if fatal_error {
+    if fatal_error || !diagnostics.is_empty() {
         return None;
     }
 
@@ -1176,6 +1178,7 @@ pub(crate) fn summarize_source_control_flow_graph_with_semantic(
         semantic.scoping(),
         variable_name,
         reference_byte_offset,
+        demand,
     )
 }
 
@@ -2428,6 +2431,7 @@ fn collect_source_syntax_ast_facts_from_program<'a>(
         property_access_targets: property_targets.as_slice(),
         style_targets: style_targets.as_slice(),
         classnames_bind_import_symbols: &classnames_bind_import_symbols,
+        class_helpers: crate::source_cfg::imported_class_helpers(program),
         variant_recipe_bindings: variant_recipe_bindings.as_slice(),
         binding_scopes: Vec::new(),
         scope_parent_edges: Vec::new(),
@@ -3088,6 +3092,7 @@ struct SourceSyntaxAstCollector<'a, 'b, 's> {
     property_access_targets: &'a [SourceStyleBindingTarget],
     style_targets: &'a [SourceStyleBindingTarget],
     classnames_bind_import_symbols: &'a BTreeSet<SymbolId>,
+    class_helpers: BTreeSet<usize>,
     variant_recipe_bindings: &'b [VariantRecipeBindingV0],
     binding_scopes: Vec<SourceBindingScopeFactV0>,
     scope_parent_edges: Vec<SourceScopeParentFactV0>,
@@ -4056,13 +4061,14 @@ impl<'a, 'b, 's> SourceSyntaxAstCollector<'a, 'b, 's> {
         else {
             return false;
         };
-        matches!(
-            callee.name.as_str(),
-            "clsx" | "classnames" | "classNames" | "cn"
-        ) || self
-            .classnames_bind_utility_bindings
-            .iter()
-            .any(|binding| binding.binding == callee.name.as_str())
+        let Some(symbol) = reference_symbol_id(self.scoping, callee) else {
+            return false;
+        };
+        self.class_helpers.contains(&symbol.index())
+            || self
+                .classnames_bind_utility_bindings
+                .iter()
+                .any(|b| b.binding_symbol_id == symbol)
     }
 
     fn expression_source(&self, expression: &Expression<'a>) -> Option<String> {

@@ -5782,3 +5782,60 @@ fn cross_file_replica_ensemble_inconsistency_fires_on_disagreeing_modules()
 
     Ok(())
 }
+
+#[test]
+fn module_flow_keys_use_reaching_values_without_authorizing_partial_rename()
+-> Result<(), &'static str> {
+    let path = "/workspace/src/a.module.css";
+    let styles = [OmenaQueryStyleSourceInputV0 {
+        style_path: path.into(),
+        style_source: ".foo{color:red}.bar{color:blue}.other{color:black}".into(),
+    }];
+    for (body, expected) in [
+        ("let key='foo'; if(a) key='bar';", true),
+        ("let v='foo'; if(a) v='bar'; const key=v;", true),
+        ("const key=a?'foo':'bar';", true),
+        ("let key='foo'; if(a) key=x;", false),
+        ("let key='foo'; while(a){key='bar'; break}", false),
+        ("const pick=()=>a?'foo':'bar'; const key=pick();", false),
+        (
+            "let key='foo';const cb=()=>{key='bar'};external(cb);",
+            false,
+        ),
+    ] {
+        let docs = [OmenaQuerySourceDocumentInputV0 {
+            source_path: "/workspace/src/view.tsx".into(),
+            source_source: format!(
+                "import s from './a.module.css'; function View(a,x){{{body}return s[key];}}"
+            ),
+            source_syntax_index: None,
+            has_unresolved_style_import: false,
+        }];
+        let got = crate::summarize_omena_query_style_diagnostics_for_workspace_file(
+            path,
+            &styles,
+            &docs,
+            &[],
+            None,
+        )
+        .ok_or("diagnostics")?;
+        let want = if expected {
+            vec!["Selector '.other' is declared but never used."]
+        } else {
+            vec![]
+        };
+        assert_eq!(unused_selector_messages(&got), want, "{body}");
+        if expected {
+            let edit = crate::summarize_omena_query_rename_plan_for_workspace_class(
+                "foo",
+                "next",
+                Some(path),
+                &styles,
+                &docs,
+                &[],
+            );
+            assert!(edit.edits.is_empty(), "{body}: {edit:?}");
+        }
+    }
+    Ok(())
+}

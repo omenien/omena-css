@@ -1455,6 +1455,7 @@ fn class_table_read_sites_share_one_symbol_projection() -> Result<(), String> {
         ("* as s", "const alias=s.default; alias.button"),
         ("* as s", "const {classExports:{button}}=s; button"),
         ("s", "const key='button' as const; const k=key; s[k]"),
+        ("s", "let k='button';s[k]"),
         (
             "s",
             "const alias=s; function f(alias){return alias.other} alias.button",
@@ -1508,6 +1509,12 @@ fn class_table_read_sites_share_one_symbol_projection() -> Result<(), String> {
                 &[],
             )
             .edits;
+            if access.starts_with("let k=") {
+                // The read is proven but the key is a mutable expression.
+                // It cannot be edited like the constant-key case below.
+                assert!(edits.is_empty(), "{text} {edits:?}");
+                continue;
+            }
             assert_eq!(edits.len(), 2, "{text} {edits:?}");
             let edit = edits
                 .iter()
@@ -1526,7 +1533,7 @@ fn class_table_read_sites_share_one_symbol_projection() -> Result<(), String> {
     }
     for body in [
         "s[k]",
-        "let k='button';s[k]",
+        "let k='button'; if(flag)k=unknown;s[k]",
         "send(s)",
         "const {...rest}=s; send(rest)",
     ] {
@@ -1634,6 +1641,10 @@ fn rename_respects_the_actual_key_range_and_leaves_computed_values_alone() -> Re
         ("import {button as b} from './button.module.css'; b", None),
         (
             "import * as m from './button.module.css'; m['button']",
+            None,
+        ),
+        (
+            "import * as m from './button.module.css'; const k='button'; m[k]",
             None,
         ),
     ] {

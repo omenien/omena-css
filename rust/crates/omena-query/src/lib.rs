@@ -498,6 +498,15 @@ pub use omena_resolver::{
     omena_resolver_style_identity_generation,
 };
 #[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub mod source_flow_experiment {
+    pub use crate::source::{
+        OmenaQueryClassSiteTypeFactInputV0,
+        resolve_omena_query_class_site_values_for_source_with_type_facts,
+    };
+    pub use omena_bridge::{inspect_source_lowering_v0, resolve_source_flow_with_budget_v0};
+}
+#[cfg(feature = "test-support")]
 pub use omena_resolver::{
     omena_resolver_style_identity_index_build_count_for_test,
     omena_resolver_style_identity_index_build_work_count_for_test,

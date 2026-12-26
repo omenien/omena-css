@@ -807,6 +807,18 @@ export async function checkEntryUsage(root, build, createPlugin, engine, page) {
     { name: "multiple", multiple: true },
     { name: "dynamic", source: program + 'import("./extra.js")' },
     { name: "computed", source: program + "element.className=s[unknownKey];" },
+    // A finite source query is not a complete consumption proof. Every
+    // candidate uses the same surface as the verified single-entry case.
+    ...[
+      ["capture", "const change=()=>{key='other'};change();"],
+      ["iteration", "for(key='other';false;){break;}"],
+      ["finally", "try{key='button'}finally{key='other'}"],
+      ["branch", "if(element)key='other';"],
+    ].map(([name, body]) => ({
+      name: "flow-" + name,
+      source: program + "let key='button';" + body + "element.className=s[key];",
+      openFlow: true,
+    })),
     { name: "escape", source: program + "export const table=s;" },
     { name: "aliasEscape", source: program + "const table=s;export const alias=table;" },
     { name: "host", host: true },
@@ -941,6 +953,11 @@ export async function checkEntryUsage(root, build, createPlugin, engine, page) {
           row.name + " " + out,
         );
         assert.equal(proof.summary.execution.semanticRemovals.length, 1);
+      }
+      if (row.openFlow) {
+        assert.equal(proof.usage.reason, "unverifiedConsumer", row.name);
+        assert.deepEqual(proof.usage.removedClasses, [], row.name);
+        assert.equal(proof.summary.execution?.semanticRemovals?.length ?? 0, 0, row.name);
       }
       if (row.stale) assert.equal(proof.usage.binding, undefined);
       if (row.mutate) {

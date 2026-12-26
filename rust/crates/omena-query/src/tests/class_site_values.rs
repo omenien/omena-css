@@ -296,3 +296,111 @@ fn support_labels(site: &OmenaQueryClassSiteValueV0) -> (Vec<&str>, Vec<&str>) {
         })
         .unwrap_or_default()
 }
+
+#[test]
+fn finite_alternatives_and_provider_disagreement_cannot_become_must()
+-> Result<(), Box<dyn std::error::Error>> {
+    let path = "/work/View.tsx";
+    let src = "function View(flag:boolean){let v='a';if(flag)v='b';return <div className={v}/>}";
+    let off = resolve_omena_query_class_site_values_for_source(path, src, None);
+    assert_eq!(off.len(), 1);
+    let token = super::super::GuardedTokenLanguageV0::concrete("a");
+    let map = build_omena_query_guarded_token_map_for_site(&off[0])?;
+    assert!(map.is_may(&token) && !map.is_must(&token));
+    let provider = OmenaQueryClassSiteTypeFactInputV0 {
+        site_byte_span: off[0].site_byte_span,
+        facts: Some(StringTypeFactsV2 {
+            kind: "exact".into(),
+            values: Some(vec!["c".into()]),
+            constraint_kind: None,
+            prefix: None,
+            suffix: None,
+            min_len: None,
+            max_len: None,
+            char_must: None,
+            char_may: None,
+            may_include_other_chars: None,
+            provenance: None,
+        }),
+        refusal_cause: None,
+    };
+    let with = |p: &[OmenaQueryClassSiteTypeFactInputV0]| {
+        resolve_omena_query_class_site_values_for_source_with_type_facts(path, src, None, p)
+    };
+    let on = with(std::slice::from_ref(&provider));
+    assert_eq!(on[0].token_provenance.len(), 3);
+    assert!(on[0].token_provenance.iter().all(|t| t.may && !t.must));
+    let mut refused = provider.clone();
+    refused.refusal_cause = Some("stale".into());
+    for (inputs, cause) in [
+        (vec![refused.clone()], "stale"),
+        (
+            vec![provider.clone(), refused.clone()],
+            "duplicateSiteFacts",
+        ),
+        (vec![refused, provider], "duplicateSiteFacts"),
+    ] {
+        let result = with(&inputs);
+        assert_eq!(result[0].token_provenance, off[0].token_provenance);
+        assert_eq!(result[0].type_fact_cause.as_deref(), Some(cause));
+    }
+    Ok(())
+}
+
+#[test]
+fn evaluated_jsx_operands_are_independent_of_later_writes_and_falsy_arguments() {
+    for (prefix, expr, must, may) in [
+        ("let k='a';", "`${(k='b')}-${k}`", vec!["b-b"], vec!["b-b"]),
+        ("let k='a';", "`${k}-${(k='b')}`", vec!["a-b"], vec!["a-b"]),
+        (
+            "let k='a';const bump=()=>{k='b'};",
+            "(bump(),k)",
+            vec!["b"],
+            vec!["b"],
+        ),
+        ("", "names('a',flag&&'b')", vec!["a"], vec!["a", "b"]),
+    ] {
+        let source = format!(
+            "import names from 'clsx';function View(flag){{{prefix}return <div className={{{expr}}}/>;}}"
+        );
+        let sites =
+            resolve_omena_query_class_site_values_for_source("/work/View.tsx", &source, None);
+        assert_eq!(sites.len(), 1);
+        assert_eq!(support_labels(&sites[0]), (must, may), "{expr}");
+    }
+}
+
+#[test]
+fn helper_facts_and_guard_provenance_follow_symbol_not_spelling() {
+    for (prefix, expr, matched) in [
+        (
+            "import { clsx as merge } from 'clsx';",
+            "merge('a',flag&&'b')",
+            true,
+        ),
+        (
+            "import clsx from 'clsx';",
+            "((clsx)=>clsx('a',flag&&'b'))(unknown)",
+            false,
+        ),
+        ("const cn=(...xs)=>compute(xs);", "cn('a',flag&&'b')", false),
+        (
+            "import type clsx from 'clsx';",
+            "clsx('a',flag&&'b')",
+            false,
+        ),
+    ] {
+        let source = format!("{prefix}function Card(flag){{return <div className={{{expr}}}/>;}}");
+        let sites =
+            resolve_omena_query_class_site_values_for_source("/work/View.tsx", &source, None);
+        assert_eq!(sites.len(), 1);
+        assert_eq!(
+            sites[0]
+                .token_provenance
+                .iter()
+                .any(|r| r.token.as_str() == "b" && r.guard_conditions == ["flag"]),
+            matched,
+            "{source}"
+        );
+    }
+}

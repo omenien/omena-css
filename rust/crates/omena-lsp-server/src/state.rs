@@ -268,6 +268,8 @@ impl LspStyleHoverCandidate {
                 | "sourceModuleImportShorthand"
                 | "sourceModuleShorthand"
                 | "sourceModuleComputedKey"
+                | "sourceModuleNamedComputedKey"
+                | "sourceModuleFlowKey"
                 | "sourceSelectorStringContent"
                 | "sourceSelectorObservation"
                 | "sourceModuleAliasReference"

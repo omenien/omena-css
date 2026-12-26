@@ -44,9 +44,13 @@ pub use selector_references::{
     SelectorReferenceSiteV0, SelectorReferenceSummaryV0,
     summarize_omena_bridge_selector_reference_engine,
 };
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use source_cfg::inspect_source_lowering_v0;
 pub use source_cfg::{
     SourceControlFlowGraphCaptureV0, SourceFlowBindingRefV0, SourceFlowBlockGraphSnapshotV0,
-    SourceFlowBlockSnapshotV0, source_type_fact_control_flow_graph_from_snapshot,
+    SourceFlowBlockSnapshotV0, SourceFlowResolutionV0, resolve_source_flow_with_budget_v0,
+    resolve_source_value_v0, source_type_fact_control_flow_graph_from_snapshot,
     summarize_omena_bridge_source_control_flow_graph_for_source_language,
     summarize_omena_bridge_source_type_fact_control_flow_graph_for_source_language,
 };

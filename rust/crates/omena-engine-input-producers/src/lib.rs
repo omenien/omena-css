@@ -1522,7 +1522,11 @@ pub(crate) fn configure_nonconvergent_selector_certainty_fixture(
         may_include_other_chars: None,
         provenance: None,
     };
-    entry.control_flow_graph = Some(nonconvergent_selector_certainty_control_flow_graph());
+    let mut graph = nonconvergent_selector_certainty_control_flow_graph();
+    // The operand belongs to the += transfer, never to the observed result.
+    graph.blocks[1].transfer_kind = "compoundAppendFacts".to_owned();
+    graph.blocks[1].facts = Some(entry.facts.clone());
+    entry.control_flow_graph = Some(graph);
 }
 
 #[cfg(test)]

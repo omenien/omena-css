@@ -5031,3 +5031,25 @@ fn typed_join_solver_refuses_duplicate_typed_keys() {
         |a, _| *a,
     );
 }
+
+#[test]
+fn bounded_flow_refuses_a_quiescent_but_invalid_transfer_certificate() {
+    let mut attempts = 0;
+    let run = crate::analyze_bounded_join_fixpoint_with_keys(
+        &[BoundedJoinFixpointNodeV0 {
+            id: 1_u8,
+            predecessor_ids: vec![],
+            transfer: (),
+        }],
+        8,
+        0_u8,
+        255,
+        |a, b| (*a).max(*b),
+        |_, _| {
+            attempts += 1;
+            if attempts > 1 { 2 } else { 1 }
+        },
+    );
+    assert_eq!(run.iteration_count, 2);
+    assert!(!run.converged);
+}

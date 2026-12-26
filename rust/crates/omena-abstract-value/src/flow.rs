@@ -284,74 +284,100 @@ where
         .collect::<Vec<_>>();
     let topology = flow_node_topology(&node_ids, &predecessor_ids);
     let schedule = reverse_postorder_indices(&topology);
-    let mut input_values = nodes
-        .iter()
-        .map(|node| (node.id.clone(), bottom_value.clone()))
-        .collect::<BTreeMap<_, _>>();
+    // Resolve keys and predecessor order once, before iteration. A missing
+    // predecessor is a top input, never an unreachable edge. Most graphs
+    // have none, so only materialize the sparse fallback for affected nodes.
+    let unresolved = if topology.has_unresolved_predecessor.contains(&true) {
+        let indices: BTreeMap<_, _> = nodes.iter().enumerate().map(|(i, n)| (&n.id, i)).collect();
+        nodes
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| topology.has_unresolved_predecessor[*i])
+            .map(|(i, n)| {
+                let ids = n.predecessor_ids.iter().collect::<BTreeSet<_>>();
+                (
+                    i,
+                    ids.into_iter()
+                        .map(|id| indices.get(id).copied())
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
+    } else {
+        BTreeMap::new()
+    };
+    let mut input_values = vec![bottom_value.clone(); nodes.len()];
     let mut output_values = input_values.clone();
+    let mut incoming = |i: usize, values: &[TValue]| {
+        if topology.has_unresolved_predecessor[i] {
+            unresolved[&i]
+                .iter()
+                .map(|index| index.map(|j| &values[j]).unwrap_or(&top_value).clone())
+                .reduce(|left, right| join_values(&left, &right))
+                .unwrap_or_else(|| bottom_value.clone())
+        } else {
+            topology.predecessors[i]
+                .iter()
+                .map(|&j| values[j].clone())
+                .reduce(|left, right| join_values(&left, &right))
+                .unwrap_or_else(|| bottom_value.clone())
+        }
+    };
     let mut converged = nodes.is_empty();
     let mut iteration_count = 0usize;
-
+    let mut dirty = vec![true; nodes.len()];
     for iteration in 1..=max_iterations {
         iteration_count = iteration;
         let mut changed = false;
-
-        let mut round_worklist = VecDeque::from(schedule.clone());
-        while let Some(node_index) = round_worklist.pop_front() {
-            let node = &nodes[node_index];
-            let input_value = canonical_flow_keys(&node.predecessor_ids)
-                .into_iter()
-                .map(|id| {
-                    output_values
-                        .get(id)
-                        .cloned()
-                        .unwrap_or_else(|| top_value.clone())
-                })
-                .reduce(|left, right| join_values(&left, &right))
-                .unwrap_or_else(|| bottom_value.clone());
-            let output_value = apply_transfer(&input_value, &node.transfer);
-
-            if input_values.get(&node.id) != Some(&input_value) {
-                input_values.insert(node.id.clone(), input_value);
+        for &i in &schedule {
+            if !std::mem::take(&mut dirty[i]) {
+                continue;
+            }
+            let input = incoming(i, &output_values);
+            let output = apply_transfer(&input, &nodes[i].transfer);
+            if input_values[i] != input {
+                input_values[i] = input;
                 changed = true;
             }
-            if output_values.get(&node.id) != Some(&output_value) {
-                output_values.insert(node.id.clone(), output_value);
+            if output_values[i] != output {
+                output_values[i] = output;
                 changed = true;
+                for &j in &topology.successors[i] {
+                    dirty[j] = true;
+                }
             }
         }
-
         if !changed {
             converged = true;
             break;
         }
     }
 
+    // A quiescent worklist is only a candidate. Check every equation again
+    // against the frozen outputs, including transfers not scheduled this round.
+    if converged {
+        converged = nodes.iter().enumerate().all(|(i, node)| {
+            let expected = incoming(i, &output_values);
+            input_values[i] == expected
+                && output_values[i] == apply_transfer(&expected, &node.transfer)
+        });
+    }
     BoundedJoinFixpointResultV0 {
         converged,
         iteration_count,
         nodes: nodes
             .iter()
-            .map(|node| BoundedJoinFixpointNodeResultV0 {
-                id: node.id.clone(),
-                input_value: input_values
-                    .get(&node.id)
-                    .cloned()
-                    .unwrap_or_else(|| bottom_value.clone()),
-                output_value: output_values
-                    .get(&node.id)
-                    .cloned()
-                    .unwrap_or_else(|| bottom_value.clone()),
-            })
+            .zip(input_values)
+            .zip(output_values)
+            .map(
+                |((node, input_value), output_value)| BoundedJoinFixpointNodeResultV0 {
+                    id: node.id.clone(),
+                    input_value,
+                    output_value,
+                },
+            )
             .collect(),
     }
-}
-
-fn canonical_flow_keys<TKey: Ord>(ids: &[TKey]) -> Vec<&TKey> {
-    let mut ids = ids.iter().collect::<Vec<_>>();
-    ids.sort();
-    ids.dedup();
-    ids
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

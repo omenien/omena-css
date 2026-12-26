@@ -6,8 +6,7 @@ use omena_query_core::{
     AbstractClassValueV0, ClassBoundaryEffectV0, ExternalStringTypeFactsV0, FirstWitnessErrorV0,
     GuardAtomV0, GuardedTokenInputV0, GuardedTokenLanguageV0, GuardedTokenMapInputV0,
     GuardedTokenMapV0, StringTypeFactsV2, TokenObserverProjectionV0,
-    abstract_class_value_from_facts, abstract_class_value_kind, join_abstract_class_values,
-    top_class_value,
+    abstract_class_value_from_facts, abstract_class_value_kind, top_class_value,
 };
 use omena_syntax::ident::CanonicalClassKeyV0;
 use serde::{Deserialize, Serialize, Serializer};
@@ -948,29 +947,15 @@ pub fn resolve_omena_query_source_precision_for_source(
     variable_name: &str,
     reference_byte_offset: usize,
 ) -> OmenaQuerySourcePrecisionReferenceV0 {
-    let capture = summarize_omena_query_source_control_flow_graph_for_source_language(
+    let (facts, top_cause) = omena_bridge::resolve_source_value_v0(
         source_path,
         source,
         source_language,
         variable_name,
         reference_byte_offset,
-    );
-    let resolved_flow = capture.as_ref().map(|capture| {
-        resolve_source_precision_flow_from_snapshot(
-            &capture.snapshot,
-            capture.binding.symbol_ordinal,
-        )
-        .unwrap_or(ResolvedSourcePrecisionFlowV0 {
-            value: top_class_value(),
-            top_cause: Some("ambiguousFlowSnapshot"),
-        })
-    });
-    let top_cause = match resolved_flow.as_ref() {
-        None => Some("noFlowCapture"),
-        Some(flow) if abstract_class_value_kind(&flow.value) == "top" => flow.top_cause,
-        Some(_) => None,
-    };
-    let is_complete = capture.is_some() && top_cause.is_none();
+    )
+    .unwrap_or((None, Some("noFlowCapture")));
+    let is_complete = top_cause.is_none();
     let precision = source_diagnostic_precision(
         ValueDomainPrecisionV1::ClassValueResolution,
         FlowPrecisionV1::SourceControlFlow,
@@ -978,10 +963,22 @@ pub fn resolve_omena_query_source_precision_for_source(
         usize::from(!is_complete),
         is_complete,
     );
-    let resolved_value = resolved_flow
-        .map(|flow| flow.value)
+    let resolved_value = facts
+        .map(|facts| {
+            abstract_class_value_from_facts(&ExternalStringTypeFactsV0 {
+                kind: facts.kind,
+                constraint_kind: facts.constraint_kind,
+                values: facts.values,
+                prefix: facts.prefix,
+                suffix: facts.suffix,
+                min_len: facts.min_len,
+                max_len: facts.max_len,
+                char_must: facts.char_must,
+                char_may: facts.char_may,
+                may_include_other_chars: facts.may_include_other_chars,
+            })
+        })
         .unwrap_or_else(top_class_value);
-
     source_precision_reference(
         source_path,
         source_language,
@@ -1130,9 +1127,20 @@ pub fn resolve_omena_query_class_site_values_for_source_with_type_facts(
         .class_attribute_sites
         .iter()
         .map(|site| {
-            let type_fact = type_facts
+            let mut matches = type_facts
                 .iter()
-                .find(|fact| fact.site_byte_span == site.site_byte_span);
+                .filter(|fact| fact.site_byte_span == site.site_byte_span);
+            let first = matches.next();
+            let conflict = OmenaQueryClassSiteTypeFactInputV0 {
+                site_byte_span: site.site_byte_span,
+                facts: None,
+                refusal_cause: Some("duplicateSiteFacts".to_owned()),
+            };
+            let type_fact = if matches.next().is_some() {
+                Some(&conflict)
+            } else {
+                first
+            };
             class_site_value_from_binding_fact(
                 source_path,
                 source,
@@ -1162,10 +1170,20 @@ pub fn build_omena_query_guarded_token_map_for_site(
     for provenance in &site.token_provenance {
         let token = GuardedTokenLanguageV0::concrete(provenance.token.as_str());
         let observers = TokenObserverProjectionV0::exact(&token);
-        if provenance.guard_conditions.is_empty() {
+        if provenance.must || provenance.guard_conditions.is_empty() {
+            // Lack of a source-level predicate does not mean an unconditional
+            // occurrence. Give an uncorrelated alternative a fresh atom.
+            let guards = if provenance.must {
+                vec![]
+            } else {
+                vec![GuardAtomV0 {
+                    atom: format!("\0possible:{}:{}", site.site_byte_span.start, token.label()),
+                    polarity: true,
+                }]
+            };
             tokens.push(GuardedTokenInputV0 {
                 token,
-                guards: Vec::new(),
+                guards,
                 observers,
             });
             continue;
@@ -1223,7 +1241,13 @@ fn class_site_value_from_binding_fact(
         .as_ref()
         .and_then(|facts| class_site_projection_from_values(facts.values.as_deref()));
     let type_projection = type_fact
+        .filter(|input| input.refusal_cause.is_none())
         .and_then(|input| input.facts.as_ref())
+        .filter(|facts| match facts.kind.as_str() {
+            "exact" => facts.values.as_ref().is_some_and(|v| v.len() == 1),
+            "finiteSet" => true,
+            _ => false,
+        })
         .and_then(|facts| class_site_projection_from_values(facts.values.as_deref()));
 
     let mut must = BTreeSet::new();
@@ -1237,8 +1261,12 @@ fn class_site_value_from_binding_fact(
         ),
     ] {
         if let Some(projection) = projection {
+            if contributing_planes.is_empty() {
+                must.extend(projection.support.must().iter().cloned());
+            } else {
+                must.retain(|token| projection.support.must().contains(token));
+            }
             contributing_planes.push(plane);
-            must.extend(projection.support.must().iter().cloned());
             may.extend(projection.support.may().iter().cloned());
         }
     }
@@ -1275,7 +1303,8 @@ fn class_site_value_from_binding_fact(
         }
         (Some(cfg), None) => cfg.ordered_word.clone(),
         (None, Some(type_fact)) => type_fact.ordered_word.clone(),
-        _ => site.ordered_word.clone(),
+        (Some(_), Some(_)) => None,
+        (None, None) => site.ordered_word.clone(),
     };
     let mut token_provenance = may
         .iter()
@@ -1326,16 +1355,24 @@ fn class_site_value_from_binding_fact(
         .collect::<Vec<_>>();
     token_provenance.sort_by(|left, right| left.token.cmp(&right.token));
 
-    let precision_tier = cfg_projection
+    let precision_tier = if cfg_projection
         .as_ref()
-        .map(|projection| projection.precision_tier)
-        .or_else(|| {
-            type_projection
-                .as_ref()
-                .map(|projection| projection.precision_tier)
-        })
-        .or_else(|| (!site.guarded_tokens.is_empty()).then_some("finiteSet"))
-        .unwrap_or("top");
+        .zip(type_projection.as_ref())
+        .is_some_and(|(cfg, provider)| cfg != provider)
+    {
+        "finiteSet"
+    } else {
+        cfg_projection
+            .as_ref()
+            .map(|projection| projection.precision_tier)
+            .or_else(|| {
+                type_projection
+                    .as_ref()
+                    .map(|projection| projection.precision_tier)
+            })
+            .or_else(|| (!site.guarded_tokens.is_empty()).then_some("finiteSet"))
+            .unwrap_or("top")
+    };
     let unknown_cause = if support.is_some() && !may.is_empty() {
         None
     } else if site.source_facts.is_some()
@@ -1347,7 +1384,7 @@ fn class_site_value_from_binding_fact(
     };
     let type_fact_cause = match type_fact {
         None => Some("typeFactNotProvided".to_string()),
-        Some(input) if input.facts.is_none() => Some(
+        Some(input) if type_projection.is_none() => Some(
             input
                 .refusal_cause
                 .clone()
@@ -1436,253 +1473,6 @@ pub(crate) fn source_specifier_is_style_module(specifier: &str) -> bool {
         .any(|extension| specifier.ends_with(extension))
 }
 
-#[derive(Clone, PartialEq, Eq)]
-struct ResolvedSourcePrecisionFlowV0 {
-    value: AbstractClassValueV0,
-    top_cause: Option<&'static str>,
-}
-
-const MAX_COMPOUND_FINITE_VALUES: usize = 16;
-const MAX_COMPOUND_VALUE_BYTES: usize = 128;
-
-fn resolve_source_precision_flow_from_snapshot(
-    snapshot: &crate::OmenaQuerySourceFlowBlockGraphSnapshotV0,
-    symbol_ordinal: usize,
-) -> Option<ResolvedSourcePrecisionFlowV0> {
-    let max_iterations = std::cmp::max(snapshot.blocks.len() * 4, 8);
-    resolve_source_precision_flow_from_snapshot_with_budget(
-        snapshot,
-        symbol_ordinal,
-        max_iterations,
-    )
-}
-
-fn resolve_source_precision_flow_from_snapshot_with_budget(
-    snapshot: &crate::OmenaQuerySourceFlowBlockGraphSnapshotV0,
-    symbol_ordinal: usize,
-    max_iterations: usize,
-) -> Option<ResolvedSourcePrecisionFlowV0> {
-    let predecessors = source_precision_predecessor_block_ids(&snapshot.blocks);
-    let mut states = snapshot
-        .blocks
-        .iter()
-        .map(|block| (block.id.clone(), None::<ResolvedSourcePrecisionFlowV0>))
-        .collect::<BTreeMap<_, _>>();
-
-    let mut converged = false;
-    for _ in 0..max_iterations {
-        let mut changed = false;
-        for block in &snapshot.blocks {
-            let incoming = source_precision_incoming_state(block, &predecessors, &states);
-            let next = apply_source_precision_block(block, symbol_ordinal, incoming);
-            if states.get(&block.id).and_then(Clone::clone) != next {
-                states.insert(block.id.clone(), next);
-                changed = true;
-            }
-        }
-        if !changed {
-            converged = true;
-            break;
-        }
-    }
-
-    if !converged {
-        return Some(ResolvedSourcePrecisionFlowV0 {
-            value: top_class_value(),
-            top_cause: Some("flowDidNotConverge"),
-        });
-    }
-
-    // Explicit post-fixpoint check: verify every block's state is stable under one more sweep.
-    for block in &snapshot.blocks {
-        let incoming = source_precision_incoming_state(block, &predecessors, &states);
-        let expected = apply_source_precision_block(block, symbol_ordinal, incoming);
-        let recorded = states
-            .iter()
-            .find(|(id, _)| id.as_str() == block.id.as_str())
-            .and_then(|(_, state)| state.clone());
-        if recorded != expected {
-            return Some(ResolvedSourcePrecisionFlowV0 {
-                value: top_class_value(),
-                top_cause: Some("flowDidNotConverge"),
-            });
-        }
-    }
-
-    let exit = snapshot
-        .blocks
-        .iter()
-        .find(|block| block.id == "exit")
-        .or_else(|| snapshot.blocks.last())?;
-    states.get(&exit.id).and_then(Clone::clone)
-}
-
-fn source_precision_predecessor_block_ids(
-    blocks: &[crate::OmenaQuerySourceFlowBlockSnapshotV0],
-) -> BTreeMap<String, Vec<String>> {
-    let mut predecessors = BTreeMap::<String, Vec<String>>::new();
-    for block in blocks {
-        for successor in &block.successor_block_ids {
-            predecessors
-                .entry(successor.clone())
-                .or_default()
-                .push(block.id.clone());
-        }
-    }
-    predecessors
-}
-
-fn source_precision_incoming_state(
-    block: &crate::OmenaQuerySourceFlowBlockSnapshotV0,
-    predecessors: &BTreeMap<String, Vec<String>>,
-    states: &BTreeMap<String, Option<ResolvedSourcePrecisionFlowV0>>,
-) -> Option<ResolvedSourcePrecisionFlowV0> {
-    predecessors
-        .get(&block.id)
-        .into_iter()
-        .flat_map(|ids| ids.iter())
-        .filter_map(|id| states.get(id).and_then(Clone::clone))
-        .reduce(join_source_precision_flows)
-}
-
-fn apply_source_precision_block(
-    block: &crate::OmenaQuerySourceFlowBlockSnapshotV0,
-    symbol_ordinal: usize,
-    incoming: Option<ResolvedSourcePrecisionFlowV0>,
-) -> Option<ResolvedSourcePrecisionFlowV0> {
-    if block.transfer_kind == "opaqueEffect" {
-        if block.symbol_ordinal.is_none() || block.symbol_ordinal == Some(symbol_ordinal) {
-            return Some(ResolvedSourcePrecisionFlowV0 {
-                value: top_class_value(),
-                top_cause: block.expression_kind.or(Some("opaqueSourceEffect")),
-            });
-        }
-        return incoming;
-    }
-
-    if block.symbol_ordinal != Some(symbol_ordinal) {
-        return incoming;
-    }
-
-    if block.transfer_kind == "compoundAppendFacts" {
-        return Some(apply_compound_append_transfer(
-            incoming,
-            block.facts.as_ref(),
-        ));
-    }
-
-    if !matches!(block.transfer_kind, "assignFacts" | "concatFacts") {
-        return incoming;
-    }
-
-    let Some(facts) = block.facts.as_ref() else {
-        return Some(ResolvedSourcePrecisionFlowV0 {
-            value: top_class_value(),
-            top_cause: Some("missingValueFacts"),
-        });
-    };
-
-    let external_facts = ExternalStringTypeFactsV0 {
-        kind: facts.kind.clone(),
-        constraint_kind: facts.constraint_kind.clone(),
-        values: facts.values.clone(),
-        prefix: facts.prefix.clone(),
-        suffix: facts.suffix.clone(),
-        min_len: facts.min_len,
-        max_len: facts.max_len,
-        char_must: facts.char_must.clone(),
-        char_may: facts.char_may.clone(),
-        may_include_other_chars: facts.may_include_other_chars,
-    };
-
-    Some(ResolvedSourcePrecisionFlowV0 {
-        value: abstract_class_value_from_facts(&external_facts),
-        top_cause: None,
-    })
-}
-
-fn apply_compound_append_transfer(
-    incoming: Option<ResolvedSourcePrecisionFlowV0>,
-    rhs_facts: Option<&StringTypeFactsV2>,
-) -> ResolvedSourcePrecisionFlowV0 {
-    let Some(incoming) = incoming else {
-        return ResolvedSourcePrecisionFlowV0 {
-            value: top_class_value(),
-            top_cause: Some("compoundAppendMissingIncoming"),
-        };
-    };
-    let Some(rhs_facts) = rhs_facts else {
-        return ResolvedSourcePrecisionFlowV0 {
-            value: top_class_value(),
-            top_cause: Some("unboundedCompoundConcat"),
-        };
-    };
-    let left_values: &[String] = match &incoming.value {
-        AbstractClassValueV0::Exact { value } => std::slice::from_ref(value),
-        AbstractClassValueV0::FiniteSet { values } => values.as_slice(),
-        _ => {
-            return ResolvedSourcePrecisionFlowV0 {
-                value: top_class_value(),
-                top_cause: incoming.top_cause.or(Some("unboundedCompoundConcat")),
-            };
-        }
-    };
-    let right_values: &[String] = match (rhs_facts.kind.as_str(), rhs_facts.values.as_ref()) {
-        ("exact" | "finiteSet", Some(values)) if !values.is_empty() => values.as_slice(),
-        _ => {
-            return ResolvedSourcePrecisionFlowV0 {
-                value: top_class_value(),
-                top_cause: Some("unboundedCompoundConcat"),
-            };
-        }
-    };
-    let mut combined = BTreeSet::new();
-    for left in left_values {
-        for right in right_values {
-            if left.len().saturating_add(right.len()) > MAX_COMPOUND_VALUE_BYTES {
-                return ResolvedSourcePrecisionFlowV0 {
-                    value: top_class_value(),
-                    top_cause: Some("unboundedCompoundConcat"),
-                };
-            }
-            combined.insert(format!("{left}{right}"));
-            if combined.len() > MAX_COMPOUND_FINITE_VALUES {
-                return ResolvedSourcePrecisionFlowV0 {
-                    value: top_class_value(),
-                    top_cause: Some("unboundedCompoundConcat"),
-                };
-            }
-        }
-    }
-    let mut values = Vec::with_capacity(combined.len());
-    for entry in combined {
-        values.push(entry);
-    }
-    let value = match values.as_slice() {
-        [single] => AbstractClassValueV0::Exact {
-            value: single.clone(),
-        },
-        _ => AbstractClassValueV0::FiniteSet { values },
-    };
-    ResolvedSourcePrecisionFlowV0 {
-        value,
-        top_cause: None,
-    }
-}
-
-fn join_source_precision_flows(
-    left: ResolvedSourcePrecisionFlowV0,
-    right: ResolvedSourcePrecisionFlowV0,
-) -> ResolvedSourcePrecisionFlowV0 {
-    let value = join_abstract_class_values(&left.value, &right.value);
-    let top_cause = if abstract_class_value_kind(&value) == "top" {
-        left.top_cause.or(right.top_cause).or(Some("joinedTop"))
-    } else {
-        None
-    };
-    ResolvedSourcePrecisionFlowV0 { value, top_cause }
-}
-
 fn source_precision_reference(
     source_path: &str,
     source_language: Option<&str>,
@@ -1757,6 +1547,31 @@ mod g157_source_effects_tests {
             var,
             offset,
         )
+    }
+
+    #[test]
+    fn dynamic_effects_cannot_leave_an_obsolete_exact_binding() {
+        for prefix in [
+            "let k='a';const p={get x(){k='b';return 1}};const {x}={__proto__:p};",
+            "let k='a';+({valueOf(){k='b';return 1}});",
+            "let k='a';const v={toString(){k='b';return 'x'}};const {[v]:_}={x:1};",
+            "let k='a';export default class A {static{k='b'}}",
+            "let k='a';const iter={[Symbol.iterator](){return {next(){return {value:1,done:false}},return(){k='b';return {done:true}}}}};function first(){for(const v of iter){k='a';return}throw 1} first();",
+            "const classNames=(...parts)=>parts.join('-'); const k=classNames('a','b');",
+        ] {
+            let value = resolve_last(&format!("{prefix}use(k);"), "k");
+            assert_eq!(value.resolved_tier, "top", "{prefix}: {value:?}");
+        }
+        let call = resolve_last(
+            "import clsx from 'clsx';const k=clsx(false,'a',null,'b',false);use(k);",
+            "k",
+        );
+        assert_eq!(
+            call.resolved_value,
+            AbstractClassValueV0::Exact {
+                value: "a b".into()
+            }
+        );
     }
 
     #[test]
@@ -2023,22 +1838,17 @@ export function Card(cond: boolean) {
 }
 "#;
         let offset = src.rfind("cls").expect("cls ref");
-        let capture = summarize_omena_query_source_control_flow_graph_for_source_language(
+        let unconverged = omena_bridge::resolve_source_flow_with_budget_v0(
             "/fake/ws/src/Card.tsx",
             src,
             Some("typescriptreact"),
             "cls",
             offset,
-        )
-        .expect("capture");
-        // Budget of 1 iteration cannot converge a multi-block CFG; must fail closed to Top.
-        let unconverged = resolve_source_precision_flow_from_snapshot_with_budget(
-            &capture.snapshot,
-            capture.binding.symbol_ordinal,
             1,
+            8,
         )
         .expect("unconverged fallback");
-        assert_eq!(abstract_class_value_kind(&unconverged.value), "top");
+        assert!(unconverged.facts.is_none());
         assert_eq!(unconverged.top_cause, Some("flowDidNotConverge"));
     }
 

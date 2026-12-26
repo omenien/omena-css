@@ -29,6 +29,7 @@ salsa-memo = ["dep:salsa"]
 sif-attestation = ["omena-bridge/sif-attestation"]
 smt-z3 = ["omena-query-checker-orchestrator/smt-z3"]
 test-support = [
+  "omena-bridge/test-support",
   "omena-parser/test-support",
   "omena-query-core/test-support",
   "omena-resolver/test-support",

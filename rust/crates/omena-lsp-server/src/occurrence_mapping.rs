@@ -56,6 +56,10 @@ pub(super) fn workspace_occurrence_kind_from_source_reference_kind_for_lsp(
         }
         "sourceModuleShorthand" => OmenaWorkspaceOccurrenceKindV0::SourceModuleShorthand,
         "sourceModuleComputedKey" => OmenaWorkspaceOccurrenceKindV0::SourceModuleComputedKey,
+        "sourceModuleFlowKey" => OmenaWorkspaceOccurrenceKindV0::SourceModuleFlowKey,
+        "sourceModuleNamedComputedKey" => {
+            OmenaWorkspaceOccurrenceKindV0::SourceModuleNamedComputedKey
+        }
         "sourceSelectorStringContent" => {
             OmenaWorkspaceOccurrenceKindV0::SourceSelectorStringContent
         }

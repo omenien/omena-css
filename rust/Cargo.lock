@@ -2776,6 +2776,12 @@ dependencies = [
  "omena-transform-cst",
  "omena-transform-passes",
  "omena-value-lattice",
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_cfg",
+ "oxc_parser",
+ "oxc_semantic",
+ "oxc_span",
  "proc-macro2",
  "quote",
  "serde",
@@ -3401,6 +3407,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxc_cfg"
+version = "0.164.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "566943e3d273a2fa7299f18bf1bfb4b2a63fe5171761d79f84c09151d9d5215b"
+dependencies = [
+ "bitflags",
+ "itertools 0.16.0",
+ "oxc_index",
+ "oxc_syntax",
+ "petgraph",
+ "rustc-hash",
+]
+
+[[package]]
 name = "oxc_data_structures"
 version = "0.164.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3515,6 +3535,7 @@ dependencies = [
  "oxc_ast",
  "oxc_ast_macros",
  "oxc_ast_visit",
+ "oxc_cfg",
  "oxc_data_structures",
  "oxc_diagnostics",
  "oxc_ecmascript",
