@@ -301,12 +301,12 @@ pub(crate) use transform::{
 };
 #[allow(deprecated)]
 pub use transform::{
-    OmenaQueryBundlePlanInputV0, OmenaQueryTargetConsumerBuildInputsV0,
+    OmenaQueryBundlePlanInputV0, OmenaQueryTargetCheckV0, OmenaQueryTargetConsumerBuildInputsV0,
     attach_omena_query_consumer_build_bundle_summary,
     attach_omena_query_consumer_build_source_map_v3,
     attach_omena_query_consumer_build_source_map_v3_with_sources,
     attach_omena_query_consumer_build_source_map_v3_with_sources_and_resolution_inputs,
-    execute_omena_query_consumer_build_style_source,
+    check_omena_query_style_target, execute_omena_query_consumer_build_style_source,
     execute_omena_query_consumer_build_style_source_for_target_query,
     execute_omena_query_consumer_build_style_source_for_target_query_with_context_and_options,
     execute_omena_query_consumer_build_style_source_for_target_query_with_context_options_additional_passes_and_build_options,

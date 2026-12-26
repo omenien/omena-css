@@ -4,6 +4,7 @@
 //! blocker witnesses for shorthand combination, static supports evaluation, and
 //! scope/layer flattening so transform passes can remain proof-driven.
 
+mod supports_syntax;
 use omena_syntax::ident::PropertyNameV0;
 
 use crate::{
@@ -124,8 +125,31 @@ pub fn evaluate_static_supports_condition(
     assumption: StaticSupportsAssumptionV0,
 ) -> StaticSupportsEvalWitnessV0 {
     let normalized_condition = normalize_ascii_whitespace(condition);
-    let (verdict, reason) =
-        evaluate_static_supports_condition_with_assumption(&normalized_condition, assumption);
+    // Do not let textual grouping turn general-enclosed, invalid, or very
+    // deeply nested CSS into a proven disjunction. Keep its original guard.
+    let (verdict, reason) = if normalized_condition.len() > 8192
+        || normalized_condition
+            .split_ascii_whitespace()
+            .filter(|s| s.eq_ignore_ascii_case("not"))
+            .count()
+            > 64
+        || !condition.is_ascii()
+        || normalized_condition.matches('(').count() > 64
+        || condition
+            .as_bytes()
+            .iter()
+            .any(|ch| matches!(ch,0..=8|11|14..=31|127))
+        || normalized_condition.contains(['\\', '"', '\'', '/', '{', '}', ';'])
+        || !supports_declaration_value_has_balanced_parentheses(&normalized_condition)
+        || matches!(assumption,StaticSupportsAssumptionV0::Resolved {syntax,..} if !syntax.supports_rule)
+    {
+        (
+            StaticSupportsEvalVerdictV0::Unknown,
+            "unsupported supports grammar or target",
+        )
+    } else {
+        evaluate_static_supports_condition_with_assumption(&normalized_condition, assumption)
+    };
 
     StaticSupportsEvalWitnessV0 {
         schema_version: "0",
@@ -146,11 +170,34 @@ fn evaluate_static_supports_condition_with_assumption(
         return evaluate_static_supports_condition_with_assumption(inner, assumption);
     }
 
-    if let Some(parts) = parse_static_supports_logical_parts(condition, "or") {
+    let disjunction = parse_static_supports_logical_parts(condition, "or");
+    let conjunction = parse_static_supports_logical_parts(condition, "and");
+    if disjunction.is_some() && conjunction.is_some()
+        || disjunction
+            .as_ref()
+            .or(conjunction.as_ref())
+            .is_some_and(|parts| {
+                parts
+                    .iter()
+                    .any(|p| parse_static_supports_not_condition(p).is_some())
+            })
+    {
+        return (
+            StaticSupportsEvalVerdictV0::Unknown,
+            "mixed logical operators require grouping",
+        );
+    }
+    if let Some(parts) = disjunction {
         let verdicts = parts
             .iter()
             .map(|part| evaluate_static_supports_condition_with_assumption(part, assumption).0)
             .collect::<Vec<_>>();
+        if verdicts.contains(&StaticSupportsEvalVerdictV0::Unknown) {
+            return (
+                StaticSupportsEvalVerdictV0::Unknown,
+                "unverified logical member",
+            );
+        }
         if verdicts.contains(&StaticSupportsEvalVerdictV0::AlwaysTrue) {
             return (
                 StaticSupportsEvalVerdictV0::AlwaysTrue,
@@ -172,11 +219,17 @@ fn evaluate_static_supports_condition_with_assumption(
         );
     }
 
-    if let Some(parts) = parse_static_supports_logical_parts(condition, "and") {
+    if let Some(parts) = conjunction {
         let verdicts = parts
             .iter()
             .map(|part| evaluate_static_supports_condition_with_assumption(part, assumption).0)
             .collect::<Vec<_>>();
+        if verdicts.contains(&StaticSupportsEvalVerdictV0::Unknown) {
+            return (
+                StaticSupportsEvalVerdictV0::Unknown,
+                "unverified logical member",
+            );
+        }
         if verdicts.contains(&StaticSupportsEvalVerdictV0::AlwaysFalse) {
             return (
                 StaticSupportsEvalVerdictV0::AlwaysFalse,
@@ -199,6 +252,12 @@ fn evaluate_static_supports_condition_with_assumption(
     }
 
     if let Some(inner) = parse_static_supports_not_condition(condition) {
+        if parse_static_supports_not_condition(inner).is_some() {
+            return (
+                StaticSupportsEvalVerdictV0::Unknown,
+                "a negation requires a supports-in-parens",
+            );
+        }
         return match evaluate_static_supports_condition_with_assumption(inner, assumption).0 {
             StaticSupportsEvalVerdictV0::AlwaysTrue => (
                 StaticSupportsEvalVerdictV0::AlwaysFalse,
@@ -258,11 +317,7 @@ fn evaluate_static_supports_condition_with_assumption(
     }
 
     if let Some((property, value)) = parse_simple_supports_declaration(condition) {
-        return match target_conditioned_static_supports_leaf(
-            evaluate_modern_simple_supports_declaration(property, value),
-            target_supports_feature_for_simple_declaration(property, value),
-            assumption,
-        ) {
+        return match supports_syntax::declaration(property, value, assumption) {
             StaticSupportsEvalVerdictV0::AlwaysTrue => (
                 StaticSupportsEvalVerdictV0::AlwaysTrue,
                 "static supports assumption accepts simple declaration feature queries",
@@ -299,8 +354,10 @@ fn target_conditioned_static_supports_leaf(
     feature: Option<SupportsTargetFeature>,
     assumption: StaticSupportsAssumptionV0,
 ) -> StaticSupportsEvalVerdictV0 {
-    let StaticSupportsAssumptionV0::TargetCapability(capability) = assumption else {
-        return verdict;
+    let capability = match assumption {
+        StaticSupportsAssumptionV0::ModernBrowser => return verdict,
+        StaticSupportsAssumptionV0::Resolved { .. } => return StaticSupportsEvalVerdictV0::Unknown,
+        StaticSupportsAssumptionV0::TargetCapability(capability) => capability,
     };
     match verdict {
         StaticSupportsEvalVerdictV0::AlwaysTrue => {
@@ -326,48 +383,6 @@ fn capability_supports_feature(
         SupportsTargetFeature::RelativeColor => capability.supports_relative_color,
         SupportsTargetFeature::LogicalProperties => capability.supports_logical_properties,
     }
-}
-
-fn target_supports_feature_for_simple_declaration(
-    property: &str,
-    value: &str,
-) -> Option<SupportsTargetFeature> {
-    let property = PropertyNameV0::from_authored(property);
-    let property = property.as_standard_key()?.as_str();
-    let value = normalize_ascii_whitespace(value).to_ascii_lowercase();
-    if property.contains("-inline") || property.contains("-block") {
-        return Some(SupportsTargetFeature::LogicalProperties);
-    }
-    if value_contains_relative_color_function(&value) {
-        return Some(SupportsTargetFeature::RelativeColor);
-    }
-    if value.contains("light-dark(") {
-        return Some(SupportsTargetFeature::LightDark);
-    }
-    if value.contains("color-mix(") {
-        return Some(SupportsTargetFeature::ColorMix);
-    }
-    if value.contains("oklch(") || value.contains("oklab(") {
-        return Some(SupportsTargetFeature::OklchOklab);
-    }
-    if value.contains("color(") {
-        return Some(SupportsTargetFeature::ColorFunction);
-    }
-    None
-}
-
-fn value_contains_relative_color_function(value: &str) -> bool {
-    [
-        "color(", "rgb(", "rgba(", "hsl(", "hsla(", "hwb(", "lab(", "lch(", "oklab(", "oklch(",
-    ]
-    .into_iter()
-    .any(|name| {
-        value.find(name).is_some_and(|index| {
-            value[index + name.len()..]
-                .trim_start()
-                .starts_with("from ")
-        })
-    })
 }
 
 pub fn prove_scope_flatten_candidate(input: ScopeFlattenInputV0) -> ScopeFlattenProofV0 {
@@ -494,7 +509,7 @@ fn parse_supports_function_argument<'a>(
     {
         return None;
     }
-    let arguments = condition[function_name.len()..].trim_start();
+    let arguments = &condition[function_name.len()..];
     let inner = arguments.strip_prefix('(')?.strip_suffix(')')?.trim();
     (!inner.is_empty()
         && supports_outer_parens_wrap_entire_condition(arguments)
@@ -570,26 +585,11 @@ fn parse_static_supports_logical_parts<'a>(
     parts.iter().all(|part| !part.is_empty()).then_some(parts)
 }
 
-fn evaluate_modern_simple_supports_declaration(
-    property: &str,
-    value: &str,
-) -> StaticSupportsEvalVerdictV0 {
-    let property = PropertyNameV0::from_authored(property);
-    let is_obsolete_standard_property = property
-        .as_standard_key()
-        .is_some_and(|property| property.as_str().starts_with("-ms-"));
-    if is_obsolete_standard_property || starts_with_ascii_case_insensitive(value, "-ms-") {
-        StaticSupportsEvalVerdictV0::AlwaysFalse
-    } else {
-        StaticSupportsEvalVerdictV0::AlwaysTrue
-    }
-}
-
 fn evaluate_modern_supports_selector_condition(selector: &str) -> StaticSupportsEvalVerdictV0 {
-    if selector.to_ascii_lowercase().contains("-ms-") {
-        StaticSupportsEvalVerdictV0::AlwaysFalse
-    } else {
-        StaticSupportsEvalVerdictV0::AlwaysTrue
+    match selector.to_ascii_lowercase().as_str() {
+        ":-ms-input-placeholder" => StaticSupportsEvalVerdictV0::AlwaysFalse,
+        ":has(*)" | ":is(*)" | ":where(*)" => StaticSupportsEvalVerdictV0::AlwaysTrue,
+        _ => StaticSupportsEvalVerdictV0::Unknown,
     }
 }
 
@@ -602,12 +602,9 @@ fn evaluate_modern_supports_font_condition(
     };
 
     match (function_name, argument.as_str()) {
-        (
-            "font-tech",
-            "color-cbdt" | "color-colrv0" | "color-colrv1" | "color-sbix" | "color-svg"
-            | "features-aat" | "features-graphite" | "features-opentype" | "palettes"
-            | "variations",
-        ) => StaticSupportsEvalVerdictV0::AlwaysTrue,
+        // Optional font technologies depend on the platform even in a
+        // modern engine. Syntax recognition alone cannot eliminate a guard.
+        ("font-tech", "variations") => StaticSupportsEvalVerdictV0::AlwaysTrue,
         ("font-format", "collection" | "opentype" | "truetype" | "woff" | "woff2") => {
             StaticSupportsEvalVerdictV0::AlwaysTrue
         }
@@ -640,11 +637,6 @@ fn is_supports_declaration_token_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_')
 }
 
-fn starts_with_ascii_case_insensitive(text: &str, prefix: &str) -> bool {
-    text.get(..prefix.len())
-        .is_some_and(|candidate| candidate.eq_ignore_ascii_case(prefix))
-}
-
 fn supports_keyword_at(text: &str, index: usize, keyword: &str) -> bool {
     text[index..]
         .get(..keyword.len())
@@ -652,11 +644,11 @@ fn supports_keyword_at(text: &str, index: usize, keyword: &str) -> bool {
         && text[..index]
             .chars()
             .next_back()
-            .is_none_or(|ch| !is_supports_ident_char(ch))
+            .is_none_or(|ch| ch.is_ascii_whitespace())
         && text[index + keyword.len()..]
             .chars()
             .next()
-            .is_none_or(|ch| !is_supports_ident_char(ch))
+            .is_none_or(|ch| ch.is_ascii_whitespace())
 }
 
 fn is_supports_ident_char(ch: char) -> bool {

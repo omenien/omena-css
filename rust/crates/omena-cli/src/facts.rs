@@ -33,3 +33,30 @@ pub(crate) fn facts_report_value(path: &Path) -> Result<serde_json::Value, Strin
     ))
     .map_err(|error| format!("failed to serialize parser facts: {error}"))
 }
+
+pub(crate) fn check_target_file(path: PathBuf, query: &str, json: bool) -> Result<(), String> {
+    let source = read_source(&path)?;
+    let check = omena_query::check_omena_query_style_target(&path_string(&path), &source, query)?;
+    if json {
+        return print_json(CliOutputMetadataV0::new("omena-cli.check-target"), &check);
+    }
+    let target = &check.target_query;
+    println!(
+        "{} ({}) {}",
+        target.normalized_query, target.profile_id, target.target_data_snapshot_id
+    );
+    if let Some(reason) = &target.resolution_error {
+        println!("{reason}");
+    }
+    for item in check.conditions {
+        println!(
+            "{}..{} @supports {}  {:?} ({})",
+            item.source_span_start,
+            item.source_span_end,
+            item.witness.condition,
+            item.witness.verdict,
+            item.witness.reason
+        );
+    }
+    Ok(())
+}

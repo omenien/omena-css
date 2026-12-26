@@ -152,49 +152,73 @@ pub(crate) fn add_css_vendor_prefixes(
     source: &str,
     dialect: StyleDialect,
     policy: TransformVendorPrefixPolicyV0,
+    syntax: Option<&crate::TransformTargetSyntaxPolicyV0>,
 ) -> (String, usize) {
-    add_css_vendor_prefixes_with_lexer_and_policy(source, dialect, policy)
+    add_css_vendor_prefixes_with_lexer_and_policy(source, dialect, policy, syntax)
 }
 
 pub(crate) fn remove_stale_css_vendor_prefixes(
     source: &str,
     dialect: StyleDialect,
+    syntax: Option<&crate::TransformTargetSyntaxPolicyV0>,
 ) -> (String, usize) {
-    remove_stale_css_vendor_prefixes_with_lexer(source, dialect)
+    remove_stale_css_vendor_prefixes_with_lexer(source, dialect, syntax)
 }
 
-pub(crate) fn lower_css_light_dark(source: &str, dialect: StyleDialect) -> (String, usize) {
-    lower_css_light_dark_with_lexer(source, dialect)
+pub(crate) fn lower_css_light_dark(
+    source: &str,
+    dialect: StyleDialect,
+    syntax: Option<&crate::TransformTargetSyntaxPolicyV0>,
+) -> (String, usize) {
+    lower_css_light_dark_with_lexer(source, dialect, syntax)
 }
 
-pub(crate) fn lower_css_color_mix(source: &str, dialect: StyleDialect) -> (String, usize) {
-    lower_css_color_mix_with_lexer(source, dialect)
+pub(crate) fn lower_css_color_mix(
+    source: &str,
+    dialect: StyleDialect,
+    syntax: Option<&crate::TransformTargetSyntaxPolicyV0>,
+) -> (String, usize) {
+    lower_css_color_mix_with_lexer(source, dialect, syntax)
 }
 
-pub(crate) fn lower_css_oklab_oklch(source: &str, dialect: StyleDialect) -> (String, usize) {
-    lower_css_oklab_oklch_with_lexer(source, dialect)
+pub(crate) fn lower_css_oklab_oklch(
+    source: &str,
+    dialect: StyleDialect,
+    syntax: Option<&crate::TransformTargetSyntaxPolicyV0>,
+) -> (String, usize) {
+    lower_css_oklab_oklch_with_lexer(source, dialect, syntax)
 }
 
-pub(crate) fn lower_css_color_function(source: &str, dialect: StyleDialect) -> (String, usize) {
-    lower_css_color_function_with_lexer(source, dialect)
+pub(crate) fn lower_css_color_function(
+    source: &str,
+    dialect: StyleDialect,
+    syntax: Option<&crate::TransformTargetSyntaxPolicyV0>,
+) -> (String, usize) {
+    lower_css_color_function_with_lexer(source, dialect, syntax)
 }
 
-pub(crate) fn lower_relative_color(source: &str, dialect: StyleDialect) -> (String, usize) {
-    lower_relative_color_with_lexer(source, dialect)
+pub(crate) fn lower_relative_color(
+    source: &str,
+    dialect: StyleDialect,
+    syntax: Option<&crate::TransformTargetSyntaxPolicyV0>,
+) -> (String, usize) {
+    lower_relative_color_with_lexer(source, dialect, syntax)
 }
 
 pub(crate) fn lower_css_logical_to_physical(
     source: &str,
     dialect: StyleDialect,
+    check_values: bool,
 ) -> (String, usize) {
-    lower_css_logical_to_physical_with_lexer(source, dialect)
+    lower_css_logical_to_physical_with_lexer(source, dialect, check_values)
 }
 
 pub(crate) fn unwrap_css_nesting_in_ir(
     ir: &mut TransformIrV0,
     dialect: StyleDialect,
+    syntax: Option<&crate::TransformTargetSyntaxPolicyV0>,
 ) -> Result<usize, TransformIrSourceReplacementErrorV0> {
-    unwrap_css_nesting_with_ir_transaction_on_ir(ir, dialect)
+    unwrap_css_nesting_with_ir_transaction_on_ir(ir, dialect, syntax)
 }
 
 pub(crate) fn flatten_css_scopes_in_ir(

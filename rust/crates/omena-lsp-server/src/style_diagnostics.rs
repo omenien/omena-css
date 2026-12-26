@@ -5,7 +5,45 @@ use crate::style_diagnostics_snapshot::{
 };
 pub(crate) fn resolve_style_diagnostics(state: &LspShellState, params: Option<&Value>) -> Value {
     let document_uri = document_uri_from_params(params);
-    resolve_style_diagnostics_for_uri(state, document_uri.as_str())
+    let mut result = resolve_style_diagnostics_for_uri(state, &document_uri);
+    // This opt-in view is evaluated after the normal diagnostics cache. Target
+    // observations never enter the target-independent workspace slot.
+    let (Some(query), Some(items), Some(document)) = (
+        params
+            .and_then(|p| p.get("targetQuery"))
+            .and_then(Value::as_str),
+        result.as_array_mut(),
+        state.document(&document_uri),
+    ) else {
+        return result;
+    };
+    let text = document.text.as_str();
+    let index = omena_syntax::OmenaLineIndexV0::new(text);
+    let check = match omena_query::check_omena_query_style_target(&document_uri, text, query) {
+        Ok(v) => v,
+        Err(reason) => {
+            items.push(json!({"source":"omena","code":"targetInputUnavailable","severity":3,"message":reason,
+                "range":crate::protocol::parser_range_for_byte_span_with_line_index(text,&index,Default::default())}));
+            return result;
+        }
+    };
+    for site in check.conditions {
+        if site.witness.provenance_preserved {
+            continue;
+        }
+        let span = omena_query::ParserByteSpanV0 {
+            start: site.source_span_start,
+            end: site.source_span_end,
+        };
+        items.push(json!({
+            "source":"omena","code":"unverifiedTargetCondition","severity":3,
+            "message":format!("Keep @supports {} for {} ({})",site.witness.condition,query,site.witness.reason),
+            "range":crate::protocol::parser_range_for_byte_span_with_line_index(text,&index,span),
+            "data":{"targetQuery":query,"targetDataSnapshotId":check.target_query.target_data_snapshot_id,
+                "profile":check.target_query.profile_id,"documentVersion":document.version,"witness":site.witness}
+        }));
+    }
+    result
 }
 
 pub(crate) fn resolve_document_diagnostics_for_uri(

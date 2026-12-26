@@ -1,4 +1,5 @@
 import { resolverCatalog, resolverPath } from "./lib/transform-resolver-versions.ts";
+import { createHash } from "node:crypto";
 import { strict as assert } from "node:assert";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -15,6 +16,8 @@ const selectionPath = "rust/crates/omena-transform-target/data/compat-feature-se
 const packageJsonPath = "package.json";
 const webFeaturesDataPath = "node_modules/web-features/data.json";
 const mdnBrowserCompatDataPath = "node_modules/@mdn/browser-compat-data/data.json";
+const syntaxIntervalsPath = "rust/crates/omena-transform-target/data/syntax-intervals.json";
+const prefixMatrixPath = "rust/crates/omena-transform-passes/data/vendor-prefix-matrix.toml";
 const browserThresholdsPath = "rust/crates/omena-transform-target/data/browser-thresholds.toml";
 const passFeatureBindingsPath =
   "rust/crates/omena-transform-target/data/pass-feature-bindings.toml";
@@ -85,6 +88,7 @@ interface CompatFeatureSelectionsV0 {
   readonly product: string;
   readonly sourcePolicy: {
     readonly sourcePinProduct: string;
+    readonly bcd: { readonly version: string; readonly sha256: string };
     readonly refreshedAtSource: string;
     readonly sourceKeyReconciliationMode: string;
     readonly sourceKeyReconciliationReason: string;
@@ -157,8 +161,14 @@ async function main(): Promise<void> {
     resolverProvenance,
   );
   const nativeStage2CoverageSource = await renderNativeStage2Coverage(selections);
+  const syntaxIntervals = await renderSyntaxIntervals(
+    specSources,
+    selections,
+    mdnBrowserCompatData,
+  );
 
   if (checkOnly) {
+    assert.equal(readText(syntaxIntervalsPath), syntaxIntervals, syntaxIntervalsPath + " is stale");
     assert.equal(
       readText(browserThresholdsPath),
       browserThresholdsSource,
@@ -176,6 +186,7 @@ async function main(): Promise<void> {
     );
   } else if (writeMode) {
     writeText(resolverPath, catalog.text);
+    writeText(syntaxIntervalsPath, syntaxIntervals);
     writeText(browserThresholdsPath, browserThresholdsSource);
     writeText(passFeatureBindingsPath, passFeatureBindingsSource);
     writeText(nativeStage2CoveragePath, nativeStage2CoverageSource);
@@ -190,6 +201,7 @@ async function main(): Promise<void> {
       selectionPath,
       generatedFiles: [
         resolverPath,
+        syntaxIntervalsPath,
         browserThresholdsPath,
         passFeatureBindingsPath,
         nativeStage2CoveragePath,
@@ -833,4 +845,104 @@ async function stableJson(fileName: string, value: unknown): Promise<string> {
   });
   assert.equal(result.errors.length, 0, `failed to format generated JSON for ${fileName}`);
   return result.code;
+}
+
+// Keep finite support intervals and syntax-specific requirements. A removed
+// implementation followed by a regression cannot be encoded by one floor.
+// This is a projection of the same pinned BCD, not another support vote.
+async function renderSyntaxIntervals(
+  pins: SpecSourcePinsV0,
+  selections: CompatFeatureSelectionsV0,
+  data: SourceJsonRecord,
+): Promise<string> {
+  const pin = pins.sources.find((s) => s.package === "@mdn/browser-compat-data");
+  assert.ok(pin);
+  const paths: Record<string, string> = Object.fromEntries(
+    selections.features.map((f) => [f.table, f.sourceKeys["mdn-bcd"]]),
+  );
+  Object.assign(paths, {
+    supportsRule: "css.at-rules.supports",
+    inlineFlex: "css.properties.display.inline-flex",
+    spaceRgb: "css.types.color.rgb.space_separated_parameters",
+    mixRequiresSpace: "css.types.color.color-mix.requires_color_interpolation_method",
+    mixVariadic: "css.types.color.color-mix.variadic_color_arguments",
+    oklab: "css.types.color.oklab",
+    scheme: "css.properties.color-scheme",
+    selectorIs: "css.selectors.is",
+    selectorWhere: "css.selectors.where",
+    selectorHas: "css.selectors.has",
+  });
+  const prefixProperties = [
+    ...readText(prefixMatrixPath).matchAll(/^\[\[property\]\]\s+name = "([^"]+)"/gmu),
+  ].map((m) => m[1]!);
+  assert.equal(
+    prefixProperties.length,
+    readText(prefixMatrixPath).split("[[property]]").length - 1,
+    "Unmapped prefix rule",
+  );
+  assert.equal(new Set(prefixProperties).size, prefixProperties.length);
+  for (const property of prefixProperties)
+    paths["property:" + property] = "css.properties." + property;
+  for (const [property, keys] of Object.entries({
+    "user-select": ["auto", "none", "text", "all"],
+    appearance: ["auto", "none"],
+    "clip-path": ["none", "basic_shape"],
+    transform: ["none"],
+    hyphens: ["auto", "manual", "none"],
+  })) {
+    for (const key of keys) {
+      const name = "css.properties." + property + "." + key;
+      paths["value:" + property + ":" + key] = name;
+    }
+  }
+  const rows: Record<string, unknown> = {};
+  for (const [key, source] of Object.entries(paths)) {
+    const entry = dottedObjectProperty(data, source, "MDN BCD syntax");
+    const support = objectProperty(objectProperty(entry, "__compat", source), "support", source);
+    const targets: Record<string, unknown> = {};
+    for (const browser of [...expectedBrowserOrder(), "ie"]) {
+      const b = browser === "ie" ? "ie" : mdnBrowserForThresholdBrowser(browser);
+      const evidence = support[b];
+      if (evidence === undefined) continue;
+      targets[browser] = supportEntryArray(evidence).map((row) => {
+        const start = parseBrowserVersion(row.version_added);
+        const stop = parseBrowserVersion(row.version_removed);
+        const status =
+          row.version_added === false
+            ? "absent"
+            : !start || (row.version_removed && !stop)
+              ? "unknown"
+              : row.flags
+                ? "flag"
+                : row.alternative_name
+                  ? "alternative"
+                  : row.partial_implementation
+                    ? "partial"
+                    : row.prefix
+                      ? "prefix"
+                      : "full";
+        return {
+          status,
+          from: start,
+          until: stop,
+          prefix: row.prefix,
+          noted: row.notes ? true : undefined,
+        };
+      });
+    }
+    rows[key] = { source, targets };
+  }
+  const digest = createHash("sha256").update(readText(mdnBrowserCompatDataPath)).digest("hex");
+  assert.deepEqual(
+    selections.sourcePolicy.bcd,
+    { version: pin.version, sha256: digest },
+    "BCD source bytes or version differ from the reviewed target selection",
+  );
+  return stableJson(syntaxIntervalsPath, {
+    schemaVersion: 1,
+    source: pin.package,
+    version: pin.version,
+    sha256: digest,
+    rows,
+  });
 }

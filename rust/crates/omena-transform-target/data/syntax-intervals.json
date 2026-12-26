@@ -1,0 +1,7521 @@
+{
+  "schemaVersion": 1,
+  "source": "@mdn/browser-compat-data",
+  "version": "8.1.14",
+  "sha256": "d5cfd1af411cd650fa3900c00e44db696b5e429c888f1cde09beb444cb2f57f4",
+  "rows": {
+    "light_dark": {
+      "source": "css.types.color.light-dark",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [123, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [123, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [17, 5]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [17, 5]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [109, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [82, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [123, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [27, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [123, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "color_mix": {
+      "source": "css.types.color.color-mix",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [113, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [16, 2]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [16, 2]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [97, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [75, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [113, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [22, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "color_function": {
+      "source": "css.types.color.color",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [113, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 0]
+          },
+          {
+            "status": "partial",
+            "from": [10, 1],
+            "until": [15, 0],
+            "noted": true
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 0]
+          },
+          {
+            "status": "partial",
+            "from": [10, 3],
+            "until": [15, 0],
+            "noted": true
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [97, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [75, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [113, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [22, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "relative_color": {
+      "source": "css.types.color.rgb.relative_syntax",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [122, 0]
+          },
+          {
+            "status": "partial",
+            "from": [119, 0],
+            "until": [122, 0],
+            "noted": true
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [122, 0]
+          },
+          {
+            "status": "partial",
+            "from": [119, 0],
+            "until": [122, 0],
+            "noted": true
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [128, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [18, 0]
+          },
+          {
+            "status": "partial",
+            "from": [16, 4],
+            "until": [18, 0],
+            "noted": true
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [18, 0]
+          },
+          {
+            "status": "partial",
+            "from": [16, 4],
+            "until": [18, 0],
+            "noted": true
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [108, 0]
+          },
+          {
+            "status": "partial",
+            "from": [105, 0],
+            "until": [108, 0],
+            "noted": true
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [81, 0]
+          },
+          {
+            "status": "partial",
+            "from": [79, 0],
+            "until": [81, 0],
+            "noted": true
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [122, 0]
+          },
+          {
+            "status": "partial",
+            "from": [119, 0],
+            "until": [122, 0],
+            "noted": true
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [128, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [26, 0]
+          },
+          {
+            "status": "partial",
+            "from": [25, 0],
+            "until": [26, 0],
+            "noted": true
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [122, 0]
+          },
+          {
+            "status": "partial",
+            "from": [119, 0],
+            "until": [122, 0],
+            "noted": true
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "css_nesting": {
+      "source": "css.selectors.nesting",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "partial",
+            "from": [112, 0],
+            "until": [120, 0],
+            "noted": true
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "partial",
+            "from": [112, 0],
+            "until": [120, 0],
+            "noted": true
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [117, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [17, 2]
+          },
+          {
+            "status": "partial",
+            "from": [16, 5],
+            "until": [17, 2],
+            "noted": true
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [17, 2]
+          },
+          {
+            "status": "partial",
+            "from": [16, 5],
+            "until": [17, 2],
+            "noted": true
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [106, 0]
+          },
+          {
+            "status": "partial",
+            "from": [98, 0],
+            "until": [106, 0],
+            "noted": true
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [80, 0]
+          },
+          {
+            "status": "partial",
+            "from": [75, 0],
+            "until": [80, 0],
+            "noted": true
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "partial",
+            "from": [112, 0],
+            "until": [120, 0],
+            "noted": true
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [117, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [25, 0]
+          },
+          {
+            "status": "partial",
+            "from": [23, 0],
+            "until": [25, 0],
+            "noted": true
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "partial",
+            "from": [112, 0],
+            "until": [120, 0],
+            "noted": true
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "cascade_layers": {
+      "source": "css.at-rules.layer",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [99, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [99, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [97, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [85, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [68, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [99, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [97, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [18, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [99, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "css_scope": {
+      "source": "css.at-rules.scope",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [118, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [118, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [146, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [26, 4],
+            "noted": true
+          },
+          {
+            "status": "partial",
+            "from": [26, 0],
+            "until": [26, 4],
+            "noted": true
+          },
+          {
+            "status": "full",
+            "from": [17, 4],
+            "until": [26, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [26, 4],
+            "noted": true
+          },
+          {
+            "status": "partial",
+            "from": [26, 0],
+            "until": [26, 4],
+            "noted": true
+          },
+          {
+            "status": "full",
+            "from": [17, 4],
+            "until": [26, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [104, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [118, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [146, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [25, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [118, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "flexbox": {
+      "source": "css.properties.display.flex",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [29, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [21, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [20, 0],
+            "noted": true
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [7, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [7, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "full",
+            "from": [12, 1],
+            "until": [15, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "full",
+            "from": [12, 1],
+            "until": [14, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [29, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [25, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [20, 0],
+            "noted": true
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [2, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 5],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "partial",
+            "from": [11, 0],
+            "noted": true
+          },
+          {
+            "status": "alternative",
+            "from": [8, 0],
+            "noted": true
+          }
+        ]
+      }
+    },
+    "sticky_positioning": {
+      "source": "css.properties.position.sticky",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [56, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [32, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [13, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [7, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [13, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [7, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [43, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [43, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [56, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [32, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [56, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "oklch_oklab": {
+      "source": "css.types.color.oklch",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [113, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [97, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [75, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [113, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [22, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "logical_properties": {
+      "source": "css.properties.margin-inline-start",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [69, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [2, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [79, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [41, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [3, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [12, 1]
+          },
+          {
+            "status": "alternative",
+            "from": [3, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [12, 2]
+          },
+          {
+            "status": "alternative",
+            "from": [3, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [56, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [15, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [48, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [14, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [69, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [18, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [41, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [4, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [1, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [87, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [2, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "supportsRule": {
+      "source": "css.at-rules.supports",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [28, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [22, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [12, 1]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [12, 1]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [28, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [22, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [1, 5]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "inlineFlex": {
+      "source": "css.properties.display.inline-flex",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [29, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [21, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [20, 0],
+            "noted": true
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [7, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [7, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [29, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [25, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [20, 0],
+            "noted": true
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [2, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 5],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [11, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [8, 0]
+          }
+        ]
+      }
+    },
+    "spaceRgb": {
+      "source": "css.types.color.rgb.space_separated_parameters",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [65, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [12, 1]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [12, 2]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [47, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [65, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [65, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "mixRequiresSpace": {
+      "source": "css.types.color.color-mix.requires_color_interpolation_method",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [111, 0],
+            "until": [145, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [111, 0],
+            "until": [145, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [113, 0],
+            "until": [147, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [16, 2],
+            "until": [26, 2]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [16, 2],
+            "until": [26, 2]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [97, 0],
+            "until": [129, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [75, 0],
+            "until": [96, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [111, 0],
+            "until": [145, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [113, 0],
+            "until": [147, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [22, 0],
+            "until": [31, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [111, 0],
+            "until": [145, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "mixVariadic": {
+      "source": "css.types.color.color-mix.variadic_color_arguments",
+      "targets": {
+        "chrome": [
+          {
+            "status": "absent"
+          }
+        ],
+        "edge": [
+          {
+            "status": "absent"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [150, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [27, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [27, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "absent"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "absent"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "absent"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [150, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "absent"
+          }
+        ],
+        "android": [
+          {
+            "status": "absent"
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "oklab": {
+      "source": "css.types.color.oklab",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [113, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [97, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [75, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [113, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [22, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [111, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "scheme": {
+      "source": "css.properties.color-scheme",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [81, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [81, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [96, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [13, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [13, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [68, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [58, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [81, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [96, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [13, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [81, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "selectorIs": {
+      "source": "css.selectors.is",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [12, 0],
+            "noted": true
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [79, 0],
+            "noted": true
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [78, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [4, 0],
+            "noted": true
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [14, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [9, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [5, 0],
+            "noted": true
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [14, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [9, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [5, 0],
+            "noted": true
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [74, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [15, 0],
+            "noted": true
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [63, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [14, 0],
+            "noted": true
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [18, 0],
+            "noted": true
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [4, 0],
+            "noted": true
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [15, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [1, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [9, 0],
+            "until": [10, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [4, 4],
+            "noted": true
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "selectorWhere": {
+      "source": "css.selectors.where",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [78, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [14, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [14, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [74, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [63, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [15, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "selectorHas": {
+      "source": "css.selectors.has",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [105, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [105, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [121, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [91, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [72, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [105, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [121, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [20, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [105, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:appearance": {
+      "source": "css.properties.appearance",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [84, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [84, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [80, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [64, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [70, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [60, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [84, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [80, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [64, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [14, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [84, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:backdrop-filter": {
+      "source": "css.properties.backdrop-filter",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [76, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [17, 0],
+            "until": [79, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [103, 0],
+            "noted": true
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [18, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [9, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [18, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [9, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [63, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [54, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [76, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [103, 0],
+            "noted": true
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [76, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:backface-visibility": {
+      "source": "css.properties.backface-visibility",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [10, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [5, 1],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [5, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [23, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [24, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [10, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [3, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [37, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "property:border-image": {
+      "source": "css.properties.border-image",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [16, 0],
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [7, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0],
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [15, 0],
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [3, 5],
+            "prefix": "-moz-",
+            "noted": true
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [11, 0],
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [10, 5],
+            "until": [15, 0],
+            "prefix": "-o-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [11, 0],
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [11, 0],
+            "until": [14, 0],
+            "prefix": "-o-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [18, 0],
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [15, 0],
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-moz-",
+            "noted": true
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [1, 0],
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4],
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [11, 0]
+          }
+        ]
+      }
+    },
+    "property:box-decoration-break": {
+      "source": "css.properties.box-decoration-break",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [130, 0]
+          },
+          {
+            "status": "partial",
+            "from": [22, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [130, 0]
+          },
+          {
+            "status": "partial",
+            "from": [79, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [32, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "partial",
+            "from": [7, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "partial",
+            "from": [7, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [115, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "full",
+            "from": [11, 5],
+            "until": [15, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [86, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "full",
+            "from": [11, 5],
+            "until": [14, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [130, 0]
+          },
+          {
+            "status": "partial",
+            "from": [25, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [32, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [28, 0]
+          },
+          {
+            "status": "partial",
+            "from": [1, 5],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [130, 0]
+          },
+          {
+            "status": "partial",
+            "from": [4, 4],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:clip-path": {
+      "source": "css.properties.clip-path",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [55, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [23, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          },
+          {
+            "status": "partial",
+            "from": [12, 0],
+            "until": [79, 0],
+            "noted": true
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [3, 5]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [7, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 3]
+          },
+          {
+            "status": "prefix",
+            "from": [7, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [42, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [42, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [55, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [25, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [4, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 5],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [55, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "partial",
+            "from": [10, 0],
+            "noted": true
+          }
+        ]
+      }
+    },
+    "property:column-count": {
+      "source": "css.properties.column-count",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 5],
+            "until": [74, 0],
+            "prefix": "-moz-",
+            "noted": true
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [37, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [37, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "until": [79, 0],
+            "prefix": "-moz-",
+            "noted": true
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [5, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "property:column-fill": {
+      "source": "css.properties.column-fill",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [17, 0],
+            "until": [74, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [8, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [8, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [37, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [37, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [17, 0],
+            "until": [79, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [5, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "property:column-gap": {
+      "source": "css.properties.column-gap",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [1, 5]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [3, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [2, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [18, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [4, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "property:column-rule": {
+      "source": "css.properties.column-rule",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 5],
+            "until": [74, 0],
+            "prefix": "-moz-",
+            "noted": true
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [5, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "property:column-rule-color": {
+      "source": "css.properties.column-rule-color",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 5],
+            "until": [74, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [5, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "property:column-rule-style": {
+      "source": "css.properties.column-rule-style",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 5],
+            "until": [74, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [5, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "property:column-rule-width": {
+      "source": "css.properties.column-rule-width",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 5],
+            "until": [74, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [5, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "property:column-span": {
+      "source": "css.properties.column-span",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [6, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [71, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [5, 1],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [5, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [37, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [37, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [5, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "property:column-width": {
+      "source": "css.properties.column-width",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 5],
+            "until": [74, 0],
+            "prefix": "-moz-",
+            "noted": true
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-moz-",
+            "noted": true
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [5, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "property:columns": {
+      "source": "css.properties.columns",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [50, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [9, 0],
+            "until": [74, 0],
+            "prefix": "-moz-",
+            "noted": true
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 2],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [11, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [50, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [22, 0],
+            "prefix": "-moz-",
+            "noted": true
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [5, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [5, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [50, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "property:filter": {
+      "source": "css.properties.filter",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [35, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 1]
+          },
+          {
+            "status": "prefix",
+            "from": [6, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 3]
+          },
+          {
+            "status": "prefix",
+            "from": [6, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [40, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [41, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [35, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent",
+            "noted": true
+          }
+        ]
+      }
+    },
+    "property:hyphens": {
+      "source": "css.properties.hyphens",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [55, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [13, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [79, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "partial",
+            "from": [12, 0],
+            "until": [79, 0],
+            "prefix": "-ms-",
+            "noted": true
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [43, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [6, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [17, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [5, 1],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [17, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 2],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [42, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [42, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [55, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [43, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [6, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [55, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "partial",
+            "from": [10, 0],
+            "prefix": "-ms-",
+            "noted": true
+          }
+        ]
+      }
+    },
+    "property:mask-clip": {
+      "source": "css.properties.mask-clip",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [79, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 2],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [106, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [80, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [25, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:mask-composite": {
+      "source": "css.properties.mask-composite",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [120, 0],
+            "noted": true
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [120, 0],
+            "noted": true
+          },
+          {
+            "status": "full",
+            "from": [18, 0],
+            "until": [79, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [53, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4],
+            "noted": true
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4],
+            "noted": true
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [106, 0],
+            "noted": true
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [80, 0],
+            "noted": true
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [120, 0],
+            "noted": true
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [53, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [25, 0],
+            "noted": true
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [120, 0],
+            "noted": true
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:mask-image": {
+      "source": "css.properties.mask-image",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [79, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "full",
+            "from": [16, 0],
+            "until": [79, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 2],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "opera": [
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [80, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [25, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:mask-mode": {
+      "source": "css.properties.mask-mode",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "partial",
+            "from": [15, 4],
+            "noted": true
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "partial",
+            "from": [15, 4],
+            "noted": true
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [106, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [80, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [25, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:mask-origin": {
+      "source": "css.properties.mask-origin",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [79, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 2],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [106, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [80, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [25, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:mask-position": {
+      "source": "css.properties.mask-position",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [79, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "full",
+            "from": [18, 0],
+            "until": [79, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 1],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [106, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [80, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [25, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:mask-repeat": {
+      "source": "css.properties.mask-repeat",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [79, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "full",
+            "from": [18, 0],
+            "until": [79, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 1],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [106, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [80, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [25, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:mask-size": {
+      "source": "css.properties.mask-size",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [79, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "full",
+            "from": [18, 0],
+            "until": [79, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [106, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [80, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [25, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [120, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:perspective": {
+      "source": "css.properties.perspective",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [10, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0],
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [23, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [24, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [10, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [3, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "property:perspective-origin": {
+      "source": "css.properties.perspective-origin",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [10, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [23, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [24, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [10, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [3, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "property:print-color-adjust": {
+      "source": "css.properties.print-color-adjust",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [136, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [17, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [136, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [79, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [97, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [48, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [6, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [6, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [121, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [90, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [136, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [97, 0]
+          },
+          {
+            "status": "alternative",
+            "from": [48, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [29, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [136, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:tab-size": {
+      "source": "css.properties.tab-size",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [21, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [91, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [7, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [7, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [15, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [10, 5],
+            "until": [15, 0],
+            "prefix": "-o-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [14, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [11, 0],
+            "until": [14, 0],
+            "prefix": "-o-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [25, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [91, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [1, 5]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:text-size-adjust": {
+      "source": "css.properties.text-size-adjust",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [54, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "until": [79, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "absent"
+          }
+        ],
+        "safari": [
+          {
+            "status": "absent"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [41, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [41, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [54, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [54, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:touch-action": {
+      "source": "css.properties.touch-action",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [52, 0],
+            "noted": true
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [13, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 3]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [23, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [24, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [52, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [3, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [37, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [11, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [10, 0],
+            "prefix": "-ms-"
+          }
+        ]
+      }
+    },
+    "property:transform": {
+      "source": "css.properties.transform",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [3, 5],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 1],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 2],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [23, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "full",
+            "from": [12, 1],
+            "until": [15, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [10, 5],
+            "until": [15, 0],
+            "prefix": "-o-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [24, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "full",
+            "from": [12, 1],
+            "until": [14, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [11, 0],
+            "until": [14, 0],
+            "prefix": "-o-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [3, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-",
+            "noted": true
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0],
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [11, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [9, 0],
+            "prefix": "-ms-",
+            "noted": true
+          }
+        ]
+      }
+    },
+    "property:transform-origin": {
+      "source": "css.properties.transform-origin",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [3, 5],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [23, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "full",
+            "from": [12, 1],
+            "until": [15, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [10, 5],
+            "until": [15, 0],
+            "prefix": "-o-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [24, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "full",
+            "from": [12, 1],
+            "until": [15, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [11, 0],
+            "until": [14, 0],
+            "prefix": "-o-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [3, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [37, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [9, 0],
+            "prefix": "-ms-"
+          }
+        ]
+      }
+    },
+    "property:transform-style": {
+      "source": "css.properties.transform-style",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [10, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [9, 0],
+            "noted": true
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [9, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [23, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [24, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [36, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [10, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [3, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "property:user-select": {
+      "source": "css.properties.user-select",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [54, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [12, 0],
+            "until": [79, 0],
+            "prefix": "-ms-"
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [69, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [27, 3]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [2, 0],
+            "until": [3, 0],
+            "prefix": "-khtml-"
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [27, 3]
+          },
+          {
+            "status": "prefix",
+            "from": [3, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [41, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [15, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [41, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [14, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [54, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [18, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [49, 0],
+            "prefix": "-webkit-"
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "prefix": "-webkit-"
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [54, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 4],
+            "prefix": "-webkit-"
+          }
+        ],
+        "ie": [
+          {
+            "status": "prefix",
+            "from": [10, 0],
+            "prefix": "-ms-"
+          }
+        ]
+      }
+    },
+    "value:user-select:auto": {
+      "source": "css.properties.user-select.auto",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [2, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [3, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [15, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [14, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [18, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [4, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "value:user-select:none": {
+      "source": "css.properties.user-select.none",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [21, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [1, 0],
+            "until": [65, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [2, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [3, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [15, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [14, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [18, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [21, 0]
+          },
+          {
+            "status": "prefix",
+            "from": [4, 0],
+            "until": [65, 0],
+            "prefix": "-moz-"
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "value:user-select:text": {
+      "source": "css.properties.user-select.text",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [2, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [3, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [15, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [14, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [18, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [4, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "value:user-select:all": {
+      "source": "css.properties.user-select.all",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [16, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [40, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [41, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [4, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [53, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "value:appearance:auto": {
+      "source": "css.properties.appearance.auto",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [83, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [83, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [80, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [15, 4]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [69, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [59, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [83, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [80, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [13, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [83, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "value:appearance:none": {
+      "source": "css.properties.appearance.none",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [54, 0]
+          },
+          {
+            "status": "partial",
+            "from": [1, 0],
+            "until": [54, 0],
+            "noted": true
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [3, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [3, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [15, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [14, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [18, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [54, 0]
+          },
+          {
+            "status": "partial",
+            "from": [4, 0],
+            "until": [54, 0],
+            "noted": true
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "value:clip-path:none": {
+      "source": "css.properties.clip-path.none",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [23, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [3, 5]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [7, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [7, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [15, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [14, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [25, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [4, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [1, 5]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          }
+        ],
+        "ie": [
+          {
+            "status": "full",
+            "from": [10, 0]
+          }
+        ]
+      }
+    },
+    "value:clip-path:basic_shape": {
+      "source": "css.properties.clip-path.basic_shape",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [23, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [79, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [54, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [7, 0]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [7, 0]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [15, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [14, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [25, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [54, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [1, 5]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "value:transform:none": {
+      "source": "css.properties.transform.none",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [12, 0]
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [3, 5]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [3, 1]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [3, 2]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [15, 0]
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [14, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [18, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [4, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [1, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [4, 4]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "value:hyphens:auto": {
+      "source": "css.properties.hyphens.auto",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          },
+          {
+            "status": "partial",
+            "from": [55, 0],
+            "until": [88, 0],
+            "noted": true
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          },
+          {
+            "status": "partial",
+            "from": [79, 0],
+            "until": [88, 0],
+            "noted": true
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [5, 1]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [4, 2]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [74, 0]
+          },
+          {
+            "status": "partial",
+            "from": [42, 0],
+            "until": [74, 0],
+            "noted": true
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [42, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [55, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [55, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "value:hyphens:manual": {
+      "source": "css.properties.hyphens.manual",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          },
+          {
+            "status": "partial",
+            "from": [55, 0],
+            "until": [88, 0],
+            "noted": true
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          },
+          {
+            "status": "partial",
+            "from": [79, 0],
+            "until": [88, 0],
+            "noted": true
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [5, 1]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [4, 2]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [74, 0]
+          },
+          {
+            "status": "partial",
+            "from": [42, 0],
+            "until": [74, 0],
+            "noted": true
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [42, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [55, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [55, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    },
+    "value:hyphens:none": {
+      "source": "css.properties.hyphens.none",
+      "targets": {
+        "chrome": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          },
+          {
+            "status": "partial",
+            "from": [55, 0],
+            "until": [88, 0],
+            "noted": true
+          }
+        ],
+        "edge": [
+          {
+            "status": "full",
+            "from": [88, 0]
+          },
+          {
+            "status": "partial",
+            "from": [79, 0],
+            "until": [88, 0],
+            "noted": true
+          }
+        ],
+        "firefox": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          }
+        ],
+        "safari": [
+          {
+            "status": "full",
+            "from": [5, 1]
+          }
+        ],
+        "ios_saf": [
+          {
+            "status": "full",
+            "from": [4, 2]
+          }
+        ],
+        "opera": [
+          {
+            "status": "full",
+            "from": [74, 0]
+          },
+          {
+            "status": "partial",
+            "from": [42, 0],
+            "until": [74, 0],
+            "noted": true
+          }
+        ],
+        "op_mob": [
+          {
+            "status": "full",
+            "from": [42, 0]
+          }
+        ],
+        "and_chr": [
+          {
+            "status": "full",
+            "from": [55, 0]
+          }
+        ],
+        "and_ff": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          }
+        ],
+        "samsung": [
+          {
+            "status": "full",
+            "from": [6, 0]
+          }
+        ],
+        "android": [
+          {
+            "status": "full",
+            "from": [55, 0]
+          }
+        ],
+        "ie": [
+          {
+            "status": "absent"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -20,7 +20,7 @@ use crate::helpers::{
     declarations::{SimpleDeclarationSlice, collect_simple_declarations_in_block},
     tokens::{matching_right_brace_index, skip_whitespace_tokens, token_end, token_start},
 };
-use crate::model::TransformVendorPrefixPolicyV0;
+use crate::model::{TransformTargetSyntaxPolicyV0 as SyntaxPolicy, TransformVendorPrefixPolicyV0};
 
 pub(crate) const VENDOR_PREFIX_MATRIX_SOURCE: &str =
     include_str!("../../data/vendor-prefix-matrix.toml");
@@ -86,16 +86,28 @@ pub(crate) fn add_css_vendor_prefixes_with_lexer_and_policy(
     source: &str,
     dialect: StyleDialect,
     policy: TransformVendorPrefixPolicyV0,
+    syntax: Option<&SyntaxPolicy>,
 ) -> (String, usize) {
-    if policy.is_empty() {
+    if syntax.is_some_and(|s| !s.known_targets) {
+        return (source.to_owned(), 0);
+    }
+    let policy = if syntax.is_some_and(|s| !s.broad_prefix_fallback) {
+        TransformVendorPrefixPolicyV0::none()
+    } else {
+        policy
+    };
+    if policy.is_empty() && syntax.is_none_or(|s| s.required_prefixes.is_empty()) {
         return (source.to_string(), 0);
     }
-    let (source_with_supports_fallbacks, supports_mutation_count) =
-        add_supports_vendor_prefix_fallbacks_with_lexer(source, dialect, policy);
+    let (source_with_supports_fallbacks, supports_mutation_count) = if policy.is_empty() {
+        (source.to_owned(), 0)
+    } else {
+        add_supports_vendor_prefix_fallbacks_with_lexer(source, dialect, policy, syntax)
+    };
     let lexed = lex(&source_with_supports_fallbacks, dialect);
     let tokens = lexed.tokens();
     let mut insertions =
-        collect_vendor_prefix_insertions(&source_with_supports_fallbacks, tokens, policy);
+        collect_vendor_prefix_insertions(&source_with_supports_fallbacks, tokens, policy, syntax);
     if insertions.is_empty() {
         return (source_with_supports_fallbacks, supports_mutation_count);
     }
@@ -120,10 +132,13 @@ pub(crate) fn add_css_vendor_prefixes_with_lexer_and_policy(
 pub(crate) fn remove_stale_css_vendor_prefixes_with_lexer(
     source: &str,
     dialect: StyleDialect,
+    syntax: Option<&SyntaxPolicy>,
 ) -> (String, usize) {
-    let lexed = lex(source, dialect);
-    let tokens = lexed.tokens();
-    let mut removals = collect_stale_vendor_prefix_removals(tokens);
+    let mut removals =
+        collect_stale_vendor_prefix_removal_proof_candidates_with_lexer(source, dialect, syntax)
+            .into_iter()
+            .map(|candidate| (candidate.source_span_start, candidate.source_span_end))
+            .collect::<Vec<_>>();
     if removals.is_empty() {
         return (source.to_string(), 0);
     }
@@ -152,21 +167,10 @@ pub(crate) fn remove_stale_css_vendor_prefixes_with_lexer(
 pub(crate) fn collect_stale_vendor_prefix_removal_proof_candidates_with_lexer(
     source: &str,
     dialect: StyleDialect,
+    syntax: Option<&SyntaxPolicy>,
 ) -> Vec<StaleVendorPrefixRemovalProofCandidateV0> {
     let lexed = lex(source, dialect);
-    collect_stale_vendor_prefix_removal_proof_candidates(lexed.tokens())
-}
-
-fn collect_stale_vendor_prefix_removals(tokens: &[LexedToken]) -> Vec<(usize, usize)> {
-    collect_stale_vendor_prefix_removal_proof_candidates(tokens)
-        .into_iter()
-        .map(|candidate| (candidate.source_span_start, candidate.source_span_end))
-        .collect()
-}
-
-fn collect_stale_vendor_prefix_removal_proof_candidates(
-    tokens: &[LexedToken],
-) -> Vec<StaleVendorPrefixRemovalProofCandidateV0> {
+    let tokens = lexed.tokens();
     let mut candidates = Vec::new();
     let mut index = 0;
 
@@ -175,9 +179,9 @@ fn collect_stale_vendor_prefix_removal_proof_candidates(
             && let Some(close_index) = matching_right_brace_index(tokens, index)
         {
             let declarations = collect_simple_declarations_in_block(tokens, index, close_index);
-            for declaration in &declarations {
+            for (at, declaration) in declarations.iter().enumerate() {
                 let Some((unprefixed_property, _peer)) =
-                    exact_unprefixed_peer_for_stale_prefix(declaration, &declarations)
+                    exact_unprefixed_peer_for_stale_prefix(source, &declarations[at..], syntax)
                 else {
                     continue;
                 };
@@ -201,24 +205,95 @@ fn collect_stale_vendor_prefix_removal_proof_candidates(
     candidates
 }
 
+// Only remove from a contiguous fallback group that ends in the exact
+// standard declaration. Intervening nested rules, all:, a skipped parse, a
+// later override or an earlier peer cannot prove this ordering.
 fn exact_unprefixed_peer_for_stale_prefix<'a>(
-    declaration: &SimpleDeclarationSlice,
-    declarations: &'a [SimpleDeclarationSlice],
+    source: &str,
+    group: &'a [SimpleDeclarationSlice],
+    syntax: Option<&SyntaxPolicy>,
 ) -> Option<(&'static str, &'a SimpleDeclarationSlice)> {
-    let unprefixed_property =
-        unprefixed_property_for_stale_prefix(declaration.property_key.as_str())?;
-    let peer = declarations.iter().find(|candidate| {
-        candidate.property_key.as_str() == unprefixed_property
-            && candidate.value == declaration.value
-            && candidate.important == declaration.important
-    })?;
-    Some((unprefixed_property, peer))
+    let (declaration, tail) = group.split_first()?;
+    let property = unprefixed_property_for_stale_prefix(declaration.property_key.as_str())?;
+    let raw = declaration.value.trim();
+    let raw = if declaration.important {
+        let (body, priority) = raw.rsplit_once('!')?;
+        if !priority.trim().eq_ignore_ascii_case("important") {
+            return None;
+        }
+        body.trim()
+    } else {
+        raw
+    };
+    // The direct V0 pass retains its documented core aliases only. Do
+    // not extend its authority to partially implemented or non-alias properties.
+    if raw.contains(['!', '\\'])
+        || raw.to_ascii_lowercase().contains("var(")
+        || !can_remove_prefix(syntax, property, raw)
+    {
+        return None;
+    }
+    let mut last = declaration.end;
+    for d in tail {
+        if !source.get(last..d.start)?.trim().is_empty()
+            || d.value != declaration.value
+            || d.important != declaration.important
+        {
+            return None;
+        }
+        if d.property_key.as_str() == property {
+            return Some((property, d));
+        }
+        if unprefixed_property_for_stale_prefix(d.property_key.as_str()) != Some(property) {
+            return None;
+        }
+        last = d.end;
+    }
+    None
+}
+
+fn can_remove_prefix(policy: Option<&SyntaxPolicy>, property: &str, value: &str) -> bool {
+    if policy.is_some_and(|p| !p.known_targets || !p.unprefixed_properties.contains(property)) {
+        return false;
+    }
+    let value = value.to_ascii_lowercase();
+    let exact = |v: &str| match policy {
+        Some(p) => p.unprefixed_values.contains(&format!("{property}:{v}")),
+        None => matches!(
+            (property, v),
+            ("appearance" | "transform", "none")
+                | ("user-select", "auto" | "none" | "text" | "all")
+        ),
+    };
+    if exact(&value) {
+        return true;
+    }
+    // Only admit forms for which both the value language and mapping are
+    // established. E.g. -webkit-mask-composite and mask-composite are not aliases.
+    match property {
+        "transform" => ["translatex", "translatey", "translate"]
+            .iter()
+            .any(|name| {
+                omena_value_lattice::parse_whole_function_value_inner(&value, name)
+                    .and_then(omena_value_lattice::parse_numeric_value_with_unit)
+                    .is_some_and(|n| n.unit == "px" && n.value.is_finite())
+            }),
+        "clip-path" => {
+            exact("basic_shape")
+                && omena_value_lattice::parse_whole_function_value_inner(&value, "inset")
+                    .and_then(omena_value_lattice::parse_numeric_value_with_unit)
+                    .is_some_and(|n| n.unit == "px" && n.value.is_finite())
+        }
+        "column-count" if policy.is_some() => value.parse::<u16>().is_ok_and(|n| n != 0),
+        _ => false,
+    }
 }
 
 fn collect_vendor_prefix_insertions(
     source: &str,
     tokens: &[LexedToken],
     policy: TransformVendorPrefixPolicyV0,
+    syntax: Option<&SyntaxPolicy>,
 ) -> Vec<(usize, String)> {
     let mut insertions = Vec::new();
     if policy.webkit {
@@ -234,7 +309,11 @@ fn collect_vendor_prefix_insertions(
             for declaration in &declarations {
                 for prefixed_property in prefixed_properties_for(declaration.property_key.as_str())
                     .into_iter()
-                    .filter(|prefixed_property| policy.allows_prefix(prefixed_property))
+                    .filter(|prefixed_property| {
+                        policy.allows_prefix(prefixed_property)
+                            || syntax
+                                .is_some_and(|s| s.required_prefixes.contains(*prefixed_property))
+                    })
                 {
                     if declarations
                         .iter()
@@ -247,21 +326,30 @@ fn collect_vendor_prefix_insertions(
                         format!("{prefixed_property}: {}; ", declaration.value),
                     ));
                 }
-                for prefixed_value in
-                    prefixed_values_for(declaration.property_key.as_str(), &declaration.value)
-                        .into_iter()
-                        .filter(|prefixed_value| policy.allows_prefix(prefixed_value))
+                let (value, priority) = if declaration.important
+                    && let Some((value, priority)) = declaration.value.rsplit_once('!')
                 {
+                    (value, Some(priority))
+                } else {
+                    (declaration.value.as_str(), None)
+                };
+                for prefixed_value in
+                    prefixed_values_for(declaration.property_key.as_str(), value, policy, syntax)
+                {
+                    let fallback = match priority {
+                        Some(priority) => format!("{prefixed_value}!{priority}"),
+                        None => prefixed_value.to_owned(),
+                    };
                     if declarations.iter().any(|candidate| {
                         candidate.property_key == declaration.property_key
-                            && candidate.value.eq_ignore_ascii_case(prefixed_value)
+                            && candidate.value.eq_ignore_ascii_case(&fallback)
                     }) {
                         continue;
                     }
                     let mut insertion = String::new();
                     let _ = render_authored(&declaration.property, &mut insertion);
                     insertion.push_str(": ");
-                    insertion.push_str(prefixed_value);
+                    insertion.push_str(&fallback);
                     insertion.push_str("; ");
                     insertions.push((declaration.start, insertion));
                 }
@@ -297,6 +385,7 @@ fn add_supports_vendor_prefix_fallbacks_with_lexer(
     source: &str,
     dialect: StyleDialect,
     policy: TransformVendorPrefixPolicyV0,
+    syntax: Option<&SyntaxPolicy>,
 ) -> (String, usize) {
     let lexed = lex(source, dialect);
     let tokens = lexed.tokens();
@@ -311,7 +400,9 @@ fn add_supports_vendor_prefix_fallbacks_with_lexer(
             let condition_start = token_end(&tokens[index]);
             let condition_end = token_start(&tokens[block_start]);
             let condition = source[condition_start..condition_end].trim();
-            if let Some(fallback_condition) = prefixed_supports_condition_for(condition, policy) {
+            if let Some(fallback_condition) =
+                prefixed_supports_condition_for(condition, policy, syntax)
+            {
                 replacements.push((
                     condition_start,
                     condition_end,
@@ -399,6 +490,7 @@ fn keyframes_name_after(tokens: &[LexedToken], at_keyword_index: usize) -> Optio
 fn prefixed_supports_condition_for(
     condition: &str,
     policy: TransformVendorPrefixPolicyV0,
+    syntax: Option<&SyntaxPolicy>,
 ) -> Option<String> {
     let feature = parse_single_supports_feature_query(condition)?;
     let mut alternatives = vec![condition.trim().to_string()];
@@ -408,9 +500,8 @@ fn prefixed_supports_condition_for(
     {
         alternatives.push(format!("({prefixed_property}: {})", feature.value));
     }
-    for prefixed_value in prefixed_values_for(feature.property.as_str(), feature.value)
-        .into_iter()
-        .filter(|prefixed_value| policy.allows_prefix(prefixed_value))
+    for prefixed_value in
+        prefixed_values_for(feature.property.as_str(), feature.value, policy, syntax)
     {
         alternatives.push(format!("({}: {prefixed_value})", feature.property.as_str()));
     }
@@ -589,60 +680,50 @@ fn prefixed_properties_for(property: &str) -> Vec<&'static str> {
 
 fn unprefixed_property_for_stale_prefix(property: &str) -> Option<&'static str> {
     let property = PropertyNameV0::from_authored(property);
-    let property = property.canonical_name();
-    match property {
-        "-moz-appearance" | "-webkit-appearance" => Some("appearance"),
-        "-webkit-backdrop-filter" => Some("backdrop-filter"),
-        "-webkit-backface-visibility" => Some("backface-visibility"),
-        "-webkit-border-image" => Some("border-image"),
-        "-webkit-box-decoration-break" => Some("box-decoration-break"),
-        "-webkit-clip-path" => Some("clip-path"),
-        "-moz-column-count" | "-webkit-column-count" => Some("column-count"),
-        "-moz-column-fill" => Some("column-fill"),
-        "-moz-column-gap" | "-webkit-column-gap" => Some("column-gap"),
-        "-moz-column-rule" | "-webkit-column-rule" => Some("column-rule"),
-        "-moz-column-rule-color" | "-webkit-column-rule-color" => Some("column-rule-color"),
-        "-moz-column-rule-style" | "-webkit-column-rule-style" => Some("column-rule-style"),
-        "-moz-column-rule-width" | "-webkit-column-rule-width" => Some("column-rule-width"),
-        "-webkit-column-span" => Some("column-span"),
-        "-moz-column-width" | "-webkit-column-width" => Some("column-width"),
-        "-moz-columns" | "-webkit-columns" => Some("columns"),
-        "-webkit-filter" => Some("filter"),
-        "-ms-hyphens" | "-webkit-hyphens" => Some("hyphens"),
-        "-webkit-mask-clip" => Some("mask-clip"),
-        "-webkit-mask-composite" => Some("mask-composite"),
-        "-webkit-mask-image" => Some("mask-image"),
-        "-webkit-mask-mode" => Some("mask-mode"),
-        "-webkit-mask-origin" => Some("mask-origin"),
-        "-webkit-mask-position" => Some("mask-position"),
-        "-webkit-mask-repeat" => Some("mask-repeat"),
-        "-webkit-mask-size" => Some("mask-size"),
-        "-webkit-perspective" => Some("perspective"),
-        "-webkit-perspective-origin" => Some("perspective-origin"),
-        "-webkit-print-color-adjust" => Some("print-color-adjust"),
-        "-moz-tab-size" => Some("tab-size"),
-        "-webkit-text-size-adjust" => Some("text-size-adjust"),
-        "-ms-touch-action" => Some("touch-action"),
-        "-ms-transform" | "-webkit-transform" => Some("transform"),
-        "-ms-transform-origin" | "-webkit-transform-origin" => Some("transform-origin"),
-        "-webkit-transform-style" => Some("transform-style"),
-        "-moz-user-select" | "-ms-user-select" | "-webkit-user-select" => Some("user-select"),
-        _ => None,
-    }
+    let key = property.as_standard_key()?;
+    vendor_prefix_matrix()
+        .property_rules
+        .iter()
+        .find(|rule| {
+            rule.prefixes
+                .iter()
+                .any(|candidate| candidate == key.as_str())
+        })
+        .map(|rule| rule.name.as_str())
 }
 
-fn prefixed_values_for(property: &str, value: &str) -> Vec<&'static str> {
+fn prefixed_values_for(
+    property: &str,
+    value: &str,
+    policy: TransformVendorPrefixPolicyV0,
+    syntax: Option<&SyntaxPolicy>,
+) -> Vec<&'static str> {
     let property_key = PropertyNameV0::from_authored(property).canonical_key();
     let Some(property_key) = property_key.as_standard() else {
         return Vec::new();
     };
     let normalized = value.trim().to_ascii_lowercase();
-    vendor_prefix_matrix()
+    let mut values = vendor_prefix_matrix()
         .value_rules
         .iter()
         .find(|rule| rule.property == *property_key && rule.value == normalized)
-        .map(|rule| rule.prefixes.iter().map(String::as_str).collect())
-        .unwrap_or_default()
+        .into_iter()
+        .flat_map(|rule| rule.prefixes.iter().map(String::as_str))
+        .filter(|v| policy.allows_prefix(v))
+        .collect::<Vec<_>>();
+    if property == "display"
+        && let Some(syntax) = syntax
+    {
+        for (plain, prefixed) in [
+            ("flex", "-webkit-flex"),
+            ("inline-flex", "-webkit-inline-flex"),
+        ] {
+            if normalized == plain && syntax.prefixed_display_values.contains(prefixed) {
+                values.push(prefixed);
+            }
+        }
+    }
+    values
 }
 
 fn prefixed_declarations_for(property: &str, value: &str) -> Vec<(&'static str, String)> {

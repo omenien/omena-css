@@ -323,7 +323,7 @@ fn static_container_eval_keeps_impossible_only_verdict_shape() {
 }
 
 #[test]
-fn supports_alwaysfalse_msgrid_still_deletes_under_target_capability() {
+fn legacy_boolean_capability_does_not_establish_absence_of_msgrid() {
     let source = r#"@supports (display: -ms-grid) { .ms { display: grid; } }"#;
     let execution = execute_transform_passes_on_source_with_dialect_and_context(
         source,
@@ -338,7 +338,7 @@ fn supports_alwaysfalse_msgrid_still_deletes_under_target_capability() {
         },
     );
 
-    assert_eq!(execution.output_css, "");
+    assert_eq!(execution.output_css, source);
 }
 
 #[test]
@@ -401,7 +401,7 @@ fn supports_unmapped_condition_preserved_under_target_capability() {
 
 #[test]
 fn execution_runtime_evaluates_case_insensitive_supports_conditions() {
-    let source = r#"@supports NOT (display: -MS-grid) { .ok { display: grid; } } @supports SELECTOR(:-MS-input-placeholder) { .dead { color: red; } } @supports FONT-TECH(COLOR-COLRv1) OR (display: -ms-grid) { .font { color: blue; } }"#;
+    let source = r#"@supports NOT (display: -MS-grid) { .ok { display: grid; } } @supports SELECTOR(:-MS-input-placeholder) { .dead { color: red; } } @supports FONT-TECH(VARIATIONS) OR (display: -ms-grid) { .font { color: blue; } }"#;
     let execution = execute_transform_passes_on_source(
         source,
         &[
@@ -472,10 +472,10 @@ fn execution_runtime_evaluates_font_supports_branches_with_cascade_witness() {
         ],
     );
 
-    assert_eq!(execution.mutation_count, 4);
+    assert_eq!(execution.mutation_count, 3);
     assert_eq!(
         execution.output_css,
-        r#".color-font { color: red; }   .not-ms { color: purple; }"#
+        r#"@supports font-tech(color-COLRv1) { .color-font { color: red; } }   .not-ms { color: purple; }"#
     );
     assert_eq!(
         execution.executed_pass_ids,

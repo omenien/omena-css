@@ -81,15 +81,23 @@ pub(crate) fn run(cli: Cli) -> Result<(), String> {
 pub(crate) fn run_with_exit(cli: Cli) -> Result<(), CliExit> {
     let result = match cli.command {
         Command::Check {
+            path: Some(path),
+            target_query: Some(query),
+            json,
+            ..
+        } => crate::facts::check_target_file(path, &query, json),
+        Command::Check {
             path,
             write,
             json,
+            target_query: _,
             watch: true,
         } => return crate::daemon::watch_check(path, write, json).map_err(CliExit::failure),
         Command::Check {
             path,
             write,
             json,
+            target_query: _,
             watch: false,
         } => {
             return run_reserved_facts_alias(path, write, json);

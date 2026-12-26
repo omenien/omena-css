@@ -18,6 +18,9 @@ pub(crate) enum Command {
     Check {
         /// Compatibility input for the parser-facts command. Use `omena facts` instead.
         path: Option<PathBuf>,
+        /// Inspect outer @supports conditions against a browser query without writing.
+        #[arg(long,requires="path",conflicts_with_all=["watch","write"])]
+        target_query: Option<String>,
         /// Apply formatting and evidence-backed safe fixes when the unified workflow is wired.
         #[arg(long)]
         write: bool,

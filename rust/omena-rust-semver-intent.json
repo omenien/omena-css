@@ -885,7 +885,7 @@
             {
               "sourcePath": "rust/crates/omena-query/src/style/cascade_position.rs",
               "needles": [
-                "let unresolved_provider_count = usize::from(value.status == \"unresolved\")",
+                "value.status == \"unresolved\" || value.referenced_declaration_computed_value_indeterminate",
                 "unresolved_provider_count == 0"
               ]
             },

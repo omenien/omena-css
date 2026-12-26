@@ -2471,8 +2471,8 @@ fn evaluates_simple_supports_conditions_under_modern_browser_assumption() {
         "font-tech(color-COLRv1)",
         StaticSupportsAssumptionV0::ModernBrowser,
     );
-    assert_eq!(font_tech.verdict, StaticSupportsEvalVerdictV0::AlwaysTrue);
-    assert!(font_tech.provenance_preserved);
+    assert_eq!(font_tech.verdict, StaticSupportsEvalVerdictV0::Unknown);
+    assert!(!font_tech.provenance_preserved);
 
     let font_format = evaluate_static_supports_condition(
         "font-format(woff2)",
@@ -2599,7 +2599,7 @@ fn evaluates_simple_supports_conditions_under_modern_browser_assumption() {
     assert!(uppercase_logical_selector.provenance_preserved);
 
     let uppercase_font_tech = evaluate_static_supports_condition(
-        "FONT-TECH(COLOR-COLRv1)",
+        "FONT-TECH(VARIATIONS)",
         StaticSupportsAssumptionV0::ModernBrowser,
     );
     assert_eq!(

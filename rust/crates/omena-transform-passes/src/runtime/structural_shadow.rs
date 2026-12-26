@@ -1296,7 +1296,7 @@ fn typed_path_snapshot(
 
     reset_structural_ir_transaction_telemetry();
     let mutation_count = if typed_payload_ready {
-        unwrap_css_nesting_in_ir(&mut ir, fixture.dialect)
+        unwrap_css_nesting_in_ir(&mut ir, fixture.dialect, None)
             .map_err(|error| format!("typed payload structural rewrite failed: {error:?}"))?
     } else {
         0

@@ -4,7 +4,6 @@ import {
   type SpawnSyncReturns,
 } from "node:child_process";
 import { strict as assert } from "node:assert";
-import { existsSync } from "node:fs";
 import path from "node:path";
 
 const runnerExecutable = path.resolve(
@@ -15,12 +14,12 @@ const runnerExecutable = path.resolve(
 );
 
 function ensureRunnerExecutable(): void {
-  if (existsSync(runnerExecutable)) return;
-
   const build = spawnSyncProcess(
     "cargo",
     [
       "build",
+      "--locked",
+      "--quiet",
       "--manifest-path",
       "rust/Cargo.toml",
       "-p",
@@ -36,6 +35,9 @@ function ensureRunnerExecutable(): void {
   );
   assert.equal(build.status, 0, build.error?.message ?? "omena-query-harness build failed");
 }
+
+// An existing debug binary may belong to an earlier revision. Ask Cargo once.
+ensureRunnerExecutable();
 
 function spawnSync(
   command: string,
@@ -55,7 +57,6 @@ function spawnSync(
     `unsupported omena-query-harness mode: ${mode ?? "missing"}`,
   );
 
-  ensureRunnerExecutable();
   return spawnSyncProcess(runnerExecutable, [mode], options);
 }
 
@@ -488,7 +489,7 @@ const caseInsensitiveSupportsResult = spawnSync(
     input: JSON.stringify({
       stylePath: "supports-case-insensitive.css",
       styleSource:
-        "@supports NOT (display: -MS-grid) { .ok { display: grid; } } @supports SELECTOR(:-MS-input-placeholder) { .dead { color: red; } } @supports FONT-TECH(COLOR-COLRv1) OR (display: -ms-grid) { .font { color: blue; } }",
+        "@supports NOT (display: -MS-grid) { .ok { display: grid; } } @supports SELECTOR(:-MS-input-placeholder) { .dead { color: red; } } @supports FONT-TECH(VARIATIONS) OR (display: -ms-grid) { .font { color: blue; } }",
       requestedPassIds: ["supports-static-eval", "print-css"],
     }),
     maxBuffer: 8 * 1024 * 1024,
@@ -547,16 +548,16 @@ const fontSupportsSummary = JSON.parse(fontSupportsResult.stdout) as TransformEx
 assert.equal(fontSupportsSummary.product, "omena-query.transform-execute");
 assert.equal(
   fontSupportsSummary.execution.outputCss,
-  ".color-font { color: red; }   .not-ms { color: purple; } @supports font-tech(unknown-thing) { .unknown { color: orange; } }",
+  "@supports font-tech(color-COLRv1) { .color-font { color: red; } }   .not-ms { color: purple; } @supports font-tech(unknown-thing) { .unknown { color: orange; } }",
 );
 assert.deepEqual(fontSupportsSummary.execution.executedPassIds, [
   "supports-static-eval",
   "print-css",
 ]);
-assert.equal(fontSupportsSummary.execution.mutationCount, 4);
+assert.equal(fontSupportsSummary.execution.mutationCount, 3);
 assert.equal(fontSupportsSummary.execution.cascadeProofObligations.obligationCount, 5);
-assert.equal(fontSupportsSummary.execution.cascadeProofObligations.acceptedCount, 4);
-assert.equal(fontSupportsSummary.execution.cascadeProofObligations.blockedCount, 1);
+assert.equal(fontSupportsSummary.execution.cascadeProofObligations.acceptedCount, 3);
+assert.equal(fontSupportsSummary.execution.cascadeProofObligations.blockedCount, 2);
 assert.ok(
   fontSupportsSummary.execution.cascadeProofObligations.obligations.some(
     (obligation) =>

@@ -111,7 +111,7 @@
       "sourceKeys": {
         "caniuse": "flexbox",
         "web-features": "flexbox",
-        "mdn-bcd": "css.properties.flex"
+        "mdn-bcd": "css.properties.display.flex"
       },
       "status": "covered"
     },

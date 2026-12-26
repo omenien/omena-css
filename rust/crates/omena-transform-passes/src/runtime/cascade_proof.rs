@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 
 use omena_cascade::{
     LayerFlattenInputV0, LayerFlattenProofV0, LonghandMergeInputV0, ScopeFlattenInputV0,
-    ScopeFlattenProofV0, ShorthandCombinationProofV0, StaticSupportsAssumptionV0,
-    StaticSupportsEvalVerdictV0, StaticSupportsEvalWitnessV0,
+    ScopeFlattenProofV0, ShorthandCombinationProofV0, StaticSupportsEvalVerdictV0,
+    StaticSupportsEvalWitnessV0,
 };
 #[cfg(not(feature = "smt-z3"))]
 use omena_cascade_proof::checked_layer_order_pair_v0;
@@ -87,7 +87,7 @@ pub(crate) fn collect_cascade_proof_obligations_for_pass_input(
         ) => collect_static_supports_proof_candidates_with_lexer(
             source,
             dialect,
-            static_supports_assumption_from_context(context),
+            context.supports_assumption(),
         )
         .into_iter()
         .map(|candidate| {
@@ -100,20 +100,24 @@ pub(crate) fn collect_cascade_proof_obligations_for_pass_input(
         })
         .collect(),
         Some(TransformPassKind::StalePrefixRemoval) => {
-            collect_stale_vendor_prefix_removal_proof_candidates_with_lexer(source, dialect)
-                .into_iter()
-                .map(|candidate| {
-                    stale_prefix_removal_obligation(
-                        pass_id,
-                        candidate.source_span_start,
-                        candidate.source_span_end,
-                        candidate.prefixed_property,
-                        candidate.unprefixed_property,
-                        candidate.value,
-                        candidate.important,
-                    )
-                })
-                .collect()
+            collect_stale_vendor_prefix_removal_proof_candidates_with_lexer(
+                source,
+                dialect,
+                context.resolved_target_syntax.as_deref(),
+            )
+            .into_iter()
+            .map(|candidate| {
+                stale_prefix_removal_obligation(
+                    pass_id,
+                    candidate.source_span_start,
+                    candidate.source_span_end,
+                    candidate.prefixed_property,
+                    candidate.unprefixed_property,
+                    candidate.value,
+                    candidate.important,
+                )
+            })
+            .collect()
         }
         _ => Vec::new(),
     }
@@ -214,20 +218,17 @@ pub(crate) fn collect_cascade_proof_obligations_for_ir_pass_input(
         Some(TransformPassKind::LayerFlatten) => layer_flatten_missing_bundle_obligation(pass_id),
         Some(
             TransformPassKind::SupportsStaticEval | TransformPassKind::DeadSupportsBranchRemoval,
-        ) => collect_static_supports_proof_candidates_from_ir(
-            ir,
-            static_supports_assumption_from_context(context),
-        )
-        .into_iter()
-        .map(|candidate| {
-            supports_obligation(
-                pass_id,
-                candidate.source_span_start,
-                candidate.source_span_end,
-                candidate.witness,
-            )
-        })
-        .collect(),
+        ) => collect_static_supports_proof_candidates_from_ir(ir, context.supports_assumption())
+            .into_iter()
+            .map(|candidate| {
+                supports_obligation(
+                    pass_id,
+                    candidate.source_span_start,
+                    candidate.source_span_end,
+                    candidate.witness,
+                )
+            })
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -254,15 +255,6 @@ pub(super) fn coverage_refusal(
         None,
         json!({"reason":reason}),
     )
-}
-
-fn static_supports_assumption_from_context(
-    context: &TransformExecutionContextV0,
-) -> StaticSupportsAssumptionV0 {
-    context
-        .supports_target_capability
-        .map(StaticSupportsAssumptionV0::TargetCapability)
-        .unwrap_or(StaticSupportsAssumptionV0::ModernBrowser)
 }
 
 pub(crate) fn summarize_cascade_proof_obligations(

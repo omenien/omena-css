@@ -166,6 +166,20 @@ fn execution_runtime_keeps_vendor_prefixes_without_exact_proof() {
             .contains("-webkit-transform: translateX(1px) !important")
     );
     assert!(execution.output_css.contains("display: -webkit-box"));
+    for css in [
+        ".x{-webkit-user-select:bogus;user-select:bogus}",
+        ".x{-webkit-transform:bogus(1);transform:bogus(1)}",
+    ] {
+        let kept = execute_transform_passes_on_source(
+            css,
+            &[
+                TransformPassKind::StalePrefixRemoval,
+                TransformPassKind::PrintCss,
+            ],
+        );
+        assert_eq!(kept.output_css, css);
+        assert_eq!(kept.cascade_proof_obligations.obligation_count, 0);
+    }
     assert_eq!(
         execution.executed_pass_ids,
         vec!["stale-prefix-removal", "print-css"]

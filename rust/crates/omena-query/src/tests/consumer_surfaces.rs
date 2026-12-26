@@ -492,13 +492,14 @@ fn target_query_build_lowers_static_colors_only_for_unsupported_targets() {
     assert!(!legacy.execution.output_css.contains("light-dark("));
     assert!(!legacy.execution.output_css.contains("color-mix("));
     assert!(!legacy.execution.output_css.contains("rgb(from"));
-    assert!(legacy.execution.output_css.contains("@media"));
-    assert!(legacy.execution.output_css.contains("rgb(128 0 128)"));
+    assert!(!legacy.execution.output_css.contains("@media"));
+    assert!(legacy.execution.output_css.contains("color:#000;"));
+    assert!(legacy.execution.output_css.contains("rgb(128,0,128)"));
     assert!(
         legacy
             .execution
             .output_css
-            .contains("border-color:rgb(255 0 0)")
+            .contains("border-color:rgb(255,0,0)")
     );
     assert!(
         legacy
@@ -1079,4 +1080,192 @@ fn flatten_requires_peers_even_if_a_linked_module_is_locally_closed() -> Result<
     assert!(!independent.contains("@layer"), "{independent}");
     assert!(independent.contains("color:red") && independent.contains("color:blue"));
     Ok(())
+}
+
+fn target_css(query: &str, css: &str) -> String {
+    execute_omena_query_consumer_build_style_source_for_target_query_with_options(
+        "Theme.css",
+        css,
+        query,
+        OmenaQueryTargetTransformOptionsV0 {
+            enable_supports_static_eval: true,
+            ..Default::default()
+        },
+    )
+    .execution
+    .output_css
+}
+
+#[test]
+fn resolved_supports_requires_the_feature_subgrammar_on_every_release() {
+    let mix = "(color:color-mix(red,blue))";
+    for (q, condition, reduce) in [
+        ("chrome 140", "(color:color-mix(in srgb,red,blue))", true),
+        ("chrome 140", mix, false),
+        ("chrome 145", mix, true),
+        ("safari 26.1", mix, false),
+        ("safari 26.2", mix, true),
+        ("chrome 145, firefox 146", mix, false),
+        ("chrome 145, firefox 147", mix, true),
+        (
+            "firefox 149",
+            "(color:color-mix(in srgb,red,blue,lime))",
+            false,
+        ),
+        (
+            "firefox 150",
+            "(color:color-mix(in srgb,red,blue,lime))",
+            true,
+        ),
+        ("safari 17.4", "(color:rgb(from red r g b))", false),
+        ("safari tp", "(color:light-dark(red,blue))", false),
+        ("ie 11", "(color:light-dark(red,blue))", false),
+        (
+            "chrome 140",
+            "(color:light-dark(red,blue)) and (margin-inline-start:1px)",
+            true,
+        ),
+        (
+            "chrome 140",
+            "(color:light-dark(red,blue)) or (margin-inline-start:1px) and (color:light-dark(red,blue))",
+            false,
+        ),
+        ("chrome 140", "not(color:light-dark(red,blue))", false),
+        ("chrome 140", "not (color:light-dark(1px,3px))", false),
+    ] {
+        let source = format!("@supports {condition} {{ .probe {{color:blue}} }}");
+        let result = target_css(q, &source);
+        assert_eq!(
+            !result.contains("@supports"),
+            reduce,
+            "{q}, {condition} -> {result}"
+        );
+        assert!(result.contains(".probe"), "{q}, {condition} -> {result}");
+    }
+    for invalid in [
+        "color:color-mix(no such thing)",
+        "color:color-mix(in srgb, red, bogus)",
+        "color:color-mix(in srgb, red 0%, blue 0%)",
+        "color:light-dark(red,blue,green)",
+        "color:light-dark(1px,3px)",
+        "width:color(display-p3 1 0 0)",
+        "color:color(unknown 1 0 0)",
+        "color:rgb(from invalid r g b)",
+        "color:oklab(none nope 45)",
+        "color:oklch(from blue b l t)",
+        "totally-inline-new-key:10px",
+        "margin-inline-start:bork",
+    ] {
+        let source = format!("@supports ({invalid}) {{ .probe {{color:blue}} }}");
+        assert_eq!(target_css("chrome 145", &source), source, "{invalid}");
+    }
+}
+
+#[test]
+fn resolved_prefix_pairs_require_a_supported_value_and_a_following_peer() {
+    let pair = ".p{-webkit-user-select:none;user-select:none}";
+    for q in [
+        "safari 16",
+        "chrome 140, safari 16",
+        "safari tp",
+        "broken target",
+        "chrome > 999",
+    ] {
+        assert_eq!(target_css(q, pair), pair, "{q}");
+    }
+    assert_eq!(target_css("chrome 140", pair), ".p{user-select:none}");
+    let added = target_css("safari 16", ".p{user-select:none}");
+    assert!(added.contains("-webkit-user-select:"), "{added}");
+    assert_eq!(target_css("safari 16", &added), added);
+    for source in [
+        ".p{user-select:none;user-select:text;-webkit-user-select:none}",
+        ".p{-webkit-user-select:none;all:initial;user-select:none}",
+        ".p{-webkit-user-select:none!important;user-select:none}",
+        ".p{-webkit-user-select:var(--v);user-select:var(--v)}",
+        ".p{-webkit-user-select:bogus;user-select:bogus}",
+        ".p{-webkit-mask-composite:add;mask-composite:add}",
+    ] {
+        assert_eq!(target_css("chrome 140", source), source);
+    }
+}
+
+#[test]
+fn resolved_color_lowering_preserves_the_used_scheme_and_serializes_only_generated_colors() {
+    let source = ".p{color-scheme:dark;color:light-dark(red,blue)!important;color:green}";
+    let legacy = target_css("ie 11", source);
+    assert_eq!(
+        legacy,
+        ".p{color-scheme:dark;color: blue!important;color:green}"
+    );
+    for q in ["chrome 122", "chrome 122, chrome 123", "chrome 140, ie 11"] {
+        let out = target_css(q, source);
+        assert!(
+            out.contains("color: blue!important; color:light-dark(red,blue)!important;color:green"),
+            "{q}: {out}"
+        );
+        assert!(!out.contains("@media"));
+        assert_eq!(target_css(q, &out), out);
+    }
+    for css in [
+        ".p{color:green;color:light-dark(bad,red)}",
+        ".p{color:other-light-dark(red,blue)}",
+        ".p{background:url('light-dark(red,blue)')}",
+        ".p{background:other(color-mix(in srgb,red,blue))}",
+        ".p{color-scheme:var(--v);color:light-dark(red,blue)}",
+        ":root{color-scheme:dark}.p{color:light-dark(red,blue)}",
+    ] {
+        assert_eq!(target_css("ie 11", css), css);
+    }
+    let css = ".p{background:linear-gradient(rgb(1 2 3),color-mix(in srgb,red 25%,blue 25%))}";
+    assert_eq!(
+        target_css("ie 11", css),
+        ".p{background:linear-gradient(rgb(1 2 3),rgba(128,0,128,.5))}"
+    );
+    assert_eq!(target_css("safari tp", css), css);
+}
+
+#[test]
+fn resolved_nested_selectors_check_generated_syntax_before_emitting_the_group() {
+    for css in [
+        "#t,.m{& .b{color:blue}}",
+        ".p{&:has(.x){color:blue}}",
+        ".p{&:where(.x){color:blue}}",
+        ".p{&:has(:has(.x)){color:blue}}",
+        r#".p{&[title="{"]:has(.x){color:blue}}"#,
+    ] {
+        assert_eq!(target_css("ie 11", css), css);
+    }
+    assert!(target_css("ie 11", ".p{& .b{color:blue}}").contains(".p .b"));
+    let output = target_css("chrome 110", "#t,.m{& .b{color:blue}}");
+    assert!(output.contains(":is("), "{output}");
+}
+
+#[test]
+fn target_display_flex_uses_the_value_interval_not_the_flex_shorthand() {
+    let css = ".p{display:flex}";
+    for (q, prefix) in [
+        ("opera 12.1", false),
+        ("opera 15", true),
+        ("opera 16", false),
+        ("opera 15, opera 16", true),
+    ] {
+        let out = target_css(q, css);
+        assert!(out.contains("display:flex"), "{q}: {out}");
+        assert_eq!(out.contains("-webkit-flex"), prefix, "{q}: {out}");
+        let out = target_css(
+            q,
+            ".p{display:inline-flex!important}@supports (display:flex){.x{color:red}}",
+        );
+        assert_eq!(
+            out.contains("display: -webkit-inline-flex!important"),
+            prefix,
+            "{q}: {out}"
+        );
+        assert_eq!(
+            out.contains("(display: -webkit-flex)"),
+            prefix,
+            "{q}: {out}"
+        );
+        assert_eq!(target_css(q, &out), out);
+    }
 }

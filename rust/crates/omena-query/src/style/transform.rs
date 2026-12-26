@@ -230,16 +230,12 @@ pub fn summarize_omena_query_transform_plan_from_target_query_with_context(
     let dialect = context_dialect(style_path, context);
     let bundle = summarize_omena_transform_bundle_from_source(style_path, style_source, dialect);
     let target_query_plan = plan_target_transforms_from_query(target_query, target_options);
-    let vendor_prefix_policy = target_query_plan.vendor_prefix_policy;
-    let supports_target_capability =
-        supports_target_capability_from_feature_support(target_query_plan.support);
     let target = target_query_plan.transform_plan.clone();
     let mut execution_context = merge_target_options_transform_context(
         &preview_transform_context(style_path, context).without_usage_authority(),
         target_options,
     );
-    execution_context.vendor_prefix_policy = vendor_prefix_policy;
-    execution_context.supports_target_capability = Some(supports_target_capability);
+    apply_target_evidence(&target_query_plan, &mut execution_context);
     summarize_omena_query_transform_plan_from_parts(TransformPlanPartsV0 {
         style_path,
         style_source,
@@ -295,13 +291,33 @@ fn select_combined_passes(
         TransformPassKind::ColorMixLowering,
         TransformPassKind::ColorFunctionLowering,
     );
-    if passes.contains(&mix) && passes.contains(&function) {
+    let choose_colors = passes.contains(&mix) && passes.contains(&function);
+    let prefixes = inputs
+        .resolved_target_syntax
+        .as_deref()
+        .filter(|s| !s.broad_prefix_fallback && !s.required_prefixes.is_empty());
+    if choose_colors || prefixes.is_some() {
         // Only remove an automatic stage after inspecting every input that
         // can supply CSS before the lowering stage. The context here has
         // already been derived for this target, including its import closure.
         let mut features = (false, false);
+        let mut needs_prefix = false;
         let mut scan = |text: &str, dialect| {
             let lexed = lex_omena_query_omena_parser_style_source(text, dialect);
+            if let Some(syntax) = prefixes {
+                needs_prefix |= lexed.tokens().iter().any(|token| {
+                    if token.kind != omena_syntax::SyntaxKind::Ident {
+                        return false;
+                    }
+                    let name = omena_syntax::ident::decode_css_identifier_escapes(&token.text);
+                    syntax.required_prefixes.iter().any(|prefixed| {
+                        prefixed
+                            .splitn(3, '-')
+                            .nth(2)
+                            .is_some_and(|p| p.eq_ignore_ascii_case(&name))
+                    })
+                });
+            }
             for pair in lexed.tokens().windows(2) {
                 if pair[1].kind != omena_syntax::SyntaxKind::LeftParen {
                     continue;
@@ -338,7 +354,10 @@ fn select_combined_passes(
                 complete &= scan(&route.routed_value, css);
             }
         }
-        if complete {
+        if prefixes.is_some() && (needs_prefix || !complete) {
+            passes.push(TransformPassKind::VendorPrefixing);
+        }
+        if complete && choose_colors {
             passes.retain(|pass| (*pass != mix || features.0) && (*pass != function || features.1));
         }
     }
@@ -374,12 +393,14 @@ pub(crate) fn snapshot_target_pass_ids(
     input: &crate::OmenaQueryBuildSnapshotIdentityInputV0,
     source: &str,
     stage_paths: Vec<String>,
-    target: &TransformTargetPlanV0,
+    plan: &OmenaQueryTransformTargetQueryPlanV0,
 ) -> Vec<String> {
+    let target = &plan.transform_plan;
     let mut context = TransformExecutionContextV0 {
         preprocessed_css_paths: Some(stage_paths),
         ..Default::default()
     };
+    apply_target_evidence(plan, &mut context);
     let routing = input
         .pass_ids
         .iter()
@@ -393,12 +414,16 @@ pub(crate) fn snapshot_target_pass_ids(
         context.design_token_routes = parsed;
     }
     let dialect = context_dialect(&input.target_path, &context);
-    if target
-        .required_pass_ids
-        .contains(&TransformPassKind::ColorMixLowering.id())
-        && target
+    if (plan
+        .syntax_evidence
+        .as_ref()
+        .is_some_and(|p| !p.broad_prefix_fallback && !p.required_prefixes.is_empty())
+        || (target
             .required_pass_ids
-            .contains(&TransformPassKind::ColorFunctionLowering.id())
+            .contains(&TransformPassKind::ColorMixLowering.id())
+            && target
+                .required_pass_ids
+                .contains(&TransformPassKind::ColorFunctionLowering.id())))
         && (dialect != OmenaParserStyleDialect::Css || input.style_sources.len() > 1 || routing)
     {
         let resolution = OmenaQueryStyleResolutionInputsV0 {
@@ -422,6 +447,52 @@ pub(crate) fn snapshot_target_pass_ids(
     )
 }
 
+fn apply_target_evidence(
+    target: &OmenaQueryTransformTargetQueryPlanV0,
+    context: &mut TransformExecutionContextV0,
+) {
+    context.vendor_prefix_policy = target.vendor_prefix_policy;
+    context.resolved_target_syntax = target.syntax_evidence.clone().map(std::sync::Arc::new);
+    context.supports_target_capability = Some(supports_target_capability_from_feature_support(
+        target.support,
+    ));
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmenaQueryTargetCheckV0 {
+    pub target_query: OmenaQueryTransformTargetQueryPlanV0,
+    pub conditions: Vec<omena_query_transform_runner::StaticSupportsProofCandidateV0>,
+}
+
+/// Observe author guards without executing lowering, CSS Modules or side effects.
+/// No preprocessor fallback or disk reread is permitted on an in-memory document.
+pub fn check_omena_query_style_target(
+    path: &str,
+    source: &str,
+    query: &str,
+) -> Result<OmenaQueryTargetCheckV0, String> {
+    let dialect = omena_parser_dialect_for_style_path(path);
+    if dialect != OmenaParserStyleDialect::Css {
+        return Err("target inspection needs current CSS after preprocessing".into());
+    }
+    let target_query = plan_target_transforms_from_query(
+        query,
+        OmenaQueryTargetTransformOptionsV0 {
+            enable_supports_static_eval: true,
+            ..Default::default()
+        },
+    );
+    let mut context = TransformExecutionContextV0::default();
+    apply_target_evidence(&target_query, &mut context);
+    let conditions =
+        omena_query_transform_runner::check_static_supports_conditions(source, dialect, &context);
+    Ok(OmenaQueryTargetCheckV0 {
+        target_query,
+        conditions,
+    })
+}
+
 fn target_request(
     path: &str,
     source: &str,
@@ -435,19 +506,16 @@ fn target_request(
     TransformExecutionContextV0,
 ) {
     let target = plan_target_transforms_from_query(query, options);
+    let mut execution = merge_target_options_transform_context(context, options);
+    apply_target_evidence(&target, &mut execution);
     let ids = select_target_pass_ids(
         path,
         source,
         context_dialect(path, context),
-        context,
+        &execution,
         &target.transform_plan,
         additional,
     );
-    let mut execution = merge_target_options_transform_context(context, options);
-    execution.vendor_prefix_policy = target.vendor_prefix_policy;
-    execution.supports_target_capability = Some(supports_target_capability_from_feature_support(
-        target.support,
-    ));
     (target, ids, execution)
 }
 

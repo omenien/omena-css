@@ -279,6 +279,7 @@ pub enum TransformPreconditionV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TransformNoChangeReasonV0 {
+    UnverifiedTargetSyntax,
     NoMutation,
     EmissionBoundary,
     ProfileNotApplicable {
@@ -1496,6 +1497,28 @@ pub struct TransformFuzzSeedReportV0 {
     pub results: Vec<TransformCascadeSafetyFuzzResultV0>,
 }
 
+pub use omena_cascade::SupportsSyntaxV0;
+
+/// Native result of resolving an actual query. It does not round-trip through
+/// user-supplied TransformExecutionContextV0 JSON. Prefix removal requires
+/// both a property and its exact value form, in addition to the cascade proof.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransformTargetSyntaxPolicyV0 {
+    pub supports: SupportsSyntaxV0,
+    pub selector_is: bool,
+    pub selector_where: bool,
+    pub selector_has: bool,
+    pub space_rgb: bool,
+    pub any_color_scheme: bool,
+    pub known_targets: bool,
+    pub broad_prefix_fallback: bool,
+    pub unprefixed_properties: std::collections::BTreeSet<String>,
+    pub unprefixed_values: std::collections::BTreeSet<String>,
+    pub required_prefixes: std::collections::BTreeSet<String>,
+    pub prefixed_display_values: std::collections::BTreeSet<String>,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TransformExecutionContextV0 {
@@ -1505,6 +1528,8 @@ pub struct TransformExecutionContextV0 {
     pub drop_dark_mode_media_queries: bool,
     pub supports_target_capability: Option<SupportsTargetCapabilityV0>,
     pub vendor_prefix_policy: Option<TransformVendorPrefixPolicyV0>,
+    #[serde(skip)]
+    pub resolved_target_syntax: Option<std::sync::Arc<TransformTargetSyntaxPolicyV0>>,
     pub reachable_class_names: Vec<String>,
     pub reachable_keyframe_names: Vec<String>,
     pub reachable_value_names: Vec<String>,
@@ -1543,6 +1568,21 @@ pub struct TransformExecutionContextV0 {
 }
 
 impl TransformExecutionContextV0 {
+    pub(crate) fn supports_assumption(&self) -> omena_cascade::StaticSupportsAssumptionV0 {
+        use omena_cascade::StaticSupportsAssumptionV0 as A;
+        match (
+            &self.resolved_target_syntax,
+            self.supports_target_capability,
+        ) {
+            (Some(policy), features) => A::Resolved {
+                features: features.unwrap_or_default(),
+                syntax: policy.supports,
+            },
+            (None, Some(features)) => A::TargetCapability(features),
+            (None, None) => A::ModernBrowser,
+        }
+    }
+
     /// Caller-supplied symbol lists are not an upper bound on program uses.
     /// Preserve all other controls when crossing an unverified boundary.
     pub fn without_usage_authority(mut self) -> Self {
@@ -1560,6 +1600,7 @@ impl PartialEq for TransformExecutionContextV0 {
             && self.drop_dark_mode_media_queries == other.drop_dark_mode_media_queries
             && self.supports_target_capability == other.supports_target_capability
             && self.vendor_prefix_policy == other.vendor_prefix_policy
+            && self.resolved_target_syntax == other.resolved_target_syntax
             && self.reachable_class_names == other.reachable_class_names
             && self.reachable_keyframe_names == other.reachable_keyframe_names
             && self.reachable_value_names == other.reachable_value_names

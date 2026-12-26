@@ -174,12 +174,7 @@ fn compute_build_snapshot_identity_with_native_facts(
             .filter(|v| v.get("stage").and_then(Value::as_str) == Some("preprocessed"))
             .filter_map(|v| v.get("id").and_then(Value::as_str).map(str::to_owned))
             .collect();
-        crate::style::snapshot_target_pass_ids(
-            input,
-            &source.style_source,
-            stages,
-            &target.transform_plan,
-        )
+        crate::style::snapshot_target_pass_ids(input, &source.style_source, stages, &target)
     } else {
         crate::style::compute_effective_pass_ids(&input.pass_ids)
     };

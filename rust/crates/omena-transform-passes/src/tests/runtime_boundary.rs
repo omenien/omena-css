@@ -2149,7 +2149,7 @@ fn nesting_structural_ir_path_uses_ir_node_collectors() -> Result<(), String> {
     let ir_collector_body =
         &source[ir_collector_anchor..ir_collector_anchor + next_legacy_section_anchor];
 
-    assert!(entry_body.contains("collect_nesting_unwrap_rule_sets_from_ir(ir)"));
+    assert!(entry_body.contains("collect_nesting_unwrap_rule_sets_from_ir(ir, syntax)"));
     assert!(!entry_body.contains("collect_nesting_unwrap_replacements(ir.source_text()"));
     assert!(!ir_collector_body.contains("collect_nesting_unwrap_replacements("));
     assert!(!ir_collector_body.contains("lex("));

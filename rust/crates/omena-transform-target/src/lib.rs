@@ -6,10 +6,13 @@
 //! matrix. Named profiles stay available for product defaults and conservative
 //! non-browser environments.
 
+mod syntax;
+use omena_transform_passes::TransformTargetSyntaxPolicyV0;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::OnceLock,
 };
+pub use syntax::TargetSupportReasonV0;
 
 use browserslist::{Distrib, Opts, resolve as resolve_browserslist};
 use omena_transform_cst::{TransformPassKind, transform_pass_sort_ordinal};
@@ -28,6 +31,7 @@ const TARGET_DATA_SOURCE_FILES: &[&str] = &[
     "data/pass-feature-bindings.toml",
     "data/native-stage2-coverage.json",
     "data/resolver-versions.json",
+    "data/syntax-intervals.json",
 ];
 const COMPAT_QUORUM_SOURCES: &[&str] = &["caniuse", "web-features", "mdn-bcd"];
 const CANIUSE_RESOLVER_WORKSPACE_DEPENDENCY: &str = "browserslist";
@@ -165,6 +169,9 @@ pub struct TransformTargetResolvedTargetEvidenceV0 {
     pub browser: String,
     pub version: String,
     pub supported: bool,
+    pub reason: TargetSupportReasonV0,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub source_has_notes: bool,
     pub matched_threshold: Option<TransformTargetThresholdEvidenceV0>,
 }
 
@@ -289,6 +296,8 @@ pub struct TransformTargetQueryPlanV0 {
     pub target_data_contract_id: &'static str,
     pub target_data_snapshot_id: String,
     pub target_data_evidence: Vec<TransformTargetDataEvidenceV0>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub syntax_evidence: Option<TransformTargetSyntaxPolicyV0>,
     pub vendor_prefix_matrix_source: &'static str,
     pub vendor_prefix_policy: Option<TransformVendorPrefixPolicyV0>,
     pub resolved_targets: Vec<String>,
@@ -421,6 +430,7 @@ pub fn plan_target_transforms_from_query(
         target_data_contract_id: target_resolution.target_data_contract_id,
         target_data_snapshot_id: target_resolution.target_data_snapshot_id,
         target_data_evidence: target_resolution.target_data_evidence,
+        syntax_evidence: target_resolution.syntax_evidence,
         vendor_prefix_matrix_source: target_resolution.vendor_prefix_matrix_source,
         vendor_prefix_policy: target_resolution.vendor_prefix_policy,
         resolved_targets: target_resolution.resolved_targets,
@@ -568,6 +578,7 @@ struct TargetQueryResolutionV0 {
     target_data_contract_id: &'static str,
     target_data_snapshot_id: String,
     target_data_evidence: Vec<TransformTargetDataEvidenceV0>,
+    syntax_evidence: Option<TransformTargetSyntaxPolicyV0>,
     vendor_prefix_matrix_source: &'static str,
     vendor_prefix_policy: Option<TransformVendorPrefixPolicyV0>,
     resolved_targets: Vec<String>,
@@ -596,6 +607,22 @@ fn target_feature_support_for_query(normalized_query: &str) -> TargetQueryResolu
             target_data_contract_id: TARGET_DATA_CONTRACT_ID,
             target_data_snapshot_id: current_target_data_snapshot_id(),
             target_data_evidence: Vec::new(),
+            // A declared profile has no per-release property data. Keep
+            // fallback pairs unless a concrete query proves their removal.
+            syntax_evidence: Some(TransformTargetSyntaxPolicyV0 {
+                known_targets: true,
+                space_rgb: true,
+                any_color_scheme: true,
+                selector_is: true,
+                selector_where: true,
+                selector_has: true,
+                supports: omena_transform_passes::SupportsSyntaxV0 {
+                    supports_rule: true,
+                    oklab: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
             vendor_prefix_matrix_source: VENDOR_PREFIX_MATRIX_SOURCE,
             vendor_prefix_policy: Some(TransformVendorPrefixPolicyV0::none()),
             resolved_targets: Vec::new(),
@@ -612,6 +639,11 @@ fn target_feature_support_for_query(normalized_query: &str) -> TargetQueryResolu
             target_data_contract_id: TARGET_DATA_CONTRACT_ID,
             target_data_snapshot_id: current_target_data_snapshot_id(),
             target_data_evidence: Vec::new(),
+            syntax_evidence: Some(TransformTargetSyntaxPolicyV0 {
+                known_targets: true,
+                broad_prefix_fallback: true,
+                ..Default::default()
+            }),
             vendor_prefix_matrix_source: VENDOR_PREFIX_MATRIX_SOURCE,
             vendor_prefix_policy: Some(TransformVendorPrefixPolicyV0::conservative()),
             resolved_targets: Vec::new(),
@@ -624,6 +656,10 @@ fn target_feature_support_for_query(normalized_query: &str) -> TargetQueryResolu
         Ok(distribs) if !distribs.is_empty() => {
             let resolved_targets = distribs.iter().map(distrib_key).collect::<Vec<_>>();
             let target_data_evidence = target_data_evidence_for_resolved_targets(&distribs);
+            let mut support = feature_support_for_resolved_targets(&target_data_evidence);
+            let mut policy = syntax::policy(&distribs);
+            support.vendor_prefix_required |= !policy.prefixed_display_values.is_empty();
+            policy.broad_prefix_fallback = support.vendor_prefix_required;
             TargetQueryResolutionV0 {
                 profile_id: "browserslist-resolved",
                 recognized_profile: true,
@@ -631,9 +667,10 @@ fn target_feature_support_for_query(normalized_query: &str) -> TargetQueryResolu
                 target_data_contract_id: TARGET_DATA_CONTRACT_ID,
                 target_data_snapshot_id: current_target_data_snapshot_id(),
                 target_data_evidence,
+                syntax_evidence: Some(policy),
                 vendor_prefix_matrix_source: VENDOR_PREFIX_MATRIX_SOURCE,
                 vendor_prefix_policy: Some(vendor_prefix_policy_for_resolved_targets(&distribs)),
-                support: feature_support_for_resolved_targets(&distribs),
+                support,
                 resolved_targets,
                 resolution_error: None,
             }
@@ -651,6 +688,7 @@ fn unknown_conservative_resolution(resolution_error: Option<String>) -> TargetQu
         target_data_contract_id: TARGET_DATA_CONTRACT_ID,
         target_data_snapshot_id: current_target_data_snapshot_id(),
         target_data_evidence: Vec::new(),
+        syntax_evidence: Some(TransformTargetSyntaxPolicyV0::default()),
         vendor_prefix_matrix_source: VENDOR_PREFIX_MATRIX_SOURCE,
         vendor_prefix_policy: Some(TransformVendorPrefixPolicyV0::conservative()),
         resolved_targets: Vec::new(),
@@ -682,63 +720,27 @@ fn vendor_prefix_policy_for_resolved_targets(
     policy
 }
 
-fn feature_support_for_resolved_targets(distribs: &[Distrib]) -> TargetFeatureSupportV0 {
-    let flexbox_fully_supported =
-        target_set_is_subset_of_browser_threshold_table(distribs, "flexbox");
-    let sticky_fully_supported =
-        target_set_is_subset_of_browser_threshold_table(distribs, "sticky_positioning");
-
-    TargetFeatureSupportV0 {
-        vendor_prefix_required: !(flexbox_fully_supported && sticky_fully_supported),
-        supports_light_dark: target_set_is_subset_of_browser_threshold_table(
-            distribs,
-            "light_dark",
-        ),
-        supports_color_mix: target_set_is_subset_of_browser_threshold_table(distribs, "color_mix"),
-        supports_oklch_oklab: target_set_is_subset_of_browser_threshold_table(
-            distribs,
-            "oklch_oklab",
-        ),
-        supports_color_function: target_set_is_subset_of_browser_threshold_table(
-            distribs,
-            "color_function",
-        ),
-        supports_relative_color: target_set_is_subset_of_browser_threshold_table(
-            distribs,
-            "relative_color",
-        ),
-        supports_logical_properties: target_set_is_subset_of_browser_threshold_table(
-            distribs,
-            "logical_properties",
-        ),
-        supports_css_nesting: target_set_is_subset_of_browser_threshold_table(
-            distribs,
-            "css_nesting",
-        ),
-        supports_css_scope: target_set_is_subset_of_browser_threshold_table(distribs, "css_scope"),
-        supports_cascade_layers: target_set_is_subset_of_browser_threshold_table(
-            distribs,
-            "cascade_layers",
-        ),
-    }
-}
-
-fn target_set_is_subset_of_browser_threshold_table(distribs: &[Distrib], table: &str) -> bool {
-    !distribs.is_empty()
-        && distribs
+fn feature_support_for_resolved_targets(
+    evidence: &[TransformTargetDataEvidenceV0],
+) -> TargetFeatureSupportV0 {
+    let full = |table: &str| {
+        evidence
             .iter()
-            .all(|distrib| distrib_matches_browser_threshold_table(distrib, table))
-}
-
-fn distrib_matches_browser_threshold_table(distrib: &Distrib, table: &str) -> bool {
-    browser_threshold_data()
-        .thresholds
-        .iter()
-        .filter(|threshold| threshold.table == table)
-        .find(|threshold| threshold.browser == distrib.name())
-        .is_some_and(|threshold| {
-            browser_version_at_least(distrib.version(), threshold.min_major, threshold.min_minor)
-        })
+            .find(|e| e.support_table == table)
+            .is_some_and(|e| e.all_resolved_targets_supported)
+    };
+    TargetFeatureSupportV0 {
+        vendor_prefix_required: !full("flexbox") || !full("sticky_positioning"),
+        supports_light_dark: full("light_dark"),
+        supports_color_mix: full("color_mix"),
+        supports_oklch_oklab: full("oklch_oklab"),
+        supports_color_function: full("color_function"),
+        supports_relative_color: full("relative_color"),
+        supports_logical_properties: full("logical_properties"),
+        supports_css_nesting: full("css_nesting"),
+        supports_css_scope: full("css_scope"),
+        supports_cascade_layers: full("cascade_layers"),
+    }
 }
 
 fn browser_threshold_data() -> &'static BrowserThresholdDataV0 {
@@ -802,25 +804,28 @@ fn target_data_snapshot_id(
     bindings: &PassFeatureBindingDataV0,
 ) -> String {
     static DIGEST: OnceLock<blake3::Hash> = OnceLock::new();
-    let digest = DIGEST.get_or_init(|| {
-        let mut hasher = blake3::Hasher::new_derive_key("omena-css transform target snapshot v0");
-        for data in [
-            BROWSER_THRESHOLDS_SOURCE,
-            PASS_FEATURE_BINDINGS_SOURCE,
-            NATIVE_STAGE2_COVERAGE_SOURCE,
-            include_str!("../data/compat-feature-selections.json"),
-            include_str!("../data/resolver-versions.json"),
-            omena_transform_passes::vendor_prefix_matrix_source(),
-        ] {
-            hasher.update(&(data.len() as u64).to_le_bytes());
-            hasher.update(data.as_bytes());
-        }
-        hasher.finalize()
-    });
+    let digest = DIGEST.get_or_init(|| target_source_digest(syntax::SOURCE));
     format!(
         "{TARGET_DATA_CONTRACT_ID}:thresholds-{}:bindings-{}:blake3:{digest}",
         browser_data.refreshed_at, bindings.refreshed_at
     )
+}
+
+fn target_source_digest(intervals: &str) -> blake3::Hash {
+    let mut hasher = blake3::Hasher::new_derive_key("omena-css transform target snapshot v0");
+    for data in [
+        BROWSER_THRESHOLDS_SOURCE,
+        intervals,
+        PASS_FEATURE_BINDINGS_SOURCE,
+        NATIVE_STAGE2_COVERAGE_SOURCE,
+        include_str!("../data/compat-feature-selections.json"),
+        include_str!("../data/resolver-versions.json"),
+        omena_transform_passes::vendor_prefix_matrix_source(),
+    ] {
+        hasher.update(&(data.len() as u64).to_le_bytes());
+        hasher.update(data.as_bytes());
+    }
+    hasher.finalize()
 }
 
 fn target_data_contract_summary(
@@ -915,15 +920,27 @@ fn resolved_target_evidence_for_table(
     table: &str,
 ) -> TransformTargetResolvedTargetEvidenceV0 {
     let threshold = browser_threshold_for_table_and_browser(browser_data, table, distrib.name());
-    let supported = threshold.is_some_and(|threshold| {
-        browser_version_at_least(distrib.version(), threshold.min_major, threshold.min_minor)
-    });
-
+    let (reason, start, source_has_notes) = if threshold.is_some() {
+        syntax::evidence(table, distrib)
+    } else {
+        (TargetSupportReasonV0::Unmapped, None, false)
+    };
+    let supported = reason == TargetSupportReasonV0::Full;
+    let mut matched = threshold.map(threshold_evidence);
+    // A bounded earlier interval may precede the monotone support floor.
+    if let (true, Some([major, minor]), Some(row), Some(t)) =
+        (supported, start, &mut matched, threshold)
+        && !browser_version_at_least(distrib.version(), t.min_major, t.min_minor)
+    {
+        row.min_version = format!("{major}.{minor}");
+    }
     TransformTargetResolvedTargetEvidenceV0 {
         browser: distrib.name().to_string(),
         version: distrib.version().to_string(),
         supported,
-        matched_threshold: threshold.map(threshold_evidence),
+        reason,
+        source_has_notes,
+        matched_threshold: matched,
     }
 }
 
@@ -1289,21 +1306,7 @@ fn is_iso_date(value: &str) -> bool {
 }
 
 fn browser_version_at_least(version: &str, min_major: u16, min_minor: u16) -> bool {
-    if version.eq_ignore_ascii_case("tp") {
-        return true;
-    }
-
-    let version = version.split('-').next().unwrap_or(version);
-    let mut parts = version.split('.');
-    let Some(major) = parts.next().and_then(|part| part.parse::<u16>().ok()) else {
-        return false;
-    };
-    let minor = parts
-        .next()
-        .and_then(|part| part.parse::<u16>().ok())
-        .unwrap_or(0);
-
-    major > min_major || (major == min_major && minor >= min_minor)
+    syntax::release(version).is_some_and(|v| v >= [min_major, min_minor])
 }
 
 fn distrib_key(distrib: &Distrib) -> String {
@@ -2067,6 +2070,28 @@ mod tests {
         assert!(safari_17_5.support.supports_light_dark);
         assert!(safari_17_5.support.supports_color_mix);
         assert!(safari_17_5.support.supports_css_nesting);
+    }
+
+    #[test]
+    fn flexbox_tracks_the_display_value_across_prefixed_only_and_reintroduced_versions() {
+        for (q, full) in [
+            ("firefox 19", false),
+            ("firefox 20", true),
+            ("opera 12.1", true),
+            ("opera 15", false),
+            ("opera 16", true),
+            ("ie 11", false),
+        ] {
+            let plan = plan_target_transforms_from_query(q, conservative_target_options());
+            assert_eq!(
+                plan.target_data_evidence
+                    .iter()
+                    .find(|e| e.support_table == "flexbox")
+                    .map(|e| e.all_resolved_targets_supported),
+                Some(full),
+                "{q}"
+            );
+        }
     }
 
     #[test]

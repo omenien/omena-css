@@ -42,8 +42,9 @@ pub(crate) fn unwrap_css_nesting_with_lexer(
 pub(crate) fn unwrap_css_nesting_with_ir_transaction_on_ir(
     ir: &mut TransformIrV0,
     _dialect: StyleDialect,
+    syntax: Option<&crate::TransformTargetSyntaxPolicyV0>,
 ) -> Result<usize, TransformIrSourceReplacementErrorV0> {
-    let replacements = collect_nesting_unwrap_rule_sets_from_ir(ir);
+    let replacements = collect_nesting_unwrap_rule_sets_from_ir(ir, syntax);
     let mut mutation_count = 0usize;
     for replacement in replacements {
         let rule_texts = space_separated_rule_texts(replacement.rule_texts.as_slice());
@@ -57,6 +58,43 @@ pub(crate) fn unwrap_css_nesting_with_ir_transaction_on_ir(
         mutation_count += changed;
     }
     Ok(mutation_count)
+}
+
+// A native selector list can lower to :is() to preserve specificity.
+// Check the actual result of expansion before applying any part of the group.
+fn expanded_selector_supported(
+    selector: &str,
+    policy: &crate::TransformTargetSyntaxPolicyV0,
+) -> bool {
+    use omena_value_lattice::{
+        CssValueComponentKindV0 as Kind, CssValueComponentV0, css_value_component_stream,
+    };
+    fn supported(
+        stream: &[CssValueComponentV0],
+        policy: &crate::TransformTargetSyntaxPolicyV0,
+    ) -> bool {
+        stream.iter().all(|c| match &c.kind {
+            Kind::Function { name, arguments } => {
+                let admitted = match name.as_str() {
+                    "is" => policy.selector_is,
+                    "where" => policy.selector_where,
+                    "has" => policy.selector_has,
+                    _ => true,
+                };
+                admitted && supported(arguments, policy)
+            }
+            Kind::Braced { .. } | Kind::Parenthesized { .. } => false,
+            _ => true,
+        })
+    }
+    // Inspect the expanded prelude itself, before serialization. Braces and
+    // pseudo-class spellings inside quoted attribute values are ordinary data.
+    split_css_selector_list(selector).is_some_and(|branches| {
+        branches.iter().all(|branch| {
+            omena_cascade::exact_branch_specificity(branch).is_some()
+                && css_value_component_stream(branch, 0).is_ok_and(|s| supported(&s, policy))
+        })
+    })
 }
 
 fn collect_nesting_unwrap_replacements(
@@ -145,7 +183,10 @@ struct NestingUnwrapIrRuleSetV0 {
     rule_texts: Vec<String>,
 }
 
-fn collect_nesting_unwrap_rule_sets_from_ir(ir: &TransformIrV0) -> Vec<NestingUnwrapIrRuleSetV0> {
+fn collect_nesting_unwrap_rule_sets_from_ir(
+    ir: &TransformIrV0,
+    syntax: Option<&crate::TransformTargetSyntaxPolicyV0>,
+) -> Vec<NestingUnwrapIrRuleSetV0> {
     let mut style_nodes = ir
         .nodes()
         .iter()
@@ -163,7 +204,7 @@ fn collect_nesting_unwrap_rule_sets_from_ir(ir: &TransformIrV0) -> Vec<NestingUn
         if node.source_span_start < skip_until {
             continue;
         }
-        let Some(rule_texts) = unwrap_simple_nested_rule_texts_from_ir(ir, node) else {
+        let Some(rule_texts) = unwrap_simple_nested_rule_texts_from_ir(ir, node, syntax) else {
             continue;
         };
         skip_until = node.source_span_end;
@@ -186,6 +227,7 @@ fn node_parent_is_style_rule(ir: &TransformIrV0, node: &IrNodeV0) -> bool {
 fn unwrap_simple_nested_rule_texts_from_ir(
     ir: &TransformIrV0,
     node: &IrNodeV0,
+    syntax: Option<&crate::TransformTargetSyntaxPolicyV0>,
 ) -> Option<Vec<String>> {
     let (parent_selector, body) = rule_prelude_and_body(ir, node)?;
     let parent_selector = parent_selector.trim();
@@ -196,7 +238,7 @@ fn unwrap_simple_nested_rule_texts_from_ir(
         return None;
     }
 
-    unwrap_nested_rule_body_from_ir(ir, parent_selector, node, true)
+    unwrap_nested_rule_body_from_ir(ir, parent_selector, node, true, syntax)
 }
 
 fn space_separated_rule_texts(rule_texts: &[String]) -> Vec<String> {
@@ -218,7 +260,11 @@ fn unwrap_nested_rule_body_from_ir(
     parent_selector: &str,
     node: &IrNodeV0,
     require_nested_rule: bool,
+    syntax: Option<&crate::TransformTargetSyntaxPolicyV0>,
 ) -> Option<Vec<String>> {
+    if syntax.is_some_and(|policy| !expanded_selector_supported(parent_selector, policy)) {
+        return None;
+    }
     let nested_rules = collect_direct_nested_rule_nodes_from_ir(ir, node)?;
     if require_nested_rule && nested_rules.is_empty() {
         return None;
@@ -246,13 +292,27 @@ fn unwrap_nested_rule_body_from_ir(
                 } else {
                     expand_nested_selector(parent_selector, &nested_rule.selector)?
                 };
-                let nested_rule_texts =
-                    unwrap_nested_rule_body_from_ir(ir, &selector, nested_rule.node, false)?;
+                let nested_rule_texts = unwrap_nested_rule_body_from_ir(
+                    ir,
+                    &selector,
+                    nested_rule.node,
+                    false,
+                    syntax,
+                )?;
                 rule_texts.extend(nested_rule_texts);
             }
             NestedRuleKind::ConditionalGroup => {
-                let nested_rule_texts =
-                    unwrap_nested_rule_body_from_ir(ir, parent_selector, nested_rule.node, false)?;
+                // The wrapper needs a separate target proof for the group.
+                if syntax.is_some() {
+                    return None;
+                }
+                let nested_rule_texts = unwrap_nested_rule_body_from_ir(
+                    ir,
+                    parent_selector,
+                    nested_rule.node,
+                    false,
+                    syntax,
+                )?;
                 rule_texts.push(format!(
                     "{} {{ {} }}",
                     nested_rule.selector,

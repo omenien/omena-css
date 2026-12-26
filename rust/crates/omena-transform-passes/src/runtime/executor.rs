@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use omena_abstract_value::FactPrecision;
-use omena_cascade::StaticSupportsAssumptionV0;
+
 use omena_cascade_proof::{
     DischargeLedgerLookupStatusV0, ModuleExportKeyV0, ModuleExportObservationV0,
     ModuleExportPreservationCertV0, ModuleExportRenameDeltaV0,
@@ -891,8 +891,8 @@ static TEXT_LOCAL_PASS_HANDLERS: [TransformTextLocalPassHandlerV0; 20] = [
     TransformTextLocalPassHandlerV0 {
         kind: TransformPassKind::LightDarkLowering,
         window_scope: TransformTextLocalWindowScopeV0::DeclarationValue,
-        execution_mode: TransformTextLocalExecutionModeV0::WindowBatch,
-        detail: "lowered light-dark() color references into dark media branches",
+        execution_mode: TransformTextLocalExecutionModeV0::FullDocument,
+        detail: "lowered verified light-dark() colors with target-specific scheme fallbacks",
         run: run_light_dark_lowering_text_local,
     },
     TransformTextLocalPassHandlerV0 {
@@ -1572,6 +1572,29 @@ fn dispatch_text_local_pass(
         omena_transform_cst::transform_pass_class(handler.kind),
         TransformPassClassV0::TextLocal
     );
+    if context
+        .resolved_target_syntax
+        .as_deref()
+        .is_some_and(|p| !p.known_targets)
+        && matches!(
+            handler.kind,
+            TransformPassKind::VendorPrefixing
+                | TransformPassKind::StalePrefixRemoval
+                | TransformPassKind::LightDarkLowering
+                | TransformPassKind::ColorMixLowering
+                | TransformPassKind::OklchOklabLowering
+                | TransformPassKind::ColorFunctionLowering
+                | TransformPassKind::RelativeColorLowering
+                | TransformPassKind::LogicalToPhysical
+        )
+    {
+        return Some(TransformPassDispatchResultV0::no_change(
+            pass_id,
+            current_ir.source_text().len(),
+            TransformNoChangeReasonV0::UnverifiedTargetSyntax,
+            "a resolved browser release and syntax evidence are required for target rewrites",
+        ));
+    }
     if handler.kind == TransformPassKind::StaticVarSubstitution
         && (context.closed_style_world == Some(false)
             || linked_stylesheets
@@ -1691,53 +1714,68 @@ fn run_vendor_prefixing_text_local(
         let vendor_prefix_policy = context
             .vendor_prefix_policy
             .unwrap_or_else(TransformVendorPrefixPolicyV0::conservative);
-        add_css_vendor_prefixes(source, dialect, vendor_prefix_policy)
+        add_css_vendor_prefixes(
+            source,
+            dialect,
+            vendor_prefix_policy,
+            context.resolved_target_syntax.as_deref(),
+        )
     })
 }
 
 fn run_stale_prefix_removal_text_local(
     input: TransformTextLocalPassInputV0<'_>,
 ) -> TransformTextLocalPassOutputV0<'_> {
-    input.rewrite_text_local(|source, dialect, _context| {
-        remove_stale_css_vendor_prefixes(source, dialect)
+    input.rewrite_text_local(|source, dialect, context| {
+        remove_stale_css_vendor_prefixes(source, dialect, context.resolved_target_syntax.as_deref())
     })
 }
 
 fn run_light_dark_lowering_text_local(
     input: TransformTextLocalPassInputV0<'_>,
 ) -> TransformTextLocalPassOutputV0<'_> {
-    input.rewrite_text_local(|source, dialect, _context| lower_css_light_dark(source, dialect))
+    input.rewrite_text_local(|source, dialect, context| {
+        lower_css_light_dark(source, dialect, context.resolved_target_syntax.as_deref())
+    })
 }
 
 fn run_color_mix_lowering_text_local(
     input: TransformTextLocalPassInputV0<'_>,
 ) -> TransformTextLocalPassOutputV0<'_> {
-    input.rewrite_text_local(|source, dialect, _context| lower_css_color_mix(source, dialect))
+    input.rewrite_text_local(|source, dialect, context| {
+        lower_css_color_mix(source, dialect, context.resolved_target_syntax.as_deref())
+    })
 }
 
 fn run_oklch_oklab_lowering_text_local(
     input: TransformTextLocalPassInputV0<'_>,
 ) -> TransformTextLocalPassOutputV0<'_> {
-    input.rewrite_text_local(|source, dialect, _context| lower_css_oklab_oklch(source, dialect))
+    input.rewrite_text_local(|source, dialect, context| {
+        lower_css_oklab_oklch(source, dialect, context.resolved_target_syntax.as_deref())
+    })
 }
 
 fn run_color_function_lowering_text_local(
     input: TransformTextLocalPassInputV0<'_>,
 ) -> TransformTextLocalPassOutputV0<'_> {
-    input.rewrite_text_local(|source, dialect, _context| lower_css_color_function(source, dialect))
+    input.rewrite_text_local(|source, dialect, context| {
+        lower_css_color_function(source, dialect, context.resolved_target_syntax.as_deref())
+    })
 }
 
 fn run_relative_color_lowering_text_local(
     input: TransformTextLocalPassInputV0<'_>,
 ) -> TransformTextLocalPassOutputV0<'_> {
-    input.rewrite_text_local(|source, dialect, _context| lower_relative_color(source, dialect))
+    input.rewrite_text_local(|source, dialect, context| {
+        lower_relative_color(source, dialect, context.resolved_target_syntax.as_deref())
+    })
 }
 
 fn run_logical_to_physical_text_local(
     input: TransformTextLocalPassInputV0<'_>,
 ) -> TransformTextLocalPassOutputV0<'_> {
-    input.rewrite_text_local(|source, dialect, _context| {
-        lower_css_logical_to_physical(source, dialect)
+    input.rewrite_text_local(|source, dialect, context| {
+        lower_css_logical_to_physical(source, dialect, context.resolved_target_syntax.is_some())
     })
 }
 
@@ -1866,6 +1904,27 @@ fn dispatch_structural_pass(
         omena_transform_cst::transform_pass_class(handler.kind),
         TransformPassClassV0::Structural
     );
+    if context
+        .execution
+        .resolved_target_syntax
+        .as_deref()
+        .is_some_and(|p| !p.known_targets)
+        && matches!(
+            handler.kind,
+            TransformPassKind::NestingUnwrap
+                | TransformPassKind::ScopeFlatten
+                | TransformPassKind::LayerFlatten
+                | TransformPassKind::SupportsStaticEval
+                | TransformPassKind::DeadSupportsBranchRemoval
+        )
+    {
+        return Some(TransformPassDispatchResultV0::no_change(
+            pass_id,
+            current_ir.source_text().len(),
+            TransformNoChangeReasonV0::UnverifiedTargetSyntax,
+            "structural lowering requires a known browser release and syntax evidence",
+        ));
+    }
     let decision_policy = transform_structural_decision_policy(handler.kind)?;
     let input_byte_len = current_ir.source_text().len();
     reset_structural_ir_transaction_mutation_span_batches();
@@ -2143,7 +2202,10 @@ fn run_nesting_unwrap_structural(
     mut input: TransformStructuralPassInputV0<'_>,
 ) -> TransformPassDispatchResultV0 {
     let dialect = input.dialect;
-    let Ok(mutation_count) = unwrap_css_nesting_in_ir(input.current_ir_mut(), dialect) else {
+    let policy = input.context.resolved_target_syntax.clone();
+    let Ok(mutation_count) =
+        unwrap_css_nesting_in_ir(input.current_ir_mut(), dialect, policy.as_deref())
+    else {
         return input.ir_rejected("typed IR transaction rejected the nesting structural rewrite");
     };
     input.ir_mutation_result(
@@ -2194,7 +2256,7 @@ fn run_supports_static_eval_structural(
     mut input: TransformStructuralPassInputV0<'_>,
 ) -> TransformPassDispatchResultV0 {
     let dialect = input.dialect;
-    let assumption = static_supports_assumption_from_context(input.context);
+    let assumption = input.context.supports_assumption();
     let Ok(mutation_count) =
         evaluate_static_supports_rules_in_ir(input.current_ir_mut(), dialect, assumption)
     else {
@@ -2205,15 +2267,6 @@ fn run_supports_static_eval_structural(
         mutation_count,
         "evaluated simple @supports branches with cascade supports-static witness",
     )
-}
-
-fn static_supports_assumption_from_context(
-    context: &TransformExecutionContextV0,
-) -> StaticSupportsAssumptionV0 {
-    context
-        .supports_target_capability
-        .map(StaticSupportsAssumptionV0::TargetCapability)
-        .unwrap_or(StaticSupportsAssumptionV0::ModernBrowser)
 }
 
 fn run_media_static_eval_structural(
@@ -2300,7 +2353,7 @@ fn run_dead_supports_branch_removal_structural(
     mut input: TransformStructuralPassInputV0<'_>,
 ) -> TransformPassDispatchResultV0 {
     let dialect = input.dialect;
-    let assumption = static_supports_assumption_from_context(input.context);
+    let assumption = input.context.supports_assumption();
     let Ok(mutation_count) =
         evaluate_static_supports_rules_in_ir(input.current_ir_mut(), dialect, assumption)
     else {
@@ -5037,7 +5090,7 @@ mod dispatch_table_tests {
                 .filter(|handler| handler.execution_mode
                     == TransformTextLocalExecutionModeV0::FullDocument)
                 .count(),
-            6
+            7
         );
         assert_eq!(
             handlers
@@ -5045,9 +5098,13 @@ mod dispatch_table_tests {
                 .filter(|handler| handler.execution_mode
                     == TransformTextLocalExecutionModeV0::WindowBatch)
                 .count(),
-            14
+            13
         );
 
+        assert!(handlers.iter().any(|handler| {
+            handler.kind == TransformPassKind::LightDarkLowering
+                && handler.execution_mode == TransformTextLocalExecutionModeV0::FullDocument
+        }));
         assert!(handlers.iter().any(|handler| {
             handler.kind == TransformPassKind::ValueResolution
                 && handler.execution_mode == TransformTextLocalExecutionModeV0::FullDocument

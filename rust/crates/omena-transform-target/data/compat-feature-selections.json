@@ -2,6 +2,10 @@
   "schemaVersion": "0",
   "product": "omena-transform-target.compat-feature-selections",
   "sourcePolicy": {
+    "bcd": {
+      "version": "8.1.14",
+      "sha256": "d5cfd1af411cd650fa3900c00e44db696b5e429c888f1cde09beb444cb2f57f4"
+    },
     "sourcePinProduct": "omena-spec-audit.source-pins",
     "refreshedAtSource": "rust/crates/omena-spec-audit/data/spec-sources.json",
     "sourceKeyReconciliationMode": "manualReviewNoUpstreamTimestampV0",
@@ -156,7 +160,7 @@
       "sourceKeys": {
         "caniuse": "flexbox",
         "web-features": "flexbox",
-        "mdn-bcd": "css.properties.flex"
+        "mdn-bcd": "css.properties.display.flex"
       },
       "sourceQuorum": ["caniuse", "web-features", "mdn-bcd"],
       "sourceKeyReconciledAt": "2026-12-21"

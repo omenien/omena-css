@@ -23,6 +23,7 @@ mod runtime;
 pub use domains::cascade_flatten::peers::{CascadePeerSetV0, CascadePeersV0};
 pub use domains::css_modules_values::resolve_static_css_modules_local_value_resolutions_from_source;
 pub use domains::number::reduce_static_numeric_expression;
+pub use domains::static_eval::{StaticSupportsProofCandidateV0, check_static_supports_conditions};
 pub use domains::vendor_prefix::StaleVendorPrefixRemovalProofCandidateV0;
 pub use model::*;
 #[cfg(feature = "transform-catalog-trace")]
@@ -139,7 +140,7 @@ pub fn collect_stale_vendor_prefix_removal_proof_candidates_from_source(
     dialect: omena_parser::StyleDialect,
 ) -> Vec<StaleVendorPrefixRemovalProofCandidateV0> {
     domains::vendor_prefix::collect_stale_vendor_prefix_removal_proof_candidates_with_lexer(
-        source, dialect,
+        source, dialect, None,
     )
 }
 

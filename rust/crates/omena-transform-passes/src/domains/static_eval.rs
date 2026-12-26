@@ -24,11 +24,28 @@ use crate::{
     },
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StaticSupportsProofCandidateV0 {
-    pub(crate) source_span_start: usize,
-    pub(crate) source_span_end: usize,
-    pub(crate) witness: StaticSupportsEvalWitnessV0,
+/// A pre-transform observation. It cannot grant permission to rewrite CSS.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaticSupportsProofCandidateV0 {
+    pub source_span_start: usize,
+    pub source_span_end: usize,
+    pub witness: StaticSupportsEvalWitnessV0,
+}
+
+/// Inspect just the current outermost guards, including undischarged ones.
+/// Use precisely the same IR projection and assumptions as the executor.
+pub fn check_static_supports_conditions(
+    source: &str,
+    dialect: StyleDialect,
+    context: &crate::TransformExecutionContextV0,
+) -> Vec<StaticSupportsProofCandidateV0> {
+    let ir = omena_transform_cst::lower_transform_ir_from_source(
+        source,
+        dialect,
+        "omena-transform-passes.target-check",
+    );
+    collect_static_supports_proof_candidates_from_ir(&ir, context.supports_assumption())
 }
 
 pub(crate) fn evaluate_static_supports_rules_with_lexer(

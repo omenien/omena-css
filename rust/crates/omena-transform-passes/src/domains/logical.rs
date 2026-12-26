@@ -13,6 +13,7 @@ use crate::helpers::{
 pub(crate) fn lower_css_logical_to_physical_with_lexer(
     source: &str,
     dialect: StyleDialect,
+    check_values: bool,
 ) -> (String, usize) {
     let lexed = lex(source, dialect);
     let tokens = lexed.tokens();
@@ -37,6 +38,27 @@ pub(crate) fn lower_css_logical_to_physical_with_lexer(
                 ) else {
                     continue;
                 };
+                if check_values {
+                    use omena_abstract_value::{
+                        CssValueValidationClassV0 as V,
+                        validate_standard_property_value_v0 as classify,
+                    };
+                    // Do not turn a malformed or deferred shorthand into
+                    // individually effective longhands.
+                    if classify(declaration.property_key.as_str(), &declaration.value).class
+                        != V::Valid
+                        || !physical_declaration
+                            .trim_end_matches(';')
+                            .split(';')
+                            .all(|decl| {
+                                decl.split_once(':').is_some_and(|(p, v)| {
+                                    classify(p.trim(), v.trim()).class == V::Valid
+                                })
+                            })
+                    {
+                        continue;
+                    }
+                }
                 replacements.push((declaration.start, declaration.end, physical_declaration));
             }
             index = close_index + 1;

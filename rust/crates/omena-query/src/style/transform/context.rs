@@ -161,6 +161,11 @@ pub(super) fn merge_transform_context(
     }
     merged.drop_dark_mode_media_queries =
         merged.drop_dark_mode_media_queries || context.drop_dark_mode_media_queries;
+    if context.resolved_target_syntax.is_some() {
+        merged
+            .resolved_target_syntax
+            .clone_from(&context.resolved_target_syntax);
+    }
     if context.vendor_prefix_policy.is_some() {
         merged.vendor_prefix_policy = context.vendor_prefix_policy;
     }

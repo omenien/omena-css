@@ -12,13 +12,15 @@ const generatedPassFeatureBindingCount = countTomlRepeatedTables(
   "binding",
 );
 const engineShadowRunnerBinary = path.resolve(
-  "rust/target/debug",
+  process.env.CARGO_TARGET_DIR ?? "rust/target",
+  "debug",
   process.platform === "win32" ? "omena-query-harness.exe" : "omena-query-harness",
 );
 const engineShadowRunnerBuild = spawnSync(
   "cargo",
   [
     "build",
+    "--locked",
     "--quiet",
     "--manifest-path",
     "rust/Cargo.toml",
@@ -663,7 +665,7 @@ assert.deepEqual(chrome122TargetQuerySummary.target.plannedPassIds, [
 ]);
 assert.equal(
   chrome122TargetQuerySummary.execution.outputCss,
-  ".button { color: #000; border-color: color-mix(in srgb, red, blue); } @media (prefers-color-scheme: dark) { .button { color: #fff; } }",
+  ".button { color: #000; color: light-dark(#000, #fff); border-color: color-mix(in srgb, red, blue); }",
 );
 
 const chrome123TargetQueryResult = spawnSync(engineShadowRunnerBinary, ["transform-plan"], {

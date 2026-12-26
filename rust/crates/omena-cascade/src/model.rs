@@ -1008,11 +1008,26 @@ impl Default for SupportsTargetCapabilityV0 {
     }
 }
 
+/// Extra grammar facts from actual resolved browser intervals. A declared
+/// feature profile cannot imply them. A missing fact preserves the guard.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SupportsSyntaxV0 {
+    pub supports_rule: bool,
+    pub color_mix_default_space: bool,
+    pub color_mix_variadic: bool,
+    pub oklab: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StaticSupportsAssumptionV0 {
     ModernBrowser,
     TargetCapability(SupportsTargetCapabilityV0),
+    Resolved {
+        features: SupportsTargetCapabilityV0,
+        syntax: SupportsSyntaxV0,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

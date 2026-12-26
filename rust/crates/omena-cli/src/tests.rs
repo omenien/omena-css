@@ -1061,7 +1061,11 @@ fn target_color_lowering_runs_through_the_minify_product() -> Result<(), String>
     assert!(!legacy_css.contains("light-dark("));
     assert!(!legacy_css.contains("color-mix("));
     assert!(!legacy_css.contains("rgb(from"));
-    assert!(legacy_css.contains("@media"));
+    assert!(!legacy_css.contains("@media"));
+    assert_eq!(
+        legacy_css,
+        ".card{color:#000;background:purple;border-color:red}"
+    );
     assert!(modern_css.contains("light-dark("));
     assert!(modern_css.contains("color-mix("));
     assert!(modern_css.contains("rgb(from"));

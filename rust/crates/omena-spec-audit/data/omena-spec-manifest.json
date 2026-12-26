@@ -212,7 +212,7 @@
         "css.selectors.nesting",
         "css.at-rules.layer",
         "css.at-rules.scope",
-        "css.properties.flex",
+        "css.properties.display.flex",
         "css.properties.position.sticky",
         "css.types.color.oklch",
         "css.properties.margin-inline-start",
@@ -405,7 +405,7 @@
       "owner": "omena-transform-target",
       "evidence": [
         "compat-source-key:web-features/flexbox",
-        "compat-source-key:mdn-bcd/css.properties.flex",
+        "compat-source-key:mdn-bcd/css.properties.display.flex",
         "compat-source-key:caniuse/flexbox"
       ]
     },

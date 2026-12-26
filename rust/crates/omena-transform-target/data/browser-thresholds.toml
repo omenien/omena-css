@@ -705,7 +705,7 @@ last_verified = "2026-12-21"
 [[threshold]]
 table = "flexbox"
 browser = "firefox"
-min_major = 22
+min_major = 20
 min_minor = 0
 caniuse_key = "flexbox"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
@@ -732,8 +732,8 @@ last_verified = "2026-12-21"
 [[threshold]]
 table = "flexbox"
 browser = "opera"
-min_major = 12
-min_minor = 1
+min_major = 16
+min_minor = 0
 caniuse_key = "flexbox"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
 last_verified = "2026-12-21"
@@ -741,8 +741,8 @@ last_verified = "2026-12-21"
 [[threshold]]
 table = "flexbox"
 browser = "op_mob"
-min_major = 12
-min_minor = 1
+min_major = 80
+min_minor = 0
 caniuse_key = "flexbox"
 source_quorum = ["caniuse", "web-features", "mdn-bcd"]
 last_verified = "2026-12-21"
