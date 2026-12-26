@@ -1,9 +1,15 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+import {
+  assertNamedTest,
+  assertScriptMutation,
+  testOutput,
+} from "./lib/custom-property-test-result";
 
 const repoRoot = process.cwd();
 const scriptPath = path.join(
@@ -18,34 +24,125 @@ const diagnosticTransitionAttributionPath = path.join(
   repoRoot,
   "scripts/measure-rust-omena-diagnostic-transition-attribution.ts",
 );
-const sharedMutationTargetEnvironment = "OMENA_CUSTOM_PROPERTY_FORMALIZATION_MUTATION_TARGET_DIR";
-let sharedMutationTargetDirectory: string | null = null;
-const args = new Set(process.argv.slice(2).filter((argument) => argument !== "--"));
-const allowedOptions = new Set([
-  "--inject-reordered-evaluator",
-  "--inject-case-replacement",
-  "--inject-oracle-weakening",
-  "--inject-fallback-rescue",
-  "--inject-delete-scc",
-  "--inject-always-valid-validator",
-  "--inject-literal-only-verdicts",
-  "--inject-matcher-coverage-promotion",
-  "--inject-nonconverged-return",
-  "--inject-cycle-member-shrink",
-  "--inject-closed-world-certificate-disable",
-  "--inject-close-open-function-kind",
-  "--inject-paint-context-keyword-removal",
-  "--inject-linear-component-rescan",
-  "--inject-keyword-reference-closure-drop",
-  "--inject-accepted-keyword-removal",
-  "--inject-owned-wrong-definite",
-]);
-assert.deepEqual(
-  [...args].filter((argument) => argument.startsWith("--") && !allowedOptions.has(argument)),
-  [],
-  "unknown custom-property formalization option",
+const mutations: readonly Mutation[] = [
+  {
+    name: "reordered-evaluator",
+    needle: "acyclic-alias-chain evaluator iterations",
+    kind: "witness",
+  },
+  {
+    name: "case-replacement",
+    needle: "frozen witness case cycle-through-fallback",
+    kind: "script",
+  },
+  {
+    name: "oracle-weakening",
+    needle: "independent all-bottom evaluator kernel changed",
+    kind: "script",
+  },
+  {
+    name: "fallback-rescue",
+    needle: "GuaranteedInvalid",
+    kind: "source",
+    run: runFallbackRescueMutation,
+  },
+  {
+    name: "delete-scc",
+    needle: "the component schedule must settle dependencies before their consumers",
+    kind: "source",
+    run: runSccDeletionMutation,
+  },
+  {
+    name: "always-valid-validator",
+    needle: "12px",
+    kind: "source",
+    run: runAlwaysValidValidatorMutation,
+  },
+  {
+    name: "literal-only-verdicts",
+    needle: "assertion",
+    kind: "source",
+    run: runLiteralOnlyVerdictMutation,
+  },
+  {
+    name: "matcher-coverage-promotion",
+    needle: "MatcherCoverageIncomplete",
+    kind: "source",
+    run: runMatcherCoveragePromotionMutation,
+  },
+  {
+    name: "nonconverged-return",
+    needle: "summary.reached_fixed_point",
+    kind: "source",
+    run: runNonconvergedReturnMutation,
+  },
+  {
+    name: "cycle-member-shrink",
+    needle: "the frozen witness bindings or cycle shapes changed",
+    kind: "script",
+  },
+  {
+    name: "closed-world-certificate-disable",
+    needle: "Unmatched",
+    kind: "source",
+    run: runClosedWorldCertificateDisableMutation,
+  },
+  {
+    name: "close-open-function-kind",
+    needle: "outside the derived open/closed token profile",
+    kind: "source",
+    run: runCloseOpenFunctionKindMutation,
+  },
+  {
+    name: "paint-context-keyword-removal",
+    needle: "context-fill",
+    kind: "source",
+    run: runPaintContextKeywordRemovalMutation,
+  },
+  {
+    name: "linear-component-rescan",
+    needle: "exceeded the 1.10 linear-growth ceiling",
+    kind: "source",
+    run: runLinearComponentRescanMutation,
+  },
+  {
+    name: "keyword-reference-closure-drop",
+    needle: "the pinned css-tree type/property reference closure changed",
+    kind: "grammar",
+    variable: "OMENA_VALUE_GRAMMAR_TEST_DROP_REFERENCE_CLOSURE",
+  },
+  {
+    name: "accepted-keyword-removal",
+    needle: "an oracle-accepted matcher gap cannot become a definite rejection",
+    kind: "source",
+    run: runAcceptedKeywordRemovalMutation,
+  },
+  {
+    name: "owned-wrong-definite",
+    needle: "1 oracle-valid rows were definitely rejected",
+    kind: "grammar",
+    variable: "OMENA_VALUE_GRAMMAR_TEST_INJECT_ORACLE_VALID_DEFINITE",
+  },
+];
+type Mutation = { name: string; needle: string } & (
+  | { kind: "source"; run: () => ReturnType<typeof spawnSync> }
+  | { kind: "witness" | "script" }
+  | { kind: "grammar"; variable: string }
 );
-assert.ok(args.size <= 1, "inject exactly one custom-property mutation at a time");
+const phases = ["cli", "history", "mutations"] as const;
+const options = process.argv.slice(2).filter((argument) => argument !== "--");
+assert.ok(options.length <= 1, "select exactly one custom-property action at a time");
+const args = new Set(options);
+const injection = mutations.find(({ name }) => args.has("--inject-" + name));
+const phase = phases.find((name) => args.has("--phase=" + name));
+assert.ok(!args.size || phase || injection, "unknown custom-property formalization option");
+assert.equal(
+  new Set(mutations.map(({ name }) => name)).size,
+  17,
+  "custom-property mutation inventory changed",
+);
+let suite: { root: string; target: string; head: string } | undefined;
+let activeMutation: { test?: string } | undefined;
 
 const documentPath = "docs/concepts/custom-property-bounded-substitution.md";
 const gapRegisterPath = "rust/omena-custom-property-fixed-point-gap-register.json";
@@ -55,15 +152,12 @@ const corpusPath =
 const evaluatorPath = "rust/crates/omena-cascade/tests/custom_property_fixed_point_witness.rs";
 const customPropertyPath = "rust/crates/omena-cascade/src/custom_property.rs";
 const computedValuePath = "rust/crates/omena-cascade/src/computed_value.rs";
-const cascadeTestsPath = "rust/crates/omena-cascade/src/tests.rs";
-const cascadeLibPath = "rust/crates/omena-cascade/src/lib.rs";
 const modelPath = "rust/crates/omena-cascade/src/model.rs";
 const grammarPath = "rust/crates/omena-abstract-value/src/value_grammar.rs";
 const grammarOverridePath = "rust/crates/omena-spec-audit/data/value-grammar-overrides.json";
 const cliLintPath = "rust/crates/omena-cli/src/lint.rs";
 const queryCorePath = "rust/crates/omena-query-core/src/lib.rs";
 const salsaPath = "rust/crates/omena-query/src/style/salsa_memo.rs";
-const cascadePositionPath = "rust/crates/omena-query/src/style/cascade_position.rs";
 const compatibilityProjectionPath = "rust/crates/omena-rg-flow/src/lib.rs";
 
 const document = read(documentPath);
@@ -371,40 +465,26 @@ assert.ok(
   "the evaluator perturbation must remain an order-sensitive in-place transfer mutation",
 );
 
-if (args.has("--inject-reordered-evaluator")) {
-  const injected = runWitness(repoRoot, "reordered-in-place", "inherit");
-  process.exitCode = injected.status ?? 1;
-} else if (args.has("--inject-fallback-rescue")) {
-  relayMutationResult(runFallbackRescueMutation());
-} else if (args.has("--inject-delete-scc")) {
-  relayMutationResult(runSccDeletionMutation());
-} else if (args.has("--inject-always-valid-validator")) {
-  relayMutationResult(runAlwaysValidValidatorMutation());
-} else if (args.has("--inject-literal-only-verdicts")) {
-  relayMutationResult(runLiteralOnlyVerdictMutation());
-} else if (args.has("--inject-matcher-coverage-promotion")) {
-  relayMutationResult(runMatcherCoveragePromotionMutation());
-} else if (args.has("--inject-nonconverged-return")) {
-  relayMutationResult(runNonconvergedReturnMutation());
-} else if (args.has("--inject-closed-world-certificate-disable")) {
-  relayMutationResult(runClosedWorldCertificateDisableMutation());
-} else if (args.has("--inject-close-open-function-kind")) {
-  relayMutationResult(runCloseOpenFunctionKindMutation());
-} else if (args.has("--inject-paint-context-keyword-removal")) {
-  relayMutationResult(runPaintContextKeywordRemovalMutation());
-} else if (args.has("--inject-linear-component-rescan")) {
-  relayMutationResult(runLinearComponentRescanMutation());
-} else if (args.has("--inject-keyword-reference-closure-drop")) {
-  relayMutationResult(
-    runValueGrammarDifferentialFault("OMENA_VALUE_GRAMMAR_TEST_DROP_REFERENCE_CLOSURE"),
+const currentDiagnosticPin = diagnosticCensus.pins.find(
+  (pin) => pin.sourcePin === "8e428938120b905e80bbe8de091e58af687cf864",
+);
+assert.ok(currentDiagnosticPin, "the current implementation diagnostic pin is absent");
+
+if (injection) {
+  // Script-only faults are asserted above. Reaching this branch for them means the mutation survived.
+  if (injection.kind !== "script") relayMutationResult(executeMutation(injection));
+} else if (phase) {
+  const receipt =
+    phase === "history" ? checkHistory() : phase === "cli" ? checkCliCensus() : runMutationSuite();
+  console.log(
+    JSON.stringify({
+      schemaVersion: "1",
+      product: "omena-cascade.custom-property-phase",
+      phase,
+      receipt,
+    }),
   );
-} else if (args.has("--inject-accepted-keyword-removal")) {
-  relayMutationResult(runAcceptedKeywordRemovalMutation());
-} else if (args.has("--inject-owned-wrong-definite")) {
-  relayMutationResult(
-    runValueGrammarDifferentialFault("OMENA_VALUE_GRAMMAR_TEST_INJECT_ORACLE_VALID_DEFINITE"),
-  );
-} else if (args.size === 0) {
+} else {
   const normal = runWitness(repoRoot, null, "inherit");
   assert.equal(normal.status, 0, "the independent all-bottom witness corpus must pass");
   const directGrammar = runCargo(repoRoot, [
@@ -466,10 +546,6 @@ if (args.has("--inject-reordered-evaluator")) {
     process.env.OMENA_CUSTOM_PROPERTY_SKIP_MUTATIONS === "1" &&
     process.env.OMENA_CUSTOM_PROPERTY_INCLUDE_MUTATIONS !== "1";
 
-  const currentDiagnosticPin = diagnosticCensus.pins.find(
-    (pin) => pin.sourcePin === "8e428938120b905e80bbe8de091e58af687cf864",
-  );
-  assert.ok(currentDiagnosticPin, "the current implementation diagnostic pin is absent");
   assert.equal(
     trackedStyleDiagnosticsFileCount,
     diagnosticCensus.corpus.styleFileCount,
@@ -481,113 +557,14 @@ if (args.has("--inject-reordered-evaluator")) {
     "the query diagnostic counts diverged from the current five-pin measurement",
   );
 
-  let trackedStyleDiagnosticsCliFileCount = diagnosticCensus.corpus.styleFileCount;
-  let trackedStyleDiagnosticsCliCounts: Record<string, number> =
-    currentDiagnosticPin.measurements.defaultStyleDiagnosticsCli.countsByRule;
-  if (!skipHeavyMutations) {
-    const cliDiagnosticCorpus = runCargo(
-      repoRoot,
-      [
-        "test",
-        "--release",
-        "--manifest-path",
-        "rust/Cargo.toml",
-        "-p",
-        "omena-cli",
-        "tracked_style_diagnostics_default_cli_preserves_the_pinned_rule_census",
-        "--",
-        "--ignored",
-        "--nocapture",
-      ],
-      "pipe",
-    );
-    assert.equal(
-      cliDiagnosticCorpus.status,
-      0,
-      "the tracked CLI style-diagnostics census must pass",
-    );
-    const cliDiagnosticOutput = `${cliDiagnosticCorpus.stdout ?? ""}\n${cliDiagnosticCorpus.stderr ?? ""}`;
-    const cliDiagnosticMatch = cliDiagnosticOutput.match(
-      /trackedStyleDiagnosticsDefaultCliFileCount=(\d+) ruleCounts=(\{[^\n]+\})/u,
-    );
-    assert.ok(cliDiagnosticMatch, "the tracked CLI style-diagnostics receipt is absent");
-    trackedStyleDiagnosticsCliFileCount = Number(cliDiagnosticMatch[1]);
-    trackedStyleDiagnosticsCliCounts = JSON.parse(cliDiagnosticMatch[2]) as Record<string, number>;
-    assert.equal(
-      trackedStyleDiagnosticsCliFileCount,
-      diagnosticCensus.corpus.styleFileCount,
-      "the default CLI diagnostic corpus size diverged from the five-pin census",
-    );
-    assert.deepEqual(
-      trackedStyleDiagnosticsCliCounts,
-      currentDiagnosticPin.measurements.defaultStyleDiagnosticsCli.countsByRule,
-      "the default CLI diagnostic counts diverged from the current five-pin measurement",
-    );
-  }
-
-  let diagnosticTransitionAttributionReceipt: {
-    addedLocationCount: number;
-    removedLocationCount: number;
-    attribution: string;
-    locationSubstitutionMutation: string;
-  };
+  const cli = skipHeavyMutations ? null : checkCliCensus();
+  const history = skipHeavyMutations ? null : checkHistory();
   if (skipHeavyMutations) {
     const attributionScript = readFileSync(diagnosticTransitionAttributionPath, "utf8");
     assert.ok(
       attributionScript.includes("76574230a2e807f243f04e09944f6696d51541b8") &&
         attributionScript.includes("26450dbf146807be958b14547393dd57852dbc45"),
       "diagnostic transition attribution script must pin both immutable historical commits",
-    );
-    diagnosticTransitionAttributionReceipt = {
-      addedLocationCount: 12,
-      removedLocationCount: 0,
-      attribution: "measured-two-pin-diff:DEFERRED-TO-NIGHTLY",
-      locationSubstitutionMutation: "DEFERRED-TO-NIGHTLY",
-    };
-  } else {
-    const diagnosticTransitionAttribution = spawnSync(
-      process.execPath,
-      ["--import", "tsx", diagnosticTransitionAttributionPath],
-      {
-        cwd: repoRoot,
-        encoding: "utf8",
-      },
-    );
-    const diagnosticTransitionAttributionOutput = `${diagnosticTransitionAttribution.stdout ?? ""}\n${diagnosticTransitionAttribution.stderr ?? ""}`;
-    assert.equal(
-      diagnosticTransitionAttribution.status,
-      0,
-      `the measured diagnostic transition attribution must pass:\n${diagnosticTransitionAttributionOutput.slice(-8_000)}`,
-    );
-    const diagnosticTransitionAttributionMatch = diagnosticTransitionAttributionOutput.match(
-      /(\{"schemaVersion":"1","product":"omena-query\.diagnostic-transition-attribution"[^\n]+\})/u,
-    );
-    assert.ok(
-      diagnosticTransitionAttributionMatch,
-      "the measured diagnostic transition attribution receipt is absent",
-    );
-    diagnosticTransitionAttributionReceipt = JSON.parse(
-      diagnosticTransitionAttributionMatch[1],
-    ) as {
-      addedLocationCount: number;
-      removedLocationCount: number;
-      attribution: string;
-      locationSubstitutionMutation: string;
-    };
-    assert.deepEqual(
-      {
-        addedLocationCount: diagnosticTransitionAttributionReceipt.addedLocationCount,
-        removedLocationCount: diagnosticTransitionAttributionReceipt.removedLocationCount,
-        attribution: diagnosticTransitionAttributionReceipt.attribution,
-        locationSubstitutionMutation:
-          diagnosticTransitionAttributionReceipt.locationSubstitutionMutation,
-      },
-      {
-        addedLocationCount: 12,
-        removedLocationCount: 0,
-        attribution: "measured-two-pin-diff:GREEN",
-        locationSubstitutionMutation: "RED",
-      },
     );
   }
   const longChain = runCargo(repoRoot, [
@@ -630,81 +607,9 @@ if (args.has("--inject-reordered-evaluator")) {
   ]);
   assert.equal(traceSchedule.status, 0, "the component-schedule trace invariant must pass");
 
-  let mutationReceipts: string[];
-  if (skipHeavyMutations) {
-    mutationReceipts = ["deferred-to-nightly-meta-mutations"];
-  } else {
-    const mutationTargetScratch = mkdtempSync(
-      path.join(tmpdir(), "omena-custom-property-mutation-suite-"),
-    );
-    try {
-      sharedMutationTargetDirectory = path.join(mutationTargetScratch, "target");
-      mutationReceipts = [
-        expectScriptMutationRed(
-          "--inject-reordered-evaluator",
-          "acyclic-alias-chain evaluator iterations",
-        ),
-        expectScriptMutationRed(
-          "--inject-case-replacement",
-          "frozen witness case cycle-through-fallback",
-        ),
-        expectScriptMutationRed(
-          "--inject-oracle-weakening",
-          "independent all-bottom evaluator kernel changed",
-        ),
-        expectScriptMutationRed(
-          "--inject-fallback-rescue",
-          "fallback_edges_make_a_three_node_cycle_invalid_when_entered_mid_chain",
-        ),
-        expectScriptMutationRed(
-          "--inject-delete-scc",
-          "the component schedule must settle dependencies before their consumers",
-        ),
-        expectScriptMutationRed("--inject-always-valid-validator", "12px"),
-        expectScriptMutationRed(
-          "--inject-literal-only-verdicts",
-          "source_element_computed_value_revalidates_a_substituted_standard_value",
-        ),
-        expectScriptMutationRed("--inject-matcher-coverage-promotion", "MatcherCoverageIncomplete"),
-        expectScriptMutationRed(
-          "--inject-nonconverged-return",
-          "summarizes_custom_property_least_fixed_point",
-        ),
-        expectScriptMutationRed(
-          "--inject-cycle-member-shrink",
-          "the frozen witness bindings or cycle shapes changed",
-        ),
-        expectScriptMutationRed(
-          "--inject-closed-world-certificate-disable",
-          "cascade_validator_adapter_preserves_spec_grammar_outcomes",
-        ),
-        expectScriptMutationRed(
-          "--inject-close-open-function-kind",
-          "outside the derived open/closed token profile",
-        ),
-        expectScriptMutationRed("--inject-paint-context-keyword-removal", "context-fill"),
-        expectScriptMutationRed(
-          "--inject-linear-component-rescan",
-          "exceeded the 1.10 linear-growth ceiling",
-        ),
-        expectScriptMutationRed(
-          "--inject-keyword-reference-closure-drop",
-          "the pinned css-tree type/property reference closure changed",
-        ),
-        expectScriptMutationRed(
-          "--inject-accepted-keyword-removal",
-          "an oracle-accepted matcher gap cannot become a definite rejection",
-        ),
-        expectScriptMutationRed(
-          "--inject-owned-wrong-definite",
-          "1 oracle-valid rows were definitely rejected",
-        ),
-      ];
-    } finally {
-      sharedMutationTargetDirectory = null;
-      rmSync(mutationTargetScratch, { recursive: true, force: true });
-    }
-  }
+  const mutationReceipts = skipHeavyMutations
+    ? ["deferred-to-nightly-meta-mutations"]
+    : runMutationSuite();
 
   process.stdout.write(
     `${JSON.stringify({
@@ -723,12 +628,13 @@ if (args.has("--inject-reordered-evaluator")) {
       trackedVarSiteStatuses,
       trackedStyleDiagnosticsFileCount,
       trackedStyleDiagnosticCounts,
-      trackedStyleDiagnosticsCliFileCount,
-      trackedStyleDiagnosticsCliCounts,
+      trackedStyleDiagnosticsCliFileCount: cli?.trackedStyleDiagnosticsCliFileCount ?? null,
+      trackedStyleDiagnosticsCliCounts: cli?.trackedStyleDiagnosticsCliCounts ?? null,
       diagnosticFivePinCensus: "GREEN",
-      diagnosticTransitionAttribution: diagnosticTransitionAttributionReceipt.attribution,
+      diagnosticTransitionAttribution:
+        history?.attribution ?? "measured-two-pin-diff:DEFERRED-TO-NIGHTLY",
       diagnosticLocationSubstitutionMutation:
-        diagnosticTransitionAttributionReceipt.locationSubstitutionMutation,
+        history?.locationSubstitutionMutation ?? "DEFERRED-TO-NIGHTLY",
       iterativeAliasBoundary: "100000:GREEN",
       variableEnvironmentPerformanceCeiling:
         "three-size-flat-control-normalized-log-log-growth-exponent<=1.10:GREEN",
@@ -737,6 +643,102 @@ if (args.has("--inject-reordered-evaluator")) {
       rfcDisposition: gapRegister.rfcDisposition.status,
     })}\n`,
   );
+}
+
+function checkCliCensus() {
+  assert.ok(currentDiagnosticPin, "the current CLI diagnostic pin is absent");
+  const cliDiagnosticCorpus = runCargo(
+    repoRoot,
+    [
+      "test",
+      "--release",
+      "--manifest-path",
+      "rust/Cargo.toml",
+      "-p",
+      "omena-cli",
+      "tracked_style_diagnostics_default_cli_preserves_the_pinned_rule_census",
+      "--",
+      "--ignored",
+      "--nocapture",
+    ],
+    "pipe",
+  );
+  assert.equal(cliDiagnosticCorpus.status, 0, "the tracked CLI style-diagnostics census must pass");
+  const cliDiagnosticOutput = `${cliDiagnosticCorpus.stdout ?? ""}\n${cliDiagnosticCorpus.stderr ?? ""}`;
+  const cliDiagnosticMatch = cliDiagnosticOutput.match(
+    /trackedStyleDiagnosticsDefaultCliFileCount=(\d+) ruleCounts=(\{[^\n]+\})/u,
+  );
+  assert.ok(cliDiagnosticMatch, "the tracked CLI style-diagnostics receipt is absent");
+  const trackedStyleDiagnosticsCliFileCount = Number(cliDiagnosticMatch[1]);
+  const trackedStyleDiagnosticsCliCounts = JSON.parse(cliDiagnosticMatch[2]) as Record<
+    string,
+    number
+  >;
+  assert.equal(
+    trackedStyleDiagnosticsCliFileCount,
+    diagnosticCensus.corpus.styleFileCount,
+    "the default CLI diagnostic corpus size diverged from the five-pin census",
+  );
+  assert.deepEqual(
+    trackedStyleDiagnosticsCliCounts,
+    currentDiagnosticPin.measurements.defaultStyleDiagnosticsCli.countsByRule,
+    "the default CLI diagnostic counts diverged from the current five-pin measurement",
+  );
+  return { trackedStyleDiagnosticsCliFileCount, trackedStyleDiagnosticsCliCounts };
+}
+type TransitionReceipt = {
+  fromPin: string;
+  toPin: string;
+  addedLocationCount: number;
+  removedLocationCount: number;
+  attribution: string;
+  locationSubstitutionMutation: string;
+};
+function checkHistory() {
+  const diagnosticTransitionAttribution = spawnSync(
+    process.execPath,
+    ["--import", "tsx", diagnosticTransitionAttributionPath],
+    {
+      cwd: repoRoot,
+      encoding: "utf8",
+    },
+  );
+  const diagnosticTransitionAttributionOutput = `${diagnosticTransitionAttribution.stdout ?? ""}\n${diagnosticTransitionAttribution.stderr ?? ""}`;
+  assert.equal(
+    diagnosticTransitionAttribution.status,
+    0,
+    `the measured diagnostic transition attribution must pass:\n${diagnosticTransitionAttributionOutput.slice(-8_000)}`,
+  );
+  const diagnosticTransitionAttributionMatch = diagnosticTransitionAttributionOutput.match(
+    /(\{"schemaVersion":"1","product":"omena-query\.diagnostic-transition-attribution"[^\n]+\})/u,
+  );
+  assert.ok(
+    diagnosticTransitionAttributionMatch,
+    "the measured diagnostic transition attribution receipt is absent",
+  );
+  const diagnosticTransitionAttributionReceipt = JSON.parse(
+    diagnosticTransitionAttributionMatch[1],
+  ) as TransitionReceipt;
+  assert.deepEqual(
+    {
+      fromPin: diagnosticTransitionAttributionReceipt.fromPin,
+      toPin: diagnosticTransitionAttributionReceipt.toPin,
+      addedLocationCount: diagnosticTransitionAttributionReceipt.addedLocationCount,
+      removedLocationCount: diagnosticTransitionAttributionReceipt.removedLocationCount,
+      attribution: diagnosticTransitionAttributionReceipt.attribution,
+      locationSubstitutionMutation:
+        diagnosticTransitionAttributionReceipt.locationSubstitutionMutation,
+    },
+    {
+      fromPin: "76574230a2e807f243f04e09944f6696d51541b8",
+      toPin: "26450dbf146807be958b14547393dd57852dbc45",
+      addedLocationCount: 12,
+      removedLocationCount: 0,
+      attribution: "measured-two-pin-diff:GREEN",
+      locationSubstitutionMutation: "RED",
+    },
+  );
+  return diagnosticTransitionAttributionReceipt;
 }
 
 function relayMutationResult(result: ReturnType<typeof spawnSync>): void {
@@ -761,22 +763,63 @@ function canonicalJson(value: unknown): unknown {
   return value;
 }
 
-function expectScriptMutationRed(option: string, outputNeedle: string): string {
-  const result = spawnSync(process.execPath, ["--import", "tsx", scriptPath, option], {
+// Every Rust fault gets a passing control in the same private checkout, including the
+// release-only rescan. Each successive process sees exactly one source change.
+function executeMutation(entry: Mutation): ReturnType<typeof spawnSync> {
+  if (entry.kind === "source") return entry.run();
+  if (entry.kind === "witness") return runWitness(repoRoot, "reordered-in-place", "pipe");
+  if (entry.kind === "grammar") return runValueGrammarDifferentialFault(entry.variable);
+  return spawnSync(process.execPath, ["--import", "tsx", scriptPath, "--inject-" + entry.name], {
     cwd: repoRoot,
     encoding: "utf8",
-    env:
-      sharedMutationTargetDirectory === null
-        ? process.env
-        : {
-            ...process.env,
-            [sharedMutationTargetEnvironment]: sharedMutationTargetDirectory,
-          },
   });
-  const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
-  assert.notEqual(result.status, 0, `${option} must be RED`);
-  assert.ok(output.includes(outputNeedle), `${option} must be caught by ${outputNeedle}`);
-  return `${option.slice("--inject-".length)}:RED`;
+}
+
+function runMutationSuite(): string[] {
+  return inMutationWorkspace(() => {
+    runWitness(repoRoot, null, "pipe");
+    const grammar = spawnSync(process.execPath, ["--import", "tsx", valueGrammarDifferentialPath], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    const output = testOutput(grammar);
+    assert.equal(grammar.status, 0, output.slice(-2400));
+    const report = JSON.parse(String(grammar.stdout));
+    assert.equal(report.product, "rust.omena-value-grammar-differential");
+    assert.deepEqual(report.violations, []);
+    return mutations.map((entry) => {
+      const start = performance.now();
+      try {
+        activeMutation = {};
+        const result = executeMutation(entry);
+        const lastCargoCase = activeMutation.test;
+        if (entry.kind === "source" || entry.kind === "witness") {
+          assert.ok(lastCargoCase, "missing named test for " + entry.name);
+          const detail = assertNamedTest(result, lastCargoCase, "FAILED");
+          assert.ok(
+            detail.includes(entry.needle),
+            entry.name + " failed for the wrong reason: " + detail.slice(-2400),
+          );
+        } else {
+          assertScriptMutation(result, entry.name, entry.needle);
+        }
+        console.log(
+          JSON.stringify({
+            product: "omena-cascade.mutation",
+            name: entry.name,
+            test: lastCargoCase,
+            reason: entry.needle,
+            status: result.status,
+            durationMs: Math.round(performance.now() - start),
+          }),
+        );
+        return entry.name + ":RED";
+      } finally {
+        activeMutation = undefined;
+      }
+    });
+  });
 }
 
 function runFallbackRescueMutation(): ReturnType<typeof spawnSync> {
@@ -1058,6 +1101,7 @@ function runLinearComponentRescanMutation(): ReturnType<typeof spawnSync> {
 function runValueGrammarDifferentialFault(environmentName: string): ReturnType<typeof spawnSync> {
   return spawnSync(process.execPath, ["--import", "tsx", valueGrammarDifferentialPath], {
     cwd: repoRoot,
+    maxBuffer: 16 * 1024 * 1024,
     encoding: "utf8",
     env: {
       ...process.env,
@@ -1071,43 +1115,64 @@ function runSourceMutation(
   mutate: (source: string) => string,
   cargoArgs: string[],
 ): ReturnType<typeof spawnSync> {
-  const scratch = mkdtempSync(path.join(tmpdir(), "omena-custom-property-mutation-"));
-  const worktree = path.join(scratch, "worktree");
-  const added = spawnSync("git", ["worktree", "add", "--detach", worktree, "HEAD"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  });
-  assert.equal(added.status, 0, `cannot create mutation worktree: ${added.stderr}`);
+  if (!suite) return inMutationWorkspace(() => runSourceMutation(targetPath, mutate, cargoArgs));
+  const { root, target, head } = suite;
+  const mutationTarget = path.join(root, targetPath);
+  const original = readFileSync(mutationTarget, "utf8");
+  const changed = mutate(original);
+  assert.notEqual(changed, original, "mutation failed to modify " + targetPath);
+  const baseline = runCargo(root, cargoArgs, "pipe", process.env, target, true);
+  assert.equal(baseline.status, 0);
   try {
-    for (const file of [
-      customPropertyPath,
-      computedValuePath,
-      cascadeTestsPath,
-      cascadeLibPath,
-      modelPath,
-      evaluatorPath,
-      corpusPath,
-      grammarPath,
-      queryCorePath,
-      salsaPath,
-      cascadePositionPath,
-    ]) {
-      copyFileSync(path.join(repoRoot, file), path.join(worktree, file));
-    }
-    const mutationTarget = path.join(worktree, targetPath);
-    writeFileSync(mutationTarget, mutate(readFileSync(mutationTarget, "utf8")));
-    return runCargo(
-      worktree,
-      cargoArgs,
-      "pipe",
-      process.env,
-      process.env[sharedMutationTargetEnvironment] ?? path.join(scratch, "target"),
+    writeFileSync(mutationTarget, changed);
+    assert.equal(
+      git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all"),
+      " M " + targetPath + "\0",
     );
+    return runCargo(root, cargoArgs, "pipe", process.env, target, false);
   } finally {
-    spawnSync("git", ["worktree", "remove", "--force", worktree], {
-      cwd: repoRoot,
-      encoding: "utf8",
-    });
+    writeFileSync(mutationTarget, original);
+    assert.equal(readFileSync(mutationTarget, "utf8"), original);
+    verifyClean(root, head);
+  }
+}
+
+function git(cwd: string, ...args: string[]): string {
+  const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout;
+}
+function verifyClean(root: string, head: string): void {
+  assert.equal(
+    git(root, "rev-parse", "HEAD").trim(),
+    head,
+    "source revision changed during mutation run",
+  );
+  assert.equal(
+    git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all"),
+    "",
+    "mutations require the complete, clean candidate",
+  );
+}
+function inMutationWorkspace<T>(execute: () => T): T {
+  assert.equal(suite, undefined);
+  const head = git(repoRoot, "rev-parse", "HEAD").trim();
+  verifyClean(repoRoot, head);
+  const scratch = mkdtempSync(path.join(tmpdir(), "omena-custom-property-mutation-"));
+  const root = path.join(scratch, "worktree");
+  let added = false;
+  try {
+    git(repoRoot, "worktree", "add", "--quiet", "--detach", root, head);
+    added = true;
+    verifyClean(root, head);
+    suite = { root, target: path.join(scratch, "target"), head };
+    const output = execute();
+    verifyClean(repoRoot, head);
+    return output;
+  } finally {
+    suite = undefined;
+    if (added) git(repoRoot, "worktree", "remove", "--force", root);
     rmSync(scratch, { recursive: true, force: true });
   }
 }
@@ -1175,16 +1240,47 @@ function runCargo(
   stdio: "inherit" | "pipe" = "inherit",
   environment: NodeJS.ProcessEnv = process.env,
   targetDirectory: string = path.join(repoRoot, "rust/target"),
+  expectPass = !activeMutation && !injection,
 ): ReturnType<typeof spawnSync> {
-  return spawnSync("cargo", cargoArgs, {
+  const separator = cargoArgs.indexOf("--");
+  const name = cargoArgs[separator - 1];
+  assert.ok(separator > 0 && name && /^\w+$/u.test(name), "missing named Cargo test");
+  const args = [
+    "test",
+    "--locked",
+    ...(cargoArgs.includes("--test") ? [] : ["--lib"]),
+    ...cargoArgs.slice(1),
+  ];
+  const started = performance.now();
+  const result = spawnSync("cargo", args, {
     cwd,
     encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
     env: {
       ...environment,
       CARGO_TARGET_DIR: targetDirectory,
+      RUST_TEST_NOCAPTURE: "1",
+      CARGO_TERM_COLOR: "never",
     },
-    stdio,
+    stdio: "pipe",
   });
+  if (stdio === "inherit") {
+    process.stdout.write(result.stdout ?? "");
+    process.stderr.write(result.stderr ?? "");
+  }
+  if (expectPass) assertNamedTest(result, name, "ok");
+  if (activeMutation && !expectPass) activeMutation.test = name;
+  if (expectPass)
+    console.log(
+      JSON.stringify({
+        product: "omena-cascade.formalization-test",
+        test: name,
+        args,
+        status: result.status,
+        durationMs: Math.round(performance.now() - started),
+      }),
+    );
+  return result;
 }
 
 function validateDiagnosticCensus(census: DiagnosticCensus, lintSource: string): void {
