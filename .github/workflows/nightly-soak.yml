@@ -32,7 +32,9 @@ jobs:
           java -version
           test -x /usr/bin/time
           curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 -o "$RUNNER_TEMP/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
-          echo "9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1  $RUNNER_TEMP/tla2tools.jar" | sha256sum --check
+          digest="$(cat tools/tide/tla2tools.sha256)"
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          echo "$digest  $RUNNER_TEMP/tla2tools.jar" | sha256sum --check
       - run: pnpm omena-check run rust/omena-tide-model --summary
         env:
           TLA2TOOLS_JAR: ${{ runner.temp }}/tla2tools.jar

@@ -37,6 +37,12 @@ allow = [
   "Zlib",
 ]
 
+# Same Unicode identifier tables as the in-process TypeScript scanner.
+# Keep the additional data license local to the reviewed version.
+[[licenses.exceptions]]
+crate = "unicode-id-start@1.1.2"
+allow = ["Unicode-DFS-2016"]
+
 [advisories]
 # Security vulnerabilities are always errors in current cargo-deny. Keep yanked + unmaintained
 # as warnings to match the green baseline; do not escalate to "deny" without a clean run first.

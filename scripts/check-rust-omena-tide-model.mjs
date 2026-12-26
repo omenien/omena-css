@@ -10,7 +10,8 @@ import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const dir = fileURLToPath(new URL("../tools/tide/", import.meta.url));
-const jarDigest = "9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1";
+const jarDigest = readFileSync(join(dir, "tla2tools.sha256"), "utf8").trim();
+assert.match(jarDigest, /^[a-f0-9]{64}$/u);
 const sha = (x) => createHash("sha256").update(x).digest("hex");
 const jar = process.env.TLA2TOOLS_JAR;
 assert.ok(jar, "Set TLA2TOOLS_JAR to the v1.8.0 tla2tools.jar");
@@ -90,7 +91,7 @@ function run([id, mode, fault, expected]) {
     };
     rows.push(row);
     if (result.error) throw result.error;
-    assert.match(raw, /TLC2 Version 2026\.12\.24\.201134/);
+    assert.match(raw, /TLC2 Version 2026\.12\.26\.220436 \(rev: 26dcc43\)/u);
     if (!expected) {
       assert.equal(result.status, 0, raw.slice(-1750));
       assert.match(raw, /Model checking completed\. No error has been found/);
@@ -170,9 +171,9 @@ save("replay.json", fixture);
 if (!process.exitCode) {
   if (process.argv.includes("--write-replay")) scopedOutputWriter(dir)("replay.json", fixture);
   else
-    assert.equal(
-      fixture,
-      source("replay.json"),
+    assert.deepEqual(
+      traces,
+      JSON.parse(source("replay.json")),
       "Rust replay input does not match this exploration",
     );
 }

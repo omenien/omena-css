@@ -11,25 +11,15 @@ runs:
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: .nvmrc
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        package_json_file: package.json
+        run_install: false
     - shell: bash
       run: |
         set -euo pipefail
         manager="$(node -p 'require("./package.json").packageManager')"
         [[ "$manager" =~ ^pnpm@[0-9]+\.[0-9]+\.[0-9]+$ ]]
-        temp="$RUNNER_TEMP"
-        if [[ "$RUNNER_OS" == "Windows" ]]; then
-          temp="$(cygpath -u "$temp")"
-        fi
-        prefix="$(mktemp -d "$temp/omena-pnpm.XXXXXX")"
-        npm install --global --prefix "$prefix" --no-audit --no-fund --ignore-scripts "$manager"
-        bin="$prefix/bin"
-        if [[ "$RUNNER_OS" == "Windows" ]]; then
-          bin="$prefix"
-          cygpath -w "$bin" >> "$GITHUB_PATH"
-        else
-          echo "$bin" >> "$GITHUB_PATH"
-        fi
-        export PATH="$bin:$PATH"
         test "$(pnpm --version)" = "${manager#pnpm@}"
     - id: pnpm-store
       shell: bash
