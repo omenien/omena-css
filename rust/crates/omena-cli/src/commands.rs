@@ -596,6 +596,27 @@ pub(crate) enum ExplainCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Trace the reads and compositions of one CSS Modules class in the supplied files.
+    ClassUsage {
+        /// CSS module owning the public class.
+        path: PathBuf,
+        #[arg(long)]
+        symbol: String,
+        /// Additional CSS modules in this lookup. Repeat for each file.
+        #[arg(long = "style")]
+        styles: Vec<PathBuf>,
+        /// JS or TS consumers to inspect. Repeat for each file.
+        #[arg(long = "source")]
+        sources: Vec<PathBuf>,
+        /// A package.json used to resolve imports in this inventory. Repeatable.
+        #[arg(long = "manifest")]
+        manifests: Vec<PathBuf>,
+        /// Ask about non-use within exactly the listed source set.
+        #[arg(long)]
+        within_inputs: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Explain whether a symbol is retained by closed-world reachability.
     WhyNotTreeShaken {
         /// CSS-family source whose closed-world graph should be inspected.

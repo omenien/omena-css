@@ -128,52 +128,116 @@ fn package_manifest_source_for_package_root<'a>(
         })
 }
 
-pub(super) fn package_import_style_module_base_candidates(
-    from_style_path: &str,
-    source: &str,
-    package_manifests: &[OmenaResolverStylePackageManifestV0],
-) -> PackageStyleCandidateResolution {
-    let Some(from_dir) = Path::new(from_style_path).parent() else {
-        return PackageStyleCandidateResolution::Candidates(Vec::new());
-    };
-    let manifest_by_package_dir = package_manifests
-        .iter()
-        .map(|manifest| {
-            (
-                package_dir_from_package_json_path(&manifest.package_json_path),
-                manifest.package_json_source.as_str(),
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
+/// Absent or ambiguous input is not evidence of a script dependency. Keep
+/// this distinction even when neither outcome yields a stylesheet path.
+pub(super) enum ImportSelection {
+    ScriptsOnly,
+    Style(Vec<PathBuf>),
+    Blocked,
+    Unknown,
+}
 
-    let mut candidates = Vec::new();
-    let mut current_dir = Some(from_dir);
-    while let Some(dir) = current_dir {
-        let package_dir_key = normalize_style_path(dir.to_path_buf());
-        if let Some(package_json_source) = manifest_by_package_dir.get(&package_dir_key)
-            && let Some(entry) = read_package_import_entry(package_json_source, source)
-        {
-            match entry {
-                PackageJsonEntryResolution::Resolved(entry) => {
-                    if push_package_import_entry_candidates(
-                        &mut candidates,
-                        dir,
-                        from_style_path,
-                        &entry,
-                        package_manifests,
-                    ) {
-                        return PackageStyleCandidateResolution::Blocked;
-                    }
+pub(super) fn select_package_import(
+    from_path: &str,
+    source: &str,
+    manifests: &[OmenaResolverStylePackageManifestV0],
+) -> ImportSelection {
+    let Some(parent) = Path::new(from_path).parent() else {
+        return ImportSelection::Unknown;
+    };
+    let mut by_dir = BTreeMap::new();
+    for manifest in manifests {
+        let key = package_dir_from_package_json_path(&manifest.package_json_path);
+        let value = manifest.package_json_source.as_str();
+        by_dir
+            .entry(key)
+            .and_modify(|prior| {
+                if *prior != Some(value) {
+                    *prior = None;
                 }
-                PackageJsonEntryResolution::Blocked => {
-                    return PackageStyleCandidateResolution::Blocked;
-                }
-            }
+            })
+            .or_insert(Some(value));
+    }
+    // A package scope or an exact match shadows all less specific entries,
+    // even if filtering for CSS yields no candidates at all.
+    for dir in parent.ancestors() {
+        if dir.ends_with("node_modules") {
             break;
         }
-        current_dir = dir.parent();
+        let Some(manifest) = by_dir.get(&normalize_style_path(dir.to_path_buf())) else {
+            continue;
+        };
+        let Some(json) =
+            manifest.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+        else {
+            break;
+        };
+        let Some((target, capture)) = match_package_import(&json, source) else {
+            break;
+        };
+        if script_targets_only(target, capture) {
+            return ImportSelection::ScriptsOnly;
+        }
+        match read_package_export_entry(Some(target)) {
+            Some(PackageJsonEntryResolution::Resolved(entry)) => {
+                let entry = capture.map_or_else(
+                    || entry.clone(),
+                    |value| substitute_package_export_pattern(&entry, value),
+                );
+                let mut candidates = Vec::new();
+                if push_package_import_entry_candidates(
+                    &mut candidates,
+                    dir,
+                    from_path,
+                    &entry,
+                    manifests,
+                ) {
+                    return ImportSelection::Blocked;
+                }
+                if !candidates.is_empty() {
+                    return ImportSelection::Style(candidates);
+                }
+            }
+            Some(PackageJsonEntryResolution::Blocked) => return ImportSelection::Blocked,
+            None => {}
+        }
+        break;
     }
-    PackageStyleCandidateResolution::Candidates(candidates)
+    ImportSelection::Unknown
+}
+
+fn script_targets_only(value: &serde_json::Value, capture: Option<&str>) -> bool {
+    match value {
+        serde_json::Value::String(path) => {
+            let path = capture.map_or_else(
+                || path.clone(),
+                |s| substitute_package_export_pattern(path, s),
+            );
+            let Some(relative) = path.strip_prefix("./") else {
+                return false;
+            };
+            !relative.contains(['?', '#', '%', '*', '\\'])
+                && relative
+                    .split('/')
+                    .all(|s| !matches!(s, "" | "." | ".." | "node_modules"))
+                && matches!(
+                    Path::new(relative).extension().and_then(|s| s.to_str()),
+                    Some("js" | "mjs" | "cjs" | "ts" | "mts" | "cts" | "jsx" | "tsx")
+                )
+        }
+        serde_json::Value::Array(items) => {
+            !items.is_empty() && items.iter().all(|item| script_targets_only(item, capture))
+        }
+        serde_json::Value::Object(conditions) => {
+            !conditions.is_empty()
+                && conditions.iter().all(|(key, item)| {
+                    !key.starts_with('.')
+                        && !is_package_style_export_condition(key)
+                        && script_targets_only(item, capture)
+                })
+        }
+        _ => false,
+    }
 }
 
 fn push_package_import_entry_candidates(
@@ -210,7 +274,10 @@ fn push_package_import_entry_candidates(
 }
 
 fn package_dir_from_package_json_path(package_json_path: &str) -> String {
-    Path::new(package_json_path)
+    let native = crate::file_uri::file_uri_to_path(package_json_path);
+    native
+        .as_deref()
+        .unwrap_or_else(|| Path::new(package_json_path))
         .parent()
         .map(|path| normalize_style_path(path.to_path_buf()))
         .unwrap_or_default()
@@ -268,28 +335,21 @@ fn read_sass_node_package_importer_style_entry(
     Some(PackageJsonEntryResolution::Resolved(entry))
 }
 
-fn read_package_import_entry(
-    package_json_source: &str,
-    specifier: &str,
-) -> Option<PackageJsonEntryResolution> {
-    let package_json = serde_json::from_str::<serde_json::Value>(package_json_source).ok()?;
-    let package_object = package_json.as_object()?;
-    let imports_object = package_object.get("imports")?.as_object()?;
-    if let Some(entry) = read_package_export_entry(imports_object.get(specifier)) {
-        return Some(entry);
+fn match_package_import<'a, 'b>(
+    json: &'a serde_json::Value,
+    specifier: &'b str,
+) -> Option<(&'a serde_json::Value, Option<&'b str>)> {
+    let imports = json.get("imports")?.as_object()?;
+    if let Some(target) = imports.get(specifier) {
+        return Some((target, None));
     }
-    for (key, import_value) in sorted_package_pattern_entries(imports_object) {
-        let Some(pattern_match) = match_package_import_pattern(key, specifier) else {
-            continue;
-        };
-        let Some(entry) = read_package_export_entry(Some(import_value)) else {
-            continue;
-        };
-        return Some(
-            entry.map_resolved(|entry| substitute_package_export_pattern(&entry, &pattern_match)),
-        );
-    }
-    None
+    sorted_package_pattern_entries(imports)
+        .into_iter()
+        .find_map(|(key, target)| {
+            let (prefix, suffix) = key.split_once('*')?;
+            let capture = specifier.strip_prefix(prefix)?.strip_suffix(suffix)?;
+            (!capture.is_empty()).then_some((target, Some(capture)))
+        })
 }
 
 fn sorted_package_pattern_entries(
@@ -324,14 +384,6 @@ fn package_pattern_priority(pattern_key: &str) -> Option<PackagePatternPriority>
 struct PackagePatternPriority {
     base_len: usize,
     key_len: usize,
-}
-
-fn match_package_import_pattern(pattern_key: &str, specifier: &str) -> Option<String> {
-    let (prefix, suffix) = pattern_key.split_once('*')?;
-    if suffix.contains('*') || !specifier.starts_with(prefix) || !specifier.ends_with(suffix) {
-        return None;
-    }
-    Some(specifier[prefix.len()..specifier.len() - suffix.len()].to_string())
 }
 
 fn read_package_export_subpath_entry(

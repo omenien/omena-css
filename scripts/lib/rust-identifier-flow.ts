@@ -177,7 +177,7 @@ export function loadIdentifierFlow(root: string, inputs: readonly RustInput[]) {
     const [type, detail] = operation.split(":");
     const kinds =
       type === "place-expression-argument"
-        ? ["annotation", "borrow"]
+        ? ["annotation", "borrow", "borrow-callback"]
         : type === "place-expression-receiver"
           ? [`mutate:${detail}`]
           : type === "assignment-form-container-write"
@@ -186,11 +186,13 @@ export function loadIdentifierFlow(root: string, inputs: readonly RustInput[]) {
               ? [`egress:${detail.split(".").at(-1)}`]
               : type === "carrier-field-spelling" && detail === "field-name-not-name"
                 ? ["field"]
-                : type === "carrier-field-spelling" && detail === "closure-binder"
-                  ? ["callback", "callback-union"]
-                  : type === "collection-callback-comparison"
-                    ? ["callback-method:" + (detail === "iter().any" ? "any" : detail)]
-                    : [];
+                : type === "carrier-field-spelling" && detail === "match-pattern"
+                  ? ["match-binding"]
+                  : type === "carrier-field-spelling" && detail === "closure-binder"
+                    ? ["callback", "callback-union"]
+                    : type === "collection-callback-comparison"
+                      ? ["callback-method:" + (detail === "iter().any" ? "any" : detail)]
+                      : [];
     const kind = kinds.find((k) => candidates.has(k));
     return kind === undefined ? undefined : { file, line, column, kind };
   }

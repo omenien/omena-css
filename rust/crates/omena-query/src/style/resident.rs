@@ -254,6 +254,24 @@ impl ResidentStyleV0 {
 }
 
 impl crate::OmenaWorkspaceEngineV0 {
+    /// Borrow only external composition requests from the resident parse.
+    /// Hosts own membership and resolution. Reading an edge never loads its target.
+    pub fn composition_imports(&self, path: &str, text: &str) -> Vec<String> {
+        let doc = self.document(
+            0,
+            path,
+            crate::workspace_engine::fnv64_source_content(text),
+            text,
+            omena_parser_dialect_for_style_path(path),
+        );
+        doc.document
+            .facts()
+            .css_module_composes_edges
+            .iter()
+            .filter_map(|edge| edge.import_source.clone())
+            .collect()
+    }
+
     /// Borrow both document projections from the same parse, computing
     /// hover candidates only if this consumer will actually use the index.
     pub fn with_style_views<R>(

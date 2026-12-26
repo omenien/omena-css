@@ -18,6 +18,9 @@ pub(crate) struct SimpleDeclarationSlice {
     pub(crate) property: AuthoredPropertyTextV0,
     pub(crate) property_key: CanonicalPropertyKeyV0,
     pub(crate) value: String,
+    /// Range of the trimmed token value only, excluding property spelling,
+    /// separator, surrounding trivia and the declaration terminator.
+    pub(crate) value_range: std::ops::Range<usize>,
     pub(crate) important: bool,
     pub(crate) start: usize,
     pub(crate) end: usize,
@@ -151,12 +154,13 @@ fn build_simple_declaration_slice(
     {
         return None;
     }
-    let value = value_tokens
+    let raw_value = value_tokens
         .iter()
         .map(|token| token.text.as_str())
-        .collect::<String>()
-        .trim()
-        .to_string();
+        .collect::<String>();
+    let value = raw_value.trim().to_owned();
+    let value_start =
+        token_start(value_tokens.first()?) + (raw_value.len() - raw_value.trim_start().len());
     if value.is_empty() {
         return None;
     }
@@ -167,6 +171,7 @@ fn build_simple_declaration_slice(
         SimpleDeclarationSlice {
             property: property.authored_text(),
             property_key: property.canonical_key(),
+            value_range: value_start..value_start + value.len(),
             value,
             important,
             start: token_start(property_token),

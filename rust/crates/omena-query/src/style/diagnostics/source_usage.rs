@@ -8,7 +8,8 @@ use super::shared::*;
 mod shared_walk;
 
 pub(in crate::style) use shared_walk::{
-    OmenaQueryUnusedSelectorSharedV0, collect_omena_query_unused_selector_shared,
+    OmenaQueryUnusedSelectorSharedV0, collect_observed_usage,
+    collect_omena_query_unused_selector_shared,
 };
 #[cfg(all(feature = "salsa-memo", any(test, feature = "test-support")))]
 pub use shared_walk::{
@@ -426,6 +427,7 @@ struct SourceSelectorUsageResolutionContext<'a> {
 
 fn collect_omena_query_source_selector_usage_by_style(
     context: SourceSelectorUsageResolutionContext<'_>,
+    mut capture: Option<&mut crate::style::usage_proof::Capture>,
 ) -> (
     BTreeMap<String, BTreeSet<String>>,
     BTreeSet<String>,
@@ -438,6 +440,7 @@ fn collect_omena_query_source_selector_usage_by_style(
     let mut has_unbounded_unresolved_style_import = false;
 
     let mut tables = BTreeMap::new();
+    let manifests = std::cell::OnceCell::new();
     for document in context.source_documents {
         let indexed = document.source_syntax_index.as_ref().filter(|index| {
             index.module_reads.as_ref().map_or_else(
@@ -518,6 +521,18 @@ fn collect_omena_query_source_selector_usage_by_style(
                     .filter(|a| !observed.contains(&a.declaration_id)),
             );
         }
+        // A recovered document may have lost the expression after a valid
+        // import. Do not turn the surviving prefix into an absence proof.
+        let partial = reads.is_some_and(|r| !r.complete)
+            || observed.as_ref().is_some_and(|a| !a.requests.complete);
+        if partial
+            && requests.is_none_or(Vec::is_empty)
+            && ["import", "export", "require"]
+                .iter()
+                .any(|token| document.source_source.contains(token))
+        {
+            has_unbounded_unresolved_style_import = true;
+        }
         let mut unresolved = false;
         if let Some(requests) = requests {
             for request in requests {
@@ -525,7 +540,11 @@ fn collect_omena_query_source_selector_usage_by_style(
                     continue;
                 }
                 let additional = request.needs_usage_observation();
-                if !additional && indexed.is_some() && !document.has_unresolved_style_import {
+                if !partial
+                    && !additional
+                    && indexed.is_some()
+                    && !document.has_unresolved_style_import
+                {
                     continue;
                 }
                 let Some(resource) = request.resource() else {
@@ -533,7 +552,18 @@ fn collect_omena_query_source_selector_usage_by_style(
                     has_unbounded_unresolved_style_import = true;
                     continue;
                 };
-                if !specifier_targets_style_module(resource) {
+                if !specifier_targets_style_module(resource)
+                    && !reads.is_some_and(|r| r.resources.contains_key(resource))
+                    && omena_resolver::source_style_route(
+                        &document.source_path,
+                        resource,
+                        context.bundler_path_mappings,
+                        context.tsconfig_path_mappings,
+                        manifests.get_or_init(|| {
+                            crate::source::resolver_manifests(context.package_manifests)
+                        }),
+                    ) == omena_resolver::SourceStyleRouteV0::Other
+                {
                     continue;
                 }
                 let Some(target) = resolve(resource) else {
@@ -554,6 +584,18 @@ fn collect_omena_query_source_selector_usage_by_style(
                     }
                     continue;
                 };
+                if reads
+                    .and_then(|r| r.resources.get(resource))
+                    .is_some_and(|r| !r.confirmed)
+                {
+                    unresolved = true;
+                    unresolved_style_import_targets.insert(target);
+                    continue;
+                }
+                if partial {
+                    unresolved_style_import_targets.insert(target);
+                    continue;
+                }
                 if !additional {
                     continue;
                 }
@@ -603,12 +645,17 @@ fn collect_omena_query_source_selector_usage_by_style(
                     .map(Table::from_entry)
             });
             match table.as_ref().map(|t| t.resolve(access)) {
-                Some(Target::Class(key)) => record_omena_query_used_source_selector(
-                    path,
-                    key.into(),
-                    context.aliases_by_path,
-                    &mut used_selectors,
-                ),
+                Some(Target::Class(key)) => {
+                    if let Some(trace) = capture.as_deref_mut() {
+                        trace.access(document, access, &path, key);
+                    }
+                    record_omena_query_used_source_selector(
+                        path,
+                        key.into(),
+                        context.aliases_by_path,
+                        &mut used_selectors,
+                    )
+                }
                 // Configured spellings are exact public aliases. CSS escape
                 // equivalence alone cannot create a JavaScript property.
                 Some(Target::Missing)
@@ -635,10 +682,11 @@ fn collect_omena_query_source_selector_usage_by_style(
         collect_omena_query_source_selector_usage_from_syntax_index(
             document,
             index,
-            context.available_style_paths,
-            context.aliases_by_path,
+            &context,
+            &mut tables,
             &mut used_selectors,
             &mut unresolved_dynamic_usage,
+            capture.as_deref_mut(),
         );
     }
 
@@ -653,11 +701,36 @@ fn collect_omena_query_source_selector_usage_by_style(
 fn collect_omena_query_source_selector_usage_from_syntax_index(
     document: &OmenaQuerySourceDocumentInputV0,
     index: &OmenaQuerySourceSyntaxIndexV0,
-    available_style_paths: &BTreeSet<&str>,
-    aliases_by_path: &BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
+    context: &SourceSelectorUsageResolutionContext<'_>,
+    tables: &mut BTreeMap<String, Option<crate::style::source_bindings::Table>>,
     used_selectors: &mut BTreeMap<String, BTreeSet<String>>,
     unresolved_dynamic_usage: &mut BTreeSet<String>,
+    mut capture: Option<&mut crate::style::usage_proof::Capture>,
 ) {
+    let available_style_paths = context.available_style_paths;
+    let aliases_by_path = context.aliases_by_path;
+    let mut record = |path: String, key: String, span| {
+        let table = tables.entry(path.clone()).or_insert_with(|| {
+            context
+                .entries
+                .iter()
+                .find(|entry| entry.style_path == path)
+                .map(crate::style::source_bindings::Table::from_entry)
+        });
+        if let Some(table) = table
+            && !table.contains_class(&key)
+            && !aliases_by_path
+                .get(&path)
+                .and_then(|a| a.get(&key))
+                .is_some_and(|names| names.iter().any(|n| table.contains_class(n)))
+        {
+            return;
+        }
+        if let Some(trace) = capture.as_deref_mut() {
+            trace.source_site(document, &path, &key, span);
+        }
+        record_omena_query_used_source_selector(path, key, aliases_by_path, used_selectors);
+    };
     let single_imported_style_target_uri = (index.imported_style_bindings.len() == 1)
         .then(|| index.imported_style_bindings[0].style_uri.clone());
     for access in &index.style_property_accesses {
@@ -689,12 +762,7 @@ fn collect_omena_query_source_selector_usage_from_syntax_index(
             unresolved_dynamic_usage.insert(target_style_path);
             continue;
         };
-        record_omena_query_used_source_selector(
-            target_style_path,
-            selector_name,
-            aliases_by_path,
-            used_selectors,
-        );
+        record(target_style_path, selector_name, access.byte_span);
     }
     for reference in &index.selector_references {
         if index
@@ -708,18 +776,17 @@ fn collect_omena_query_source_selector_usage_from_syntax_index(
         };
         let target_style_path =
             source_usage_available_style_path(target_style_path, available_style_paths);
+        if reference.match_kind == crate::OmenaQuerySourceSelectorReferenceMatchKindV0::Prefix {
+            unresolved_dynamic_usage.insert(target_style_path);
+            continue;
+        }
         let Some(selector_name) = reference.selector_name.clone().or_else(|| {
             source_reference_text_selector_name(&document.source_source, reference.byte_span)
         }) else {
             unresolved_dynamic_usage.insert(target_style_path);
             continue;
         };
-        record_omena_query_used_source_selector(
-            target_style_path,
-            selector_name,
-            aliases_by_path,
-            used_selectors,
-        );
+        record(target_style_path, selector_name, reference.byte_span);
     }
 }
 
@@ -891,4 +958,16 @@ fn transform_ascii_separated_name(name: &str, is_separator: impl Fn(u8) -> bool)
         output.push(byte as char);
     }
     output
+}
+
+impl OmenaQueryUnusedSelectorSharedV0 {
+    pub(in crate::style) fn observation(&self, path: &str, key: &str) -> (bool, bool, bool) {
+        (
+            self.used_selectors
+                .get(path)
+                .is_some_and(|s| class_name_set_contains(s, key)),
+            self.unresolved_dynamic_usage.contains(path),
+            self.target_has_unresolved_style_import(path),
+        )
+    }
 }

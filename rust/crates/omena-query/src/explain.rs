@@ -53,6 +53,10 @@ pub enum OmenaQueryExplainSymbolKindV0 {
     rename_all_fields = "camelCase"
 )]
 pub enum OmenaQueryExplainTargetV0 {
+    ClassUsage {
+        style_path: String,
+        symbol_name: String,
+    },
     Diagnostic {
         style_path: String,
         code: String,
@@ -95,6 +99,11 @@ pub enum OmenaQueryExplainTargetV0 {
     rename_all_fields = "camelCase"
 )]
 pub enum OmenaQueryExplainFactReferenceV0 {
+    ClassUsage {
+        style_path: String,
+        symbol_name: String,
+        snapshot: Option<crate::OmenaWorkspaceSnapshotBindingV0>,
+    },
     Diagnostic {
         style_path: String,
         code: String,
@@ -143,6 +152,11 @@ pub enum OmenaQueryExplainFactReferenceV0 {
     rename_all_fields = "camelCase"
 )]
 pub enum OmenaQueryExplainFactValueV0 {
+    ClassUsage {
+        status: &'static str,
+        reason: &'static str,
+        trace_status: &'static str,
+    },
     DiagnosticIdentity {
         severity: String,
     },
@@ -264,6 +278,8 @@ struct CascadeComputation {
 #[serde(rename_all = "camelCase")]
 pub struct OmenaQueryExplainResponseV0 {
     #[serde(skip_serializing_if = "Option::is_none")]
+    class_usage: Option<Box<crate::style::ClassUsageExplanation>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     cascade_computation: Option<CascadeComputation>,
     schema_version: &'static str,
     product: &'static str,
@@ -286,12 +302,20 @@ impl OmenaQueryExplainResponseV0 {
             schema_version: "0",
             product: "omena-query.explain",
             cascade_computation: None,
+            class_usage: None,
             target,
             availability,
             primary_fact,
             supporting_facts,
             related_spans,
         }
+    }
+
+    /// Positive usage within this response's exact project and input binding.
+    pub fn observed_class_read(&self) -> bool {
+        self.class_usage
+            .as_ref()
+            .is_some_and(|e| e.status == crate::style::ClassUsageStatus::Used)
     }
 
     pub fn target(&self) -> &OmenaQueryExplainTargetV0 {
@@ -390,6 +414,13 @@ impl OmenaQueryModuleTreeShakeExplanationV0 {
 }
 
 pub enum OmenaQueryExplainInputV0<'a> {
+    /// Query an owner's actual input set. A stale binding never falls back to the latest one.
+    ClassUsage {
+        workspace: &'a crate::OmenaSdkWorkspaceV0,
+        style_path: &'a str,
+        symbol_name: &'a str,
+        expected: Option<&'a crate::OmenaWorkspaceSnapshotBindingV0>,
+    },
     Diagnostic {
         style_path: &'a str,
         diagnostic: &'a OmenaQueryStyleDiagnosticV0,
@@ -432,6 +463,12 @@ pub enum OmenaQueryExplainInputV0<'a> {
 
 pub fn explain_omena_query(input: OmenaQueryExplainInputV0<'_>) -> OmenaQueryExplainResponseV0 {
     match input {
+        OmenaQueryExplainInputV0::ClassUsage {
+            workspace,
+            style_path,
+            symbol_name,
+            expected,
+        } => explain_usage(workspace, style_path, symbol_name, expected),
         OmenaQueryExplainInputV0::Diagnostic {
             style_path,
             diagnostic,
@@ -476,6 +513,65 @@ pub fn explain_omena_query(input: OmenaQueryExplainInputV0<'_>) -> OmenaQueryExp
             definition_count,
         ),
     }
+}
+
+fn explain_usage(
+    workspace: &crate::OmenaSdkWorkspaceV0,
+    path: &str,
+    name: &str,
+    expected: Option<&crate::OmenaWorkspaceSnapshotBindingV0>,
+) -> OmenaQueryExplainResponseV0 {
+    use crate::style::ClassUsageStatus;
+    let explanation = crate::style::explain_class_usage(workspace, path, name, expected);
+    let reference = OmenaQueryExplainFactReferenceV0::ClassUsage {
+        style_path: path.to_owned(),
+        symbol_name: name.to_owned(),
+        snapshot: explanation.binding.clone(),
+    };
+    let status = match explanation.status {
+        ClassUsageStatus::Used => "used",
+        ClassUsageStatus::NoSuchExport => "noSuchExport",
+        ClassUsageStatus::UnusedInScope => "unusedInScope",
+        ClassUsageStatus::Unknown => "unknown",
+    };
+    let spans = explanation
+        .origins()
+        .take(8)
+        .filter_map(|(source, span)| {
+            let doc = workspace
+                .resident_style_inputs()
+                .iter()
+                .find(|d| d.style_path == source)?;
+            Some(OmenaQueryExplainSourceSpanV0::new(
+                source,
+                crate::style::parser_range_for_byte_span(&doc.style_source, span),
+                reference.clone(),
+            ))
+        })
+        .collect();
+    let mut response = OmenaQueryExplainResponseV0::new(
+        OmenaQueryExplainTargetV0::ClassUsage {
+            style_path: path.to_owned(),
+            symbol_name: name.to_owned(),
+        },
+        if explanation.available() {
+            OmenaQueryExplainAvailabilityV0::Available
+        } else {
+            OmenaQueryExplainAvailabilityV0::NotYetAvailable
+        },
+        OmenaQueryExplainFactV0::new(
+            reference,
+            OmenaQueryExplainFactValueV0::ClassUsage {
+                status,
+                reason: explanation.reason,
+                trace_status: explanation.trace_status,
+            },
+        ),
+        vec![],
+        spans,
+    );
+    response.class_usage = Some(Box::new(explanation));
+    response
 }
 
 pub fn explain_omena_query_tree_shake_for_style_source(

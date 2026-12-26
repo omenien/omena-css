@@ -185,10 +185,37 @@ pub(in crate::style) fn collect_omena_query_unused_selector_shared(
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     source_corpus_complete: bool,
 ) -> Option<OmenaQueryUnusedSelectorSharedV0> {
+    collect_observed_usage(
+        style_fact_entries,
+        source_documents,
+        package_manifests,
+        classname_transform,
+        bundler_path_mappings,
+        tsconfig_path_mappings,
+        disk_style_path_identities,
+        resolver_identity_index,
+        source_corpus_complete,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::style) fn collect_observed_usage(
+    style_fact_entries: &[OmenaQueryStyleFactEntry],
+    source_documents: &[OmenaQuerySourceDocumentInputV0],
+    package_manifests: &[OmenaQueryStylePackageManifestV0],
+    classname_transform: Option<&str>,
+    bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
+    tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
+    disk_style_path_identities: &[OmenaResolverStyleModuleDiskCandidateIdentityV0],
+    resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+    source_corpus_complete: bool,
+    mut capture: Option<&mut crate::style::usage_proof::Capture>,
+) -> Option<OmenaQueryUnusedSelectorSharedV0> {
     #[cfg(all(feature = "salsa-memo", any(test, feature = "test-support")))]
     record_unused_selector_shared_walk_for_test();
 
-    if source_documents.is_empty() && !source_corpus_complete {
+    if source_documents.is_empty() && !source_corpus_complete && capture.is_none() {
         return None;
     }
 
@@ -206,22 +233,27 @@ pub(in crate::style) fn collect_omena_query_unused_selector_shared(
         unresolved_dynamic_usage,
         unresolved_style_import_targets,
         has_unbounded_unresolved_style_import,
-    ) = collect_omena_query_source_selector_usage_by_style(SourceSelectorUsageResolutionContext {
-        entries: style_fact_entries,
-        available_style_paths: &available_style_paths,
-        source_documents,
-        package_manifests,
-        aliases_by_path: &aliases_by_path,
-        bundler_path_mappings,
-        tsconfig_path_mappings,
-        disk_style_path_identities,
-        resolver_identity_index,
-    });
-    let composition = crate::style::module_interface::CompositionOrder::new(
+    ) = collect_omena_query_source_selector_usage_by_style(
+        SourceSelectorUsageResolutionContext {
+            entries: style_fact_entries,
+            available_style_paths: &available_style_paths,
+            source_documents,
+            package_manifests,
+            aliases_by_path: &aliases_by_path,
+            bundler_path_mappings,
+            tsconfig_path_mappings,
+            disk_style_path_identities,
+            resolver_identity_index,
+        },
+        capture.as_deref_mut(),
+    );
+    let mut lookups = Vec::new();
+    let observing = capture.is_some();
+    let composition = crate::style::module_interface::CompositionOrder::new_observing(
         &style_fact_entries.iter().collect::<Vec<_>>(),
         package_manifests,
         |from, source| {
-            crate::style::resolve_style_module_source_with_path_mappings_and_identity_index(
+            let decision = crate::style::style_module_resolution(
                 from,
                 source,
                 &available_style_paths,
@@ -230,11 +262,30 @@ pub(in crate::style) fn collect_omena_query_unused_selector_shared(
                 tsconfig_path_mappings,
                 disk_style_path_identities,
                 resolver_identity_index,
-            )
+            );
+            if observing {
+                lookups.push((
+                    from.to_owned(),
+                    source.to_owned(),
+                    decision.candidates,
+                    decision.resolved_style_path.clone(),
+                ));
+            }
+            decision.resolved_style_path
         },
+        capture.as_deref_mut(),
     )
-    .into_usage(1, style_fact_entries);
-    composition.propagate(&mut used_selectors);
+    .into_usage(
+        capture.as_deref().map_or(1, |c| c.revision()),
+        style_fact_entries,
+    );
+    if let Some(trace) = capture.as_deref_mut() {
+        for (from, specifier, candidates, resolved) in lookups {
+            trace.resolution(from, specifier, candidates, resolved);
+        }
+        trace.bind_modules(&composition, style_fact_entries);
+    }
+    composition.propagate_observing(&mut used_selectors, capture);
 
     let mut unresolved_style_import_targets = unresolved_style_import_targets;
     unresolved_style_import_targets.extend(composition.incomplete.iter().cloned());

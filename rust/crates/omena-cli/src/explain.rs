@@ -79,6 +79,89 @@ pub(crate) fn resolve_explain_command(
                 json,
             ))
         }
+        ExplainCommand::ClassUsage {
+            path,
+            symbol,
+            styles,
+            sources,
+            manifests,
+            within_inputs,
+            json,
+        } => {
+            use crate::paths::discover_style_resolution_workspace_root;
+            use omena_query::{
+                OmenaSdkSnapshotRequestV0, OmenaSdkWorkspaceV0, OmenaWorkspaceSnapshotSourceV0,
+                OmenaWorkspaceSnapshotTransferV0,
+            };
+            let absolute =
+                |p: std::path::PathBuf| std::path::absolute(p).map_err(|e| e.to_string());
+            let target = absolute(path)?;
+            let parent = target.parent().ok_or("class usage needs a document path")?;
+            let root = discover_style_resolution_workspace_root(parent).unwrap_or(parent);
+            let mut files = vec![target.clone()];
+            for p in styles {
+                files.push(absolute(p)?);
+            }
+            let manifests = manifests
+                .into_iter()
+                .map(absolute)
+                .collect::<Result<Vec<_>, _>>()?;
+            let resolution_inputs =
+                omena_query::OmenaQueryStyleResolutionInputsV0::for_explicit_files(
+                    root,
+                    &files,
+                    crate::io::read_package_manifests(&manifests)?,
+                );
+            let styles = crate::io::read_style_sources(&files)?;
+            let sources = sources
+                .into_iter()
+                .map(|p| {
+                    let path = absolute(p)?;
+                    let language_id = match path.extension().and_then(|e| e.to_str()) {
+                        Some("ts" | "cts" | "mts") => "typescript",
+                        Some("tsx") => "typescriptreact",
+                        Some("js" | "mjs" | "cjs") => "javascript",
+                        Some("jsx") => "javascriptreact",
+                        _ => {
+                            return Err(format!(
+                                "unsupported class usage source {}",
+                                path.display()
+                            ));
+                        }
+                    };
+                    Ok(OmenaWorkspaceSnapshotSourceV0 {
+                        source_path: path_string(&path),
+                        source_source: read_source(&path)?,
+                        language_id: language_id.to_owned(),
+                        provider_inputs: None,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let workspace = OmenaSdkWorkspaceV0::open_source_snapshot(
+                OmenaSdkSnapshotRequestV0 {
+                    workspace_root: path_string(root),
+                },
+                styles,
+                OmenaWorkspaceSnapshotTransferV0 {
+                    sources,
+                    package_manifests: resolution_inputs.package_manifests.clone(),
+                    resolution_inputs,
+                    settings: Default::default(),
+                    source_corpus_complete: within_inputs,
+                },
+                &Default::default(),
+            )
+            .map_err(|e| e.message)?;
+            Ok((
+                explain_omena_query(OmenaQueryExplainInputV0::ClassUsage {
+                    workspace: &workspace,
+                    style_path: &path_string(&target),
+                    symbol_name: &symbol,
+                    expected: None,
+                }),
+                json,
+            ))
+        }
         ExplainCommand::WhyNotTreeShaken {
             path,
             symbol_kind,

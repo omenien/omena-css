@@ -7,9 +7,9 @@ mod package_resolution;
 mod path_mappings;
 
 use package_resolution::{
-    PackageStyleCandidateResolution, is_package_import_style_source,
-    package_import_style_module_base_candidates, package_manifest_style_module_base_candidates,
-    package_style_module_base_candidates, parse_package_style_source,
+    ImportSelection, PackageStyleCandidateResolution, is_package_import_style_source,
+    package_manifest_style_module_base_candidates, package_style_module_base_candidates,
+    parse_package_style_source, select_package_import,
 };
 use path_mappings::{
     bundler_style_module_base_candidates, source_matches_bundler_path_mapping,
@@ -540,6 +540,23 @@ pub fn collect_omena_resolver_style_module_source_candidates_with_load_path_root
     tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
     load_path_roots: &[&str],
 ) -> Vec<String> {
+    // A URI belongs to the host. Joining it as a filesystem path collapses
+    // file:/// to file:/ and decodes percent escapes at the wrong boundary.
+    let importer = crate::file_uri::file_uri_to_path(from_style_path);
+    let from_style_path = importer
+        .as_ref()
+        .and_then(|p| p.to_str())
+        .unwrap_or(from_style_path);
+    let native_roots = load_path_roots
+        .iter()
+        .map(|root| crate::file_uri::file_uri_to_path(root))
+        .collect::<Vec<_>>();
+    let roots = native_roots
+        .iter()
+        .zip(load_path_roots)
+        .map(|(p, r)| p.as_ref().and_then(|p| p.to_str()).unwrap_or(r))
+        .collect::<Vec<_>>();
+    let load_path_roots = roots.as_slice();
     let mut candidates = collect_literal_style_module_source_candidates(
         from_style_path,
         source,
@@ -567,6 +584,12 @@ pub fn collect_omena_resolver_style_module_source_candidates_with_load_path_root
             }
         }
     }
+    if importer.is_some() {
+        for candidate in &mut candidates {
+            *candidate =
+                crate::file_uri::path_to_file_uri_from_normalized_path(Path::new(candidate));
+        }
+    }
     candidates
 }
 
@@ -592,17 +615,12 @@ fn collect_literal_style_module_source_candidates(
     }
 
     if is_package_import_style_source(source) {
-        match package_import_style_module_base_candidates(
-            from_style_path,
-            source,
-            package_manifests,
-        ) {
-            PackageStyleCandidateResolution::Candidates(base_paths) => {
-                for base_path in base_paths {
-                    push_style_module_path_candidates(&mut candidates, base_path, true);
-                }
+        if let ImportSelection::Style(base_paths) =
+            select_package_import(from_style_path, source, package_manifests)
+        {
+            for base_path in base_paths {
+                push_style_module_path_candidates(&mut candidates, base_path, true);
             }
-            PackageStyleCandidateResolution::Blocked => {}
         }
         return candidates;
     }
@@ -1130,12 +1148,14 @@ pub fn build_omena_resolver_style_module_confirmation_identity_index(
 #[derive(Debug, Default)]
 pub struct SourceStyleViewV0 {
     present: BTreeSet<String>,
+    disk_targets: BTreeMap<String, String>,
     frozen: bool,
 }
 impl SourceStyleViewV0 {
     pub fn live<'a>(paths: impl IntoIterator<Item = &'a str>) -> Self {
         Self {
             present: paths.into_iter().map(Self::path).collect(),
+            disk_targets: BTreeMap::new(),
             frozen: false,
         }
     }
@@ -1146,15 +1166,45 @@ impl SourceStyleViewV0 {
     ) -> Self {
         let mut view = Self::live(paths);
         view.frozen = true;
-        view.present
-            .extend(disk.iter().map(|entry| Self::path(&entry.style_path)));
+        view.add_disk(disk);
         view
+    }
+
+    /// The generic resolver admits recorded and live disk candidates.
+    /// Neither is an open editor overlay.
+    pub fn with_recorded_disk(disk: &[OmenaResolverStyleModuleDiskCandidateIdentityV0]) -> Self {
+        let mut view = Self::default();
+        view.add_disk(disk);
+        view
+    }
+
+    fn add_disk(&mut self, disk: &[OmenaResolverStyleModuleDiskCandidateIdentityV0]) {
+        // Only the lexical key establishes candidate presence. Never
+        // introduce a second request by following a link on the receiver.
+        for entry in disk {
+            let path = Self::path(&entry.style_path);
+            if self.present.insert(path.clone())
+                && let Some(target) = &entry.canonical_style_path
+            {
+                self.disk_targets.insert(path, Self::path(target));
+            }
+        }
     }
 
     fn path(value: &str) -> String {
         normalize_style_path(
             crate::file_uri::file_uri_to_path(value).unwrap_or_else(|| PathBuf::from(value)),
         )
+    }
+
+    /// A live editor may own a logical URI through a symlinked parent.
+    /// Keep the exact overlay key for this read and for offline replay.
+    pub fn owns_candidate(&self, path: &str) -> bool {
+        self.present.contains(path)
+    }
+
+    pub fn disk_target(&self, path: &str) -> Option<&str> {
+        self.disk_targets.get(path).map(String::as_str)
     }
 
     pub fn first_present(&self, candidates: &[String]) -> Option<usize> {
@@ -1302,6 +1352,74 @@ pub fn confirm_omena_resolver_style_module_candidate_with_options(
         confirmation_kind: "unresolved",
         disk_candidate_count: disk_style_path_identities.len(),
         candidate_count: candidates.len(),
+    }
+}
+
+/// A fallback list mixing scripts with CSS is an observation gap. A
+/// stylesheet-only resolver cannot certify which script a JS host will use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceStyleRouteV0 {
+    Other,
+    Style,
+    Mixed,
+}
+
+/// Look at the configured bases before adding any language-specific filename
+/// variants. A nearby .css file alone cannot turn a JS import into a style.
+pub fn source_style_route(
+    importer: &str,
+    source: &str,
+    bundler: &[OmenaResolverBundlerPathAliasMappingV0],
+    tsconfig: &[OmenaResolverTsconfigPathMappingV0],
+    manifests: &[OmenaResolverStylePackageManifestV0],
+) -> SourceStyleRouteV0 {
+    let classify = |bases: &[PathBuf]| {
+        let selected = bases
+            .iter()
+            .filter(|base| is_omena_resolver_indexable_style_module_path(&base.to_string_lossy()))
+            .count();
+        if selected == 0 {
+            SourceStyleRouteV0::Other
+        } else if selected == bases.len() {
+            SourceStyleRouteV0::Style
+        } else {
+            SourceStyleRouteV0::Mixed
+        }
+    };
+    let mapped = bundler_style_module_base_candidates(source, bundler);
+    if !mapped.is_empty() {
+        return classify(&mapped);
+    }
+    let paths = tsconfig_style_module_base_candidates(source, tsconfig);
+    if !paths.is_empty() {
+        return classify(&paths);
+    }
+    if manifests.is_empty() && is_package_import_style_source(source) {
+        return SourceStyleRouteV0::Mixed;
+    }
+    if manifests.is_empty() || source.starts_with('.') || source.starts_with('/') {
+        return SourceStyleRouteV0::Other;
+    }
+    let native = crate::file_uri::file_uri_to_path(importer);
+    let importer = native.as_ref().and_then(|p| p.to_str()).unwrap_or(importer);
+    if is_package_import_style_source(source) {
+        return match select_package_import(importer, source, manifests) {
+            ImportSelection::ScriptsOnly => SourceStyleRouteV0::Other,
+            ImportSelection::Style(_) | ImportSelection::Unknown | ImportSelection::Blocked => {
+                SourceStyleRouteV0::Mixed
+            }
+        };
+    }
+    let package = package_manifest_style_module_base_candidates(importer, source, manifests);
+    match package {
+        // A package's style condition may coexist with JS/default exports.
+        // Keep that read opaque until the consuming host attests the condition.
+        PackageStyleCandidateResolution::Candidates(paths)
+            if classify(&paths) != SourceStyleRouteV0::Other =>
+        {
+            SourceStyleRouteV0::Mixed
+        }
+        _ => SourceStyleRouteV0::Other,
     }
 }
 

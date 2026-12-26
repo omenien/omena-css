@@ -70,6 +70,48 @@ pub fn analyze_omena_query_source_document(
 pub use omena_bridge::SourceStyleResolutionV0;
 pub use omena_resolver::SourceStyleViewV0;
 
+/// Use one classification for initial indexing and all subsequent reuse.
+/// Only explicit CSS routes can justify object bindings.
+fn observe_source_resource(
+    path: &str,
+    specifier: &str,
+    inputs: &OmenaQueryStyleResolutionInputsV0,
+    bridge: &std::cell::OnceCell<omena_bridge::OmenaBridgeStyleResolutionInputsV0>,
+    view: &SourceStyleViewV0,
+) -> Option<SourceStyleResolutionV0> {
+    use omena_resolver::SourceStyleRouteV0 as Route;
+    let style = source_specifier_is_style_module(specifier);
+    if !style
+        && !specifier.starts_with('#')
+        && inputs.bundler_path_mappings.is_empty()
+        && inputs.tsconfig_path_mappings.is_empty()
+        && inputs.package_manifests.is_empty()
+    {
+        return None;
+    }
+    let resolved = bridge.get_or_init(|| bridge_route_inputs(inputs));
+    let route = if style {
+        Route::Style
+    } else {
+        omena_resolver::source_style_route(
+            path,
+            specifier,
+            &resolved.bundler_path_mappings,
+            &resolved.tsconfig_path_mappings,
+            &resolved.package_manifests,
+        )
+    };
+    if route == Route::Other {
+        return None;
+    }
+    let mut read = omena_bridge::observe_style_in_view(path, specifier, resolved, view);
+    if route == Route::Mixed {
+        read.target = None;
+        read.confirmed = false;
+    }
+    Some(read)
+}
+
 pub fn analyze_source_in_view(
     source_path: &str,
     source: &str,
@@ -87,20 +129,22 @@ pub fn analyze_source_in_view(
                 .iter()
                 .filter(|r| !r.type_only)
                 .filter_map(|r| r.resource())
-                .filter(|s| source_specifier_is_style_module(s))
             {
-                resources.entry(specifier.to_owned()).or_insert_with(|| {
-                    omena_bridge::observe_style_in_view(
+                if !resources.contains_key(specifier)
+                    && let Some(read) = observe_source_resource(
                         source_path,
                         specifier,
-                        inputs.get_or_init(|| bridge_route_inputs(resolution_inputs)),
+                        resolution_inputs,
+                        &inputs,
                         view,
                     )
-                });
+                {
+                    resources.insert(specifier.to_owned(), read);
+                }
             }
             requests
                 .style_imports()
-                .filter(|r| source_specifier_is_style_module(&r.specifier))
+                .filter(|r| resources.contains_key(&r.specifier))
                 .filter_map(|import| {
                     let uri = resources
                         .get(&import.specifier)
@@ -131,26 +175,25 @@ pub fn source_reads_are_current(
     inputs: &OmenaQueryStyleResolutionInputsV0,
     view: &SourceStyleViewV0,
 ) -> bool {
-    let specifiers = reads
+    let bridge = std::cell::OnceCell::new();
+    let mut count = 0;
+    let mut visited = BTreeSet::new();
+    for resource in reads
         .occurrences
         .iter()
         .filter(|r| !r.type_only)
         .filter_map(|r| r.resource())
-        .filter(|s| source_specifier_is_style_module(s))
-        .collect::<BTreeSet<_>>();
-    if !specifiers
-        .into_iter()
-        .eq(reads.resources.keys().map(String::as_str))
     {
-        return false;
+        if !visited.insert(resource) {
+            continue;
+        }
+        let current = observe_source_resource(&reads.source_path, resource, inputs, &bridge, view);
+        if reads.resources.get(resource) != current.as_ref() {
+            return false;
+        }
+        count += usize::from(current.is_some());
     }
-    if reads.resources.is_empty() {
-        return true;
-    }
-    let bridge = bridge_route_inputs(inputs);
-    reads.resources.iter().all(|(specifier, prior)| {
-        omena_bridge::observe_style_in_view(&reads.source_path, specifier, &bridge, view) == *prior
-    })
+    reads.resources.len() == count
 }
 
 pub fn resolve_omena_query_style_uri_for_specifier(
@@ -202,6 +245,26 @@ pub fn resolve_omena_query_style_uri_for_specifier_with_resolution_inputs(
 }
 
 impl OmenaQueryStyleResolutionInputsV0 {
+    /// A caller-supplied inventory is a finite universe. Do not let discovery
+    /// add ambient candidates to this snapshot or walk the enclosing checkout.
+    pub fn for_explicit_files(
+        root: &std::path::Path,
+        styles: &[std::path::PathBuf],
+        package_manifests: Vec<OmenaQueryStylePackageManifestV0>,
+    ) -> Self {
+        let config = omena_bridge::workspace_mapping_inputs(Some(root));
+        Self {
+            package_manifests,
+            tsconfig_path_mappings: config.tsconfig_path_mappings,
+            bundler_path_mappings: config.bundler_path_mappings,
+            disk_style_path_identities: styles
+                .iter()
+                .filter_map(|s| omena_bridge::style_disk_identity(s))
+                .collect(),
+            external_sif_cache_fingerprint: None,
+        }
+    }
+
     /// A positive choice depends on all earlier probes, a miss on all probes.
     /// Use the exact same resolution as the compatibility target-only query.
     pub fn observe_style_resolution_in_view(
@@ -223,18 +286,23 @@ fn bridge_resolution_inputs(
     }
 }
 
+pub(crate) fn resolver_manifests(
+    manifests: &[OmenaQueryStylePackageManifestV0],
+) -> Vec<OmenaResolverStylePackageManifestV0> {
+    manifests
+        .iter()
+        .map(|manifest| OmenaResolverStylePackageManifestV0 {
+            package_json_path: manifest.package_json_path.clone(),
+            package_json_source: manifest.package_json_source.clone(),
+        })
+        .collect()
+}
+
 fn bridge_route_inputs(
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
 ) -> omena_bridge::OmenaBridgeStyleResolutionInputsV0 {
     omena_bridge::OmenaBridgeStyleResolutionInputsV0 {
-        package_manifests: resolution_inputs
-            .package_manifests
-            .iter()
-            .map(|manifest| OmenaResolverStylePackageManifestV0 {
-                package_json_path: manifest.package_json_path.clone(),
-                package_json_source: manifest.package_json_source.clone(),
-            })
-            .collect(),
+        package_manifests: resolver_manifests(&resolution_inputs.package_manifests),
         tsconfig_path_mappings: resolution_inputs.tsconfig_path_mappings.clone(),
         bundler_path_mappings: resolution_inputs.bundler_path_mappings.clone(),
         disk_style_path_identities: Vec::new(),

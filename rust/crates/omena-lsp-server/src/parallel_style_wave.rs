@@ -290,7 +290,6 @@ fn resolved_parallel_style_wave_targets_with_host(
         return resolved;
     }
 
-    let package_manifests = state.query_resolution().package_manifests.as_slice();
     let external_sifs = state.query_resolution().external_sifs.as_slice();
     let coverage = crate::workspace_index::IndexCoverage::from_view(state);
     let configured_severity = state.query_diagnostics().severity;
@@ -365,7 +364,7 @@ fn resolved_parallel_style_wave_targets_with_host(
                             &crate::disk_cache::DiskDiagnosticsCacheEnvironmentComponentsV1 {
                                 style_sources: surface.style_sources.as_slice(),
                                 source_documents: surface.source_documents.as_slice(),
-                                package_manifests,
+                                package_manifests: &surface.resolution_inputs.package_manifests,
                                 external_sifs,
                                 resolution_inputs: &surface.resolution_inputs,
                                 severity: configured_severity,
@@ -421,6 +420,10 @@ fn resolved_parallel_style_wave_targets_with_host(
     let Some(shared_surface) = shared_surface else {
         return resolved;
     };
+    let package_manifests = shared_surface
+        .resolution_inputs
+        .package_manifests
+        .as_slice();
     if group.len() < min_parallel_targets {
         if !cached_hits.is_empty() {
             let snapshot_id = snapshot_id_for_parallel_style_surface(

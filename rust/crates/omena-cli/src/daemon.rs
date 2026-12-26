@@ -440,7 +440,7 @@ pub(crate) fn watch_format(
 }
 
 pub(crate) fn watch_explain(command: ExplainCommand) -> Result<(), String> {
-    let (request, json) = OmenadCliExplainRequestV0::from_command(command);
+    let (request, json) = OmenadCliExplainRequestV0::from_command(command)?;
     run_watch_loop(WatchCommandV0::Explain { request, json })
 }
 
@@ -943,8 +943,11 @@ impl WatchCommandV0 {
 }
 
 impl OmenadCliExplainRequestV0 {
-    fn from_command(command: ExplainCommand) -> (Self, bool) {
-        match command {
+    fn from_command(command: ExplainCommand) -> Result<(Self, bool), String> {
+        Ok(match command {
+            // The V0 daemon watch protocol only versions style inputs. It
+            // cannot attest to changes in the source side of a usage query.
+            ExplainCommand::ClassUsage { .. } => return Err("class-usage requires the source snapshot owner. Use a one-shot request or omena/explain in the editor.".to_owned()),
             ExplainCommand::Diagnostic { path, code, json } => {
                 (Self::Diagnostic { path, code }, json)
             }
@@ -1012,7 +1015,7 @@ impl OmenadCliExplainRequestV0 {
                 json,
             ),
             ExplainCommand::Bundle { chunk, json } => (Self::Bundle { chunk }, json),
-        }
+        })
     }
 
     fn source_path(&self) -> Option<&Path> {

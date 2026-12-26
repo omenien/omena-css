@@ -38,6 +38,13 @@ pub(crate) fn resolve_lsp_explain(state: &LspShellState, params: Option<&Value>)
     let Some(document) = state.document(document_uri.as_str()) else {
         return invalid_explain_request("document is not indexed");
     };
+    let kind = if kind == "diagnostic"
+        && params.and_then(|p| p.get("code")).and_then(Value::as_str) == Some("unusedSelector")
+    {
+        "classUsage"
+    } else {
+        kind
+    };
     let response = match kind {
         "diagnostic" => {
             if !is_style_document_uri(document.uri.as_str()) {
@@ -102,6 +109,100 @@ pub(crate) fn resolve_lsp_explain(state: &LspShellState, params: Option<&Value>)
                 decision,
                 decision_ordinal,
             })
+        }
+        "classUsage" => {
+            if !is_style_document_uri(&document.uri) {
+                return invalid_explain_request("class usage requires a style document");
+            }
+            let Some(owner) = document.workspace_folder_uri.as_deref() else {
+                return invalid_explain_request("class usage requires an indexed workspace");
+            };
+            let Ok(expected) = params
+                .and_then(|p| p.get("snapshotBinding"))
+                .map(|b| {
+                    serde_json::from_value::<omena_query::OmenaWorkspaceSnapshotBindingV0>(
+                        b.clone(),
+                    )
+                })
+                .transpose()
+            else {
+                return invalid_explain_request("invalid snapshotBinding");
+            };
+            let Some(revision) =
+                crate::style_diagnostics_snapshot::current_style_workspace_snapshot_id(state)
+            else {
+                return invalid_explain_request("workspace revision unavailable");
+            };
+            let project = params
+                .and_then(|p| p.get("workspaceRoot"))
+                .and_then(Value::as_str)
+                .or_else(|| expected.as_ref().map(|b| b.workspace_root()));
+            // Never combine a negative conclusion across project policies.
+            // A positive witness can come from an importing project, and is
+            // bound to that one project. A pinned request cannot switch.
+            let roots = std::iter::once(owner).chain(
+                state
+                    .resolution
+                    .workspace_style_resolution_inputs
+                    .keys()
+                    .map(String::as_str)
+                    .filter(|r| *r != owner),
+            );
+            let mut first = None;
+            for root in roots.filter(|r| project.is_none_or(|p| p == *r)) {
+                let Ok(workspace) = crate::sdk_workflow::bound_lsp_workspace(state, root, revision)
+                else {
+                    continue;
+                };
+                if !workspace
+                    .resident_style_inputs()
+                    .iter()
+                    .any(|s| s.style_path == document.uri)
+                {
+                    continue;
+                }
+                let workspace = workspace.with_engine(&state.workspace_engine);
+                let position = lsp_position_from_params(params);
+                let requested = params
+                    .and_then(|p| p.get("symbolName"))
+                    .and_then(Value::as_str)
+                    .filter(|n| !n.is_empty());
+                let located = position.and_then(|p| workspace.class_binding_at(&document.uri, p));
+                if position.is_some()
+                    && (located.is_none()
+                        || requested.is_some_and(|name| Some(name) != located.as_deref()))
+                {
+                    return invalid_explain_request(
+                        "position does not identify the requested public class",
+                    );
+                }
+                let Some(name) = requested.or(located.as_deref()) else {
+                    return invalid_explain_request("missing symbolName or class position");
+                };
+                let current = explain_omena_query(OmenaQueryExplainInputV0::ClassUsage {
+                    workspace: &workspace,
+                    style_path: &document.uri,
+                    symbol_name: name,
+                    expected: expected.as_ref(),
+                });
+                if current.observed_class_read() {
+                    first = Some(current);
+                    break;
+                }
+                // An importing project's opaque read outranks another
+                // project's scoped absence, never a confirmed positive read.
+                if root == owner
+                    || project.is_some()
+                    || current.availability()
+                        == omena_query::OmenaQueryExplainAvailabilityV0::NotYetAvailable
+                {
+                    first = Some(current);
+                }
+            }
+            let Some(response) = first else {
+                return invalid_explain_request("workspace source facts unavailable");
+            };
+            response
         }
         "treeShake" => {
             if !is_style_document_uri(document.uri.as_str()) {

@@ -497,3 +497,20 @@ fn calc_fold_preserves_small_nonzero_literals_after_substitution() {
         out.output_css
     );
 }
+
+#[test]
+fn calc_folding_edits_only_each_lexed_value_span() {
+    let source = ".é { WiDtH   :  \tcalc(1px + 2px)   ; height:calc(2px + 3px) \n}";
+    let result = execute_transform_passes_on_source(
+        source,
+        &[
+            TransformPassKind::CalcReduction,
+            TransformPassKind::PrintCss,
+        ],
+    );
+    assert_eq!(
+        result.output_css,
+        ".é { WiDtH   :  \t3px   ; height:5px \n}"
+    );
+    assert_eq!(result.mutation_count, 2);
+}

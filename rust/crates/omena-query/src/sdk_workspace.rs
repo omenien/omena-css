@@ -235,6 +235,27 @@ impl OmenaSdkWorkspaceV0 {
         binding: crate::OmenaWorkspaceSnapshotBindingV0,
         utility: &crate::OmenaQueryUtilityClassIntelligenceReportV0,
     ) -> Result<Self, OmenaError> {
+        Self::admit_source_snapshot(request, styles, transfer, Some(binding), utility)
+    }
+
+    /// Create a local immutable owner over the explicitly supplied documents.
+    /// Both local and imported inputs pass through the same provider replay.
+    pub fn open_source_snapshot(
+        request: OmenaSdkSnapshotRequestV0,
+        styles: Vec<OmenaQueryStyleSourceInputV0>,
+        transfer: crate::OmenaWorkspaceSnapshotTransferV0,
+        utility: &crate::OmenaQueryUtilityClassIntelligenceReportV0,
+    ) -> Result<Self, OmenaError> {
+        Self::admit_source_snapshot(request, styles, transfer, None, utility)
+    }
+
+    fn admit_source_snapshot(
+        request: OmenaSdkSnapshotRequestV0,
+        styles: Vec<OmenaQueryStyleSourceInputV0>,
+        transfer: crate::OmenaWorkspaceSnapshotTransferV0,
+        imported: Option<crate::OmenaWorkspaceSnapshotBindingV0>,
+        utility: &crate::OmenaQueryUtilityClassIntelligenceReportV0,
+    ) -> Result<Self, OmenaError> {
         let sources = crate::reconstruct_omena_workspace_snapshot_sources_v0(
             &request.workspace_root,
             &transfer.sources,
@@ -265,23 +286,31 @@ impl OmenaSdkWorkspaceV0 {
             &styles,
             &transfer.resolution_inputs,
         )?;
-        owner.import(
-            &binding,
-            crate::OmenaWorkspaceSnapshotInputsV0 {
-                workspace_root: &request.workspace_root,
-                style_sources: &styles,
-                source_documents: &sources,
-                source_language_ids: &languages,
-                source_provider_inputs: &providers,
-                package_manifests: &transfer.package_manifests,
-                external_sifs: &external_sifs,
-                external_sif_trust_records: &trust_records,
-                external_sif_resolution_edges: &resolution_edges,
-                resolution_inputs: &transfer.resolution_inputs,
-                settings: &transfer.settings,
-                source_corpus_complete: transfer.source_corpus_complete,
-            },
-        )?;
+        let inputs = crate::OmenaWorkspaceSnapshotInputsV0 {
+            workspace_root: &request.workspace_root,
+            style_sources: &styles,
+            source_documents: &sources,
+            source_language_ids: &languages,
+            source_provider_inputs: &providers,
+            package_manifests: &transfer.package_manifests,
+            external_sifs: &external_sifs,
+            external_sif_trust_records: &trust_records,
+            external_sif_resolution_edges: &resolution_edges,
+            resolution_inputs: &transfer.resolution_inputs,
+            settings: &transfer.settings,
+            source_corpus_complete: transfer.source_corpus_complete,
+        };
+        // A caller can describe a finite set for a read-only explanation.
+        // It cannot thereby mint authority over a destination or an entry build.
+        let binding = match imported {
+            Some(binding) => binding,
+            None => crate::OmenaWorkspaceSnapshotBindingV0::new(
+                &request.workspace_root,
+                OmenaWorkspaceSnapshotIdV0::from_revision(IncrementalRevisionV0 { value: 1 }),
+                inputs.input_commitment()?,
+            ),
+        };
+        owner.import(&binding, inputs)?;
         let mut workspace = Self::open_owned_snapshot(
             request,
             styles,
@@ -1225,14 +1254,25 @@ impl OmenaSdkWorkspaceV0 {
             "line": position.line,
             "character": position.character,
         });
+        let mut report = serde_json::json!({
+            "explanation":report,"sourceIdentity":source_identity,
+        });
+        if let Some(binding) = self.snapshot_binding()
+            && let Some(key) = self.class_binding_at(style_path, position)
+        {
+            report["classUsage"] = serde_json::to_value(crate::style::explain_class_usage(
+                self,
+                style_path,
+                &key,
+                Some(binding),
+            ))
+            .map_err(serialize_error)?;
+        }
         self.ensure_snapshot(request.snapshot_id, "publish explain")?;
         Ok(OmenaSdkExplainResponseV0 {
             snapshot_id: self.snapshot_id(),
             partition: OmenaSdkResponsePartitionV0::Public,
-            report: serde_json::json!({
-                "explanation": report,
-                "sourceIdentity": source_identity,
-            }),
+            report,
         })
     }
 

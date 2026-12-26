@@ -25,6 +25,7 @@ pub enum SourceModuleRequestFormV0 {
     Dynamic,
     Reexport,
     ReexportAll,
+    Require,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -382,6 +383,54 @@ impl<'a> Visit<'a> for Collector<'_> {
         if row.type_only {
             row.named.clear();
             row.bindings.clear();
+        }
+    }
+
+    // Require is an opaque module read. It may be shadowed or intercepted by
+    // a host. Only suppress absence for the selected resource, never synthesize
+    // an ESM binding, an exact usage or an edit from this call.
+    fn visit_call_expression(&mut self, call: &oxc_ast::ast::CallExpression<'a>) {
+        let callee = call.callee.get_inner_expression();
+        let require = matches!(callee,Expression::Identifier(id) if id.name=="require")
+            || matches!(callee,Expression::StaticMemberExpression(member) if member.property.name=="require" && matches!(member.object.get_inner_expression(),Expression::Identifier(id) if id.name=="module"));
+        if require && let Some(arg) = call.arguments.first() {
+            let inner = arg.as_expression().map(|a| a.get_inner_expression());
+            let literal = match inner {
+                Some(Expression::StringLiteral(lit)) => lit.value.as_str(),
+                Some(Expression::TemplateLiteral(tpl)) if tpl.expressions.is_empty() => tpl
+                    .quasis
+                    .first()
+                    .and_then(|q| q.value.cooked.as_ref()?.as_str()),
+                _ => None,
+            };
+            self.record(
+                call.span,
+                literal,
+                inner.map_or(arg.span(), GetSpan::span),
+                Form::Require,
+                None,
+                Options::Static(None),
+            );
+        }
+        walk::walk_call_expression(self, call);
+    }
+
+    fn visit_ts_import_equals_declaration(
+        &mut self,
+        import: &oxc_ast::ast::TSImportEqualsDeclaration<'a>,
+    ) {
+        if let oxc_ast::ast::TSModuleReference::ExternalModuleReference(reference) =
+            &import.module_reference
+            && let Some(row) = self.record(
+                import.span,
+                reference.expression.value.as_str(),
+                reference.expression.span,
+                Form::Require,
+                None,
+                Options::Static(None),
+            )
+        {
+            row.type_only = import.import_kind == ImportOrExportKind::Type;
         }
     }
 

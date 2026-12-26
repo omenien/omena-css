@@ -106,7 +106,7 @@ pub(super) struct CompositionOrder {
 /// declarations with the same target. The parser keeps unresolved syntax
 /// even when it cannot attach an edge to a local binding.
 pub(super) fn composition_occurrences_bound(facts: &omena_parser::ParsedStyleFacts) -> bool {
-    use omena_parser::ParsedCssModuleComposesFactKind as Kind;
+    use omena_parser::ParsedCssModuleComposesFactKind as ComposesKind;
     if facts.css_module_composes.is_empty() {
         return true;
     }
@@ -117,13 +117,13 @@ pub(super) fn composition_occurrences_bound(facts: &omena_parser::ParsedStyleFac
         }
         for name in &edge.target_names {
             coverage
-                .entry((Kind::Target, name.as_str()))
+                .entry((ComposesKind::Target, name.as_str()))
                 .or_default()
                 .push((edge.range.start(), edge.range.end()))
         }
         if let Some(source) = &edge.import_source {
             coverage
-                .entry((Kind::ImportSource, source.as_str()))
+                .entry((ComposesKind::ImportSource, source.as_str()))
                 .or_default()
                 .push((edge.range.start(), edge.range.end()))
         }
@@ -152,6 +152,14 @@ impl CompositionOrder {
         projections: &[&OmenaQueryStyleFactEntry],
         manifests: &[super::OmenaQueryStylePackageManifestV0],
         resolve: impl Fn(&str, &str) -> Option<String>,
+    ) -> Self {
+        Self::new_observing(projections, manifests, resolve, None)
+    }
+    pub(super) fn new_observing(
+        projections: &[&OmenaQueryStyleFactEntry],
+        manifests: &[super::OmenaQueryStylePackageManifestV0],
+        mut resolve: impl FnMut(&str, &str) -> Option<String>,
+        mut capture: Option<&mut super::usage_proof::Capture>,
     ) -> Self {
         let mut graph = Self::default();
         let manifests = super::semantic_package_manifests_for_query(manifests);
@@ -209,7 +217,7 @@ impl CompositionOrder {
                     }
                 }
             }
-            for edge in &p.facts.css_module_composes_edges {
+            for (ordinal, edge) in p.facts.css_module_composes_edges.iter().enumerate() {
                 if edge.owner_selector_names.is_empty()
                     || edge.target_names.is_empty()
                     || edge.owner_selector_names.iter().any(|owner| {
@@ -280,6 +288,9 @@ impl CompositionOrder {
                         continue;
                     };
                     for owner in &edge.owner_selector_names {
+                        if !global && let Some(trace) = capture.as_deref_mut() {
+                            trace.compose(p, ordinal, (&module, owner), (&target, spelling));
+                        }
                         graph
                             .targets
                             .entry((module.clone(), super::canonical_class_key(owner)))

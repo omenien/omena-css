@@ -31,9 +31,9 @@ pub(in crate::style) use cascade_runtime::collect_omena_query_inline_style_runti
     feature = "hypergraph-monotone-fact-propagation"
 ))]
 pub(in crate::style) use cross_file_scc::collect_omena_query_unified_cross_file_scc_report_shared;
-pub(in crate::style) use source_usage::OmenaQueryUnusedSelectorSharedV0;
 #[cfg(feature = "salsa-memo")]
 pub(in crate::style) use source_usage::collect_omena_query_unused_selector_shared;
+pub(in crate::style) use source_usage::{OmenaQueryUnusedSelectorSharedV0, collect_observed_usage};
 #[cfg(all(feature = "salsa-memo", any(test, feature = "test-support")))]
 pub use source_usage::{
     read_unused_selector_shared_walk_count_for_test,

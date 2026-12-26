@@ -384,6 +384,18 @@ impl FieldIndex {
     }
 }
 
+// A borrowed callback is still an immediate argument to a higher-order
+// operation. Bind its data arguments before evaluating the body.
+fn callback_argument(mut expr: &Expr) -> Option<&syn::ExprClosure> {
+    loop {
+        match ungroup(expr) {
+            Expr::Reference(r) => expr = &r.expr,
+            Expr::Closure(c) => return Some(c),
+            _ => return None,
+        }
+    }
+}
+
 fn ungroup(mut e: &Expr) -> &Expr {
     loop {
         e = match e {
@@ -1081,6 +1093,9 @@ fn collect_block_callees_and_idents(
     }
 
     impl<'ast> syn::visit::Visit<'ast> for Collector<'_> {
+        // Local items are separate functions with their own parameters.
+        fn visit_item(&mut self, _: &'ast Item) {}
+
         fn visit_ident(&mut self, ident: &'ast syn::Ident) {
             self.idents.insert(ident.to_string());
         }
@@ -1769,6 +1784,28 @@ fn collect_types_and_functions_from_file(
             mut_type_annotations,
             referenced_idents,
         });
+        // A block may declare helpers inside any expression. syn::File.items
+        // only contains module members. Stop at the first item, since
+        // collect_fns recurses into that item's body exactly once.
+        #[derive(Default)]
+        struct Locals<'a>(Vec<&'a Item>);
+        impl<'a> syn::visit::Visit<'a> for Locals<'a> {
+            fn visit_item(&mut self, item: &'a Item) {
+                self.0.push(item);
+            }
+        }
+        let mut locals = Locals::default();
+        syn::visit::Visit::visit_block(&mut locals, block);
+        for item in locals.0 {
+            collect_fns(
+                std::slice::from_ref(item),
+                crate_name,
+                file_label,
+                interner,
+                type_index,
+                functions,
+            );
+        }
     }
 
     type_index
@@ -2451,6 +2488,7 @@ impl<'a> FunctionEvalContext<'a> {
                 ..
             }) => {
                 let scrut_taint = self.eval_expr(scrutinee);
+                let mut bound_field = false;
                 let mut out = TaintBits::NONE;
                 for arm in arms {
                     if matches!(arm.pat, Pat::Lit(_)) {
@@ -2466,6 +2504,7 @@ impl<'a> FunctionEvalContext<'a> {
                     for (name, field_qual) in bindings {
                         let mut effective = scrut_taint;
                         if let Some(qual) = field_qual {
+                            bound_field = true;
                             effective = effective.join(self.taint_for_destructured_field(&qual));
                         }
                         if !effective.is_empty() {
@@ -2477,6 +2516,9 @@ impl<'a> FunctionEvalContext<'a> {
                         self.eval_expr(&pat.guard);
                     }
                     out = out.join(self.eval_expr(&arm.body));
+                }
+                if bound_field {
+                    self.visit_site(expr.span().start(), "match-binding");
                 }
                 out
             }
@@ -2646,7 +2688,7 @@ impl<'a> FunctionEvalContext<'a> {
         let mut input = TaintBits::NONE;
         let mut element_types = BTreeSet::new();
         for arg in &call.args {
-            if matches!(ungroup(arg), Expr::Closure(_)) {
+            if callback_argument(arg).is_some() {
                 arg_taints.push(TaintBits::NONE);
             } else {
                 let value = self.eval_expr(arg);
@@ -2664,7 +2706,12 @@ impl<'a> FunctionEvalContext<'a> {
             }
         }
         for (idx, arg) in call.args.iter().enumerate() {
-            if let Expr::Closure(c) = ungroup(arg) {
+            if let Some(c) = callback_argument(arg) {
+                if let Expr::Reference(r) = ungroup(arg)
+                    && r.mutability.is_some()
+                {
+                    self.visit_site(r.span().start(), "borrow-callback");
+                }
                 let element = if element_types.len() == 1 {
                     element_types.first().copied()
                 } else {
@@ -3978,6 +4025,49 @@ mod tests {
         );
         let alias = r#"fn check(raw:&str){ let mut slots=vec![]; let p=&mut slots[0]; *p=raw_name(raw); if slots.pop().unwrap()=="other" {} }"#;
         assert_eq!(run(alias).identity_sink_findings.len(), 1);
+    }
+    #[test]
+    fn nested_functions_receive_their_own_parameter_and_return_summaries() {
+        let program = r#"fn outer(key:&str) -> bool {
+            fn inner(raw:&str)->String {
+                fn leaf(s:&str)->String { raw_name(s) }
+                leaf(raw)
+            }
+            #[cfg(test)] fn not_production() { panic!(); }
+            inner(key) == "class"
+        }"#;
+        let r = solve_identifier_flow_for_sources("local", &[("m", "test.rs", program)], None, &[]);
+        assert_eq!(r.selected_function_count, 3);
+        assert_eq!(r.identity_sink_findings.len(), 1);
+        assert_eq!(r.identity_sink_findings[0].line, 7);
+    }
+    #[test]
+    fn named_patterns_and_borrowed_callbacks_transfer_authored_values() {
+        let program = r#"struct Item { name: String }
+fn read(raw:&str,item:Item){
+  walk(raw_name(raw), &mut |arg| if arg=="key" {} );
+  match item { Item {name} if name=="found" => (), _=>() }
+}
+fn make(s:&str){let _=Item{name:raw_name(s)};}"#;
+        let r = solve_identifier_flow_for_sources("local", &[("m", "test.rs", program)], None, &[]);
+        let sites = &r.classification.sites["test.rs"];
+        for (line, label) in [(3, "borrow-callback"), (4, "match-binding")] {
+            assert!(
+                sites.iter().any(|(l, _, kind)| *l == line && kind == label),
+                "{sites:?}"
+            );
+            assert!(
+                r.identity_sink_findings.iter().any(|f| f.line == line),
+                "{:?}",
+                r.identity_sink_findings
+            );
+        }
+        let clean = program
+            .replace("raw_name(raw)", "raw")
+            .replace("raw_name(s)", "s");
+        let clean =
+            solve_identifier_flow_for_sources("local", &[("m", "test.rs", &clean)], None, &[]);
+        assert!(clean.identity_sink_findings.is_empty());
     }
     #[test]
     fn mutable_borrows_and_compound_places_are_not_type_annotations() {

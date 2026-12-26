@@ -698,6 +698,19 @@ function diagnosticWitnesses(body: string, diagnostic: ExpectedCargoSemverDiagno
         return match[1]!;
       });
   }
+  if (diagnostic.lint === "enum_variant_added" && diagnostic.witnessLinePrefix === "  variant ") {
+    return body
+      .split("\n")
+      .filter((line) => line.startsWith("  variant "))
+      .map((line) => {
+        const match =
+          /^  variant ([A-Za-z_][A-Za-z0-9_:]*:[A-Za-z_][A-Za-z0-9_]*) in .+\.rs:[1-9][0-9]*$/u.exec(
+            line,
+          );
+        assert.ok(match, "malformed enum_variant_added witness: " + JSON.stringify(line));
+        return match[1]!;
+      });
+  }
   // Preserve the inherited grammar, including the broad constant prefix.
   return body
     .split("\n")
@@ -753,6 +766,13 @@ function runFieldDiagnosticSelftest(): void {
   ]) {
     assert.throws(() => diagnosticWitnesses(`${row}\n${malformed}`, diagnostic), /malformed/u);
   }
+  const variant = { ...diagnostic, lint: "enum_variant_added", witnessLinePrefix: "  variant " };
+  const added = "  variant Proof:Used in /portable path/with in name/source.rs:7";
+  assert.deepEqual(diagnosticWitnesses(added + "\n" + added, variant), [
+    "Proof:Used",
+    "Proof:Used",
+  ]);
+  assert.throws(() => diagnosticWitnesses(added.replace("Proof:", ""), variant), /malformed/u);
   const inherited: ExpectedCargoSemverDiagnostic = {
     lint: "pub_module_level_const_missing",
     evidenceNeedles: [],

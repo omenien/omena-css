@@ -354,6 +354,10 @@ pub struct OmenaWorkspaceSnapshotReadViewV0<'a> {
 }
 
 impl OmenaWorkspaceSnapshotReadViewV0<'_> {
+    pub(crate) fn inputs(&self) -> OmenaWorkspaceSnapshotInputsV0<'_> {
+        self.inputs
+    }
+
     pub fn binding(&self) -> &OmenaWorkspaceSnapshotBindingV0 {
         &self.binding
     }
@@ -389,6 +393,7 @@ pub struct OmenaWorkspaceSnapshotPublisherV0 {
 #[derive(Debug, Clone, Default)]
 pub struct OmenaWorkspaceSnapshotReaderV0 {
     current: Arc<RwLock<WorkspaceSnapshotPublication>>,
+    read_only: bool,
 }
 
 #[derive(Debug, Default)]
@@ -553,6 +558,15 @@ impl OmenaWorkspaceSnapshotReaderV0 {
         Ok(read())
     }
 
+    /// A consumer may explain a complete indexed scope without receiving the
+    /// publisher’s destination or transform authority. Clones keep this restriction.
+    pub fn read_only(&self) -> Self {
+        Self {
+            current: Arc::clone(&self.current),
+            read_only: true,
+        }
+    }
+
     /// Only the actual native owner can guard destination writes. An imported
     /// claim stays read-only for file writes even after local in-memory mutation.
     pub fn with_current_write_binding<T>(
@@ -561,9 +575,9 @@ impl OmenaWorkspaceSnapshotReaderV0 {
         write: impl FnOnce() -> T,
     ) -> Result<T, OmenaError> {
         let current = self.current.read().map_err(|_| poisoned_owner())?;
-        if current.imported_origin {
+        if self.read_only || current.imported_origin {
             return Err(snapshot_error(
-                "imported snapshot claims do not confer native destination write authority",
+                "read-only snapshot claims do not confer native destination write authority",
                 "workspace.snapshot-write-owner-required",
             ));
         }

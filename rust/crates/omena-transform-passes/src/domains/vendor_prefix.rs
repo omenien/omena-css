@@ -214,7 +214,7 @@ fn exact_unprefixed_peer_for_stale_prefix<'a>(
     syntax: Option<&SyntaxPolicy>,
 ) -> Option<(&'static str, &'a SimpleDeclarationSlice)> {
     let (declaration, tail) = group.split_first()?;
-    let property = unprefixed_property_for_stale_prefix(declaration.property_key.as_str())?;
+    let property = unprefixed_property_for_stale_prefix(declaration.property_key.as_standard()?)?;
     let raw = declaration.value.trim();
     let raw = if declaration.important {
         let (body, priority) = raw.rsplit_once('!')?;
@@ -241,10 +241,10 @@ fn exact_unprefixed_peer_for_stale_prefix<'a>(
         {
             return None;
         }
-        if d.property_key.as_str() == property {
-            return Some((property, d));
+        if d.property_key.as_standard() == Some(property) {
+            return Some((property.as_str(), d));
         }
-        if unprefixed_property_for_stale_prefix(d.property_key.as_str()) != Some(property) {
+        if unprefixed_property_for_stale_prefix(d.property_key.as_standard()?) != Some(property) {
             return None;
         }
         last = d.end;
@@ -252,10 +252,15 @@ fn exact_unprefixed_peer_for_stale_prefix<'a>(
     None
 }
 
-fn can_remove_prefix(policy: Option<&SyntaxPolicy>, property: &str, value: &str) -> bool {
-    if policy.is_some_and(|p| !p.known_targets || !p.unprefixed_properties.contains(property)) {
+fn can_remove_prefix(
+    policy: Option<&SyntaxPolicy>,
+    key: &CanonicalStandardPropertyNameV0,
+    value: &str,
+) -> bool {
+    if policy.is_some_and(|p| !p.known_targets || !p.unprefixed_properties.contains(key)) {
         return false;
     }
+    let property = key.as_str();
     let value = value.to_ascii_lowercase();
     let exact = |v: &str| match policy {
         Some(p) => p.unprefixed_values.contains(&format!("{property}:{v}")),
@@ -678,9 +683,9 @@ fn prefixed_properties_for(property: &str) -> Vec<&'static str> {
         .unwrap_or_default()
 }
 
-fn unprefixed_property_for_stale_prefix(property: &str) -> Option<&'static str> {
-    let property = PropertyNameV0::from_authored(property);
-    let key = property.as_standard_key()?;
+fn unprefixed_property_for_stale_prefix(
+    key: &CanonicalStandardPropertyNameV0,
+) -> Option<&'static CanonicalStandardPropertyNameV0> {
     vendor_prefix_matrix()
         .property_rules
         .iter()
@@ -689,7 +694,7 @@ fn unprefixed_property_for_stale_prefix(property: &str) -> Option<&'static str> 
                 .iter()
                 .any(|candidate| candidate == key.as_str())
         })
-        .map(|rule| rule.name.as_str())
+        .map(|rule| &rule.name)
 }
 
 fn prefixed_values_for(
@@ -711,7 +716,7 @@ fn prefixed_values_for(
         .flat_map(|rule| rule.prefixes.iter().map(String::as_str))
         .filter(|v| policy.allows_prefix(v))
         .collect::<Vec<_>>();
-    if property == "display"
+    if property_key.as_str() == "display"
         && let Some(syntax) = syntax
     {
         for (plain, prefixed) in [

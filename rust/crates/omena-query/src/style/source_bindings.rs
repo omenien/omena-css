@@ -34,6 +34,11 @@ impl Table {
         let style = ResidentStyleV0::new(path, text, input_dialect(path, &[]));
         Self::from_entry(style.entry())
     }
+    pub(super) fn contains_class(&self, key: &str) -> bool {
+        self.bindings
+            .iter()
+            .any(|b| b.kind == Kind::Class && b.name == key)
+    }
     pub(super) fn resolve(&self, access: &Access) -> Target<'_> {
         resolve_binding(&self.bindings, access)
     }

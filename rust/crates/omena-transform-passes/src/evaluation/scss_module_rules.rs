@@ -1,9 +1,5 @@
 use omena_syntax::SyntaxKind;
 
-pub fn static_scss_identifier_char(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-')
-}
-
 pub fn static_scss_use_rule_semicolon(
     tokens: &[omena_parser::LexedToken],
     at_use_index: usize,

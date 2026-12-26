@@ -125,7 +125,7 @@ pub use style_resolution::{
     observe_style_in_view, resolve_omena_bridge_style_uri_for_specifier,
     resolve_omena_bridge_style_uri_for_specifier_with_package_manifests,
     resolve_omena_bridge_style_uri_for_specifier_with_resolution_inputs, style_disk_identity,
-    summarize_omena_bridge_style_resolution_boundary,
+    summarize_omena_bridge_style_resolution_boundary, workspace_mapping_inputs,
 };
 pub use utility_intelligence::{
     UtilityClassIntelligenceReportV0, UtilityClassLintSignalV0, UtilityClassMembershipKindV0,

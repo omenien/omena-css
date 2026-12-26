@@ -739,6 +739,28 @@ fn module_pruning_requires_current_owner_and_complete_binding_reads() -> Result<
         .bound_snapshot
         .as_deref()
         .ok_or_else(|| module_inputs::invalid("expected owner"))?;
+    let description = OmenaSdkWorkspaceV0::open_source_snapshot(
+        OmenaSdkSnapshotRequestV0 {
+            workspace_root: "/app".into(),
+        },
+        bound.styles.clone(),
+        bound.transfer.clone(),
+        &Default::default(),
+    )?;
+    let description_binding = description
+        .snapshot_binding()
+        .ok_or_else(|| module_inputs::invalid("description"))?;
+    let described = build(&description, description_binding, true)?;
+    assert_eq!(described["usage"]["reason"], "unverifiedOwner");
+    assert!(css(&described).contains("blue") && css(&described).contains("red"));
+    assert!(
+        bound
+            .reader
+            .read_only()
+            .clone()
+            .with_current_write_binding(&binding, || ())
+            .is_err()
+    );
     let mut imported = Publisher::default();
     imported.import(&binding, bound.inputs("/app"))?;
     let replica = OmenaSdkWorkspaceV0::open_owned_snapshot(

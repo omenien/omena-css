@@ -94,11 +94,11 @@ fn static_scss_reference_boundary_is_safe(source: &str, start: usize, end: usize
     let before_safe = source[..start]
         .chars()
         .next_back()
-        .is_none_or(|ch| !scss_module_rules::static_scss_identifier_char(ch));
+        .is_none_or(|ch| !omena_syntax::ident::is_ascii_word_continue(ch));
     let after_safe = source[end..]
         .chars()
         .next()
-        .is_none_or(|ch| !scss_module_rules::static_scss_identifier_char(ch));
+        .is_none_or(|ch| !omena_syntax::ident::is_ascii_word_continue(ch));
     before_safe && after_safe
 }
 
@@ -138,7 +138,7 @@ fn static_scss_variable_reference_name_end(source: &str, mut index: usize) -> us
         let Some(ch) = source[index..].chars().next() else {
             break;
         };
-        if !scss_module_rules::static_scss_identifier_char(ch) {
+        if !omena_syntax::ident::is_ascii_word_continue(ch) {
             break;
         }
         index += ch.len_utf8();

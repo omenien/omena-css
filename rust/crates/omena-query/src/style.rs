@@ -47,7 +47,13 @@ mod registered_property_values;
 mod salsa_memo;
 mod sass;
 mod source_bindings;
+mod usage_proof;
 pub use source_bindings::project_omena_query_module_references;
+#[cfg(feature = "test-support")]
+pub use usage_proof::take_usage_support_ns;
+pub(crate) use usage_proof::{
+    ClassUsageExplanation, Usage as ClassUsageStatus, explain_class_usage,
+};
 mod source_refs;
 mod stylesheet_evaluation;
 mod substrate;
@@ -4153,12 +4159,26 @@ impl CompositionUsage {
         paths
     }
     fn propagate(&self, used: &mut BTreeMap<String, BTreeSet<String>>) {
+        self.propagate_observing(used, None);
+    }
+    fn propagate_observing(
+        &self,
+        used: &mut BTreeMap<String, BTreeSet<String>>,
+        mut observer: Option<&mut usage_proof::Capture>,
+    ) {
         let roots = used.iter().flat_map(|(path, names)| {
             names
                 .iter()
                 .filter_map(move |name| usage_key(&self.graph, path, name))
         });
-        for (module, name) in self.graph.composed_classes(roots) {
+        for (module, name) in
+            self.graph
+                .composed_classes_observing(roots, |from, owner, to, target| {
+                    if let Some(trace) = observer.as_deref_mut() {
+                        trace.activate(from, owner, to, target);
+                    }
+                })
+        {
             if let Some(path) = self.paths.get(module)
                 && path != module.as_str()
             {
@@ -4349,18 +4369,36 @@ fn resolve_style_module_source_with_path_mappings_and_identity_index(
     disk_style_path_identities: &[OmenaResolverStyleModuleDiskCandidateIdentityV0],
     identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
 ) -> Option<String> {
+    style_module_resolution(
+        from_style_path,
+        source,
+        available_style_paths,
+        package_manifests,
+        bundler_path_mappings,
+        tsconfig_path_mappings,
+        disk_style_path_identities,
+        identity_index,
+    )
+    .resolved_style_path
+}
+
+#[allow(clippy::too_many_arguments)]
+fn style_module_resolution(
+    from_style_path: &str,
+    source: &str,
+    available_style_paths: &BTreeSet<&str>,
+    package_manifests: &[OmenaQueryStylePackageManifestV0],
+    bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
+    tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
+    disk_style_path_identities: &[OmenaResolverStyleModuleDiskCandidateIdentityV0],
+    identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+) -> omena_resolver::OmenaResolverStyleModuleResolutionV0 {
     let load_path_roots = collect_load_path_roots(available_style_paths);
     let load_path_root_refs = load_path_roots
         .iter()
         .map(String::as_str)
         .collect::<Vec<_>>();
-    let resolver_package_manifests = package_manifests
-        .iter()
-        .map(|manifest| OmenaResolverStylePackageManifestV0 {
-            package_json_path: manifest.package_json_path.clone(),
-            package_json_source: manifest.package_json_source.clone(),
-        })
-        .collect::<Vec<_>>();
+    let resolver_package_manifests = crate::source::resolver_manifests(package_manifests);
     summarize_omena_resolver_style_module_resolution_with_confirmation_inputs(
         from_style_path,
         source,
@@ -4376,7 +4414,6 @@ fn resolve_style_module_source_with_path_mappings_and_identity_index(
             ..OmenaResolverStyleModuleConfirmationOptionsV0::default()
         },
     )
-    .resolved_style_path
 }
 
 fn collect_style_selector_hover_candidates_from_omena_parser_facts(
@@ -4886,7 +4923,7 @@ fn trim_hover_snippet(snippet: &str) -> String {
     format!("{}...", snippet[..end].trim_end())
 }
 
-fn parser_range_for_byte_span(source: &str, span: ParserByteSpanV0) -> ParserRangeV0 {
+pub(crate) fn parser_range_for_byte_span(source: &str, span: ParserByteSpanV0) -> ParserRangeV0 {
     let line_index = omena_query_line_index(source);
     parser_range_for_byte_span_with_line_index(source, &line_index, span)
 }

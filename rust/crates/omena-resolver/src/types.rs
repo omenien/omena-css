@@ -143,6 +143,9 @@ pub struct OmenaResolverBundlerPathAliasMappingV0 {
 pub struct OmenaResolverStyleModuleDiskCandidateIdentityV0 {
     pub style_path: String,
     pub metadata_identity: String,
+    /// Physical disk identity observed for this lexical candidate, when different.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canonical_style_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

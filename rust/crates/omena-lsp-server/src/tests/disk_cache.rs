@@ -305,6 +305,7 @@ fn disk_cache_environment_fingerprint_includes_style_resolution_disk_identity_sn
         disk_style_path_identities: vec![
             omena_query::OmenaQueryStyleModuleDiskCandidateIdentityV0 {
                 style_path: "/workspace/src/tokens.scss".to_string(),
+                canonical_style_path: None,
                 metadata_identity: "file|len12|mtime1".to_string(),
             },
         ],

@@ -1,5 +1,6 @@
 //! Computed guarded-winner robustness over a finite, declared edit alphabet.
 
+mod width;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
@@ -159,6 +160,8 @@ pub struct GuardedCascadeRobustnessRadiusV0 {
 pub enum GuardedCascadeRobustnessErrorV0 {
     FirstWitness(FirstWitnessErrorV0),
     MissingBaselineWinner,
+    UnrealisableBaseline,
+    RadiusCostOverflow,
     AssignmentCardinalityMismatch {
         expected: usize,
         observed: usize,
@@ -182,6 +185,10 @@ impl std::fmt::Display for GuardedCascadeRobustnessErrorV0 {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::FirstWitness(error) => error.fmt(formatter),
+            Self::UnrealisableBaseline => {
+                formatter.write_str("unrealisable baseline guard assignment")
+            }
+            Self::RadiusCostOverflow => formatter.write_str("minimum flip cost exceeds u32"),
             Self::MissingBaselineWinner => formatter
                 .write_str("guarded cascade robustness requires a baseline winner declaration"),
             Self::AssignmentCardinalityMismatch { expected, observed } => write!(
@@ -228,17 +235,16 @@ pub fn compute_guarded_cascade_robustness_radius_v0(
     }
     let baseline_winner = evaluate_fragment_winner(fragment, order.clone(), assignment)?
         .ok_or(GuardedCascadeRobustnessErrorV0::MissingBaselineWinner)?;
-    let realisability = derive_guarded_cascade_realisability_v0(order.atoms());
+    let (widths, realisability) = width::WidthPartition::derive(fragment, order.atoms());
     #[cfg(test)]
-    let realisability = if std::env::var_os("OMENA_G122_INJECT_IGNORE_REALISABILITY").is_some() {
-        GuardedCascadeRealisabilityModelV0 {
-            derivation: realisability.derivation,
-            always_false_atoms: Vec::new(),
-            implications: Vec::new(),
-        }
+    let widths = if std::env::var_os("OMENA_G122_INJECT_IGNORE_REALISABILITY").is_some() {
+        width::WidthPartition::default()
     } else {
-        realisability
+        widths
     };
+    if !widths.admits(assignment) {
+        return Err(GuardedCascadeRobustnessErrorV0::UnrealisableBaseline);
+    }
     let perturbations = enumerate_perturbations(fragment, &order, cost_model)?;
     if perturbations.len() > MAX_GUARDED_CASCADE_PERTURBATIONS_V0 {
         return Err(
@@ -249,7 +255,9 @@ pub fn compute_guarded_cascade_robustness_radius_v0(
         );
     }
 
-    let mut best: Option<(u32, Vec<GuardedCascadePerturbationV0>)> = None;
+    // At most 20 positive u32 terms. A non-minimal path can exceed
+    // u32::MAX even when the actual minimum fits in the wire result.
+    let mut best: Option<(u64, Vec<GuardedCascadePerturbationV0>)> = None;
     let mut evaluated_perturbation_set_count = 0usize;
     let mut preserving_costs = Vec::new();
     let mut excluded_unrealisable_assignment_count = 0usize;
@@ -259,18 +267,14 @@ pub fn compute_guarded_cascade_robustness_radius_v0(
             .iter()
             .enumerate()
             .filter(|(index, _)| mask & (1u64 << index) != 0)
-            .map(|(_, perturbation)| perturbation.cost)
-            .sum::<u32>();
+            .map(|(_, perturbation)| u64::from(perturbation.cost))
+            .sum::<u64>();
         if best.as_ref().is_some_and(|(best, _)| cost > *best) {
             continue;
         }
         let (candidate_keys, candidate_assignment, witness) =
             apply_perturbation_set(fragment, assignment, perturbations.as_slice(), mask);
-        if !assignment_is_realisable(
-            order.atoms(),
-            candidate_assignment.as_slice(),
-            &realisability,
-        ) {
+        if !widths.admits(&candidate_assignment) {
             excluded_unrealisable_assignment_count += 1;
             continue;
         }
@@ -292,14 +296,20 @@ pub fn compute_guarded_cascade_robustness_radius_v0(
         }
     }
 
-    let (radius, witness) = best.map_or(
-        (GuardedCascadeRobustnessRadiusValueV0::Infinity, Vec::new()),
-        |(cost, witness)| (GuardedCascadeRobustnessRadiusValueV0::Finite(cost), witness),
-    );
+    let (radius, witness) = match best {
+        Some((cost, witness)) => (
+            GuardedCascadeRobustnessRadiusValueV0::Finite(
+                u32::try_from(cost)
+                    .map_err(|_| GuardedCascadeRobustnessErrorV0::RadiusCostOverflow)?,
+            ),
+            witness,
+        ),
+        None => (GuardedCascadeRobustnessRadiusValueV0::Infinity, Vec::new()),
+    };
     let verified_below_radius_perturbation_set_count = preserving_costs
         .into_iter()
         .filter(|cost| match radius {
-            GuardedCascadeRobustnessRadiusValueV0::Finite(radius) => *cost < radius,
+            GuardedCascadeRobustnessRadiusValueV0::Finite(radius) => *cost < u64::from(radius),
             GuardedCascadeRobustnessRadiusValueV0::Infinity => true,
         })
         .count();
@@ -313,8 +323,9 @@ pub fn compute_guarded_cascade_robustness_radius_v0(
         verified_below_radius_perturbation_set_count,
         excluded_unrealisable_assignment_count,
         realisability,
-        calibration_stage: cost_model.calibration_stage,
-        public_safety_claim_ready: cost_model.public_safety_claim_ready,
+        // The caller can select prices, never the evidence level.
+        calibration_stage: GUARDED_CASCADE_ROBUSTNESS_CALIBRATION_STAGE_V0,
+        public_safety_claim_ready: false,
         min_plus_duplication_reason: GUARDED_CASCADE_ROBUSTNESS_MIN_PLUS_DUPLICATION_REASON_V0,
     })
 }
@@ -443,7 +454,23 @@ fn apply_perturbation_set(
             continue;
         }
         if let Some(candidate_index) = perturbation.candidate_index {
-            apply_key_perturbation(&mut keys[candidate_index], &perturbation.perturbation);
+            if matches!(
+                perturbation.perturbation,
+                GuardedCascadePerturbationV0::MoveSourceOrder { .. }
+            ) {
+                // Append in witness order, even when the old last rank is
+                // u32::MAX. Multiple moves must not invent tied declarations.
+                let mut ordered = keys.iter().map(|k| k.source_order).collect::<Vec<_>>();
+                ordered.sort_unstable();
+                ordered.dedup();
+                for key in &mut keys {
+                    key.source_order =
+                        ordered.partition_point(|old| *old < key.source_order) as u32;
+                }
+                keys[candidate_index].source_order = ordered.len() as u32;
+            } else {
+                apply_key_perturbation(&mut keys[candidate_index], &perturbation.perturbation);
+            }
         }
         if let Some(variable_index) = perturbation.variable_index {
             assignment[variable_index] = !assignment[variable_index];
@@ -476,7 +503,11 @@ fn apply_key_perturbation(key: &mut CascadeKey, perturbation: &GuardedCascadePer
         }
         GuardedCascadePerturbationV0::ToggleImportant { .. } => {
             if let Some(level) = toggle_important_level(key.level) {
+                // Keep the authored layer. Its normalized ordering reverses
+                // *with* importance, including the asymmetric implicit layer.
+                let ordinal = authored_layer(*key);
                 key.level = level;
+                key.layer_rank = normalized_layer_rank(important_level(level), ordinal);
             }
         }
         GuardedCascadePerturbationV0::MoveLayer { .. } => {
@@ -484,14 +515,8 @@ fn apply_key_perturbation(key: &mut CascadeKey, perturbation: &GuardedCascadePer
                 key.layer_rank = layer_rank;
             }
         }
-        GuardedCascadePerturbationV0::MoveSourceOrder { .. } => {
-            key.source_order = if key.source_order == u32::MAX {
-                0
-            } else {
-                u32::MAX
-            };
-        }
-        GuardedCascadePerturbationV0::ToggleCondition { .. } => {}
+        GuardedCascadePerturbationV0::MoveSourceOrder { .. }
+        | GuardedCascadePerturbationV0::ToggleCondition { .. } => {}
     }
 }
 
@@ -509,27 +534,29 @@ fn toggle_important_level(level: CascadeLevel) -> Option<CascadeLevel> {
     }
 }
 
-fn moved_layer_rank(key: CascadeKey) -> Option<crate::LayerRank> {
-    let important = matches!(
-        key.level,
+fn important_level(level: CascadeLevel) -> bool {
+    matches!(
+        level,
         CascadeLevel::AuthorImportant
             | CascadeLevel::InlineImportant
             | CascadeLevel::UserImportant
             | CascadeLevel::UserAgentImportant
-    );
+    )
+}
+
+fn authored_layer(key: CascadeKey) -> Option<LayerOrdinal> {
     let rank = key.layer_rank.get();
-    let ordinal = if important {
-        if rank == i32::MIN {
-            0
-        } else {
-            rank.checked_neg()?.saturating_add(1)
-        }
-    } else if rank == i32::MAX {
-        0
+    LayerOrdinal::new(if important_level(key.level) {
+        rank.checked_neg()?
     } else {
-        rank.saturating_add(1)
-    };
-    LayerOrdinal::new(ordinal).map(|ordinal| normalized_layer_rank(important, Some(ordinal)))
+        rank
+    })
+}
+
+fn moved_layer_rank(key: CascadeKey) -> Option<crate::LayerRank> {
+    let next = authored_layer(key).map_or(0, |layer| layer.get() + 1);
+    LayerOrdinal::new(next)
+        .map(|ordinal| normalized_layer_rank(important_level(key.level), Some(ordinal)))
 }
 
 fn fragment_with_keys(
@@ -552,124 +579,6 @@ fn fragment_with_keys(
             )
         });
     GuardedCascadeFragmentV0::admit(fragment.condition_alphabet().iter().cloned(), candidates).ok()
-}
-
-fn derive_guarded_cascade_realisability_v0(atoms: &[String]) -> GuardedCascadeRealisabilityModelV0 {
-    let parsed = atoms
-        .iter()
-        .filter_map(|atom| parse_width_bounds(atom).map(|bounds| (atom, bounds)))
-        .collect::<Vec<_>>();
-    let always_false_atoms = parsed
-        .iter()
-        .filter(|(_, bounds)| {
-            bounds.min.is_some()
-                && bounds.max.is_some()
-                && bounds.min_unit == bounds.max_unit
-                && bounds.min > bounds.max
-        })
-        .map(|(atom, _)| (*atom).clone())
-        .collect::<Vec<_>>();
-    let mut implications = BTreeSet::new();
-    for (antecedent_atom, antecedent) in &parsed {
-        let (Some(antecedent_min), Some(antecedent_unit)) =
-            (antecedent.min, antecedent.min_unit.as_deref())
-        else {
-            continue;
-        };
-        for (consequent_atom, consequent) in &parsed {
-            let (Some(consequent_min), Some(consequent_unit)) =
-                (consequent.min, consequent.min_unit.as_deref())
-            else {
-                continue;
-            };
-            if antecedent_atom != consequent_atom
-                && antecedent_unit == consequent_unit
-                && antecedent_min >= consequent_min
-            {
-                implications.insert(((*antecedent_atom).clone(), (*consequent_atom).clone()));
-            }
-        }
-    }
-    GuardedCascadeRealisabilityModelV0 {
-        derivation: "sameUnitWidthBoundaryMonotonicity",
-        always_false_atoms,
-        implications: implications
-            .into_iter()
-            .map(
-                |(antecedent_atom, consequent_atom)| GuardedCascadeConditionImplicationV0 {
-                    antecedent_atom,
-                    consequent_atom,
-                },
-            )
-            .collect(),
-    }
-}
-
-fn assignment_is_realisable(
-    atoms: &[String],
-    assignment: &[bool],
-    model: &GuardedCascadeRealisabilityModelV0,
-) -> bool {
-    let values = atoms
-        .iter()
-        .cloned()
-        .zip(assignment.iter().copied())
-        .collect::<BTreeMap<_, _>>();
-    if model
-        .always_false_atoms
-        .iter()
-        .any(|atom| values.get(atom).copied().unwrap_or(false))
-    {
-        return false;
-    }
-    model.implications.iter().all(|implication| {
-        !values
-            .get(implication.antecedent_atom.as_str())
-            .copied()
-            .unwrap_or(false)
-            || values
-                .get(implication.consequent_atom.as_str())
-                .copied()
-                .unwrap_or(false)
-    })
-}
-
-#[derive(Default)]
-struct WidthBoundsV0 {
-    min: Option<u32>,
-    min_unit: Option<String>,
-    max: Option<u32>,
-    max_unit: Option<String>,
-}
-
-fn parse_width_bounds(atom: &str) -> Option<WidthBoundsV0> {
-    let lower = atom.to_ascii_lowercase();
-    let mut bounds = WidthBoundsV0::default();
-    if let Some((value, unit)) = numeric_boundary(&lower, "min-width") {
-        bounds.min = Some(value);
-        bounds.min_unit = Some(unit);
-    }
-    if let Some((value, unit)) = numeric_boundary(&lower, "max-width") {
-        bounds.max = Some(value);
-        bounds.max_unit = Some(unit);
-    }
-    (bounds.min.is_some() || bounds.max.is_some()).then_some(bounds)
-}
-
-fn numeric_boundary(source: &str, name: &str) -> Option<(u32, String)> {
-    let start = source.find(name)? + name.len();
-    let tail = source.get(start..)?.trim_start_matches([' ', ':']);
-    let digits = tail
-        .chars()
-        .take_while(|character| character.is_ascii_digit())
-        .collect::<String>();
-    let value = digits.parse().ok()?;
-    let unit = tail
-        .get(digits.len()..)?
-        .chars()
-        .take_while(|character| character.is_ascii_alphabetic() || *character == '%')
-        .collect::<String>();
-    (!unit.is_empty()).then_some((value, unit))
 }
 
 #[cfg(test)]
@@ -802,6 +711,35 @@ mod tests {
     }
 
     #[test]
+    fn importance_round_trip_preserves_authored_layer_and_refuses_untrusted_calibration()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let edit = GuardedCascadePerturbationV0::ToggleImportant { declaration_id: 0 };
+        for layer in [None, Some(0), Some(3)] {
+            let baseline = key(CascadeLevel::AuthorNormal, layer, 1, 0);
+            let mut edited = baseline;
+            apply_key_perturbation(&mut edited, &edit);
+            assert_eq!(edited.level, CascadeLevel::AuthorImportant);
+            assert_eq!(
+                edited.layer_rank,
+                normalized_layer_rank(true, layer.and_then(LayerOrdinal::new))
+            );
+            apply_key_perturbation(&mut edited, &edit);
+            assert_eq!(edited, baseline);
+        }
+        let mut claimed = guarded_cascade_perturbation_cost_model_v0();
+        claimed.calibration_stage = "calibrated";
+        claimed.public_safety_claim_ready = true;
+        let result = compute_guarded_cascade_robustness_radius_v0(
+            &fragment("@media (min-width: 1px)")?,
+            &[false],
+            &claimed,
+        )?;
+        assert!(!result.public_safety_claim_ready);
+        assert_eq!(result.calibration_stage, "schemaOnlyUncalibrated");
+        Ok(())
+    }
+
+    #[test]
     fn radius_computes_named_cheapest_flip_and_moves_with_the_cost_table()
     -> Result<(), Box<dyn std::error::Error>> {
         let condition = "@media (min-width: 1px)";
@@ -909,6 +847,46 @@ mod tests {
     }
 
     #[test]
+    fn width_partition_matches_truth_table_across_exclusive_and_nested_ranges()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let atoms = [
+            "@media (min-width: 1200px)",
+            "@media (min-width: 768px) and (max-width: 1023px)",
+            "@media (min-width: 768px)",
+            "@media (max-width: 1199px)",
+        ]
+        .map(str::to_owned);
+        let f = GuardedCascadeFragmentV0::admit(
+            atoms.clone(),
+            atoms
+                .iter()
+                .enumerate()
+                .map(|(i, a)| candidate(i as u32, i as u32, Some(a))),
+        )?;
+        let (widths, report) = width::WidthPartition::derive(&f, &atoms);
+        assert_eq!(report.implications.len(), 3);
+        for mask in 0..16 {
+            let values = [1, 2, 4, 8].map(|i| mask & i != 0);
+            let any = (0..=3000)
+                .any(|x| values == [x >= 2400, (1536..=2046).contains(&x), x >= 1536, x <= 2398]);
+            assert_eq!(widths.admits(&values), any, "{values:?}");
+        }
+        let disjunction = fragment("@media (max-width: 768px), (min-width: 1200px)")?;
+        for setting in [false, true] {
+            let r = compute_guarded_cascade_robustness_radius_v0(
+                &disjunction,
+                &[setting],
+                &guarded_cascade_perturbation_cost_model_v0(),
+            )?;
+            assert!(matches!(
+                r.radius,
+                GuardedCascadeRobustnessRadiusValueV0::Finite(_)
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn unrealisable_only_flip_has_infinite_radius() -> Result<(), Box<dyn std::error::Error>> {
         let contradictory = "@media (min-width: 1200px) and (max-width: 768px)";
         let fragment = fragment(contradictory)?;
@@ -964,7 +942,10 @@ mod tests {
             }
             let (keys, assignment, _) =
                 apply_perturbation_set(&fragment, &[false], &perturbations, mask);
-            if !assignment_is_realisable(order.atoms(), &assignment, &radius.realisability) {
+            if !width::WidthPartition::derive(&fragment, order.atoms())
+                .0
+                .admits(&assignment)
+            {
                 continue;
             }
             let Some(candidate_fragment) = fragment_with_keys(&fragment, keys) else {

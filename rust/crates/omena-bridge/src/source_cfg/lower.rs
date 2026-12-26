@@ -234,7 +234,8 @@ impl SourceFlowLoweringContext<'_> {
                 N::Observe => "observe",
             })
             .collect();
-        observer.events.borrow_mut().push(Lowered {
+        let mut events = observer.events.borrow_mut();
+        events.push(Lowered {
             start: span.start,
             end: span.end,
             depth,

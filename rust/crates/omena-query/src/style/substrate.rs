@@ -237,8 +237,8 @@ pub fn summarize_omena_query_fragile_guarded_winner_v0(
         robustness_radius: radius,
         fragile_threshold,
         witness: robustness.witness.clone(),
-        calibration_stage: robustness.calibration_stage,
-        public_safety_claim_ready: robustness.public_safety_claim_ready,
+        calibration_stage: omena_cascade::GUARDED_CASCADE_ROBUSTNESS_CALIBRATION_STAGE_V0,
+        public_safety_claim_ready: false,
         false_alarm_boundary: "realisabilityIsCheckedOnlyForSameUnitWidthBoundsInsideTheDeclaredGuardedCascadeFragment",
         message: format!(
             "guarded cascade winner declaration {} is fragile at declared cost {radius} via {witness_name}",

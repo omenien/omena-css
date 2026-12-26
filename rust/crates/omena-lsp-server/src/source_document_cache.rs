@@ -21,7 +21,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-const SOURCE_DOCUMENT_INDEX_SCHEMA_VERSION: &str = "4";
+const SOURCE_DOCUMENT_INDEX_SCHEMA_VERSION: &str = "5";
 const SOURCE_DOCUMENT_INDEX_SIDECAR_PRODUCT: &str =
     "omena-lsp-server.source-document-index-sidecar";
 const SOURCE_DOCUMENT_INDEX_KEY_PRODUCT: &str = "omena-lsp-server.source-document-index-key";

@@ -1513,7 +1513,8 @@ pub struct TransformTargetSyntaxPolicyV0 {
     pub any_color_scheme: bool,
     pub known_targets: bool,
     pub broad_prefix_fallback: bool,
-    pub unprefixed_properties: std::collections::BTreeSet<String>,
+    pub unprefixed_properties:
+        std::collections::BTreeSet<omena_syntax::ident::CanonicalStandardPropertyNameV0>,
     pub unprefixed_values: std::collections::BTreeSet<String>,
     pub required_prefixes: std::collections::BTreeSet<String>,
     pub prefixed_display_values: std::collections::BTreeSet<String>,

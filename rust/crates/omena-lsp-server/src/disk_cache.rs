@@ -1599,6 +1599,7 @@ mod tests {
         let identity_for =
             |path: &str, mtime: &str| omena_query::OmenaQueryStyleModuleDiskCandidateIdentityV0 {
                 style_path: path.to_string(),
+                canonical_style_path: None,
                 metadata_identity: format!("file|len20|{mtime}"),
             };
         let mut member = TraceFixture::base();

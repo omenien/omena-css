@@ -499,7 +499,11 @@ pub use omena_resolver::{
 };
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
-pub use style::inspect_custom_bindings_v0;
+pub use style::{
+    inspect_custom_bindings_v0,
+    summarize_omena_query_unused_selector_style_diagnostics_with_path_mappings as inspect_usage_diagnostics,
+    take_usage_support_ns,
+};
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub mod source_flow_experiment {

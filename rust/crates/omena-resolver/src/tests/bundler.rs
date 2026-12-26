@@ -186,6 +186,7 @@ fn confirms_candidates_against_disk_style_path_snapshot() {
         &available_style_paths,
         &[OmenaResolverStyleModuleDiskCandidateIdentityV0 {
             style_path: "/workspace/src/styles/Button.module.scss".to_string(),
+            canonical_style_path: None,
             metadata_identity: "file|len7|mtime1".to_string(),
         }],
         &[],
@@ -206,4 +207,17 @@ fn confirms_candidates_against_disk_style_path_snapshot() {
         resolution.resolved_style_path.as_deref(),
         Some("/workspace/src/styles/Button.module.scss")
     );
+}
+
+#[test]
+fn composition_candidates_preserve_uri_shape_and_escaped_importer() {
+    for root in ["file:///workspace/with%20spaces", "file:///C:/A%2520B"] {
+        let candidates = crate::collect_omena_resolver_style_module_source_candidates(
+            &format!("{root}/B.module.css"),
+            "./A.module.css",
+            &[],
+        );
+        assert_eq!(candidates.first(), Some(&format!("{root}/A.module.css")));
+        assert!(candidates.iter().all(|c| c.starts_with("file:///")));
+    }
 }

@@ -841,20 +841,31 @@ impl SemanticGraphV0 {
         &self,
         roots: impl IntoIterator<Item = (ModuleIdV0, CanonicalClassKeyV0)>,
     ) -> Vec<(&ModuleIdV0, &str)> {
-        self.follow_composition(roots, true)
+        self.composed_classes_observing(roots, |_, _, _, _| {})
+    }
+
+    /// Observe each reached composition edge, including alternate incoming
+    /// edges and back edges. Source order is maintained at the occurrence owner.
+    pub fn composed_classes_observing(
+        &self,
+        roots: impl IntoIterator<Item = (ModuleIdV0, CanonicalClassKeyV0)>,
+        observe: impl FnMut(&ModuleIdV0, &str, &ModuleIdV0, &str),
+    ) -> Vec<(&ModuleIdV0, &str)> {
+        self.follow_composition(roots, true, observe)
     }
 
     pub fn composed_exports(
         &self,
         roots: impl IntoIterator<Item = (ModuleIdV0, CanonicalClassKeyV0)>,
     ) -> Vec<(&ModuleIdV0, &str)> {
-        self.follow_composition(roots, false)
+        self.follow_composition(roots, false, |_, _, _, _| {})
     }
 
     fn follow_composition(
         &self,
         roots: impl IntoIterator<Item = (ModuleIdV0, CanonicalClassKeyV0)>,
         protect_aliases: bool,
+        mut observe: impl FnMut(&ModuleIdV0, &str, &ModuleIdV0, &str),
     ) -> Vec<(&ModuleIdV0, &str)> {
         let mut queue = roots
             .into_iter()
@@ -872,6 +883,13 @@ impl SemanticGraphV0 {
                     && let SemanticNodeV0::ClassSymbol { module_id, symbol } =
                         &self.nodes[edge.to.index()]
                 {
+                    if let SemanticNodeV0::ClassSymbol {
+                        module_id: from,
+                        symbol: owner,
+                    } = &self.nodes[index as usize]
+                    {
+                        observe(from, owner, module_id, symbol);
+                    }
                     let export = if protect_aliases {
                         symbol
                     } else {

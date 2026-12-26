@@ -148,7 +148,7 @@ pub(crate) fn resolve_lsp_sdk_workflow(
     }
 }
 
-fn bound_lsp_workspace(
+pub(crate) fn bound_lsp_workspace(
     state: &LspShellState,
     root: &str,
     revision: OmenaWorkspaceSnapshotIdV0,
@@ -193,6 +193,45 @@ fn bound_lsp_workspace(
             });
         }
     }
+    // A consuming project may reach a shared module through several
+    // compositions. Only traverse its confirmed edges to indexed documents.
+    if state
+        .documents
+        .values()
+        .any(|d| is_style_document_uri(&d.uri) && !included.contains(&d.uri))
+    {
+        let mut i = 0;
+        while i < styles.len() {
+            let importer = &styles[i];
+            let deps = state
+                .workspace_engine
+                .composition_imports(&importer.style_path, &importer.style_source);
+            let targets = deps
+                .iter()
+                .filter_map(|specifier| {
+                    let resolution = crate::observe_lsp_style_route(
+                        state,
+                        &importer.style_path,
+                        Some(root),
+                        specifier,
+                    );
+                    resolution.target.filter(|_| resolution.confirmed)
+                })
+                .collect::<Vec<_>>();
+            for uri in targets {
+                if let Some(doc) = state.document(&uri)
+                    && is_style_document_uri(&doc.uri)
+                    && included.insert(doc.uri.clone())
+                {
+                    styles.push(OmenaQueryStyleSourceInputV0 {
+                        style_path: doc.uri.clone(),
+                        style_source: doc.text.clone(),
+                    });
+                }
+            }
+            i += 1;
+        }
+    }
     styles.sort_by(|left, right| left.style_path.cmp(&right.style_path));
     let sources = documents
         .iter()
@@ -203,6 +242,7 @@ fn bound_lsp_workspace(
             has_unresolved_style_import: document.has_unresolved_style_import,
         })
         .collect::<Vec<_>>();
+    let resolution_inputs = snapshot_resolution_inputs(state, root);
     let transfer = OmenaWorkspaceSnapshotTransferV0 {
         sources: documents
             .iter()
@@ -220,8 +260,8 @@ fn bound_lsp_workspace(
                     .cloned(),
             })
             .collect(),
-        package_manifests: state.resolution.package_manifests.clone(),
-        resolution_inputs: snapshot_resolution_inputs(state, root),
+        package_manifests: resolution_inputs.package_manifests.clone(),
+        resolution_inputs,
         settings: OmenaWorkspaceSnapshotSettingsV0 {
             diagnostic_severity: state.diagnostics.severity,
             deep_analysis: state.diagnostics.deep_analysis,
@@ -232,8 +272,16 @@ fn bound_lsp_workspace(
             rename: state.features.rename,
             config_content_digest: None,
         },
-        // Open-document ownership alone never proves a complete source corpus.
-        source_corpus_complete: false,
+        // Finite, indexed documents only. The attached reader cannot
+        // authorize any build removal, even when the scan completed.
+        source_corpus_complete: !documents.is_empty()
+            && state.workspace_index_revision != 0
+            && !state.index_pending
+            && !crate::workspace_index::IndexCoverage::from_view(state).any()
+            && state
+                .resolution
+                .workspace_style_resolution_inputs
+                .contains_key(root),
     };
     let languages = transfer
         .sources
@@ -306,7 +354,7 @@ fn bound_lsp_workspace(
         external_sif_trust_records,
         external_sif_resolution_edges,
         binding,
-        publisher.reader(),
+        publisher.reader().read_only(),
     )
 }
 

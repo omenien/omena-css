@@ -1504,6 +1504,11 @@ const residualRawPropertyCarrierSites = classifyResidualRawPropertyCarrierSites(
   existing?.propertyIdentity.residualRawCarrierSites,
 );
 const rawPropertyIdentitySites = discoverRawPropertyIdentitySites();
+if (rawPropertyIdentitySites.length && !generatedFixtureOnly) {
+  process.stderr.write(
+    "rawPropertyIdentityExamples=" + JSON.stringify(rawPropertyIdentitySites.slice(0, 8)) + "\n",
+  );
+}
 // These probes require the ordinary inventory (including native receiver
 // evidence) to be identical up to the intended mutation. Never let an
 // unrelated stale inventory turn a negative test green.
@@ -2149,6 +2154,18 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
   });
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
+  {
+    from: "sha256:7f161eaa37bb57b6a38370c14808384ce63e804366321e88d5d7669016974f5d",
+    to: "sha256:703d0e5db436555528c6e31f0701f96a96a9fc57dc88634438b1fbdbb6b1996d",
+    reason:
+      "Inspected package scope shadowing. The single added modeled BTreeMap.get reads optional manifest text by normalized package directory. No identifier key exits, new sanctions, unmodeled boundaries or unresolved edges.",
+  },
+  {
+    from: "sha256:f50f6cbd6bc2daaf17ed035b3ccafc88d5ca5936ebc8a0947ee7f7653dfcf08d",
+    to: "sha256:7f161eaa37bb57b6a38370c14808384ce63e804366321e88d5d7669016974f5d",
+    reason:
+      "Same three successful occurrence-cache byte comparisons and two exact SDK input guards after relocation. No call, binding, dispatch or unmodeled growth. Nested functions, match bindings and borrowed callbacks now carry native transfer witnesses. Calc edits only lexed value spans and prefix decisions take canonical standard keys.",
+  },
   {
     from: "sha256:3d9962991512c3e87be5274566b4e106070559721a4b9a82f7fa3b2e4a2462f9",
     to: "sha256:f50f6cbd6bc2daaf17ed035b3ccafc88d5ca5936ebc8a0947ee7f7653dfcf08d",

@@ -255,6 +255,14 @@ fn bound_sdk_two_roots_keep_reachable_sif_and_trust_inputs_reconstructable() -> 
     std::fs::create_dir_all(&root_a)?;
     std::fs::create_dir_all(&root_b)?;
     std::fs::create_dir_all(fixture.join("shared"))?;
+    std::fs::write(
+        root_a.join("package.json"),
+        r##"{"imports":{"#util":"./app.js"}}"##,
+    )?;
+    std::fs::write(
+        root_b.join("package.json"),
+        r##"{"imports":{"#util":"./App.module.scss"}}"##,
+    )?;
     let leaf = fixture.join("shared/_leaf.scss");
     std::fs::write(&leaf, "$brand: red !default;\n")?;
     std::fs::write(root_a.join("_tokens.scss"), "@forward '../shared/leaf';\n")?;
@@ -282,6 +290,20 @@ fn bound_sdk_two_roots_keep_reachable_sif_and_trust_inputs_reconstructable() -> 
     crate::external_sif_loader::refresh_external_sifs_for_state(&mut state);
     let a = export_bound_snapshot(&mut state, &a_uri)?;
     let b = export_bound_snapshot(&mut state, &b_uri)?;
+    for (exported, expected) in [(&a, "./app.js"), (&b, "./App.module.scss")] {
+        let transfer: omena_query::OmenaWorkspaceSnapshotTransferV0 =
+            serde_json::from_value(exported["response"]["snapshotInputs"].clone())?;
+        assert_eq!(
+            transfer.package_manifests,
+            transfer.resolution_inputs.package_manifests
+        );
+        assert_eq!(transfer.package_manifests.len(), 1);
+        assert!(
+            transfer.package_manifests[0]
+                .package_json_source
+                .contains(expected)
+        );
+    }
     let import_a = imported(&a, &root_a);
     let import_b = imported(&b, &root_b);
     if let Some(directory) = std::env::var_os("OMENA_WORKSPACE_SNAPSHOT_TEST_RECEIPTS") {

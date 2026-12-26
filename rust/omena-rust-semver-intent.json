@@ -75,10 +75,33 @@
       ]
     },
     {
+      "crate": "omena-cascade",
+      "releaseClass": "pre1MinorBreaking",
+      "reason": "Static supports evaluation now distinguishes an explicitly resolved condition from a policy assumption. Exhaustive consumers must handle Resolved without turning an unknown condition into permission to transform.",
+      "expectedFailures": [
+        {
+          "lint": "enum_variant_added",
+          "evidenceNeedles": ["variant StaticSupportsAssumptionV0:Resolved in"],
+          "witnessLinePrefix": "  variant ",
+          "expectedWitnesses": ["StaticSupportsAssumptionV0:Resolved"]
+        }
+      ]
+    },
+    {
       "crate": "omena-resolver",
       "releaseClass": "pre1MinorBreaking",
-      "reason": "Require confirmed, immutable resolution evidence for physical identity and exact membership for snapshots. Canonical module identifiers include the normalized package export and configuration.",
+      "reason": "Require confirmed, immutable resolution evidence for physical identity and exact membership for snapshots. Canonical module identifiers include the normalized package export and configuration. Preserve canonical disk identity alongside the lexical candidate so that a symlink can be replayed without another filesystem observation.",
       "expectedFailures": [
+        {
+          "lint": "constructible_struct_adds_field",
+          "evidenceNeedles": [
+            "field OmenaResolverStyleModuleDiskCandidateIdentityV0.canonical_style_path in"
+          ],
+          "witnessLinePrefix": "  field ",
+          "expectedWitnesses": [
+            "OmenaResolverStyleModuleDiskCandidateIdentityV0.canonical_style_path"
+          ]
+        },
         {
           "lint": "constructible_struct_adds_private_field",
           "evidenceNeedles": [
@@ -309,7 +332,7 @@
     {
       "crate": "omena-query",
       "releaseClass": "pre1MinorBreaking",
-      "reason": "The next pre-1.0 minor removes a parse-reuse cache surface whose only non-test caller created a fresh cache for every call, narrows 276 query-facade items to crate visibility plus 44 items in the default feature set, and deprecates 115 unused re-exports while retaining two existing deprecations and restoring three published compatibility constants. Workspace snapshot admission also adds two constructible Rust provenance fields and makes SDK resolver replacement fallible; contextual selection, skipped-metadata equality and checked replacement revisions require the explicit migrations recorded below. Rename occurrences distinguish shorthand imports, shorthand reads and computed keys. The new variants follow all previously published variants.",
+      "reason": "The next pre-1.0 minor removes a parse-reuse cache surface whose only non-test caller created a fresh cache for every call, narrows 276 query-facade items to crate visibility plus 44 items in the default feature set, and deprecates 115 unused re-exports while retaining two existing deprecations and restoring three published compatibility constants. Workspace snapshot admission also adds two constructible Rust provenance fields and makes SDK resolver replacement fallible; contextual selection, skipped-metadata equality and checked replacement revisions require the explicit migrations recorded below. Rename occurrences distinguish shorthand imports, shorthand reads and computed keys. The new variants follow all previously published variants. Class usage explanations carry a snapshot-bound proof and distinguish computed and flow occurrences. Cascade queries expose guarded math evidence only when available.",
       "expectedFailures": [
         {
           "lint": "enum_missing",
@@ -794,17 +817,20 @@
           "lint": "constructible_struct_adds_field",
           "evidenceNeedles": [
             "field OmenaQueryExternalSifInputV0.admitted_resolution_edges in ",
-            "field OmenaQueryBridgeExternalSifTrustedResolutionV1.resolution_edges in "
+            "field OmenaQueryBridgeExternalSifTrustedResolutionV1.resolution_edges in ",
+            "field OmenaQueryCascadeAtPositionV0.guarded_math in "
           ],
           "witnessLinePrefix": "  field ",
           "expectedWitnessesByFeaturePlane": {
             "defaultFeatures": [
               "OmenaQueryExternalSifInputV0.admitted_resolution_edges",
-              "OmenaQueryBridgeExternalSifTrustedResolutionV1.resolution_edges"
+              "OmenaQueryBridgeExternalSifTrustedResolutionV1.resolution_edges",
+              "OmenaQueryCascadeAtPositionV0.guarded_math"
             ],
             "allFeatures": [
               "OmenaQueryExternalSifInputV0.admitted_resolution_edges",
-              "OmenaQueryBridgeExternalSifTrustedResolutionV1.resolution_edges"
+              "OmenaQueryBridgeExternalSifTrustedResolutionV1.resolution_edges",
+              "OmenaQueryCascadeAtPositionV0.guarded_math"
             ]
           }
         },
@@ -814,7 +840,24 @@
             "variant OmenaWorkspaceOccurrenceKindV0:SourceModuleImportShorthand in",
             "variant OmenaWorkspaceOccurrenceKindV0:SourceModuleShorthand in",
             "variant OmenaWorkspaceOccurrenceKindV0:SourceModuleComputedKey in",
-            "variant OmenaWorkspaceOccurrenceKindV0:SourceSelectorStringContent in"
+            "variant OmenaWorkspaceOccurrenceKindV0:SourceSelectorStringContent in",
+            "variant OmenaWorkspaceOccurrenceKindV0:SourceModuleNamedComputedKey in",
+            "variant OmenaWorkspaceOccurrenceKindV0:SourceModuleFlowKey in",
+            "variant OmenaQueryExplainInputV0:ClassUsage in",
+            "variant OmenaQueryExplainFactReferenceV0:ClassUsage in",
+            "variant OmenaQueryExplainFactValueV0:ClassUsage in"
+          ],
+          "witnessLinePrefix": "  variant ",
+          "expectedWitnesses": [
+            "OmenaWorkspaceOccurrenceKindV0:SourceModuleImportShorthand",
+            "OmenaWorkspaceOccurrenceKindV0:SourceModuleShorthand",
+            "OmenaWorkspaceOccurrenceKindV0:SourceModuleComputedKey",
+            "OmenaWorkspaceOccurrenceKindV0:SourceSelectorStringContent",
+            "OmenaWorkspaceOccurrenceKindV0:SourceModuleNamedComputedKey",
+            "OmenaWorkspaceOccurrenceKindV0:SourceModuleFlowKey",
+            "OmenaQueryExplainInputV0:ClassUsage",
+            "OmenaQueryExplainFactReferenceV0:ClassUsage",
+            "OmenaQueryExplainFactValueV0:ClassUsage"
           ]
         }
       ],

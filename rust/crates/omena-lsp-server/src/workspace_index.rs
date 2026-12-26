@@ -158,6 +158,7 @@ pub(crate) fn foreign_coverage_changed(state: &mut LspShellState, was_complete: 
 }
 
 fn coverage_changed(state: &mut LspShellState, membership_advanced: bool) {
+    state.invalidate_sdk_snapshots_before_owner_mutation();
     state.mark_style_workspace_snapshot_changed();
     if !state.external_sif_refresh_deferred {
         return;

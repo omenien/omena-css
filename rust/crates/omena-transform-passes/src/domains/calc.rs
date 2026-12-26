@@ -18,10 +18,7 @@ use crate::{
         parse_reducible_sign_value, parse_reducible_sqrt_value,
     },
     helpers::{
-        declarations::{
-            collect_simple_declarations_in_block, format_replacement_declaration_like_source,
-        },
-        source_rewrite::replace_source_ranges,
+        declarations::collect_simple_declarations_in_block, source_rewrite::replace_source_ranges,
         tokens::matching_right_brace_index,
     },
 };
@@ -134,7 +131,15 @@ pub(super) fn fold_static_math(value: &str) -> Option<String> {
     fold_token(token)
 }
 
-fn replace_in_container(property: &str, value: &str, parts: &[Token]) -> Option<String> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NumericSlot {
+    Transform,
+    Filter,
+    Length,
+    Number,
+}
+
+fn replace_in_container(slot: NumericSlot, value: &str, parts: &[Token]) -> Option<String> {
     let mut result = String::new();
     let mut at = 0;
     for part in parts {
@@ -149,21 +154,21 @@ fn replace_in_container(property: &str, value: &str, parts: &[Token]) -> Option<
         {
             return None;
         }
-        if matches!(property, "transform" | "filter") {
-            if !matches!(
-                name.as_str(),
-                "translate" | "translatex" | "translatey" | "brightness"
-            ) {
-                return None;
-            }
-            let inner = replace_in_container(name, value, arguments)?;
-            return Some(inner);
+        if matches!(slot, NumericSlot::Transform | NumericSlot::Filter) {
+            let argument = match (slot, name.as_str()) {
+                (NumericSlot::Transform, "translate" | "translatex" | "translatey") => {
+                    NumericSlot::Length
+                }
+                (NumericSlot::Filter, "brightness") => NumericSlot::Number,
+                _ => return None,
+            };
+            return replace_in_container(argument, value, arguments);
         }
         let replacement = fold_token(part)?;
         let n = parse_numeric_value_with_unit(&replacement)?;
         // Both shadow offsets and translate arguments require a length.
         // brightness accepts a number. A bare zero must not change slots.
-        let slot_accepts = if property == "brightness" {
+        let slot_accepts = if slot == NumericSlot::Number {
             n.unit.is_empty()
         } else {
             super::unit_properties::is_css_length_unit(&n.unit.to_ascii_lowercase())
@@ -182,13 +187,23 @@ fn replace_in_container(property: &str, value: &str, parts: &[Token]) -> Option<
     Some(result)
 }
 
-fn fold_declaration(property: &str, value: &str) -> Option<String> {
+fn fold_declaration(
+    key: &omena_syntax::ident::CanonicalStandardPropertyNameV0,
+    value: &str,
+) -> Option<String> {
+    let property = key.as_str();
     if !value.contains('(') || value.len() > 65536 {
         return None;
     }
-    let replacement = if matches!(property, "transform" | "filter" | "box-shadow") {
+    let container = match property {
+        "transform" => Some(NumericSlot::Transform),
+        "filter" => Some(NumericSlot::Filter),
+        "box-shadow" => Some(NumericSlot::Length),
+        _ => None,
+    };
+    let replacement = if let Some(slot) = container {
         let tokens = css_value_component_stream(value, 0).ok()?;
-        replace_in_container(property, value, &tokens)?
+        replace_in_container(slot, value, &tokens)?
     } else {
         let result = fold_static_math(value)?;
         let number = parse_numeric_value_with_unit(&result)?;
@@ -259,12 +274,12 @@ pub(crate) fn reduce_css_calc_with_lexer(source: &str, dialect: StyleDialect) ->
             let Some(key) = decl.property_key.as_standard() else {
                 continue;
             };
-            if let Some(value) = fold_declaration(key.as_str(), &decl.value) {
-                replacements.push((
-                    decl.start,
-                    decl.end,
-                    format_replacement_declaration_like_source(source, &decl, &value),
-                ));
+            // A numeric fold owns only the component value. Never feed a
+            // re-rendered declaration back into the numeric or property domain.
+            if source.get(decl.value_range.clone()) == Some(decl.value.as_str())
+                && let Some(value) = fold_declaration(key, &decl.value)
+            {
+                replacements.push((decl.value_range.start, decl.value_range.end, value));
             }
         }
     }

@@ -219,7 +219,9 @@ fn policy_with(dataset: &Intervals, targets: &[Distrib]) -> Policy {
         };
         if row.all(targets, true) {
             if display_value.is_none() {
-                p.unprefixed_properties.insert(property.to_owned());
+                p.unprefixed_properties.insert(
+                    omena_syntax::ident::PropertyNameV0::canonical_standard_key(property),
+                );
             }
             continue;
         }

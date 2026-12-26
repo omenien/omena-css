@@ -91,7 +91,7 @@ pub(crate) fn resolve_style_diagnostics_for_uri(
         &crate::disk_cache::DiskDiagnosticsCacheEnvironmentComponentsV1 {
             style_sources: style_sources.as_slice(),
             source_documents: source_documents.as_slice(),
-            package_manifests: state.resolution.package_manifests.as_slice(),
+            package_manifests: resolution_inputs.package_manifests.as_slice(),
             external_sifs,
             resolution_inputs: &resolution_inputs,
             severity: state.diagnostics.severity,
@@ -128,7 +128,7 @@ pub(crate) fn resolve_style_diagnostics_for_uri(
             document.uri.as_str(),
             style_sources.as_slice(),
             source_documents.as_slice(),
-            state.resolution.package_manifests.as_slice(),
+            resolution_inputs.package_manifests.as_slice(),
             external_sifs,
             &resolution_inputs,
         )
@@ -155,7 +155,7 @@ pub(crate) fn resolve_style_diagnostics_for_uri(
             document.uri.as_str(),
             style_sources.as_slice(),
             source_documents.as_slice(),
-            state.resolution.package_manifests.as_slice(),
+            resolution_inputs.package_manifests.as_slice(),
             None,
             OmenaQueryExternalModuleModeV0::Auto,
             external_sifs,
@@ -237,7 +237,7 @@ pub(crate) fn prepare_deferred_style_diagnostics_for_uri(
             &crate::disk_cache::DiskDiagnosticsCacheEnvironmentComponentsV1 {
                 style_sources: style_sources.as_slice(),
                 source_documents: source_documents.as_slice(),
-                package_manifests: state.resolution.package_manifests.as_slice(),
+                package_manifests: resolution_inputs.package_manifests.as_slice(),
                 external_sifs: state.resolution.external_sifs.as_slice(),
                 resolution_inputs: &resolution_inputs,
                 severity: state.diagnostics.severity,
@@ -259,7 +259,7 @@ pub(crate) fn prepare_deferred_style_diagnostics_for_uri(
                 document.uri.as_str(),
                 document.text.as_str(),
                 style_paths.as_slice(),
-                state.resolution.package_manifests.as_slice(),
+                resolution_inputs.package_manifests.as_slice(),
             ),
         );
         baseline_summary.diagnostic_count = baseline_summary.diagnostics.len();
@@ -329,7 +329,7 @@ pub(crate) fn owned_style_diagnostics_render_inputs_for_uri(
         snapshot_id: None,
         style_sources,
         source_documents,
-        package_manifests: state.query_resolution().package_manifests.clone(),
+        package_manifests: resolution_inputs.package_manifests.clone(),
         external_sifs: state.query_resolution().external_sifs.clone(),
         resolution_inputs,
         deep_analysis: state.query_diagnostics().deep_analysis,

@@ -318,6 +318,7 @@ export const app = <div className={styles.ghost} />;"#;
         }],
         disk_style_path_identities: vec![OmenaQueryStyleModuleDiskCandidateIdentityV0 {
             style_path: style_path.to_string(),
+            canonical_style_path: None,
             metadata_identity: "fixture|app-module".to_string(),
         }],
         ..OmenaQueryStyleResolutionInputsV0::default()

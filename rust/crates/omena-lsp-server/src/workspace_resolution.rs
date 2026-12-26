@@ -80,7 +80,9 @@ pub(crate) fn update_watched_style_identity(state: &mut LspShellState, uri: &str
     let Some(path) = file_uri_to_path(uri) else {
         return;
     };
-    let key = normalize_path(path.clone()).to_string_lossy().into_owned();
+    let key = omena_query::file_uri::normalize_path_lexical(path.clone())
+        .to_string_lossy()
+        .into_owned();
     let owner = resolve_workspace_folder_uri(state, uri);
     let next = if deleted {
         None

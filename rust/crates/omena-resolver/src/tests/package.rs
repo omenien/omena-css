@@ -705,3 +705,42 @@ fn package_import_null_exact_entry_blocks_pattern_fallback() {
             .contains(&"/fake/workspace/src/fallback/private.css".to_string())
     );
 }
+
+#[test]
+fn subpath_imports_stop_at_scope_and_most_specific_key() {
+    use crate::style_resolution::{SourceStyleRouteV0, source_style_route};
+    let manifests = [
+        OmenaResolverStylePackageManifestV0 {
+            package_json_path: "/app/package.json".into(),
+            package_json_source: r##"{"imports":{"#*":"./*.module.css"}}"##.into(),
+        },
+        OmenaResolverStylePackageManifestV0 {
+            package_json_path: "file:///app/lib/package.json".into(),
+            package_json_source: r##"{"imports":{"#util":"./tool.js","#u*":"./*.css","#a*a":"./*.css","#lib/*":"./*.mts","#bar":{"import":"./x.js","browser":"./x.css"}}}"##.into(),
+        },
+    ];
+    for name in ["#util", "#lib/x", "#absent", "#a", "#bar", "#unknown"] {
+        assert_eq!(
+            source_style_route("file:///app/lib/main.ts", name, &[], &[], &manifests),
+            if matches!(name, "#util" | "#lib/x") {
+                SourceStyleRouteV0::Other
+            } else {
+                SourceStyleRouteV0::Mixed
+            },
+            "{name}"
+        );
+        let resolved = summarize_omena_resolver_style_module_resolution(
+            "/app/lib/main.ts",
+            name,
+            &BTreeSet::from([
+                "/app/util.module.css",
+                "/app/absent.module.css",
+                "/app/lib/til.css",
+                "/app/a.module.css",
+                "/app/bar.module.css",
+            ]),
+            &manifests,
+        );
+        assert_eq!(resolved.resolved_style_path, None, "{name}");
+    }
+}

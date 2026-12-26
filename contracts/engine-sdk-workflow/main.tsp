@@ -86,6 +86,8 @@ model OmenaWorkspaceBundlerPathMappingV0 {
 model OmenaWorkspaceDiskStyleIdentityV0 {
   stylePath: string;
   metadataIdentity: string;
+  /** Disk winner when the lexical candidate is a link. Open overlays keep their own identity. */
+  canonicalStylePath?: string;
 }
 
 model OmenaWorkspaceResolutionInputsV0 {

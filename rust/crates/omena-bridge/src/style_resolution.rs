@@ -332,11 +332,8 @@ pub fn observe_source_style_resolution(
 ) -> SourceStyleResolutionV0 {
     // Compatibility for the generic resolver endpoint, including hosts
     // that supplied recorded disk identities but cannot access those files.
-    let view = omena_resolver::SourceStyleViewV0::live(
-        resolution_inputs
-            .disk_style_path_identities
-            .iter()
-            .map(|entry| entry.style_path.as_str()),
+    let view = omena_resolver::SourceStyleViewV0::with_recorded_disk(
+        &resolution_inputs.disk_style_path_identities,
     );
     observe_style_in_view(source_uri, specifier, resolution_inputs, &view)
 }
@@ -359,11 +356,10 @@ pub fn observe_style_in_view(
     } else {
         return SourceStyleResolutionV0::default();
     };
-    let source_path = if view.is_frozen() {
-        normalize_path_lexical(source_path)
-    } else {
-        normalize_path(source_path)
-    };
+    // Route against the importer's logical location. Only disk-only hits
+    // have to be resolved back to a physical location. Using realpath here
+    // loses open overlays and makes offline snapshot replay non-deterministic.
+    let source_path = normalize_path_lexical(source_path);
     let source_path_text = source_path.to_string_lossy().to_string();
     let routing_specifier = normalize_omena_resolver_style_module_source_for_routing(specifier);
     let requires_existing_candidate = (package_name_from_specifier(routing_specifier).is_some()
@@ -408,7 +404,14 @@ pub fn observe_style_in_view(
             path_to_file_uri_from_normalized_path(path)
         }
     };
-    let target = winner.or(provisional).map(|i| locate(&candidates[i], true));
+    let target = winner.or(provisional).map(|i| {
+        let candidate = &candidates[i];
+        if is_uri && let Some(target) = view.disk_target(candidate) {
+            locate(target, false)
+        } else {
+            locate(candidate, confirmed && !view.owns_candidate(candidate))
+        }
+    });
     // Only a winner and its predecessors can invalidate a positive read.
     // Keep every candidate when resolution could not be confirmed.
     let candidates = candidates
@@ -1280,7 +1283,7 @@ pub fn load_omena_bridge_workspace_style_resolution_inputs(
 ) -> OmenaBridgeStyleResolutionInputsV0 {
     let workspace_path = workspace_folder_uri
         .and_then(file_uri_to_path)
-        .map(normalize_path);
+        .map(omena_resolver::file_uri::normalize_path_lexical);
     load_omena_bridge_workspace_style_resolution_inputs_from_path(
         workspace_path.as_deref(),
         configured_package_manifests,
@@ -1291,19 +1294,31 @@ fn load_omena_bridge_workspace_style_resolution_inputs_from_path(
     workspace_path: Option<&Path>,
     configured_package_manifests: &[OmenaResolverStylePackageManifestV0],
 ) -> OmenaBridgeStyleResolutionInputsV0 {
+    let canonical_root = workspace_path.map(|p| normalize_path(p.to_path_buf()));
     OmenaBridgeStyleResolutionInputsV0 {
         package_manifests: merge_package_manifest_lists(
             configured_package_manifests,
-            workspace_package_manifests(workspace_path).as_slice(),
+            workspace_package_manifests(canonical_root.as_deref()).as_slice(),
         ),
+        disk_style_path_identities: workspace_path
+            .map(workspace_style_path_identities)
+            .unwrap_or_default(),
+        ..workspace_mapping_inputs(canonical_root.as_deref())
+    }
+}
+
+/// Load configured aliases without enumerating any style files or packages.
+/// The caller owns the explicit document and manifest inventory.
+pub fn workspace_mapping_inputs(
+    workspace_path: Option<&Path>,
+) -> OmenaBridgeStyleResolutionInputsV0 {
+    OmenaBridgeStyleResolutionInputsV0 {
         tsconfig_path_mappings: tsconfig_path_mappings_for_workspace(workspace_path)
             .unwrap_or_default(),
         bundler_path_mappings: load_omena_bridge_workspace_bundler_path_alias_mappings(
             workspace_path,
         ),
-        disk_style_path_identities: workspace_path
-            .map(workspace_style_path_identities)
-            .unwrap_or_default(),
+        ..Default::default()
     }
 }
 
@@ -1363,10 +1378,12 @@ pub fn style_disk_identity(path: &Path) -> Option<OmenaResolverStyleModuleDiskCa
     if !is_indexable_style_path(path) || !path.is_file() {
         return None;
     }
+    let lexical = omena_resolver::file_uri::normalize_path_lexical(path.to_path_buf());
+    let canonical = normalize_path(lexical.clone());
     Some(OmenaResolverStyleModuleDiskCandidateIdentityV0 {
-        style_path: normalize_path(path.to_path_buf())
-            .to_string_lossy()
-            .into_owned(),
+        canonical_style_path: (lexical != canonical)
+            .then(|| canonical.to_string_lossy().into_owned()),
+        style_path: lexical.to_string_lossy().into_owned(),
         metadata_identity: file_metadata_identity(path)?,
     })
 }
@@ -3327,6 +3344,19 @@ mod tests {
         fs::write(&style, "$gap: 1rem;")?;
         std::os::unix::fs::symlink(real_package.as_path(), linked_package.as_path())?;
 
+        let logical = linked_package.join("src/index.scss");
+        let id = style_disk_identity(&logical).ok_or("expected link identity")?;
+        let frozen = omena_resolver::SourceStyleViewV0::frozen([], std::slice::from_ref(&id));
+        let overlay = omena_resolver::SourceStyleViewV0::frozen(
+            [id.style_path.as_str()],
+            std::slice::from_ref(&id),
+        );
+        assert!(overlay.disk_target(&id.style_path).is_none());
+        assert_eq!(
+            frozen.disk_target(&id.style_path),
+            id.canonical_style_path.as_deref()
+        );
+        assert!(id.canonical_style_path.is_some());
         let uri = resolve_omena_bridge_style_uri_for_specifier(
             path_to_file_uri(source.as_path()).as_str(),
             Some(path_to_file_uri(root.as_path()).as_str()),
