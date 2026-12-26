@@ -260,6 +260,15 @@ describe("check action planning and executed obligations", () => {
         "base",
       );
       const revisions = [sourceRevision(root)];
+      const hosted = {
+        GITHUB_ACTIONS: "true",
+        GITHUB_SHA: git("rev-parse", "HEAD").toString().trim(),
+      };
+      expect(actionScope(root, hosted).revision).toBe(revisions[0]);
+      expect(() => actionScope(root, { ...hosted, GITHUB_SHA: "0".repeat(40) })).toThrow(
+        /workflow SHA/,
+      );
+      expect(() => actionScope(root, { GITHUB_ACTIONS: "true" })).toThrow(/verifiable checkout/);
       const absent = distributionRevision(root);
       mkdirSync(path.join(root, "dist", "bin"), { recursive: true });
       const bin = path.join(root, "dist", "bin", "artifact");

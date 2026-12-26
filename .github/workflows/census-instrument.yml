@@ -2,6 +2,11 @@ name: Census Instrument Proofs
 
 on:
   workflow_dispatch:
+    inputs:
+      compare:
+        description: Also compare serial and concurrent replay with cold and warm Cargo targets
+        type: boolean
+        default: false
   schedule:
     - cron: "23 17 * * *"
 
@@ -20,7 +25,7 @@ jobs:
   census-instrument:
     # omena-ci-tier: scheduled
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: ${{ inputs.compare && 240 || 60 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,6 +36,9 @@ jobs:
       - run: pnpm omena-check run rust/census-instrument-s0 --summary
         env:
           OMENA_CENSUS_READ_LANE: "1"
+      - name: Measure both schedules with fresh and reused local targets
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.compare }}
+        run: python3 tools/ci/paired-census.py
       - name: Preserve complete replay evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -38,6 +46,7 @@ jobs:
           name: census-instrument-evidence
           path: |
             .omena-ci/census-instrument-receipt.json
+            .omena-ci/paired-*.json
             .omena-ci/check-summary-*.json
             .omena-ci/check-output/**
           include-hidden-files: true

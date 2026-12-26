@@ -79,21 +79,91 @@ function compare() {
     assert.ok(file.isFile() && file.size > 0, "missing parser bytes");
     return createHash("sha256").update(readFileSync(expected)).digest("hex");
   };
+  // Compile the same downstream consumer against each actual archive.
+  // cargo test --lib would recompile the crate under cfg(test) instead.
+  const consumer = (messages) => {
+    // Resolve the actual library directories from Cargo (including layouts
+    // in which build/<package>/<hash>/out replaces the shared deps path).
+    const directories = new Set();
+    for (const line of messages.trim().split("\n")) {
+      const event = JSON.parse(line);
+      if (event.reason !== "compiler-artifact" || event.target.name === "omena_parser") continue;
+      for (const file of event.filenames) directories.add(path.dirname(file));
+    }
+    assert.ok(directories.size);
+    const program = path.join(dir, "parser-consumer");
+    execFileSync(
+      "rustc",
+      [
+        "--edition=2024",
+        "--extern",
+        "omena_parser=" + expected,
+        ...Array.from(directories, (dir) => "-Ldependency=" + dir),
+        "-o",
+        program,
+        "-",
+      ],
+      {
+        encoding: "utf8",
+        env,
+        input: `
+      use omena_parser::{ParsedStyleDocumentV0, StyleDialect};
+      fn main() {
+          let css = "div/* .fake */.button{color:blue}:global(.theme) .hero{color:red}";
+          let doc = ParsedStyleDocumentV0::for_css_module(css, StyleDialect::Css);
+          assert_eq!(doc.parsed().source_text().as_deref(), Some(css));
+          assert!(doc.parsed().errors().is_empty());
+          let sites = doc.class_sites();
+          assert_eq!(sites.len(), 3);
+          assert_eq!(sites.iter().map(|s| s.global).collect::<Vec<_>>(), [false, true, false]);
+          for site in sites {
+              assert!(site.definition);
+              println!("{:?}", site);
+          }
+      }
+    `,
+      },
+    );
+    return invoke(program, [], "");
+  };
+  const times = {};
+  const timed = (phase, wrapper) => {
+    const start = performance.now();
+    const result = build(wrapper);
+    times[phase] = performance.now() - start;
+    return result;
+  };
   try {
-    build("sccache");
+    timed("prepareMs", "sccache");
     reset();
     invoke("sccache", ["--zero-stats"]);
-    const cached = build("sccache");
+    const cached = timed("hitMs", "sccache");
     const { stats } = JSON.parse(invoke("sccache", ["--show-stats", "--stats-format", "json"]));
     assert.ok(stats, "missing sccache statistics");
     console.log(JSON.stringify({ phase: "cache", stats }));
     const unit = verifyParserBuild(cached, expected, stats);
     const cacheDigest = digest();
+    const cachedOutput = consumer(cached);
     reset();
-    const plain = build("");
+    const plain = timed("plainMs", "");
     assert.deepEqual(verifyParserBuild(plain, expected), unit);
     const plainDigest = digest();
-    console.log(JSON.stringify({ unit, cacheDigest, plainDigest }));
+    const plainOutput = consumer(plain);
+    console.log(
+      JSON.stringify({
+        head: invoke("git", ["rev-parse", "HEAD"]).trim(),
+        run: process.env.GITHUB_RUN_ID,
+        attempt: process.env.GITHUB_RUN_ATTEMPT,
+        compiler: invoke("rustc", ["-Vv"]),
+        unit,
+        times,
+        cacheDigest,
+        plainDigest,
+        cachedOutput,
+        plainOutput,
+      }),
+    );
+    assert.equal(cachedOutput, plainOutput, "parser consumer output differs");
     compareParserDigests(cacheDigest, plainDigest);
   } finally {
     rmSync(dir, { recursive: true, force: true });

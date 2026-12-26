@@ -66,7 +66,7 @@ export function inputDigest(value: unknown): string {
 // HEAD supplies committed membership and blobs. Hash the working copy for
 // every changed/untracked input without accidentally following symlinks.
 // Outside a repository we still execute every occurrence, exclusively.
-export function sourceRevision(root: string): string | null {
+export function sourceRevision(root: string, expectedHead?: string): string | null {
   const git = (args: string[]) =>
     spawnSync("git", args, {
       cwd: root,
@@ -79,6 +79,8 @@ export function sourceRevision(root: string): string | null {
   if (tree.status !== 0) return null;
   const [top, head] = tree.stdout.trim().split(/\r?\n/u);
   if (!top || !head || realpathSync.native(top) !== realpathSync.native(root)) return null;
+  if (expectedHead !== undefined && head !== expectedHead)
+    throw new Error("hosted checkout does not match the workflow SHA");
   const status = git([
     "status",
     "--porcelain=v1",
@@ -138,7 +140,9 @@ export interface InputScope {
   readonly environment: string;
 }
 export function actionScope(root: string, env: NodeJS.ProcessEnv): InputScope {
-  const source = sourceRevision(root);
+  const source = sourceRevision(root, env.GITHUB_ACTIONS === "true" ? env.GITHUB_SHA : undefined);
+  if (env.GITHUB_ACTIONS === "true" && (!env.GITHUB_SHA || !source))
+    throw new Error("hosted check has no verifiable checkout");
   const distribution = source === null ? null : distributionRevision(root);
   const revision = distribution === null ? null : source;
   // No secrets, PATH or command text go into uploaded summaries. Do not

@@ -2,12 +2,12 @@
   "schemaVersion": "0",
   "product": "release.non-publishing-workflow-jobs",
   "expectedEnvironmentProtection": true,
-  "entryCount": 55,
+  "entryCount": 61,
   "entries": [
     {
       "workflow": "_build-native-binaries.yml",
       "job": "build",
-      "semanticDigest": "f5420b5710fe8cdccd99c830bef64040b18ae8b1894a1b73612a2e3753b6cc95"
+      "semanticDigest": "3f7ee60b3ca74d80e84d30fd17dfb67d5e35e2cd91ead357018ee3485a1bee20"
     },
     {
       "workflow": "_publish-crate-train.yml",
@@ -16,13 +16,13 @@
     },
     {
       "workflow": "_publish-npm.yml",
-      "job": "napi-binaries",
-      "semanticDigest": "0acae39f0860c291d13e35e11ac1d8dd30dd0bf258272c676b12ee87235f709e"
+      "job": "release-integrity",
+      "semanticDigest": "8fbecdaca83396f5b3d91ea5952d7c7a6fd7616e9352278bf79b5a0182bb5aee"
     },
     {
       "workflow": "_publish-npm.yml",
-      "job": "release-integrity",
-      "semanticDigest": "8fbecdaca83396f5b3d91ea5952d7c7a6fd7616e9352278bf79b5a0182bb5aee"
+      "job": "napi-binaries",
+      "semanticDigest": "0acae39f0860c291d13e35e11ac1d8dd30dd0bf258272c676b12ee87235f709e"
     },
     {
       "workflow": "benchmark-regression.yml",
@@ -42,12 +42,7 @@
     {
       "workflow": "census-instrument.yml",
       "job": "census-instrument",
-      "semanticDigest": "6d6aea437916a65848728e694e5d0175089f69de33f1318d6823a8369dc6c470"
-    },
-    {
-      "workflow": "ci-probe.yml",
-      "job": "cli-matrix",
-      "semanticDigest": "282400c6ff2df5940c1f9c41130870465f52d84e2c5cde77eef7f81ef0cd0338"
+      "semanticDigest": "f50b90afcb821c86c503aaa533ac7d4832b99cccda2e90dcfdc34b784a164c09"
     },
     {
       "workflow": "ci-probe.yml",
@@ -55,94 +50,109 @@
       "semanticDigest": "7bc30a76d228f3296c56d1878438d59163ebdd90af446922a9627d6d617f804c"
     },
     {
-      "workflow": "ci.yml",
-      "job": "benchmark-contracts",
-      "semanticDigest": "111d232eb4d7b0530df7f3877b2712e9b3862b021d72512b5eb199339d2cc9ff"
-    },
-    {
-      "workflow": "ci.yml",
-      "job": "build-output",
-      "semanticDigest": "ed3caa4028ef0820dd7080be3fb2c49908ce9cba76d654bfc714b6beb1830f02"
-    },
-    {
-      "workflow": "ci.yml",
-      "job": "ci-required",
-      "semanticDigest": "ed421f5d791cd6bfd9ecea54f72ff70433838c6c928288161873ce58cf0a9fcb"
-    },
-    {
-      "workflow": "ci.yml",
-      "job": "closure-fast-shards",
-      "semanticDigest": "0880f26fa151bcd9b8b9cc4cb4925f42a9a83859e3de7acf036a8a037f4c021b"
-    },
-    {
-      "workflow": "ci.yml",
-      "job": "extension-host-smoke",
-      "semanticDigest": "a37b013566081a59bd58e03f05ae4c17d391895c67b742080cd8bca4d832cd35"
-    },
-    {
-      "workflow": "ci.yml",
-      "job": "native-runner-matrix",
-      "semanticDigest": "87e7a324f03e09f06f106f6cc29d8fcced94cdfe514be3e217c5bdc9291d9f37"
-    },
-    {
-      "workflow": "ci.yml",
-      "job": "package",
-      "semanticDigest": "87029076ca2f4b7ba3371943065433fe2e7c998b7a83784d9ae15464ff77a0e8"
-    },
-    {
-      "workflow": "ci.yml",
-      "job": "plugin-consumers",
-      "semanticDigest": "fb193b7b1b0c29b92b1bb30443a4e5e39bc0dc7951fc08048bfb9238f79687bb"
+      "workflow": "ci-probe.yml",
+      "job": "cli-matrix",
+      "semanticDigest": "282400c6ff2df5940c1f9c41130870465f52d84e2c5cde77eef7f81ef0cd0338"
     },
     {
       "workflow": "ci.yml",
       "job": "preflight",
-      "semanticDigest": "f3feafb13f1df934a74813b0b6f195e1d45869bf51079d950c8bee0feb586699"
-    },
-    {
-      "workflow": "ci.yml",
-      "job": "protocol-matrix",
-      "semanticDigest": "184ab809da11fa040a8142dbaa9b5e7be010f71e30f1083c8e43c7f6f1500bf6"
-    },
-    {
-      "workflow": "ci.yml",
-      "job": "rust-contracts",
-      "semanticDigest": "448ced429df24396a6527ab4519711577daeb2a440215c99adf2fabb5e5c1819"
-    },
-    {
-      "workflow": "ci.yml",
-      "job": "rust-identifier-authority-matrix",
-      "semanticDigest": "934c5396f68b621e04eba590a1b5bacaec562ab5bb5e634e0e7b25938e239b2e"
-    },
-    {
-      "workflow": "ci.yml",
-      "job": "rust-product-test-contracts",
-      "semanticDigest": "7a4184ff6a315b07322d452f42de04443a1c02933bfaf387ae6a2d6f09ccb218"
-    },
-    {
-      "workflow": "ci.yml",
-      "job": "rust-product-test-crates",
-      "semanticDigest": "7678ef6b9e1f919ff24eaf2a1e6211cb15dcf6d196ff4398536d74ba139349d5"
-    },
-    {
-      "workflow": "ci.yml",
-      "job": "rust-static",
-      "semanticDigest": "fa472bebd3aaa9c8597f82bc3cc54ed12971d0553f471ec9d2cd5fd1edc6a731"
+      "semanticDigest": "9dbae6b94749b507f62443c7e1f254aa00d096adab1ff65dc0f3989e95704552"
     },
     {
       "workflow": "ci.yml",
       "job": "verify-core",
-      "semanticDigest": "13404ff048e2bf709e83d7449a1cafed5ea9369c30d3b27852e33d70a16247e6"
+      "semanticDigest": "3271c704092a3c4b3a0c397deda59c001c940bc2248c68f7c1eba1a8f7c4d32e"
     },
     {
       "workflow": "ci.yml",
       "job": "verify-native-linux",
-      "semanticDigest": "3812e3326e6f8469c7b2c20de638f31e6b4bc22148f7fa8c72da51b2196914aa"
+      "semanticDigest": "d78e553362e33249d5713e102d9f847f0f950c781ba872c010799a5debb4a298"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "build-output",
+      "semanticDigest": "76ff191df371a52328436a13db809953c90be80f761b7932ebe651eb76f827bc"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "verify-native-darwin",
+      "semanticDigest": "6e14472f273999c0df1524852377e41d808381c7bf27330b4a31a90629dd9903"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "protocol-matrix",
+      "semanticDigest": "822e0bea8626617728ff796715b2088653903e3b48840acf2751dc91f339d36c"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "native-darwin",
+      "semanticDigest": "7239f65ab4cf269e2b6b4d79c8fe971356110054f2b23edcac0d15db5f5dab97"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "native-windows",
+      "semanticDigest": "005d299117b181557a72b8bf6b5ccf32f2d73a24259dde0773beafbe1677f33e"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "rust-static",
+      "semanticDigest": "afeffe42b75e01d960de080fb6f43265735bbfea9b7f2604a54c4987400c8c18"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "rust-contracts",
+      "semanticDigest": "d74e642b02dd4c162c573d61e1c9a6824c0b4f1cbb37b64ec9347ae7a3a8bb58"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "rust-product-test-crates",
+      "semanticDigest": "c2091b51c686eeaa622986d5c284229bfbcd28c1a133b062de810b393156cf73"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "rust-product-test-contracts",
+      "semanticDigest": "f8fdbe6e0d9b798fa03bb8d64bb1c702f11491a4476b2e78ea3d7e4f03cdd503"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "benchmark-contracts",
+      "semanticDigest": "bfa74d3fd234bba7c777a77b06a6618457f73a0238dafd3935ca3d40edd3a9bb"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "plugin-consumers",
+      "semanticDigest": "9bd3081720a6e061909535717b0a33b293bb962a9311d6b00ece88f13ff7629e"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "closure-fast-shards",
+      "semanticDigest": "f3026b13d70728f412d451f5fa66432c00132d8fc99a7fefc05bedcec147da22"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "rust-identifier-authority-matrix",
+      "semanticDigest": "6b46685890260ed7b299678a1a72113292eeb1b5a858ed395b12c3dd668317c6"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "extension-host-smoke",
+      "semanticDigest": "8e78faafaec868e88c71cfda7dc97f660428330c9372fec00dcf9571c0f28e5f"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "package",
+      "semanticDigest": "b3d5f8591a439979f166a0649ae8ecbf2460683e90697631d6dd8a3497c51e52"
+    },
+    {
+      "workflow": "ci.yml",
+      "job": "ci-required",
+      "semanticDigest": "b09cb9b83cebad8861a9ae94a4dab5a92bf4103491c94e9bb29a5b2af82ef640"
     },
     {
       "workflow": "docs-pages.yml",
       "job": "build",
-      "semanticDigest": "f50334b79b970b2d879343919154d1d0f4fca31cbffc7fd4d25bb37aa18e86b7"
+      "semanticDigest": "b860ea220fb6b6242a11f8bdf3292b7d61764711f6e9e90105f5c7b755acd3f5"
     },
     {
       "workflow": "docs-pages.yml",
@@ -151,73 +161,93 @@
     },
     {
       "workflow": "nightly-soak.yml",
-      "job": "benchmark-complexity",
-      "semanticDigest": "7f06e6fda9f810b743804ece616232fb38fbf32d4bcd3587a8fe89cc9e27957d"
-    },
-    {
-      "workflow": "nightly-soak.yml",
-      "job": "benchmark-instructions",
-      "semanticDigest": "bd071fb10073fbd4b6efe3b7bfcb1c5e7da3763abfd256118cd8e71b19182147"
-    },
-    {
-      "workflow": "nightly-soak.yml",
-      "job": "demand-sliced-monotone-fact-propagation-settle-soak",
-      "semanticDigest": "b2eff09df4111cd5ac1a409b8da3f92a7ee669c7374d6e41b5b6af7e612894db"
-    },
-    {
-      "workflow": "nightly-soak.yml",
-      "job": "meta-identifier-authority-mutations",
-      "semanticDigest": "b0f508bf54bdbea5af2eb4a207505001d0a663403e3a0dee3412d71f5e8bdfd9"
-    },
-    {
-      "workflow": "nightly-soak.yml",
-      "job": "meta-mutations-nightly",
-      "semanticDigest": "524a78b582169739593c5e143ad8ae7d9284a7b1ed86b61d76facb62d23f1843"
+      "job": "tide-model",
+      "semanticDigest": "10928029dec84d3ded16a27369a8b1800ebf62da005eec8df604392a137695d1"
     },
     {
       "workflow": "nightly-soak.yml",
       "job": "native-api",
-      "semanticDigest": "00fe96c7c8cafecbd5d361ddb33ee7931986e07d3e06790a3478612a00752f30"
-    },
-    {
-      "workflow": "nightly-soak.yml",
-      "job": "oss-corpus-farm",
-      "semanticDigest": "79ad4e1723b59997dc063b30f7f4552b16b5b814e1eb4f5098c8d4481a07cd92"
-    },
-    {
-      "workflow": "nightly-soak.yml",
-      "job": "protocol-windows",
-      "semanticDigest": "d4a903fcb32c949707151c209fe96b0dc89ec27a02ced2eaf28e3ccd2b6fd325"
-    },
-    {
-      "workflow": "nightly-soak.yml",
-      "job": "sass-spec-conformance",
-      "semanticDigest": "548f70c3f3535e804fcfc6f93602b20f4b9290329d155ecd887f9813bb3bc868"
-    },
-    {
-      "workflow": "nightly-soak.yml",
-      "job": "sdk-cross-surface-parity",
-      "semanticDigest": "8e4398a189a071ca9564f3171300142b7d629b8d11aa5d81d5bf7524dd2e2859"
-    },
-    {
-      "workflow": "nightly-soak.yml",
-      "job": "tsgo-operational",
-      "semanticDigest": "52fb0bbd79b71cb84c0bbc1cc8b4250af001ec6e8c2f5b240fd78094260d472f"
+      "semanticDigest": "781c33b4b15c252960ed8a4f6a62a162604ac7aafd34a695015ae23267a9f4d8"
     },
     {
       "workflow": "nightly-soak.yml",
       "job": "vite-bundler-host-hmr",
-      "semanticDigest": "de105b411bfbadc473464c10d420f2a3e7865ab242154600b324615385d474a3"
+      "semanticDigest": "6310096624235f18cb6a1eb6a24ab19a7186e9bcf57b7649c69c699626a51643"
     },
     {
-      "workflow": "omena-css-drift.yml",
-      "job": "drift",
-      "semanticDigest": "0ef1d0a13db40c7e587650d8c1f26e51137b59c01410327f62ae4641319534b7"
+      "workflow": "nightly-soak.yml",
+      "job": "sdk-cross-surface-parity",
+      "semanticDigest": "8818fa138f3e9f5ec986fa771412f02e7b4c16194f8557816e36deb9d24a51e6"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "tsgo-operational",
+      "semanticDigest": "290db49a2772cbb5dce1130130e9012aefdf688c067060f16310d671d260c4dd"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "sass-spec-conformance",
+      "semanticDigest": "33d9019579018845aedd825bf86427a6bb49c7c7e66750cab0669018896f90e8"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "oss-corpus-farm",
+      "semanticDigest": "2ebdb2760f806742bebd625a355fae6f369868fa19f8c51e4823006c73f95410"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "demand-sliced-monotone-fact-propagation-settle-soak",
+      "semanticDigest": "2b7031f863486e1928f5468554fc00aa37df130d58a8ffc8995b583c5c98a719"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "benchmark-instructions",
+      "semanticDigest": "04c21c702cce5d40129ef89bbb16d1c3bc36fc171b357d48ea69b0e13f763278"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "benchmark-complexity",
+      "semanticDigest": "5862dde8d3056ab4598fd810f62d64a2fed78c1aee4fc728391dbc19b25173fe"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "protocol-windows",
+      "semanticDigest": "db7a62cd37148e9437593fed3c56b0d72be5e73c88f25a739464a9a6e4e13ba9"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "meta-mutations-nightly",
+      "semanticDigest": "d3db289523a67702d2c6d8302824467c0a0d7c764a03e57e9ffd94c4464b2fd7"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "cascade-boundary-nightly",
+      "semanticDigest": "6456484a9c5be357af91edff1d011cbb18c9c923af8a9da3802dcdfc19b54748"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "cascade-census-nightly",
+      "semanticDigest": "6175569d6871e939493f16dc2dbbf94e170e38283cda6d47340874f746d8641e"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "cascade-mutations-nightly",
+      "semanticDigest": "3c5b13a5bb740d652621070990a92cda50e9eddb448c6f8f4a5a7ab48033b1de"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "meta-identifier-authority-mutations",
+      "semanticDigest": "c71dbb2e1c8de133ccdff74170b810ad406d7c4eda72f8606d6c0ae058a1e546"
     },
     {
       "workflow": "omena-css-drift.yml",
       "job": "drift-shards",
       "semanticDigest": "3c1f543c15c3fa3dd546a0eeceaff56a547adc37cc9c972a15582c34bda479cb"
+    },
+    {
+      "workflow": "omena-css-drift.yml",
+      "job": "drift",
+      "semanticDigest": "0ef1d0a13db40c7e587650d8c1f26e51137b59c01410327f62ae4641319534b7"
     },
     {
       "workflow": "postcss-compatibility-soak.yml",
@@ -252,22 +282,22 @@
     {
       "workflow": "release-rehearsal.yml",
       "job": "rehearsal",
-      "semanticDigest": "e004bc6ac9540e8c65315fd785f29c168e60220ee75ef494f1ab3f506ec6912c"
+      "semanticDigest": "8080296fe3f24cbb445ce7651e8d817d0d17a012ac29ccffa7af3e7eaaacd208"
     },
     {
       "workflow": "sccache-divergence.yml",
       "job": "divergence",
-      "semanticDigest": "cfcd7ddc7190b195882593f69e79c3b425cee443d684061e12bd288cd91b7326"
-    },
-    {
-      "workflow": "security-audit.yml",
-      "job": "audit",
-      "semanticDigest": "b7e78d369f18699dedc3b648ffc0f42b62a7aa6939371244a1463cc50321937c"
+      "semanticDigest": "86f0850ec342a051cfee99a8729407caf0b2bf185a1ac453bca5af6de7b2981c"
     },
     {
       "workflow": "security-audit.yml",
       "job": "npm-audit",
       "semanticDigest": "eabe4f4d98f522d05c2c539af38a491e38e9edd2537b6d9c580dc8882b63619c"
+    },
+    {
+      "workflow": "security-audit.yml",
+      "job": "audit",
+      "semanticDigest": "55310ee751d449877db8ef5b8d3874f72d2eccae725f18e2b62d4935e426ed6e"
     },
     {
       "workflow": "workflow-security.yml",
