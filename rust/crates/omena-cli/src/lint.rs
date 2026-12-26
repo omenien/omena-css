@@ -150,6 +150,7 @@ pub(crate) fn lint_report(
 }
 
 pub(crate) fn lint_report_from_resident_sources(
+    workspace: &omena_query::OmenaSdkWorkspaceV0,
     workspace_root: &str,
     style_sources: &[omena_query::OmenaQueryStyleSourceInputV0],
     profile: Option<LintProfile>,
@@ -181,6 +182,7 @@ pub(crate) fn lint_report_from_resident_sources(
 
     let style_summaries =
         crate::diagnostics::workspace_style_diagnostics_summaries_from_resident_sources(
+            workspace,
             style_sources,
             is_cancelled,
         )?;

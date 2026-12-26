@@ -367,7 +367,7 @@ impl<'a> TransformWorkspace<'a> {
     ) -> Self {
         self.documents = documents
             .iter()
-            .map(|doc| (doc.entry().style_path.as_str(), &*doc.document))
+            .map(|doc| (doc.entry().style_path.as_str(), doc.document.as_ref()))
             .collect();
         self
     }

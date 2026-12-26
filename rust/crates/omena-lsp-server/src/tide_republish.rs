@@ -40,6 +40,9 @@ impl TideWorkspaceRepublishJobV0 {
 
 #[derive(Debug)]
 pub struct TideWorkspaceRepublishItemV0 {
+    generation: u64,
+    input_revision: u64,
+    document_version: Option<i64>,
     pub(crate) uri: String,
     pub(crate) diagnostics: Value,
     pub(crate) disk_cache_slot: Option<DiskDiagnosticsCacheSlotV0>,
@@ -144,6 +147,20 @@ fn collect_tide_workspace_republish_streaming_inner(
     emit: &(dyn Fn(TideWorkspaceRepublishResultV0) -> bool + Sync),
 ) {
     let covered = std::sync::Mutex::new(std::collections::BTreeSet::<usize>::new());
+    // Snapshot state stays on its owner thread. Only immutable stamps are
+    // passed into the parallel sink.
+    let input_revision = job
+        .snapshot
+        .state
+        .style_workspace_snapshot_revision_hint
+        .max(1);
+    let versions = job
+        .uris
+        .iter()
+        .map(|uri| {
+            crate::diagnostics_scheduler::published_document_version(&job.snapshot.state, uri)
+        })
+        .collect::<Vec<_>>();
     let sink =
         |index: usize,
          diagnostics: serde_json::Value,
@@ -157,6 +174,9 @@ fn collect_tide_workspace_republish_streaming_inner(
             let _ = emit(TideWorkspaceRepublishResultV0 {
                 generation: job.generation,
                 items: vec![TideWorkspaceRepublishItemV0 {
+                    generation: job.generation,
+                    input_revision,
+                    document_version: versions[index],
                     uri: uri.clone(),
                     diagnostics,
                     disk_cache_slot,
@@ -202,6 +222,24 @@ pub fn apply_tide_workspace_republish_item(
     state: &mut LspShellState,
     item: TideWorkspaceRepublishItemV0,
 ) -> Vec<ScheduledLspOutput> {
+    // This is the final admission boundary, including direct callers.
+    // Neither a late diagnostic nor its cache write may survive an edit.
+    if item.generation != state.tide_republish_lane_generation() {
+        return Vec::new();
+    }
+    if item.input_revision != state.style_workspace_snapshot_revision_hint.max(1)
+        || item.document_version
+            != crate::diagnostics_scheduler::published_document_version(state, &item.uri)
+        || !state.contains_document_uri(&item.uri)
+    {
+        if let Some(file_id) = state.document_file_id(&item.uri) {
+            state.tide_republish_lane.deposit(
+                crate::tide::TideRepublishDemandV0::cone([file_id]),
+                state.tide_tick,
+            );
+        }
+        return Vec::new();
+    }
     if let Some(slot) = item.disk_cache_slot.as_ref() {
         slot.store_write_behind(state, &item.diagnostics);
     }

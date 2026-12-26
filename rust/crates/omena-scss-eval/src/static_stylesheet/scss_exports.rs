@@ -54,6 +54,17 @@ pub fn derive_static_scss_stylesheet_module_configurable_variable_names(
     style_source: &str,
 ) -> BTreeSet<String> {
     let facts = omena_parser::collect_style_facts(style_source, StyleDialect::Scss);
+    derive_configurable_variable_names_from_facts(style_source, &facts)
+}
+
+/// Read the variables of the same parsed stylesheet used by the query owner.
+pub fn derive_configurable_variable_names_from_facts(
+    style_source: &str,
+    facts: &omena_parser::ParsedStyleFacts,
+) -> BTreeSet<String> {
+    if facts.dialect != StyleDialect::Scss {
+        return BTreeSet::new();
+    }
     let scopes = match collect_static_stylesheet_scopes(style_source) {
         Some(scopes) => scopes,
         None => return BTreeSet::new(),

@@ -130,7 +130,7 @@ impl OmenaSdkWorkspaceV0 {
             binding.clone(),
             owner.reader(),
         )?;
-        view.resident_memo = Arc::clone(&self.resident_memo);
+        view.engine = self.engine.clone();
         let selected = Arc::make_mut(&mut view.snapshot);
         selected.host.clone_from(&self.snapshot.host);
         selected.cancellation = self.snapshot.cancellation.clone();

@@ -12,6 +12,7 @@ use crate::{
 
 pub(crate) fn initialize_workspace_folders(state: &mut LspShellState, params: Option<&Value>) {
     state.invalidate_sdk_snapshots_before_owner_mutation();
+    state.mark_style_workspace_snapshot_changed();
     state
         .resolution
         .cache_storage
@@ -49,6 +50,7 @@ pub(crate) fn initialize_workspace_folders(state: &mut LspShellState, params: Op
 
 pub(crate) fn refresh_workspace_resolution_inputs(state: &mut LspShellState) {
     state.invalidate_sdk_snapshots_before_owner_mutation();
+    state.mark_style_workspace_snapshot_changed();
     let configured_package_manifests = state.resolution.package_manifests.clone();
     let workspace_uris = state
         .workspace_runtime_registry
@@ -103,6 +105,7 @@ pub(crate) fn update_watched_style_identity(state: &mut LspShellState, uri: &str
         return;
     }
     state.invalidate_sdk_snapshots_before_owner_mutation();
+    state.mark_style_workspace_snapshot_changed();
     for (root, position) in affected {
         let Some(inputs) = state
             .resolution
@@ -132,6 +135,7 @@ pub(crate) fn refresh_workspace_resolution_inputs_for_uri(state: &mut LspShellSt
         state.resolution.package_manifests.as_slice(),
     );
     state.invalidate_sdk_snapshots_before_owner_mutation();
+    state.mark_style_workspace_snapshot_changed();
     state
         .resolution
         .workspace_style_resolution_inputs
@@ -286,6 +290,7 @@ pub(crate) fn insert_workspace_folder(state: &mut LspShellState, folder: &Value)
         return;
     };
     state.invalidate_sdk_snapshots_before_owner_mutation();
+    state.mark_style_workspace_snapshot_changed();
     state.workspace_runtime_registry.insert(
         uri.to_string(),
         folder
@@ -298,6 +303,7 @@ pub(crate) fn insert_workspace_folder(state: &mut LspShellState, folder: &Value)
 
 pub(crate) fn refresh_document_workspace_owners(state: &mut LspShellState) {
     state.invalidate_sdk_snapshots_before_owner_mutation();
+    state.mark_style_workspace_snapshot_changed();
     let workspace_runtime_registry = state.workspace_runtime_registry.clone();
     for document in state.documents.values_mut() {
         let document = std::sync::Arc::make_mut(document);

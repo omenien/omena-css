@@ -1,6 +1,5 @@
 use super::*;
 
-#[cfg(feature = "salsa-style-diagnostics")]
 pub(crate) fn current_style_workspace_snapshot_id(
     state: &dyn LspQueryReadView,
 ) -> Option<omena_query::OmenaWorkspaceSnapshotIdV0> {
@@ -8,13 +7,6 @@ pub(crate) fn current_style_workspace_snapshot_id(
     Some(omena_query::OmenaWorkspaceSnapshotIdV0::from_revision(
         revision,
     ))
-}
-
-#[cfg(not(feature = "salsa-style-diagnostics"))]
-pub(crate) fn current_style_workspace_snapshot_id(
-    _state: &dyn LspQueryReadView,
-) -> Option<omena_query::OmenaWorkspaceSnapshotIdV0> {
-    None
 }
 
 pub(crate) fn attach_workspace_snapshot_id_to_diagnostics(

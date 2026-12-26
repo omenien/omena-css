@@ -227,7 +227,9 @@ pub(crate) fn resolved_parallel_style_wave_targets_with_abort_and_sink(
     on_item: Option<ParallelStyleWaveItemSinkV0<'_>>,
 ) -> BTreeMap<usize, ResolvedParallelStyleTargetV0> {
     let mut host_slot = state.style_memo_host.borrow_mut();
-    let host = host_slot.get_or_insert_with(OmenaQueryStyleMemoHostV0::new);
+    let host = host_slot.get_or_insert_with(|| {
+        omena_query::OmenaQueryStyleMemoHostV0::with_engine(&state.workspace_engine)
+    });
     resolved_parallel_style_wave_targets_with_host(
         state,
         document_uris,
@@ -246,7 +248,7 @@ pub(crate) fn resolved_parallel_style_wave_targets_from_read_view_with_abort_and
     abort: Option<(&std::sync::atomic::AtomicU64, u64)>,
     on_item: Option<ParallelStyleWaveItemSinkV0<'_>>,
 ) -> BTreeMap<usize, ResolvedParallelStyleTargetV0> {
-    let mut host = OmenaQueryStyleMemoHostV0::new();
+    let mut host = OmenaQueryStyleMemoHostV0::with_engine(state.query_workspace_engine());
     resolved_parallel_style_wave_targets_with_host(
         state,
         document_uris,
@@ -403,7 +405,7 @@ fn resolved_parallel_style_wave_targets_with_host(
             for cached_hit in cached_hits {
                 let diagnostics = attach_workspace_snapshot_id_to_diagnostics(
                     cached_hit.diagnostics,
-                    cached_hit.snapshot_id.or(snapshot_id),
+                    snapshot_id.or(cached_hit.snapshot_id),
                 );
                 if let Some(sink) = on_item {
                     sink(cached_hit.index, diagnostics.clone(), None);
@@ -434,13 +436,11 @@ fn resolved_parallel_style_wave_targets_with_host(
     let Some(sync) = sync else {
         return resolved;
     };
-    let snapshot_id = Some(omena_query::OmenaWorkspaceSnapshotIdV0::from_revision(
-        sync.revision,
-    ));
+    let snapshot_id = current_style_workspace_snapshot_id(state);
     if let Some(reverse_dependency_state) = reverse_dependency_state {
         crate::diagnostics_scheduler::refresh_reverse_dependency_index_memo(
             reverse_dependency_state,
-            sync.revision.value,
+            state.style_workspace_snapshot_revision_hint().value,
             &sync.committed_graph.cross_file_summary,
             state.query_tide_ledger().epoch(),
         );
@@ -448,7 +448,7 @@ fn resolved_parallel_style_wave_targets_with_host(
     for cached_hit in cached_hits {
         let diagnostics = attach_workspace_snapshot_id_to_diagnostics(
             cached_hit.diagnostics,
-            cached_hit.snapshot_id.or(snapshot_id),
+            snapshot_id.or(cached_hit.snapshot_id),
         );
         if let Some(sink) = on_item {
             sink(cached_hit.index, diagnostics.clone(), None);

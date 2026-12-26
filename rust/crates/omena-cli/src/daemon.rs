@@ -1863,7 +1863,7 @@ fn execute_read_operation(
             let resident_sources = if prefer_resident {
                 select_resident_format_sources(&workspace, payload.path.as_ref())
             } else {
-                Vec::new()
+                std::borrow::Cow::Borrowed(&[][..])
             };
             let format_result = if !resident_sources.is_empty() {
                 let root_label = payload
@@ -1873,7 +1873,7 @@ fn execute_read_operation(
                     .unwrap_or_else(|| workspace.snapshot().workspace_root);
                 build_format_report_from_resident_sources(
                     root_label.as_str(),
-                    resident_sources.as_slice(),
+                    resident_sources.as_ref(),
                     mode,
                     true,
                     &|| token.is_cancelled(),
@@ -1903,7 +1903,7 @@ fn execute_read_operation(
             let resident_sources = if prefer_resident && payload.stylelint_config.is_none() {
                 select_resident_format_sources(&workspace, payload.root.as_ref())
             } else {
-                Vec::new()
+                std::borrow::Cow::Borrowed(&[][..])
             };
             let lint_result = if !resident_sources.is_empty() {
                 let root_label = payload
@@ -1912,8 +1912,9 @@ fn execute_read_operation(
                     .map(|path| path.to_string_lossy().into_owned())
                     .unwrap_or_else(|| workspace.snapshot().workspace_root);
                 lint_report_from_resident_sources(
+                    &workspace,
                     root_label.as_str(),
-                    resident_sources.as_slice(),
+                    resident_sources.as_ref(),
                     profile,
                     &|| token.is_cancelled(),
                 )
@@ -1947,22 +1948,29 @@ fn execute_read_operation(
     Ok(payload)
 }
 
-fn select_resident_format_sources(
-    workspace: &OmenaSdkWorkspaceV0,
+fn select_resident_format_sources<'a>(
+    workspace: &'a OmenaSdkWorkspaceV0,
     requested_path: Option<&PathBuf>,
-) -> Vec<OmenaQueryStyleSourceInputV0> {
-    let all_resident = workspace.resident_style_sources();
+) -> std::borrow::Cow<'a, [OmenaQueryStyleSourceInputV0]> {
+    use std::borrow::Cow;
+    let all = workspace.resident_style_inputs();
     let Some(requested) = requested_path else {
-        return all_resident;
+        return Cow::Borrowed(all);
     };
-    let requested_text = requested.to_string_lossy();
-    all_resident
-        .into_iter()
-        .filter(|entry| {
-            let entry_path = entry.style_path.as_str();
-            entry_path == requested_text.as_ref() || Path::new(entry_path).starts_with(requested)
-        })
-        .collect()
+    let selected =
+        |entry: &OmenaQueryStyleSourceInputV0| Path::new(&entry.style_path).starts_with(requested);
+    let Some(first) = all.iter().position(selected) else {
+        return Cow::Borrowed(&[]);
+    };
+    let end = first
+        + all[first..]
+            .iter()
+            .take_while(|item| selected(item))
+            .count();
+    if all[end..].iter().any(selected) {
+        return Cow::Owned(all.iter().filter(|item| selected(item)).cloned().collect());
+    }
+    Cow::Borrowed(&all[first..end])
 }
 
 fn parse_payload<T: serde::de::DeserializeOwned>(

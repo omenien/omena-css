@@ -52,8 +52,6 @@ pub(crate) fn did_open_text_document(state: &mut LspShellState, params: Option<&
         ),
     );
     if is_style_document_uri(uri) {
-        #[cfg(feature = "salsa-style-diagnostics")]
-        state.mark_style_workspace_snapshot_changed();
         crate::document_refresh::admit_direct_style_module_imports_from_disk(state, uri);
         let started = std::time::Instant::now();
         refresh_style_external_inputs_for_document_event(state, uri, None);
@@ -118,27 +116,31 @@ pub(crate) fn did_change_text_document(state: &mut LspShellState, params: Option
 
     // Each range is relative to the preceding edit. Publish the text
     // and its version together, or keep both at the last valid revision.
-    if let [change] = changes.as_slice() {
-        if !apply_text_document_content_change(&mut existing.text, change) {
+    let changed = if let [change] = changes.as_slice() {
+        let Some(changed) = apply_text_document_content_change(&mut existing.text, change) else {
             return;
-        }
+        };
+        changed
     } else {
         let mut next = existing.text.clone();
         if !changes
             .iter()
-            .all(|change| apply_text_document_content_change(&mut next, change))
+            .all(|change| apply_text_document_content_change(&mut next, change).is_some())
         {
             return;
         }
+        let changed = next != existing.text;
         existing.text = next;
-    }
+        changed
+    };
     if let Some(version) = version {
         existing.version = version;
     }
     refresh_document_reusable_indexes(existing, &resolution_inputs, &view);
-    if is_style_document_uri(uri) {
-        #[cfg(feature = "salsa-style-diagnostics")]
+    if changed {
         state.mark_style_workspace_snapshot_changed();
+    }
+    if is_style_document_uri(uri) {
         refresh_style_external_inputs_for_document_event(
             state,
             uri,
@@ -152,33 +154,39 @@ pub(crate) fn did_change_text_document(state: &mut LspShellState, params: Option
     }
 }
 
-fn apply_text_document_content_change(text: &mut String, change: &Value) -> bool {
+fn apply_text_document_content_change(text: &mut String, change: &Value) -> Option<bool> {
     let Some(next_text) = change.get("text").and_then(Value::as_str) else {
-        return false;
+        return None;
     };
     let Some(range) = change.get("range").filter(|v| !v.is_null()) else {
+        if text == next_text {
+            return Some(false);
+        }
         *text = next_text.to_string();
-        return true;
+        return Some(true);
     };
     let Some(range) = lsp_range_from_value(range) else {
-        return false;
+        return None;
     };
     let line_index = OmenaLineIndexV0::new(text.as_str());
     let Some(start_offset) =
         byte_offset_for_parser_position_with_line_index(text.as_str(), &line_index, range.start)
     else {
-        return false;
+        return None;
     };
     let Some(end_offset) =
         byte_offset_for_parser_position_with_line_index(text.as_str(), &line_index, range.end)
     else {
-        return false;
+        return None;
     };
     if start_offset > end_offset {
-        return false;
+        return None;
+    }
+    if &text[start_offset..end_offset] == next_text {
+        return Some(false);
     }
     text.replace_range(start_offset..end_offset, next_text);
-    true
+    Some(true)
 }
 
 pub(crate) fn did_close_text_document(state: &mut LspShellState, params: Option<&Value>) {

@@ -26,6 +26,17 @@ fn sdk_workflows_read_the_open_document_snapshot() -> Result<(), String> {
         .cloned()
         .ok_or_else(|| "snapshot response must contain an identity".to_string())?;
 
+    #[cfg(feature = "salsa-style-diagnostics")]
+    let resident_hits = {
+        let _ = crate::resolve_style_diagnostics_for_uri(&state, STYLE_URI);
+        assert!(state.style_memo_host.borrow().is_some());
+        let view = state.query_snapshot();
+        assert_eq!(
+            crate::LspQueryReadView::query_workspace_engine(&view),
+            &state.workspace_engine
+        );
+        state.workspace_engine.cache_hits()
+    };
     let diagnostics = request(
         &mut state,
         2,
@@ -58,6 +69,11 @@ fn sdk_workflows_read_the_open_document_snapshot() -> Result<(), String> {
     assert_eq!(
         query.pointer("/result/payload/selectorNames/0"),
         Some(&json!("card")),
+    );
+    #[cfg(feature = "salsa-style-diagnostics")]
+    assert!(
+        state.workspace_engine.cache_hits() >= resident_hits + 2,
+        "both SDK requests must use the existing editor document"
     );
     Ok(())
 }
@@ -1910,5 +1926,39 @@ fn snapshot_carries_only_the_foreign_editor_module_actually_read() -> TestResult
             .is_some_and(|rows| rows.iter().any(|item| item["code"] == "missing-module")),
         "{diagnostics}"
     );
+    Ok(())
+}
+
+#[test]
+fn source_edits_and_close_invalidate_style_snapshots_even_without_an_intermediate_query()
+-> Result<(), String> {
+    let mut state = LspShellState::default();
+    open_style(&mut state, 1, ".card { color:red } .other { color:blue }");
+    let mut old = request(
+        &mut state,
+        1,
+        "snapshot",
+        json!({"workspaceRoot":WORKSPACE_ROOT}),
+    )?["result"]["snapshotId"]
+        .clone();
+    let uri = "file:///workspace-a/src/main.ts";
+    for (i,(method,params)) in [
+        ("textDocument/didOpen",json!({"textDocument":{"uri":uri,"languageId":"typescript","version":1,"text":"import s from './App.module.scss'; s.card"}})),
+        ("textDocument/didChange",json!({"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":"import s from './App.module.scss'; s.other"}]})),
+        ("textDocument/didClose",json!({"textDocument":{"uri":uri}})),
+    ].into_iter().enumerate(){
+        handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","method":method,"params":params}));
+        let response=request(&mut state,10,"query",json!({"snapshotId":old,"queryKind":"styleSummary","input":{"stylePath":STYLE_URI}}))?;
+        assert_eq!(response.pointer("/error/data/error/context/code"),Some(&json!("workspace.snapshot-mismatch")),"step {i} {response}");
+        let current=request(&mut state,11,"snapshot",json!({"workspaceRoot":WORKSPACE_ROOT}))?["result"]["snapshotId"].clone();
+        assert_ne!(old,current);
+        let diagnostics=crate::resolve_style_diagnostics_for_uri(&state,STYLE_URI);
+        for diagnostic in diagnostics.as_array().into_iter().flatten(){
+            assert_eq!(diagnostic.pointer("/data/snapshotId"),Some(&current));
+        }
+        let same=request(&mut state,12,"snapshot",json!({"workspaceRoot":WORKSPACE_ROOT}))?["result"]["snapshotId"].clone();
+        assert_eq!(same,current);
+        old=current;
+    }
     Ok(())
 }

@@ -321,10 +321,7 @@ fn independently_project_reactive_shadow_targets(
 }
 
 fn reactive_shadow_stamps(state: &LspShellState) -> ReactiveShadowStampsV0 {
-    #[cfg(feature = "salsa-style-diagnostics")]
     let style_snapshot_revision = state.style_workspace_snapshot_revision_hint.max(1);
-    #[cfg(not(feature = "salsa-style-diagnostics"))]
-    let style_snapshot_revision = state.workspace_index_revision.max(1);
 
     ReactiveShadowStampsV0 {
         corpus_revision: state.tide_ledger.epoch(),
@@ -1207,15 +1204,26 @@ fn document_uris_for_resolution_config_change_diagnostics(
         .collect()
 }
 
-fn publish_diagnostics_notification(uri: &str, diagnostics: Value) -> Value {
-    json!({
+pub(crate) fn published_document_version(state: &LspShellState, uri: &str) -> Option<i64> {
+    state
+        .document(uri)
+        .filter(|_| state.has_open_document_uri(uri))
+        .map(|document| document.version)
+}
+
+fn publish_diagnostics_notification(uri: &str, diagnostics: Value, version: Option<i64>) -> Value {
+    let mut message = json!({
         "jsonrpc": "2.0",
         "method": "textDocument/publishDiagnostics",
         "params": {
             "uri": uri,
             "diagnostics": diagnostics,
         },
-    })
+    });
+    if let Some(version) = version {
+        message["params"]["version"] = json!(version);
+    }
+    message
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1230,7 +1238,11 @@ pub(crate) fn publish_tiered_diagnostics_notifications(
     diagnostics: Value,
 ) -> Vec<ScheduledLspOutput> {
     let Some(diagnostics) = diagnostics.as_array() else {
-        return vec![publish_immediate_diagnostics_output(uri, diagnostics)];
+        return vec![publish_immediate_diagnostics_output(
+            uri,
+            diagnostics,
+            published_document_version(state, uri),
+        )];
     };
     record_diagnostics_schedule(state, uri);
     prewarm_optimizing_tier_feedback_for_hot_style_document(state, uri);
@@ -1273,6 +1285,7 @@ fn deferred_diagnostics_for_uri(
         prepare_deferred_source_diagnostics_for_uri(state, uri, probe_tier_plan)?;
     record_diagnostics_schedule(state, uri);
     let tier_plan = diagnostics_pipeline_tier_plan_for_uri(state, uri);
+    dispatch.publication_epoch = state.diagnostics_publication_epoch;
     dispatch.coalesce_key = diagnostics_coalesce_key(uri);
     dispatch.tier_plan = tier_plan;
     let baseline_diagnostics = baseline_diagnostics_for_plan(&baseline_diagnostics, tier_plan);
@@ -1306,6 +1319,7 @@ fn deferred_style_diagnostics_for_text_document_event(
     record_diagnostics_schedule(state, uri);
     prewarm_optimizing_tier_feedback_for_hot_style_document(state, uri);
     let tier_plan = diagnostics_pipeline_tier_plan_for_uri(state, uri);
+    dispatch.publication_epoch = state.diagnostics_publication_epoch;
     dispatch.coalesce_key = diagnostics_coalesce_key(uri);
     dispatch.tier_plan = tier_plan;
     Some(DiagnosticsScheduleEffectsV0 {
@@ -1323,9 +1337,13 @@ fn deferred_style_diagnostics_for_text_document_event(
     })
 }
 
-fn publish_immediate_diagnostics_output(uri: &str, diagnostics: Value) -> ScheduledLspOutput {
+fn publish_immediate_diagnostics_output(
+    uri: &str,
+    diagnostics: Value,
+    version: Option<i64>,
+) -> ScheduledLspOutput {
     ScheduledLspOutput::immediate_coalesced(
-        publish_diagnostics_notification(uri, diagnostics),
+        publish_diagnostics_notification(uri, diagnostics, version),
         diagnostics_coalesce_key(uri),
     )
 }
@@ -1343,9 +1361,14 @@ fn publish_immediate_tier_diagnostics_output(
         &diagnostics,
         terminal_for_revision,
     );
-    let output = publish_immediate_diagnostics_output(uri, diagnostics);
+    let output = publish_immediate_diagnostics_output(
+        uri,
+        diagnostics,
+        published_document_version(state, uri),
+    );
     if let Some(receipt) = receipt {
-        output.with_diagnostics_publish_receipt(receipt)
+        output
+            .with_diagnostics_publish_receipt(receipt.ordered(state.diagnostics_publication_epoch))
     } else {
         output
     }
@@ -1363,19 +1386,20 @@ fn publish_delayed_optimizing_diagnostics_output(
         true,
     );
     let output = ScheduledLspOutput::delayed_coalesced(
-        publish_diagnostics_notification(uri, diagnostics),
+        publish_diagnostics_notification(uri, diagnostics, published_document_version(state, uri)),
         OPTIMIZING_DIAGNOSTICS_DELAY_MS,
         diagnostics_coalesce_key(uri),
     );
     if let Some(receipt) = receipt {
-        output.with_diagnostics_publish_receipt(receipt)
+        output
+            .with_diagnostics_publish_receipt(receipt.ordered(state.diagnostics_publication_epoch))
     } else {
         output
     }
 }
 
 fn publish_diagnostics_clear_output(state: &LspShellState, uri: &str) -> ScheduledLspOutput {
-    publish_immediate_diagnostics_output(uri, json!([])).with_diagnostics_publish_receipt(
+    publish_immediate_diagnostics_output(uri, json!([]), None).with_diagnostics_publish_receipt(
         state
             .diagnostics_publish_digest_registry
             .clear_document_receipt(uri),
@@ -1387,7 +1411,10 @@ fn diagnostics_coalesce_key(uri: &str) -> String {
 }
 
 fn record_diagnostics_schedule(state: &mut LspShellState, uri: &str) {
-    if let Some(document) = state.document_mut(uri) {
+    // A new baseline can have new feedback at unchanged input bytes.
+    // One publication epoch groups it with its own delayed refinement.
+    state.diagnostics_publication_epoch = state.diagnostics_publication_epoch.saturating_add(1);
+    if let Some(document) = state.document_feedback_mut(uri) {
         document.diagnostics_schedule_count = document.diagnostics_schedule_count.saturating_add(1);
     }
 }
@@ -1396,7 +1423,7 @@ fn prewarm_optimizing_tier_feedback_for_hot_style_document(state: &mut LspShellS
     if !is_style_document_uri(uri) {
         return;
     }
-    let Some(document) = state.document_mut(uri) else {
+    let Some(document) = state.document_feedback_mut(uri) else {
         return;
     };
     if document.diagnostics_schedule_count < 2 {
@@ -1549,12 +1576,14 @@ fn full_diagnostics_for_slice(
 #[cfg(feature = "salsa-style-diagnostics")]
 pub(crate) fn deferred_full_diagnostics_notification(
     uri: &str,
+    version: Option<i64>,
     diagnostics: Value,
     tier_plan: DiagnosticsPipelineTierPlanV0,
 ) -> Value {
     publish_diagnostics_notification(
         uri,
         json!(full_diagnostics_for_plan(&diagnostics, tier_plan)),
+        version,
     )
 }
 

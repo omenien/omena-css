@@ -14,7 +14,6 @@ use omena_query::{
 use crate::{
     LspDocumentOrigin, LspShellState, LspStyleDocumentSummary, LspTextDocumentState,
     foreign_style_identity::{is_foreign_style_document_uri, node_modules_package_for_path},
-    lsp_text_document_state,
     protocol::{
         file_uri_to_path, is_style_document_uri, style_language_label, workspace_folder_compatible,
     },
@@ -154,7 +153,7 @@ pub(crate) fn reload_indexed_style_document_from_disk(
         resolution_inputs_for_workspace_uri(state, workspace_folder_uri.as_deref());
     state.insert_document(
         uri,
-        lsp_text_document_state(
+        crate::document_state::document_in_view(
             uri.to_string(),
             workspace_folder_uri,
             StyleLanguage::from_module_path(uri)
@@ -164,6 +163,7 @@ pub(crate) fn reload_indexed_style_document_from_disk(
             0,
             text,
             &resolution_inputs,
+            &crate::document_state::open_style_view(state),
         ),
     );
     true
@@ -481,7 +481,11 @@ pub(crate) fn refresh_source_indexes_for_style_document_change(
                     reads.complete
                         && reads.source_path == document.uri
                         && reads.text_digest == document.text_hash
-                        && omena_query::source_reads_are_current(reads, &resolution_inputs, &view)
+                        && omena_query::source_reads_are_current(
+                            reads,
+                            &resolution_inputs,
+                            &view.sources,
+                        )
                 })
         });
         if !current && let Some(document) = state.document_mut(&source_uri) {
@@ -497,13 +501,19 @@ pub(crate) fn summarize_style_document(
 ) -> Option<LspStyleDocumentSummary> {
     let text = text?;
     let summary = summarize_omena_query_style_document(uri, text)?;
-    Some(LspStyleDocumentSummary {
-        language: summary.language,
-        selector_names: summary.selector_names,
-        custom_property_decl_names: summary.custom_property_decl_names,
-        custom_property_ref_names: summary.custom_property_ref_names,
-        sass_module_use_sources: summary.sass_module_use_sources,
-        sass_module_forward_sources: summary.sass_module_forward_sources,
-        diagnostic_count: summary.diagnostic_count,
-    })
+    Some(summary.into())
+}
+
+impl From<omena_query::OmenaQueryStyleDocumentSummaryV0> for LspStyleDocumentSummary {
+    fn from(summary: omena_query::OmenaQueryStyleDocumentSummaryV0) -> Self {
+        Self {
+            language: summary.language,
+            selector_names: summary.selector_names,
+            custom_property_decl_names: summary.custom_property_decl_names,
+            custom_property_ref_names: summary.custom_property_ref_names,
+            sass_module_use_sources: summary.sass_module_use_sources,
+            sass_module_forward_sources: summary.sass_module_forward_sources,
+            diagnostic_count: summary.diagnostic_count,
+        }
+    }
 }

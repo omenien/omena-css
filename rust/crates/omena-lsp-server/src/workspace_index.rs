@@ -40,6 +40,7 @@ pub struct LspWorkspaceIndexJobV0 {
 
 #[derive(Debug, Clone)]
 pub struct LspWorkspaceIndexCacheStorageV0 {
+    engine: omena_query::OmenaWorkspaceEngineV0,
     cache_storage: crate::cache_root::LspCacheStorageConfigV0,
 }
 
@@ -93,6 +94,7 @@ pub fn prepare_background_workspace_index_cache_storage(
     state: &LspShellState,
 ) -> LspWorkspaceIndexCacheStorageV0 {
     LspWorkspaceIndexCacheStorageV0 {
+        engine: state.workspace_engine.clone(),
         cache_storage: state.resolution.cache_storage.clone(),
     }
 }
@@ -112,6 +114,7 @@ pub fn collect_background_workspace_index(
     collect_background_workspace_index_with_cache_storage(
         job,
         LspWorkspaceIndexCacheStorageV0 {
+            engine: Default::default(),
             cache_storage: crate::cache_root::LspCacheStorageConfigV0::default(),
         },
     )
@@ -130,7 +133,7 @@ pub fn collect_background_workspace_index_with_cache_storage(
     let mut budget = WorkspaceStyleIndexBudget::with_defaults();
     let pending_file_uris = collect_workspace_index_documents_from_candidates(
         &job,
-        &cache_storage.cache_storage,
+        &cache_storage,
         candidate_uris,
         &mut budget,
         &mut documents,
@@ -183,7 +186,9 @@ pub fn apply_background_workspace_index_result(
     #[cfg(feature = "salsa-style-diagnostics")]
     if !indexed_style_uris.is_empty() {
         let mut host_slot = state.style_memo_host.borrow_mut();
-        let host = host_slot.get_or_insert_with(omena_query::OmenaQueryStyleMemoHostV0::new);
+        let host = host_slot.get_or_insert_with(|| {
+            omena_query::OmenaQueryStyleMemoHostV0::with_engine(&state.workspace_engine)
+        });
         host.register_style_paths(indexed_style_uris.iter().cloned());
     }
     let admitted_foreign_uris =
@@ -408,17 +413,21 @@ fn collect_workspace_index_candidate_uris_from_dir(
 
 fn collect_workspace_index_documents_from_candidates(
     job: &LspWorkspaceIndexJobV0,
-    cache_storage: &crate::cache_root::LspCacheStorageConfigV0,
+    storage: &LspWorkspaceIndexCacheStorageV0,
     candidate_uris: Vec<String>,
     budget: &mut WorkspaceStyleIndexBudget,
     documents: &mut Vec<LspTextDocumentState>,
 ) -> Vec<String> {
-    let view = omena_query::SourceStyleViewV0::live(
-        job.open_document_uris
-            .iter()
-            .filter(|uri| is_style_document_uri(uri))
-            .map(String::as_str),
-    );
+    let cache_storage = &storage.cache_storage;
+    let view = crate::document_state::DocumentReadView {
+        engine: storage.engine.clone(),
+        sources: omena_query::SourceStyleViewV0::live(
+            job.open_document_uris
+                .iter()
+                .filter(|uri| is_style_document_uri(uri))
+                .map(String::as_str),
+        ),
+    };
     let mut pending_file_uris = Vec::new();
     for uri in candidate_uris {
         if job.open_document_uris.contains(uri.as_str())
@@ -464,7 +473,7 @@ fn collect_workspace_index_documents_from_candidates(
                 language_id.as_str(),
                 text.as_str(),
                 &resolution_inputs,
-                &view,
+                &view.sources,
             ) {
             lsp_text_document_state_with_source_syntax_index(
                 uri,

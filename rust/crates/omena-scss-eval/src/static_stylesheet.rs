@@ -133,6 +133,7 @@ use scss_calls::{
 };
 use scss_evaluation::derive_static_scss_stylesheet_module_evaluation;
 pub use scss_exports::{
+    derive_configurable_variable_names_from_facts,
     derive_static_scss_stylesheet_module_configurable_variable_names,
     derive_static_scss_stylesheet_module_variable_exports,
 };

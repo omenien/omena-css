@@ -160,23 +160,29 @@ pub(crate) fn effective_style_package_manifests(
 pub(crate) fn refresh_document_reusable_indexes(
     document: &mut LspTextDocumentState,
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
-    view: &omena_query::SourceStyleViewV0,
+    view: &crate::document_state::DocumentReadView,
 ) {
     document.optimizing_tier_feedback = None;
     document.text_hash = compute_omena_sif_leaf_hash_v1(document.text.as_bytes())
         .as_str()
         .to_string();
     if is_style_document_uri(document.uri.as_str()) {
-        document.style_summary =
-            summarize_style_document(document.uri.as_str(), Some(document.text.as_str()));
-        document.style_candidates = if style_hover_index_is_oversized(document.text.len()) {
+        let index = !style_hover_index_is_oversized(document.text.len());
+        if !index {
             record_oversized_style_hover_index_skip(document.uri.as_str(), document.text.len());
-            Vec::new()
-        } else {
-            collect_style_hover_candidates(document.uri.as_str(), document.text.as_str())
-                .map(|(_, candidates)| candidates)
-                .unwrap_or_default()
-        };
+        }
+        (document.style_summary, document.style_candidates) =
+            view.engine
+                .with_style_views(&document.uri, &document.text, index, |summary, hover| {
+                    (
+                        Some(summary.clone().into()),
+                        hover
+                            .into_iter()
+                            .flat_map(|h| h.candidates.iter().cloned())
+                            .map(crate::lsp_style_hover_candidate_from_query)
+                            .collect(),
+                    )
+                });
         document.has_unresolved_style_import = false;
         document.source_selector_candidates.clear();
         document.source_syntax_index = Default::default();
@@ -198,7 +204,7 @@ pub(crate) fn refresh_document_reusable_indexes(
         &document.text,
         Some(&document.language_id),
         resolution_inputs,
-        view,
+        &view.sources,
     );
     let source_index_build = analysis.syntax;
     let mut source_syntax_index = source_index_build.source_syntax_index;

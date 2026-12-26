@@ -48,6 +48,7 @@ pub struct DiagnosticsPublishDigestRegistryV0 {
 
 #[derive(Debug, Default)]
 struct DiagnosticsPublishDigestStateV0 {
+    publication_order: BTreeMap<String, (u64, u8)>,
     by_tier: BTreeMap<(String, DiagnosticsPublishTierV0), omena_sif::OmenaSifDigestV1>,
     // A tier digest can repeat after another tier became client-visible. The
     // terminal payload must still restore that visible state.
@@ -69,6 +70,7 @@ enum DiagnosticsPublishReceiptActionV0 {
 
 #[derive(Debug, Clone)]
 pub struct DiagnosticsPublishReceiptV0 {
+    order: Option<(u64, u8)>,
     registry: DiagnosticsPublishDigestRegistryV0,
     action: DiagnosticsPublishReceiptActionV0,
     reactive_shadow_receipt: Option<ReactiveShadowPublishReceiptV0>,
@@ -123,6 +125,7 @@ impl DiagnosticsPublishDigestRegistryV0 {
         });
         Some(DiagnosticsPublishReceiptV0 {
             registry: self.clone(),
+            order: None,
             action: DiagnosticsPublishReceiptActionV0::Tier {
                 uri: uri.to_string(),
                 tier,
@@ -139,6 +142,7 @@ impl DiagnosticsPublishDigestRegistryV0 {
         });
         DiagnosticsPublishReceiptV0 {
             registry: self.clone(),
+            order: None,
             action: DiagnosticsPublishReceiptActionV0::ClearDocument {
                 uri: uri.to_string(),
             },
@@ -217,6 +221,18 @@ impl DiagnosticsPublishDigestRegistryV0 {
 }
 
 impl DiagnosticsPublishReceiptV0 {
+    pub(crate) fn ordered(mut self, revision: u64) -> Self {
+        if let DiagnosticsPublishReceiptActionV0::Tier { tier, .. } = self.action {
+            self.order = Some((
+                revision,
+                match tier {
+                    DiagnosticsPublishTierV0::Baseline => 0,
+                    DiagnosticsPublishTierV0::Optimizing => 1,
+                },
+            ));
+        }
+        self
+    }
     pub fn should_deliver(&self) -> bool {
         let should_deliver = match &self.action {
             DiagnosticsPublishReceiptActionV0::Tier {
@@ -230,6 +246,14 @@ impl DiagnosticsPublishReceiptV0 {
                     .delivered
                     .lock()
                     .unwrap_or_else(|error| error.into_inner());
+                if self.order.is_some_and(|next| {
+                    !crate::tide::tide_may_publish(
+                        delivered.publication_order.get(uri).copied(),
+                        next,
+                    )
+                }) {
+                    return false;
+                }
                 if delivered.by_tier.get(&(uri.clone(), *tier)) != Some(digest) {
                     true
                 } else {
@@ -260,6 +284,9 @@ impl DiagnosticsPublishReceiptV0 {
             DiagnosticsPublishReceiptActionV0::Tier {
                 uri, tier, digest, ..
             } => {
+                if let Some(order) = self.order {
+                    delivered.publication_order.insert(uri.clone(), order);
+                }
                 delivered
                     .by_tier
                     .insert((uri.clone(), *tier), digest.clone());
@@ -270,6 +297,7 @@ impl DiagnosticsPublishReceiptV0 {
                     .by_tier
                     .retain(|(delivered_uri, _), _| delivered_uri != uri);
                 delivered.current_by_uri.remove(uri);
+                delivered.publication_order.remove(uri);
             }
         }
         drop(delivered);
@@ -420,6 +448,9 @@ pub enum DeferredDiagnosticsRenderInputsV0 {
 
 #[derive(Debug)]
 pub struct LspDeferredDiagnosticsDispatchV0 {
+    pub(crate) document_version: Option<i64>,
+    pub(crate) input_revision: u64,
+    pub(crate) publication_epoch: u64,
     pub uri: String,
     pub coalesce_key: String,
     pub tier_plan: DiagnosticsPipelineTierPlanV0,
@@ -447,6 +478,7 @@ impl LspDeferredDiagnosticsDispatchV0 {
                 true,
                 self.reactive_shadow_flush_id,
             )
+            .map(|receipt| receipt.ordered(self.publication_epoch))
     }
 }
 
@@ -481,6 +513,27 @@ mod tests {
         }
         receipt.record_delivered();
         true
+    }
+
+    #[test]
+    fn a_late_payload_cannot_replace_a_newer_delivered_revision_or_tier() -> Result<(), &'static str>
+    {
+        use DiagnosticsPublishTierV0::{Baseline, Optimizing};
+        let registry = DiagnosticsPublishDigestRegistryV0::default();
+        let make = |epoch, tier, label| {
+            registry
+                .tier_receipt("app", tier, &json!([label]), true)
+                .map(|r| r.ordered(epoch))
+                .ok_or("missing receipt")
+        };
+        let delayed = make(2, Optimizing, "stale")?;
+        let newest = make(3, Optimizing, "new")?;
+        assert!(newest.should_deliver());
+        newest.record_delivered();
+        assert!(!delayed.should_deliver());
+        assert!(!make(3, Baseline, "late baseline")?.should_deliver());
+        assert!(make(4, Baseline, "current")?.should_deliver());
+        Ok(())
     }
 
     #[test]

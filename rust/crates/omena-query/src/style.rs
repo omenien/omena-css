@@ -175,16 +175,10 @@ pub use origin_inputs::{
 #[cfg(test)]
 pub(crate) use parser_facade::style_facts_collect_probe;
 use parser_facade::{
-    collect_omena_query_omena_parser_style_facts_raw,
-    collect_omena_query_style_facts_with_icss_values_raw, omena_parser_dialect_for_style_path,
+    collect_omena_query_omena_parser_style_facts_raw, omena_parser_dialect_for_style_path,
     omena_parser_style_dialect_label, omena_query_sass_symbol_fact_kind_is_declaration,
     omena_query_sass_symbol_fact_kind_is_reference,
     summarize_omena_query_omena_parser_style_facts_from_facts,
-};
-#[cfg(feature = "salsa-memo")]
-use parser_facade::{
-    collect_omena_query_style_facts_with_icss_values_from_parse,
-    parse_omena_query_omena_parser_style_source,
 };
 pub use parser_facade::{
     summarize_omena_query_omena_parser_css_modules_intermediate,
@@ -198,10 +192,11 @@ pub use registered_property_values::{
 #[cfg(feature = "salsa-memo")]
 #[allow(unused_imports)]
 pub use salsa_memo::{
-    OmenaQueryCommittedStyleSemanticGraphV0, OmenaQueryCommittedWaveSubstrateV0,
-    OmenaQueryElementComputedValueStatusV0, OmenaQueryElementComputedValueV0,
-    OmenaQuerySourceFileInputV0, OmenaQueryStyleDiagnosticsWithSelectorV0,
-    OmenaQueryStyleFileInputV0, OmenaQueryStyleMemoDatabaseV0, OmenaQueryStyleMemoHostV0,
+    CommittedStyleGraphDataV0, OmenaQueryCommittedStyleSemanticGraphV0,
+    OmenaQueryCommittedWaveSubstrateV0, OmenaQueryElementComputedValueStatusV0,
+    OmenaQueryElementComputedValueV0, OmenaQuerySourceFileInputV0,
+    OmenaQueryStyleDiagnosticsWithSelectorV0, OmenaQueryStyleFileInputV0,
+    OmenaQueryStyleMemoDatabaseV0, OmenaQueryStyleMemoHostV0,
     OmenaQueryStylePackageManifestInputV0, OmenaQueryStyleParallelResolveSyncV0,
     OmenaQueryStyleRevisionSelectorV0, OmenaQueryStyleWorkspaceInputV0,
     OmenaQueryStyleWorkspaceTransactionCommitV0, OmenaQueryStyleWorkspaceTransactionErrorV0,
@@ -296,7 +291,6 @@ pub use substrate::{
     summarize_omena_query_style_edit_distance_cascade_margin_bridge,
 };
 pub(crate) use transform::build_closed_world_bundle_for_single_style_source_context;
-pub(crate) use transform::{build_resident_module,verify_projected_tokens};
 pub use transform::derive_omena_query_module_reachability_from_engine_input;
 #[cfg(test)]
 pub(crate) use transform::{
@@ -359,6 +353,7 @@ pub use transform::{
     summarize_omena_query_transform_plan_from_target_query_with_context,
     validate_omena_query_closed_world_decision_parity,
 };
+pub(crate) use transform::{build_resident_module, verify_projected_tokens};
 #[cfg(feature = "transform-catalog-trace")]
 #[allow(deprecated)]
 pub use transform::{
@@ -1784,31 +1779,21 @@ pub(in crate::style) fn summarize_omena_query_style_semantic_graph_batch_from_co
     }
 }
 
-/// Non-semantic parser materialization retained beside a style fact entry so
-/// consumers that need the CST can share the parser invocation. The source
-/// text and derived facts remain the equality authority; cache presence must
-/// not make the memoized and straight-line fact entries compare differently.
-#[derive(Default)]
+/// Exact text and projected facts determine semantic equality. The CST
+/// is an immutable backing store and its address does not affect equality.
 struct OmenaQueryStyleParserMaterializationV0(
-    Option<std::panic::AssertUnwindSafe<std::sync::Arc<omena_parser::ParseResult>>>,
+    std::panic::AssertUnwindSafe<std::sync::Arc<omena_parser::ParsedStyleDocumentV0>>,
 );
 
 impl Clone for OmenaQueryStyleParserMaterializationV0 {
     fn clone(&self) -> Self {
-        Self(
-            self.0
-                .as_ref()
-                .map(|parsed| std::panic::AssertUnwindSafe(std::sync::Arc::clone(&parsed.0))),
-        )
+        Self(std::panic::AssertUnwindSafe(std::sync::Arc::clone(&self.0)))
     }
 }
 
 impl std::fmt::Debug for OmenaQueryStyleParserMaterializationV0 {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("OmenaQueryStyleParserMaterializationV0")
-            .field("present", &self.0.is_some())
-            .finish()
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ParsedStyleDocumentV0")
     }
 }
 
@@ -1821,7 +1806,17 @@ impl PartialEq for OmenaQueryStyleParserMaterializationV0 {
 impl Eq for OmenaQueryStyleParserMaterializationV0 {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct OmenaQueryStyleFactEntry {
+struct OmenaQueryStyleFactEntry(std::sync::Arc<StyleFactData>);
+
+impl std::ops::Deref for OmenaQueryStyleFactEntry {
+    type Target = StyleFactData;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct StyleFactData {
     compositions_complete: bool,
     style_path: String,
     style_source: String,
@@ -1838,28 +1833,12 @@ struct OmenaQueryStyleFactEntry {
 }
 
 impl OmenaQueryStyleFactEntry {
-    #[cfg(feature = "salsa-memo")]
-    fn with_parser_materialization(mut self, parsed: omena_parser::ParseResult) -> Self {
-        self.parser_materialization = OmenaQueryStyleParserMaterializationV0(Some(
-            std::panic::AssertUnwindSafe(std::sync::Arc::new(parsed)),
-        ));
-        self
+    fn document(&self) -> &omena_parser::ParsedStyleDocumentV0 {
+        &self.parser_materialization.0
     }
-
-    #[cfg(feature = "salsa-memo")]
-    fn parser_materialization(&self) -> Option<&omena_parser::ParseResult> {
-        self.parser_materialization
-            .0
-            .as_ref()
-            .map(|parsed| parsed.0.as_ref())
-    }
-
     #[cfg(all(test, feature = "salsa-memo"))]
-    fn parser_materialization_weak(&self) -> Option<std::sync::Weak<omena_parser::ParseResult>> {
-        self.parser_materialization
-            .0
-            .as_ref()
-            .map(|parsed| std::sync::Arc::downgrade(&parsed.0))
+    fn parser_materialization_weak(&self) -> std::sync::Weak<omena_parser::ParsedStyleDocumentV0> {
+        std::sync::Arc::downgrade(&self.parser_materialization.0)
     }
 }
 
@@ -2015,16 +1994,9 @@ fn collect_style_entry_with_dialect(
     style_source: &str,
     dialect: OmenaParserStyleDialect,
 ) -> OmenaQueryStyleFactEntry {
-    let (raw_facts, icss_export_values, module_literals) =
-        collect_omena_query_style_facts_with_icss_values_raw(style_path, style_source, dialect);
-    collect_omena_query_style_fact_entry_from_raw(
-        style_path,
-        style_source,
-        dialect,
-        raw_facts,
-        icss_export_values,
-        module_literals,
-    )
+    ResidentStyleV0::new(style_path, style_source, dialect)
+        .entry()
+        .clone()
 }
 
 fn collect_omena_query_style_fact_entry_from_raw(
@@ -2034,6 +2006,7 @@ fn collect_omena_query_style_fact_entry_from_raw(
     raw_facts: ParsedStyleFacts,
     icss_export_values: BTreeMap<String, String>,
     module_literals: Vec<(String, String)>,
+    parser_materialization: OmenaQueryStyleParserMaterializationV0,
 ) -> OmenaQueryStyleFactEntry {
     let mut class_export_source_spans =
         BTreeMap::<String, Vec<OmenaQueryCssModuleExportSourceSpanV0>>::new();
@@ -2085,10 +2058,10 @@ fn collect_omena_query_style_fact_entry_from_raw(
         sass_module_public_mixin_names,
         sass_module_public_function_names,
     ) = sass_module_public_member_names_from_parser_facts(&raw_facts);
-    let compositions_complete=module_interface::composition_occurrences_bound(&raw_facts);
+    let compositions_complete = module_interface::composition_occurrences_bound(&raw_facts);
     let facts = summarize_omena_query_omena_parser_style_facts_from_facts(raw_facts, dialect);
     let semantic_runtime_index = semantic_runtime_index_from_query_style_facts(style_path, &facts);
-    OmenaQueryStyleFactEntry {
+    OmenaQueryStyleFactEntry(std::sync::Arc::new(StyleFactData {
         compositions_complete,
         style_path: style_path.to_string(),
         style_source: style_source.to_string(),
@@ -2101,8 +2074,8 @@ fn collect_omena_query_style_fact_entry_from_raw(
         sass_module_public_variable_names,
         sass_module_public_mixin_names,
         sass_module_public_function_names,
-        parser_materialization: OmenaQueryStyleParserMaterializationV0::default(),
-    }
+        parser_materialization,
+    }))
 }
 
 /// Per-document compatibility projection used by existing CSS Modules and
@@ -2363,12 +2336,7 @@ fn canonical_public_sass_member_name(name: &str) -> Option<String> {
 fn style_selector_definitions_for_query(
     entry: &OmenaQueryStyleFactEntry,
 ) -> Vec<OmenaQueryStyleSelectorDefinitionV0> {
-    let Some(candidates) = summarize_omena_query_style_hover_candidates(
-        entry.style_path.as_str(),
-        entry.style_source.as_str(),
-    ) else {
-        return Vec::new();
-    };
+    let candidates = hover_candidates_from_facts(&entry.style_source, entry.document().facts());
     selector_definitions_from_hover(&entry.style_path, &candidates)
 }
 
@@ -2462,8 +2430,12 @@ fn sass_module_configurable_variable_names_for_query(
 ) -> BTreeSet<String> {
     #[cfg(test)]
     CONFIGURABLE_NAMES_DERIVATIONS.with(|count| count.set(count.get() + 1));
-    stylesheet_evaluation::derive_static_scss_stylesheet_module_configurable_variable_names(
+    if entry.document().dialect() != OmenaParserStyleDialect::Scss {
+        return BTreeSet::new();
+    }
+    omena_scss_eval::derive_configurable_variable_names_from_facts(
         &entry.style_source,
+        entry.document().facts(),
     )
 }
 
@@ -4165,7 +4137,7 @@ impl Ord for CssModulesComposesNode {
 /// Repeated imports do not create new usage roots.
 #[derive(Default)]
 struct CompositionUsage {
-    selected:BTreeMap<(String,String),Option<String>>,
+    selected: BTreeMap<(String, String), Option<String>>,
     edges: BTreeMap<CssModulesComposesNode, BTreeSet<CssModulesComposesNode>>,
     incomplete: BTreeSet<String>,
 }

@@ -391,6 +391,11 @@ pub struct OmenaQueryStyleFileInputV0 {
     pub style_path: String,
     #[returns(ref)]
     pub style_source: String,
+    // Set once when creating a path-stable input. The immutable workspace
+    // contents are still explicit Salsa inputs, including in pinned views.
+    #[default]
+    #[returns(ref)]
+    engine: crate::OmenaWorkspaceEngineV0,
 }
 
 /// One source file in the workspace projection. Keeping text and precomputed
@@ -524,7 +529,18 @@ pub struct OmenaQueryStyleParallelResolveSyncV0 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OmenaQueryCommittedStyleSemanticGraphV0 {
+pub struct OmenaQueryCommittedStyleSemanticGraphV0(std::sync::Arc<CommittedStyleGraphDataV0>);
+
+impl std::ops::Deref for OmenaQueryCommittedStyleSemanticGraphV0 {
+    type Target = CommittedStyleGraphDataV0;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+// Selectors and parallel readers share a single immutable commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommittedStyleGraphDataV0 {
     style_fact_entries: Vec<OmenaQueryStyleFactEntry>,
     cascade_declarations_by_style:
         BTreeMap<String, Vec<cascade_checker::QueryCheckerCascadeDeclaration>>,
@@ -548,6 +564,7 @@ pub struct OmenaQueryStyleRevisionSelectorV0 {
     resolver_identity_index: Option<OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     source_corpus_complete: bool,
     unused_selector_shared: std::sync::OnceLock<Option<OmenaQueryUnusedSelectorSharedV0>>,
+    diagnostics: std::sync::OnceLock<CommittedDiagnosticsInputs>,
 }
 
 impl std::fmt::Debug for OmenaQueryStyleRevisionSelectorV0 {
@@ -628,6 +645,7 @@ impl OmenaQueryStyleRevisionSelectorV0 {
             self.resolver_identity_index.as_ref(),
             Some(unused_selector_shared),
             self.source_corpus_complete,
+            Some(&self.diagnostics),
         )
     }
 
@@ -803,6 +821,7 @@ struct OmenaQueryStyleWorkspaceTransactionCoreCommitV0 {
 }
 
 struct OmenaQueryStyleRevisionSelectorBuildInputV0<'a> {
+    engine: &'a crate::OmenaWorkspaceEngineV0,
     revision: IncrementalRevisionV0,
     style_sources: &'a [OmenaQueryStyleSourceInputV0],
     source_documents: &'a [OmenaQuerySourceDocumentInputV0],
@@ -956,12 +975,16 @@ pub struct OmenaQueryCommittedWaveSubstrateV0 {
     shared_passes: crate::style::diagnostics::OmenaQueryWorkspaceSharedPassProductsV0,
 }
 
-pub fn prepare_committed_workspace_wave_substrate(
+struct CommittedDiagnosticsInputs {
+    corpus: Vec<OmenaQueryStyleSourceInputV0>,
+    substrate: OmenaQueryWorkspaceDiagnosticsSubstrateV0,
+}
+
+fn committed_diagnostics_inputs(
     db: &OmenaQueryStyleMemoDatabaseV0,
     workspace: OmenaQueryStyleWorkspaceInputV0,
     committed_graph: &OmenaQueryCommittedStyleSemanticGraphV0,
-    resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
-) -> OmenaQueryCommittedWaveSubstrateV0 {
+) -> CommittedDiagnosticsInputs {
     let corpus = workspace
         .files(db)
         .iter()
@@ -978,6 +1001,17 @@ pub fn prepare_committed_workspace_wave_substrate(
         &committed_graph.sass_module_resolution_without_path_mappings,
         &committed_graph.sass_module_resolution_with_external_sifs,
     );
+    CommittedDiagnosticsInputs { corpus, substrate }
+}
+
+pub fn prepare_committed_workspace_wave_substrate(
+    db: &OmenaQueryStyleMemoDatabaseV0,
+    workspace: OmenaQueryStyleWorkspaceInputV0,
+    committed_graph: &OmenaQueryCommittedStyleSemanticGraphV0,
+    resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+) -> OmenaQueryCommittedWaveSubstrateV0 {
+    let CommittedDiagnosticsInputs { corpus, substrate } =
+        committed_diagnostics_inputs(db, workspace, committed_graph);
     // Compute target-independent pass cores once per wave. Arguments mirror
     // the per-target dispatch exactly: the
     // committed arm passes classname_transform = None (as the per-target
@@ -1113,6 +1147,7 @@ fn resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_an
         resolver_identity_index,
         None,
         false,
+        None,
     )
 }
 
@@ -1128,28 +1163,17 @@ fn resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_an
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     precomputed_unused_selector: Option<&Option<OmenaQueryUnusedSelectorSharedV0>>,
     source_corpus_complete: bool,
+    shared: Option<&std::sync::OnceLock<CommittedDiagnosticsInputs>>,
 ) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
     let target_style_path = target.style_path(db);
-    let corpus = workspace
-        .files(db)
-        .iter()
-        .map(|file| OmenaQueryStyleSourceInputV0 {
-            style_path: file.style_path(db).clone(),
-            style_source: file.style_source(db).clone(),
-        })
-        .collect::<Vec<_>>();
+    let local = std::sync::OnceLock::new();
+    let CommittedDiagnosticsInputs { corpus, substrate } = shared
+        .unwrap_or(&local)
+        .get_or_init(|| committed_diagnostics_inputs(db, workspace, committed_graph));
     let source_documents = workspace.source_documents(db);
     let package_manifests = package_manifests_for_workspace(db, workspace);
     let external_sifs = workspace.external_sifs(db);
     let resolution_inputs = style_resolution_inputs_for_workspace(db, workspace);
-    let substrate = collect_omena_query_workspace_diagnostics_substrate_from_committed_graph(
-        committed_graph.style_fact_entries.clone(),
-        &committed_graph.css_modules_resolution,
-        &committed_graph.sass_module_resolution,
-        &committed_graph.sass_module_resolution_without_manifests,
-        &committed_graph.sass_module_resolution_without_path_mappings,
-        &committed_graph.sass_module_resolution_with_external_sifs,
-    );
     // The default committed path freezes source-selector attribution with the
     // workspace revision. Non-default naming or identity semantics retain the
     // direct collector because either axis changes the shared result.
@@ -1167,7 +1191,7 @@ fn resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_an
         external_sifs.as_slice(),
         &resolution_inputs,
         suppression_mode,
-        &substrate,
+        substrate,
         resolver_identity_index,
         source_corpus_complete,
         precomputed_unused_selector,
@@ -1352,22 +1376,16 @@ fn memo_style_fact_entry(
     let style_path = file.style_path(db);
     let style_source = file.style_source(db);
     let dialect = omena_parser_dialect_for_style_path(style_path);
-    let parsed = parse_omena_query_omena_parser_style_source(style_source, dialect);
-    let (raw_facts, icss_export_values, module_literals) =
-        collect_omena_query_style_facts_with_icss_values_from_parse(
+    file.engine(db)
+        .document(
+            0,
             style_path,
+            crate::workspace_engine::fnv64_source_content(style_source),
             style_source,
-            &parsed,
-        );
-    collect_omena_query_style_fact_entry_from_raw(
-        style_path,
-        style_source,
-        dialect,
-        raw_facts,
-        icss_export_values,
-        module_literals,
-    )
-    .with_parser_materialization(parsed)
+            dialect,
+        )
+        .entry()
+        .clone()
 }
 
 #[salsa::tracked(returns(clone))]
@@ -1378,9 +1396,7 @@ fn memo_style_cascade_declarations(
     #[cfg(test)]
     memo_style_cascade_projection_probe::record();
     let fact_entry = memo_style_fact_entry(db, file);
-    let Some(parsed) = fact_entry.parser_materialization() else {
-        return cascade_checker::collect_query_checker_cascade_declarations(file.style_source(db));
-    };
+    let parsed = fact_entry.document().parsed();
     let (syntax_facts, context_index) =
         omena_semantic::collect_parser_declaration_syntax_and_style_context_from_parse(
             file.style_source(db),
@@ -1552,7 +1568,7 @@ fn memo_module_dependency_surface(
 ) -> OmenaQueryModuleDependencySurfaceV0 {
     let entry = memo_style_fact_entry(db, file);
     OmenaQueryModuleDependencySurfaceV0 {
-        style_path: entry.style_path,
+        style_path: entry.style_path.clone(),
         style_dependency_sources: collect_style_module_dependency_sources_from_facts(&entry.facts),
     }
 }
@@ -1975,7 +1991,7 @@ fn memo_committed_style_semantic_graph_from_module_interfaces(
         memo_style_cross_file_summary_from_module_interfaces(db, workspace);
     let cross_file_summary =
         memo_workspace_cross_file_summary_from_module_interfaces(db, workspace);
-    OmenaQueryCommittedStyleSemanticGraphV0 {
+    OmenaQueryCommittedStyleSemanticGraphV0(std::sync::Arc::new(CommittedStyleGraphDataV0 {
         style_fact_entries,
         cascade_declarations_by_style,
         style_cross_file_summary,
@@ -1985,7 +2001,7 @@ fn memo_committed_style_semantic_graph_from_module_interfaces(
         sass_module_resolution_without_manifests,
         sass_module_resolution_without_path_mappings,
         sass_module_resolution_with_external_sifs,
-    }
+    }))
 }
 
 fn module_interfaces_for_workspace(
@@ -2310,6 +2326,7 @@ fn style_sources_for_workspace(
 /// entities persist per path, so re-adding an unchanged file (or switching
 /// workspace folders back and forth) keeps its memos green.
 pub struct OmenaQueryStyleMemoHostV0 {
+    engine: crate::OmenaWorkspaceEngineV0,
     db: OmenaQueryStyleMemoDatabaseV0,
     files_by_path: BTreeMap<String, OmenaQueryStyleFileInputV0>,
     source_files_by_path: BTreeMap<String, OmenaQuerySourceFileInputV0>,
@@ -2394,7 +2411,12 @@ fn sync_package_manifest_inputs(
 
 impl OmenaQueryStyleMemoHostV0 {
     pub fn new() -> Self {
+        Self::with_engine(&crate::OmenaWorkspaceEngineV0::default())
+    }
+
+    pub fn with_engine(engine: &crate::OmenaWorkspaceEngineV0) -> Self {
         Self {
+            engine: engine.clone(),
             db: OmenaQueryStyleMemoDatabaseV0::new(),
             files_by_path: BTreeMap::new(),
             source_files_by_path: BTreeMap::new(),
@@ -2721,6 +2743,7 @@ impl OmenaQueryStyleMemoHostV0 {
     > {
         let commit = self.commit_workspace_transaction_core(transaction)?;
         let selector = build_revision_selector(OmenaQueryStyleRevisionSelectorBuildInputV0 {
+            engine: &self.engine,
             revision: commit.revision,
             style_sources: commit.style_sources.as_slice(),
             source_documents: commit.source_documents.as_slice(),
@@ -2995,6 +3018,24 @@ impl OmenaQueryStyleMemoHostV0 {
         ) {
             return workspace;
         }
+        // Salsa inputs live as long as the database. Bound churn from
+        // disappearing paths without resetting the database on every edit.
+        // Frozen selectors own their DB; the resident CSTs remain shared.
+        if self.files_by_path.len() > style_sources.len().saturating_add(64)
+            || self.source_files_by_path.len() > source_documents.len().saturating_add(64)
+            || self.package_manifest_inputs_by_identity.len()
+                > package_manifests.len().saturating_add(64)
+            || self.resolution_package_manifest_inputs_by_identity.len()
+                > resolution_inputs.package_manifests.len().saturating_add(64)
+            || (style_sources.is_empty() && source_documents.is_empty() && self.workspace.is_some())
+        {
+            self.db = OmenaQueryStyleMemoDatabaseV0::default();
+            self.workspace = None;
+            self.files_by_path.clear();
+            self.source_files_by_path.clear();
+            self.package_manifest_inputs_by_identity.clear();
+            self.resolution_package_manifest_inputs_by_identity.clear();
+        }
         let files = style_sources
             .iter()
             .map(
@@ -3007,11 +3048,12 @@ impl OmenaQueryStyleMemoHostV0 {
                         *file
                     }
                     None => {
-                        let file = OmenaQueryStyleFileInputV0::new(
-                            &self.db,
+                        let file = OmenaQueryStyleFileInputV0::builder(
                             source.style_path.clone(),
                             source.style_source.clone(),
-                        );
+                        )
+                        .engine(self.engine.clone())
+                        .new(&self.db);
                         self.files_by_path.insert(source.style_path.clone(), file);
                         file
                     }
@@ -3221,7 +3263,7 @@ impl OmenaQueryStyleMemoHostV0 {
 fn build_revision_selector(
     input: OmenaQueryStyleRevisionSelectorBuildInputV0<'_>,
 ) -> OmenaQueryStyleRevisionSelectorV0 {
-    let mut host = OmenaQueryStyleMemoHostV0::new();
+    let mut host = OmenaQueryStyleMemoHostV0::with_engine(input.engine);
     let workspace = host.sync_workspace(
         input.style_sources,
         input.source_documents,
@@ -3230,21 +3272,7 @@ fn build_revision_selector(
         input.resolution_inputs,
     );
     let OmenaQueryStyleMemoHostV0 {
-        db,
-        files_by_path,
-        source_files_by_path: _,
-        package_manifest_inputs_by_identity: _,
-        resolution_package_manifest_inputs_by_identity: _,
-        registered_style_paths: _,
-        workspace: _,
-        committed_revision: _,
-        committed_graph: _,
-        committed_module_interface_changed_paths: _,
-        resolver_identity_index: _,
-        cached_workspace_diagnostics_paths: _,
-        cached_workspace_diagnostics_disk_candidates: _,
-        cached_workspace_diagnostics_index: _,
-        source_corpus_complete: _,
+        db, files_by_path, ..
     } = host;
     let files = input
         .style_sources
@@ -3266,6 +3294,7 @@ fn build_revision_selector(
         resolver_identity_index: input.resolver_identity_index.clone(),
         source_corpus_complete: input.source_corpus_complete,
         unused_selector_shared: std::sync::OnceLock::new(),
+        diagnostics: std::sync::OnceLock::new(),
     }
 }
 
@@ -3865,7 +3894,7 @@ fn build_committed_style_semantic_graph_with_identity_index(
             resolution_inputs,
             Some(resolver_identity_index),
         );
-    OmenaQueryCommittedStyleSemanticGraphV0 {
+    OmenaQueryCommittedStyleSemanticGraphV0(std::sync::Arc::new(CommittedStyleGraphDataV0 {
         style_fact_entries,
         cascade_declarations_by_style,
         style_cross_file_summary,
@@ -3875,7 +3904,7 @@ fn build_committed_style_semantic_graph_with_identity_index(
         sass_module_resolution_without_manifests,
         sass_module_resolution_without_path_mappings,
         sass_module_resolution_with_external_sifs,
-    }
+    }))
 }
 
 fn css_modules_resolution_with_identity_index_from_module_interfaces(
@@ -4090,7 +4119,7 @@ pub(crate) fn build_committed_style_semantic_graph_monolith(
             )
         })
         .collect();
-    OmenaQueryCommittedStyleSemanticGraphV0 {
+    OmenaQueryCommittedStyleSemanticGraphV0(std::sync::Arc::new(CommittedStyleGraphDataV0 {
         style_fact_entries,
         cascade_declarations_by_style,
         style_cross_file_summary,
@@ -4100,7 +4129,7 @@ pub(crate) fn build_committed_style_semantic_graph_monolith(
         sass_module_resolution_without_manifests,
         sass_module_resolution_without_path_mappings,
         sass_module_resolution_with_external_sifs,
-    }
+    }))
 }
 
 fn validate_workspace_transaction(
@@ -5180,6 +5209,125 @@ const cls = styles.root;"#
     }
 
     #[test]
+    fn retiring_many_documents_drops_old_inputs_but_preserves_open_selectors()
+    -> Result<(), &'static str> {
+        let mut host = OmenaQueryStyleMemoHostV0::new();
+        let file = |n| OmenaQueryStyleSourceInputV0 {
+            style_path: format!("/app/{n}.module.css"),
+            style_source: format!(".v{n}{{color:red}}"),
+        };
+        let inputs = OmenaQueryStyleResolutionInputsV0::default();
+        let frozen = host
+            .workspace_revision_selector(&[file(0)], &[], &[], &[], &inputs)
+            .ok_or("frozen selector")?;
+        for n in 1..100 {
+            let _ = host
+                .workspace_revision_selector(&[file(n)], &[], &[], &[], &inputs)
+                .ok_or("new selector")?;
+        }
+        assert!(host.files_by_path.len() <= 66);
+        assert!(!host.files_by_path.contains_key("/app/0.module.css"));
+        assert_eq!(
+            frozen.files[0].1.style_source(&frozen.db),
+            &file(0).style_source
+        );
+        assert!(
+            frozen
+                .workspace_style_diagnostics_with_external_mode(
+                    "/app/0.module.css",
+                    OmenaQueryExternalModuleModeV0::Auto
+                )
+                .is_some()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn workspace_engine_shares_one_parse_and_one_fact_owner_across_sdk_and_salsa()
+    -> Result<(), String> {
+        use crate::{OmenaSdkSnapshotRequestV0, OmenaSdkWorkspaceV0, OmenaWorkspaceEngineV0};
+        use omena_parser::with_omena_parser_parse_instrumentation as count;
+        let engine = OmenaWorkspaceEngineV0::default();
+        let mut host = OmenaQueryStyleMemoHostV0::with_engine(&engine);
+        let path = "file:///app/Button.module.css";
+        let mut previous = None;
+        for (source, expected, cold) in [
+            (".button{color:red}", "button", 1),
+            (".button{color:red}", "button", 0),
+            (".active{color:blue}", "active", 1),
+            (".button{color:red}", "button", 0),
+            (".button{color:red}", "button", 0),
+        ] {
+            let inputs = vec![OmenaQueryStyleSourceInputV0 {
+                style_path: path.into(),
+                style_source: source.into(),
+            }];
+            let sdk = OmenaSdkWorkspaceV0::open(
+                OmenaSdkSnapshotRequestV0 {
+                    workspace_root: "file:///app".into(),
+                },
+                inputs.clone(),
+            )
+            .map_err(|e| format!("{e:?}"))?
+            .with_engine(&engine);
+            style_facts_collect_probe::reset();
+            let (entry, stats) = count(|| {
+                engine.with_style_views(path, source, true, |summary, hover| {
+                    assert_eq!(summary.selector_names, [expected]);
+                    assert!(hover.is_some());
+                });
+                let workspace = host.sync_workspace(
+                    &inputs,
+                    &[],
+                    &[],
+                    &[],
+                    &OmenaQueryStyleResolutionInputsV0::default(),
+                );
+                let file = workspace.files(&host.db)[0];
+                let entry = memo_style_fact_entry(&host.db, file);
+                let _ = memo_style_cascade_declarations(&host.db, file);
+                let doc = sdk.document_for_input(path, source, &[]);
+                assert!(std::sync::Arc::ptr_eq(&doc.entry().0, &entry.0));
+                assert!(std::ptr::eq(
+                    doc.document.parsed(),
+                    entry.document().parsed()
+                ));
+                let frozen = host
+                    .workspace_revision_selector(
+                        &inputs,
+                        &[],
+                        &[],
+                        &[],
+                        &OmenaQueryStyleResolutionInputsV0::default(),
+                    )
+                    .expect("committed selector");
+                let frozen_entry = memo_style_fact_entry(&frozen.db, frozen.files[0].1);
+                assert!(std::sync::Arc::ptr_eq(&entry.0, &frozen_entry.0));
+                assert!(std::sync::Arc::ptr_eq(
+                    &host.committed_graph.as_ref().unwrap().0,
+                    &frozen.committed_graph.0
+                ));
+                entry
+            });
+            assert_eq!(stats.parse_invocation_count, cold, "{source}");
+            assert_eq!(
+                u64::try_from(style_facts_collect_probe::count()).expect("probe count fits u64"),
+                cold,
+                "{source}"
+            );
+            if let Some(old) = &previous {
+                let old: &OmenaQueryStyleFactEntry = old;
+                assert_eq!(
+                    std::sync::Arc::ptr_eq(&old.0, &entry.0),
+                    source == old.style_source
+                );
+            }
+            previous = Some(entry);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn style_fact_and_cascade_queries_share_one_parser_materialization() {
         let corpus = vec![OmenaQueryStyleSourceInputV0 {
             style_path: "/workspace/App.module.scss".to_string(),
@@ -5221,9 +5369,7 @@ const cls = styles.root;"#
         let file = workspace.files(&host.db)[0];
         let weak_parser = {
             let fact_entry = memo_style_fact_entry(&host.db, file);
-            fact_entry
-                .parser_materialization_weak()
-                .ok_or("memoized fact entry must retain its parser materialization")?
+            fact_entry.parser_materialization_weak()
         };
 
         assert!(
@@ -5345,7 +5491,8 @@ const cls = styles.root;"#
     -> Result<(), &'static str> {
         let corpus = parallel_probe_corpus();
         let input = EngineInputV2 {
-            workspace: None, version: "2".to_string(),
+            workspace: None,
+            version: "2".to_string(),
             sources: Vec::new(),
             styles: Vec::new(),
             type_facts: Vec::new(),
@@ -5505,6 +5652,7 @@ const cls = styles.root;"#
                 None,
                 None,
                 true,
+                None,
             );
 
         assert_eq!(

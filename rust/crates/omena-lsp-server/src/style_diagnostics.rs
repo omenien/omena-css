@@ -69,9 +69,8 @@ pub(crate) fn resolve_style_diagnostics_for_uri(
         if crate::disk_cache::disk_diagnostics_cache_oracle_engaged() {
             oracle_cached_diagnostics = Some(cached_diagnostics);
         } else {
-            let surface_snapshot_id = slot
-                .load_workspace_snapshot_id()
-                .or_else(|| current_style_workspace_snapshot_id(state));
+            let surface_snapshot_id = current_style_workspace_snapshot_id(state)
+                .or_else(|| slot.load_workspace_snapshot_id());
             return attach_workspace_snapshot_id_to_diagnostics(
                 cached_diagnostics,
                 surface_snapshot_id,
@@ -84,7 +83,9 @@ pub(crate) fn resolve_style_diagnostics_for_uri(
     let (workspace_diagnostics_summary, committed_cross_file_summary, workspace_snapshot_id) = {
         let ledger_epoch = state.tide_ledger.epoch();
         let mut host_slot = state.style_memo_host.borrow_mut();
-        let host = host_slot.get_or_insert_with(omena_query::OmenaQueryStyleMemoHostV0::new);
+        let host = host_slot.get_or_insert_with(|| {
+            omena_query::OmenaQueryStyleMemoHostV0::with_engine(&state.workspace_engine)
+        });
         host.workspace_style_diagnostics_with_selector(
             document.uri.as_str(),
             style_sources.as_slice(),
@@ -95,13 +96,14 @@ pub(crate) fn resolve_style_diagnostics_for_uri(
         )
         .map(|resolved| {
             let summary = resolved.selector.workspace_cross_file_summary().clone();
-            let snapshot_id = resolved.snapshot_id();
+            let snapshot_id = current_style_workspace_snapshot_id(state)
+                .unwrap_or_else(|| resolved.snapshot_id());
             // A selector was built anyway: feed the loop's reverse-
             // dependency memo so the fan-out scoping never has to build
             // one itself.
             crate::diagnostics_scheduler::refresh_reverse_dependency_index_memo(
                 state,
-                resolved.selector.revision().value,
+                snapshot_id.revision().value,
                 &summary,
                 ledger_epoch,
             );
@@ -203,10 +205,11 @@ pub(crate) fn prepare_deferred_style_diagnostics_for_uri(
                 deep_analysis: state.diagnostics.deep_analysis,
             },
         );
-        let snapshot_id = disk_cache_slot
-            .as_ref()
-            .and_then(|slot| slot.load_workspace_snapshot_id())
-            .or_else(|| current_style_workspace_snapshot_id(state));
+        let snapshot_id = current_style_workspace_snapshot_id(state).or_else(|| {
+            disk_cache_slot
+                .as_ref()
+                .and_then(|slot| slot.load_workspace_snapshot_id())
+        });
         let mut baseline_summary = summarize_omena_query_style_diagnostics_for_file(
             document.uri.as_str(),
             document.text.as_str(),
@@ -233,6 +236,12 @@ pub(crate) fn prepare_deferred_style_diagnostics_for_uri(
             render_style_diagnostics_summary_value(&baseline_render_inputs, baseline_summary);
         let ledger_epoch = state.tide_ledger.epoch();
         let dispatch = LspDeferredDiagnosticsDispatchV0 {
+            document_version: crate::diagnostics_scheduler::published_document_version(
+                state,
+                document_uri,
+            ),
+            input_revision: state.style_workspace_snapshot_revision_hint.max(1),
+            publication_epoch: state.diagnostics_publication_epoch,
             source_resource_diagnostics: vec![],
             ledger_epoch,
             uri: document_uri.to_string(),

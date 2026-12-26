@@ -135,6 +135,8 @@ fn refresh_external_sifs_for_documents_immediate(
         || state.resolution.external_sif_resolution_edges != bridge_result.resolution_edges
     {
         state.invalidate_sdk_snapshots_before_owner_mutation();
+        // Derived SIF facts invalidate the bound owner and trigger a new
+        // publish. The input revision must not depend on worker timing.
         state.resolution.external_sifs = external_sifs;
         state.resolution.external_sif_trust_records = trust_records;
         state.resolution.external_sif_resolution_edges = bridge_result.resolution_edges;
@@ -373,6 +375,8 @@ pub fn apply_deferred_external_sif_refresh_result(
     );
     if changed {
         state.invalidate_sdk_snapshots_before_owner_mutation();
+        // Derived SIF facts invalidate the bound owner and trigger a new
+        // publish. The input revision must not depend on worker timing.
         // Cone seeding (rfcs#111 demand lattice): the republish owed by a
         // SIF delta is the set of files that import a CHANGED fact, not the
         // workspace. Computed BEFORE the swap so the old set is diffable.

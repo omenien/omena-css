@@ -21,6 +21,25 @@ struct LspSdkWorkflowRequestV0 {
     snapshot_binding: Option<omena_query::OmenaWorkspaceSnapshotBindingV0>,
 }
 
+fn snapshot_resolution_inputs(
+    state: &LspShellState,
+    root: &str,
+) -> omena_query::OmenaQueryStyleResolutionInputsV0 {
+    let mut inputs = state
+        .resolution
+        .workspace_style_resolution_inputs
+        .iter()
+        .find(|(owner, _)| workspace_folder_uri_equivalent(root, owner))
+        .map(|(_, inputs)| inputs.clone())
+        .unwrap_or_default();
+    if inputs.package_manifests.is_empty() {
+        inputs
+            .package_manifests
+            .clone_from(&state.resolution.package_manifests);
+    }
+    inputs
+}
+
 pub(crate) fn resolve_lsp_sdk_workflow(
     state: &LspShellState,
     params: Option<&Value>,
@@ -56,14 +75,16 @@ pub(crate) fn resolve_lsp_sdk_workflow(
     let workspace = if bound {
         bound_lsp_workspace(state, &envelope.workspace_root, snapshot_id)?
     } else {
-        OmenaSdkWorkspaceV0::open_at_snapshot(
+        OmenaSdkWorkspaceV0::open_at_snapshot_with_resolution_inputs(
             OmenaSdkSnapshotRequestV0 {
                 workspace_root: envelope.workspace_root.clone(),
             },
             lsp_style_sources(state, &envelope.workspace_root),
             snapshot_id,
+            snapshot_resolution_inputs(state, &envelope.workspace_root),
         )?
-    };
+    }
+    .with_engine(&state.workspace_engine);
     if bound && !matches!(envelope.operation.as_str(), "snapshot" | "exportSnapshot") {
         let binding = envelope.snapshot_binding.as_ref().ok_or_else(|| {
             sdk_error(
@@ -200,13 +221,7 @@ fn bound_lsp_workspace(
             })
             .collect(),
         package_manifests: state.resolution.package_manifests.clone(),
-        resolution_inputs: state
-            .resolution
-            .workspace_style_resolution_inputs
-            .iter()
-            .find(|(owner, _)| workspace_folder_uri_equivalent(root, owner))
-            .map(|(_, inputs)| inputs.clone())
-            .unwrap_or_default(),
+        resolution_inputs: snapshot_resolution_inputs(state, root),
         settings: OmenaWorkspaceSnapshotSettingsV0 {
             diagnostic_severity: state.diagnostics.severity,
             deep_analysis: state.diagnostics.deep_analysis,

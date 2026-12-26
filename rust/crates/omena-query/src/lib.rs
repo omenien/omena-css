@@ -77,6 +77,7 @@ pub(crate) use sass_unsupported::{
     OmenaQuerySassUnsupportedCountV0, OmenaQuerySassUnsupportedLedgerRecordV0,
     OmenaQuerySassUnsupportedLedgerViewV0,
 };
+pub use workspace_engine::OmenaWorkspaceEngineV0;
 
 use omena_bridge::{
     DesignTokenExternalDeclarationCandidateScopeV0, DesignTokenWorkspaceDeclarationFactV0,
@@ -692,6 +693,23 @@ pub use style::execute_omena_query_transform_passes_from_source_with_transform_c
 #[cfg(feature = "salsa-memo")]
 #[allow(unused_imports)]
 pub use style::resolve_committed_workspace_style_diagnostics_from_view_with_identity_index;
+#[cfg(feature = "salsa-memo")]
+#[allow(unused_imports)]
+pub(crate) use style::{
+    CommittedStyleGraphDataV0, OmenaQueryCommittedStyleSemanticGraphV0,
+    OmenaQueryCommittedWaveSubstrateV0, OmenaQueryStyleDiagnosticsWithSelectorV0,
+    OmenaQueryStyleFileInputV0, OmenaQueryStyleParallelResolveSyncV0,
+    OmenaQueryStyleRevisionSelectorV0, OmenaQueryStyleWorkspaceInputV0,
+    OmenaQueryStyleWorkspaceTransactionErrorV0,
+    memo_css_modules_cross_file_resolution_from_module_interfaces,
+    memo_module_interface_projection,
+    memo_sass_module_cross_file_resolution_from_module_interfaces,
+    memo_sass_module_cross_file_resolution_with_external_sifs_from_module_interfaces,
+    memo_sass_module_cross_file_resolution_without_manifests_from_module_interfaces,
+    memo_sass_module_cross_file_resolution_without_path_mappings_from_module_interfaces,
+    resolve_committed_workspace_style_diagnostics_from_view_with_external_mode,
+    resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode,
+};
 #[allow(unused_imports)]
 pub(crate) use style::{
     OMENA_QUERY_FRAGILE_GUARDED_WINNER_THRESHOLD_V0, OmenaQueryCascadeSectionOutcomeV0,
@@ -939,22 +957,6 @@ pub use style::{
     OmenaQueryCascadeSiteOutcomeV0, summarize_omena_query_cascade_site_outcomes_from_source,
 };
 #[cfg(feature = "salsa-memo")]
-#[allow(unused_imports)]
-pub(crate) use style::{
-    OmenaQueryCommittedStyleSemanticGraphV0, OmenaQueryCommittedWaveSubstrateV0,
-    OmenaQueryStyleDiagnosticsWithSelectorV0, OmenaQueryStyleFileInputV0,
-    OmenaQueryStyleParallelResolveSyncV0, OmenaQueryStyleRevisionSelectorV0,
-    OmenaQueryStyleWorkspaceInputV0, OmenaQueryStyleWorkspaceTransactionErrorV0,
-    memo_css_modules_cross_file_resolution_from_module_interfaces,
-    memo_module_interface_projection,
-    memo_sass_module_cross_file_resolution_from_module_interfaces,
-    memo_sass_module_cross_file_resolution_with_external_sifs_from_module_interfaces,
-    memo_sass_module_cross_file_resolution_without_manifests_from_module_interfaces,
-    memo_sass_module_cross_file_resolution_without_path_mappings_from_module_interfaces,
-    resolve_committed_workspace_style_diagnostics_from_view_with_external_mode,
-    resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode,
-};
-#[cfg(feature = "salsa-memo")]
 pub use style::{
     OmenaQueryStyleMemoDatabaseV0, OmenaQueryStyleMemoHostV0,
     prepare_committed_workspace_wave_substrate,
@@ -1030,14 +1032,15 @@ pub use types::{
     OmenaQuerySourceSelectorOccurrenceIndexV0, OmenaQuerySourceSelectorOccurrenceV0,
     OmenaQuerySourceSelectorReferenceCandidateV0, OmenaQueryStyleContextIndexV0,
     OmenaQueryStyleDiagnosticV0, OmenaQueryStyleDiagnosticsForFileV0,
-    OmenaQueryStyleHoverCandidateV0, OmenaQueryStyleHoverCandidatesV0,
-    OmenaQueryStyleHoverRenderPartsV0, OmenaQueryStylePackageManifestV0,
-    OmenaQueryStyleSelectorDefinitionV0, OmenaQueryStyleSemanticGraphBatchOutputV0,
-    OmenaQueryStyleSourceInputV0, OmenaQueryTransformContextFromEngineInputSummaryV0,
-    OmenaQueryTransformExecuteSummaryV0, OmenaQueryTransformPassSummaryV0,
-    OmenaQueryWorkspaceTextEditV0, OmenaWorkspaceOccurrenceFamilyV0,
-    OmenaWorkspaceOccurrenceIndexV0, OmenaWorkspaceOccurrenceKindV0,
-    OmenaWorkspaceOccurrenceRoleV0, OmenaWorkspaceOccurrenceSurfaceV0, OmenaWorkspaceOccurrenceV0,
+    OmenaQueryStyleDocumentSummaryV0, OmenaQueryStyleHoverCandidateV0,
+    OmenaQueryStyleHoverCandidatesV0, OmenaQueryStyleHoverRenderPartsV0,
+    OmenaQueryStylePackageManifestV0, OmenaQueryStyleSelectorDefinitionV0,
+    OmenaQueryStyleSemanticGraphBatchOutputV0, OmenaQueryStyleSourceInputV0,
+    OmenaQueryTransformContextFromEngineInputSummaryV0, OmenaQueryTransformExecuteSummaryV0,
+    OmenaQueryTransformPassSummaryV0, OmenaQueryWorkspaceTextEditV0,
+    OmenaWorkspaceOccurrenceFamilyV0, OmenaWorkspaceOccurrenceIndexV0,
+    OmenaWorkspaceOccurrenceKindV0, OmenaWorkspaceOccurrenceRoleV0,
+    OmenaWorkspaceOccurrenceSurfaceV0, OmenaWorkspaceOccurrenceV0,
 };
 #[allow(unused_imports)]
 pub(crate) use types::{
@@ -1076,12 +1079,11 @@ pub(crate) use types::{
     OmenaQuerySemanticReachabilitySourceV0, OmenaQueryShorthandCombinableV0,
     OmenaQuerySourceProviderCandidateResolutionV0, OmenaQuerySourceSelectorReferenceEditTargetV0,
     OmenaQueryStaticConditionPruningEvidenceV0, OmenaQueryStyleCompletionConsumerDecisionV0,
-    OmenaQueryStyleDocumentSummaryV0, OmenaQueryStyleInsightsV0,
-    OmenaQueryStyleSemanticGraphBatchEntryV0, OmenaQuerySymlinkChainLinkV0,
-    OmenaQueryTransformContextFromSourcesSummaryV0, OmenaQueryTransformPlanSummaryV0,
-    SassNamespaceBitsV0, SelectedQueryAdapterCapabilitiesV0, SelectedQueryBackendCapabilityV0,
-    SelectedQueryRunnerCommandV0, SourcePinV0, summarize_omena_query_linear_provenance,
-    summarize_omena_query_linear_provenance_semiring_laws,
+    OmenaQueryStyleInsightsV0, OmenaQueryStyleSemanticGraphBatchEntryV0,
+    OmenaQuerySymlinkChainLinkV0, OmenaQueryTransformContextFromSourcesSummaryV0,
+    OmenaQueryTransformPlanSummaryV0, SassNamespaceBitsV0, SelectedQueryAdapterCapabilitiesV0,
+    SelectedQueryBackendCapabilityV0, SelectedQueryRunnerCommandV0, SourcePinV0,
+    summarize_omena_query_linear_provenance, summarize_omena_query_linear_provenance_semiring_laws,
     summarize_omena_query_linear_provenance_with_support_count,
     summarize_omena_query_polynomial_provenance,
 };

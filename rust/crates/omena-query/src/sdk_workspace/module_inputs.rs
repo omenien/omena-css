@@ -258,7 +258,7 @@ impl OmenaSdkWorkspaceV0 {
                 ..Default::default()
             },
         )?;
-        next.resident_memo = Arc::clone(&self.resident_memo);
+        next.engine = self.engine.clone();
         host.validate(&next)?;
         if self.host_resolutions() != Some(&host)
             || next.snapshot.style_sources != self.snapshot.style_sources

@@ -86,6 +86,12 @@ pub(crate) fn prepare_deferred_source_diagnostics_for_uri(
     );
     let ledger_epoch = state.tide_ledger.epoch();
     let dispatch = LspDeferredDiagnosticsDispatchV0 {
+        document_version: crate::diagnostics_scheduler::published_document_version(
+            state,
+            document_uri,
+        ),
+        input_revision: state.style_workspace_snapshot_revision_hint.max(1),
+        publication_epoch: state.diagnostics_publication_epoch,
         source_resource_diagnostics,
         ledger_epoch,
         uri: document_uri.to_string(),

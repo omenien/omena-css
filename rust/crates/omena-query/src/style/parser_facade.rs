@@ -4,8 +4,7 @@ use omena_parser::{
     LexResult, ParseResult, ParsedAnimationFactKind, ParsedCssModuleComposesEdgeKind,
     ParsedCssModuleComposesFactKind, ParsedCssModuleValueFactKind, ParsedIcssFactKind,
     ParsedSassModuleEdgeFactKind, ParsedSassSymbolFactKind, ParsedSelectorFactKind,
-    ParsedStyleFacts, ParsedVariableFactKind, collect_icss_export_values_from_cst,
-    collect_style_facts, facts_from_cst, lex, parse,
+    ParsedStyleFacts, ParsedVariableFactKind, collect_style_facts, lex, parse,
 };
 
 use crate::*;
@@ -41,44 +40,6 @@ pub fn summarize_omena_query_sass_module_source_edges(
             media_qualified: edge.media_qualified,
         })
         .collect()
-}
-
-pub(super) type StyleAndValues = (
-    ParsedStyleFacts,
-    BTreeMap<String, String>,
-    Vec<(String, String)>,
-);
-
-pub(super) fn collect_omena_query_style_facts_with_icss_values_raw(
-    style_path: &str,
-    style_source: &str,
-    dialect: OmenaParserStyleDialect,
-) -> StyleAndValues {
-    let parsed = parse(style_source, dialect);
-    collect_omena_query_style_facts_with_icss_values_from_parse(style_path, style_source, &parsed)
-}
-
-pub(super) fn collect_omena_query_style_facts_with_icss_values_from_parse(
-    style_path: &str,
-    style_source: &str,
-    parsed: &ParseResult,
-) -> StyleAndValues {
-    #[cfg(test)]
-    style_facts_collect_probe::record();
-    let values = collect_icss_export_values_from_cst(style_source, parsed)
-        .into_iter()
-        .collect();
-    let facts = if super::transform::style_path_is_css_module_path(style_path) {
-        omena_parser::css_module_facts_from_cst(style_source, parsed)
-    } else {
-        facts_from_cst(style_source, parsed)
-    };
-    let literals = if facts.css_module_value_count == 0 {
-        Vec::new()
-    } else {
-        omena_parser::collect_css_module_value_literals_from_cst(style_source, parsed)
-    };
-    (facts, values, literals)
 }
 
 pub(super) fn parse_omena_query_omena_parser_style_source(

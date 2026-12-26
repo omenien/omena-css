@@ -65,6 +65,7 @@ pub use static_stylesheet::{
     OmenaScssEvalStaticStylesheetOracleCorpusFixtureReportV0,
     OmenaScssEvalStaticStylesheetOracleCorpusReportV0, OmenaScssEvalStaticValueResolutionReportV0,
     OmenaScssEvalStaticValueResolutionV0, canonical_static_scss_variable_name,
+    derive_configurable_variable_names_from_facts,
     derive_static_scss_stylesheet_module_configurable_variable_names,
     derive_static_scss_stylesheet_module_variable_exports,
     derive_static_stylesheet_module_evaluation, static_scss_variable_names_equal,

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use serde::Deserialize;
 
@@ -25,7 +25,7 @@ use crate::{
 };
 
 use crate::workspace_engine::{
-    WorkspaceEngineCancellationTokenV0, WorkspaceEngineMemoV0, compute_snapshot_file_hashes,
+    OmenaWorkspaceEngineV0, WorkspaceEngineCancellationTokenV0, compute_snapshot_file_hashes,
     fnv64_source_content, next_snapshot_nonce,
 };
 
@@ -45,7 +45,7 @@ struct ModuleRead<'a> {
 pub struct OmenaSdkWorkspaceV0 {
     snapshot: Arc<OmenaSdkWorkspaceSnapshotData>,
     bound_owner: Option<crate::OmenaWorkspaceSnapshotPublisherV0>,
-    resident_memo: Arc<Mutex<WorkspaceEngineMemoV0>>,
+    engine: OmenaWorkspaceEngineV0,
 }
 
 impl Clone for OmenaSdkWorkspaceV0 {
@@ -53,7 +53,7 @@ impl Clone for OmenaSdkWorkspaceV0 {
         Self {
             snapshot: Arc::clone(&self.snapshot),
             bound_owner: None,
-            resident_memo: Arc::clone(&self.resident_memo),
+            engine: self.engine.clone(),
         }
     }
 }
@@ -65,6 +65,7 @@ struct OmenaSdkWorkspaceSnapshotData {
     style_sources: BTreeMap<String, String>,
     host: Option<Arc<HostResolutions>>,
     load_roots: OnceLock<Vec<String>>,
+    resident_sources: OnceLock<Arc<[OmenaQueryStyleSourceInputV0]>>,
     file_hashes: BTreeMap<String, u64>,
     cancellation: WorkspaceEngineCancellationTokenV0,
     definitions: OnceLock<Arc<[crate::OmenaQueryStyleSelectorDefinitionV0]>>,
@@ -99,6 +100,7 @@ impl OmenaSdkWorkspaceSnapshotData {
             file_hashes,
             host: None,
             load_roots: OnceLock::new(),
+            resident_sources: OnceLock::new(),
             cancellation: WorkspaceEngineCancellationTokenV0::new(),
             definitions: OnceLock::new(),
             semantic: OnceLock::new(),
@@ -219,7 +221,7 @@ impl OmenaSdkWorkspaceV0 {
                 None,
             )),
             bound_owner: None,
-            resident_memo: Arc::new(Mutex::new(WorkspaceEngineMemoV0::default())),
+            engine: OmenaWorkspaceEngineV0::default(),
         })
     }
 
@@ -440,17 +442,32 @@ impl OmenaSdkWorkspaceV0 {
     }
 
     pub fn resident_style_sources(&self) -> Vec<OmenaQueryStyleSourceInputV0> {
-        self.style_source_inputs()
+        self.resident_style_inputs().to_vec()
+    }
+
+    /// A single, path-ordered array for background jobs on this snapshot.
+    pub fn resident_style_inputs(&self) -> &[OmenaQueryStyleSourceInputV0] {
+        self.snapshot
+            .resident_sources
+            .get_or_init(|| self.style_source_inputs().into())
+    }
+
+    pub fn engine(&self) -> &OmenaWorkspaceEngineV0 {
+        &self.engine
     }
 
     pub fn resident_cache_hit_count(&self) -> u64 {
-        self.resident_memo.lock().map_or(0, |memo| memo.cache_hits)
+        self.engine.cache_hits()
     }
 
     pub fn resident_preserved_entry_count(&self) -> u64 {
-        self.resident_memo
-            .lock()
-            .map_or(0, |memo| memo.preserved_entries_on_revision_bump)
+        self.engine.preserved_entry_count()
+    }
+
+    /// Share immutable document products without importing snapshot authority.
+    pub fn with_engine(mut self, engine: &OmenaWorkspaceEngineV0) -> Self {
+        self.engine = engine.clone();
+        self
     }
 
     pub fn replace_style_sources(
@@ -627,7 +644,7 @@ impl OmenaSdkWorkspaceV0 {
         &self.snapshot.workspace_root
     }
 
-    pub(crate) fn resolution_inputs(&self) -> &OmenaQueryStyleResolutionInputsV0 {
+    pub fn resolution_inputs(&self) -> &OmenaQueryStyleResolutionInputsV0 {
         &self.snapshot.style_resolution_inputs
     }
 
@@ -650,10 +667,8 @@ impl OmenaSdkWorkspaceV0 {
             })
             .copied()
             .unwrap_or_else(|| fnv64_source_content(source));
-        let Ok(mut memo) = self.resident_memo.lock() else {
-            return Arc::new(crate::style::ResidentStyleV0::new(path, source, dialect));
-        };
-        memo.document(self.snapshot.snapshot_nonce, path, hash, source, dialect)
+        self.engine
+            .document(self.snapshot.snapshot_nonce, path, hash, source, dialect)
     }
 
     fn definitions(&self) -> &[crate::OmenaQueryStyleSelectorDefinitionV0] {
@@ -997,12 +1012,12 @@ impl OmenaSdkWorkspaceV0 {
                 source_path: source_path.to_string(),
             });
         }
-        let style_sources = self.style_source_inputs();
+        let style_sources = self.resident_style_inputs();
         Ok(
             summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs(
                 source_path,
                 source,
-                style_sources.as_slice(),
+                style_sources,
                 package_manifests,
                 &self.snapshot.style_resolution_inputs,
             ),

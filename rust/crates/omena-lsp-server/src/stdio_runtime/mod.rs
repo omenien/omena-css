@@ -206,8 +206,9 @@ pub fn run_stdio_server_with_state<R: BufRead + Send + 'static, W: Write + Send 
         let writer = Arc::clone(&writer);
         let coalescer = Arc::clone(&coalescer);
         let diagnostics_completion_sender = diagnostics_completion_sender.clone();
+        let engine = state.workspace_engine.clone();
         thread::spawn(move || {
-            let mut host = omena_query::OmenaQueryStyleMemoHostV0::new();
+            let mut host = omena_query::OmenaQueryStyleMemoHostV0::with_engine(&engine);
             while let Ok(work) = diagnostics_receiver.recv() {
                 if !lock_coalescer(&coalescer)
                     .is_current(work.dispatch.coalesce_key.as_str(), work.revision)

@@ -391,7 +391,7 @@ pub(crate) fn style_document_from_disk_for_uri(
     let workspace_folder_uri = resolve_workspace_folder_uri(state, uri);
     let resolution_inputs =
         resolution_inputs_for_workspace_uri(state, workspace_folder_uri.as_deref());
-    Some(lsp_text_document_state(
+    Some(crate::document_state::document_in_view(
         uri.to_string(),
         workspace_folder_uri,
         StyleLanguage::from_module_path(uri)
@@ -401,6 +401,10 @@ pub(crate) fn style_document_from_disk_for_uri(
         0,
         text,
         &resolution_inputs,
+        &crate::document_state::DocumentReadView {
+            engine: state.query_workspace_engine().clone(),
+            sources: Default::default(),
+        },
     ))
 }
 

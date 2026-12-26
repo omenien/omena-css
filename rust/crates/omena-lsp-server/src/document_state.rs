@@ -30,15 +30,24 @@ pub(crate) fn lsp_text_document_state(
     )
 }
 
-pub(crate) fn open_style_view(state: &crate::LspShellState) -> omena_query::SourceStyleViewV0 {
-    omena_query::SourceStyleViewV0::live(
-        state
-            .open_document_uris
-            .iter()
-            .filter_map(|id| state.document_for_file_id(*id))
-            .filter(|doc| crate::protocol::is_style_document_uri(&doc.uri))
-            .map(|doc| doc.uri.as_str()),
-    )
+#[derive(Default)]
+pub(crate) struct DocumentReadView {
+    pub(crate) sources: omena_query::SourceStyleViewV0,
+    pub(crate) engine: omena_query::OmenaWorkspaceEngineV0,
+}
+
+pub(crate) fn open_style_view(state: &crate::LspShellState) -> DocumentReadView {
+    DocumentReadView {
+        engine: state.workspace_engine.clone(),
+        sources: omena_query::SourceStyleViewV0::live(
+            state
+                .open_document_uris
+                .iter()
+                .filter_map(|id| state.document_for_file_id(*id))
+                .filter(|doc| crate::protocol::is_style_document_uri(&doc.uri))
+                .map(|doc| doc.uri.as_str()),
+        ),
+    }
 }
 
 pub(crate) fn document_in_view(
@@ -48,7 +57,7 @@ pub(crate) fn document_in_view(
     version: i64,
     text: String,
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
-    view: &omena_query::SourceStyleViewV0,
+    view: &DocumentReadView,
 ) -> LspTextDocumentState {
     let origin = lsp_document_origin_for_uri(uri.as_str());
     let mut document = LspTextDocumentState {

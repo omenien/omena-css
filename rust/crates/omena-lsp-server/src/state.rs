@@ -253,7 +253,12 @@ impl LspStyleHoverCandidate {
     pub(crate) fn identity(&self) -> LspStyleHoverCandidateIdentityRefV0<'_> {
         if matches!(
             self.kind,
-            "selector" | "sourceSelectorReference" | "sourceSelectorPrefixReference" | "sourceModuleShorthand" | "sourceModuleComputedKey" | "sourceModuleAliasReference"
+            "selector"
+                | "sourceSelectorReference"
+                | "sourceSelectorPrefixReference"
+                | "sourceModuleShorthand"
+                | "sourceModuleComputedKey"
+                | "sourceModuleAliasReference"
         ) {
             LspStyleHoverCandidateIdentityRefV0::Selector(self.selector_key.as_ref())
         } else if matches!(
@@ -806,6 +811,9 @@ fn style_symbol_occurrence_name_cmp(
 #[allow(private_interfaces)]
 pub trait LspQueryReadView {
     #[doc(hidden)]
+    fn query_workspace_engine(&self) -> &omena_query::OmenaWorkspaceEngineV0;
+
+    #[doc(hidden)]
     fn query_features(&self) -> &LspFeatureSettings;
 
     #[doc(hidden)]
@@ -834,7 +842,6 @@ pub trait LspQueryReadView {
         false
     }
 
-    #[cfg(feature = "salsa-style-diagnostics")]
     #[doc(hidden)]
     fn query_style_workspace_snapshot_revision_hint(&self) -> u64;
 
@@ -895,7 +902,6 @@ pub trait LspQueryReadView {
             .unwrap_or_else(|error| error.into_inner())
     }
 
-    #[cfg(feature = "salsa-style-diagnostics")]
     fn style_workspace_snapshot_revision_hint(&self) -> omena_query::IncrementalRevisionV0 {
         omena_query::IncrementalRevisionV0 {
             value: self.query_style_workspace_snapshot_revision_hint().max(1),
@@ -970,6 +976,7 @@ impl std::ops::DerefMut for SharedLspResolutionSettings {
 
 #[derive(Debug, Default)]
 pub struct LspShellState {
+    pub(crate) workspace_engine: omena_query::OmenaWorkspaceEngineV0,
     pub(crate) snapshot_source_provider_inputs:
         BTreeMap<String, omena_query::OmenaWorkspaceSourceProviderInputsV0>,
     pub(crate) sdk_snapshot_publishers:
@@ -1004,8 +1011,8 @@ pub struct LspShellState {
     /// loop iteration, stays 0 under test drivers.
     pub(crate) tide_tick: u64,
     pub(crate) workspace_index_revision: u64,
-    #[cfg(feature = "salsa-style-diagnostics")]
     pub(crate) style_workspace_snapshot_revision_hint: u64,
+    pub(crate) diagnostics_publication_epoch: u64,
     pub(crate) configuration_change_count: usize,
     /// RFC 0009 Pillar A (rfcs#67, slice A-min): documents are `Arc` entries so a
     /// query snapshot clones pointers instead of the corpus; mutation paths go
@@ -1164,6 +1171,11 @@ impl LspShellState {
 
     pub(crate) fn document_mut(&mut self, uri: &str) -> Option<&mut LspTextDocumentState> {
         self.invalidate_sdk_snapshots_before_owner_mutation();
+        self.document_feedback_mut(uri)
+    }
+
+    // Scheduling metadata never changes a published snapshot input.
+    pub(crate) fn document_feedback_mut(&mut self, uri: &str) -> Option<&mut LspTextDocumentState> {
         let file_id = self.file_identity.file_id_for_uri(uri)?;
         let document = self.documents.get_mut(&file_id)?;
         if document.origin == LspDocumentOrigin::Foreign {
@@ -1229,13 +1241,22 @@ impl LspShellState {
     pub(crate) fn insert_document(&mut self, uri: &str, document: LspTextDocumentState) {
         self.invalidate_sdk_snapshots_before_owner_mutation();
         let (file_id, _) = self.intern_file_identity_uri(uri);
+        let changed = self.documents.get(&file_id).is_none_or(|previous| {
+            previous.text != document.text
+                || previous.language_id != document.language_id
+                || previous.workspace_folder_uri != document.workspace_folder_uri
+        });
         self.documents.insert(file_id, Arc::new(document));
+        if changed {
+            self.mark_style_workspace_snapshot_changed();
+        }
     }
 
     pub(crate) fn remove_document_uri(&mut self, uri: &str) -> Option<LspTextDocumentState> {
         self.invalidate_sdk_snapshots_before_owner_mutation();
         let file_id = self.file_identity.file_id_for_uri(uri)?;
         let document = self.documents.remove(&file_id).map(Arc::unwrap_or_clone)?;
+        self.mark_style_workspace_snapshot_changed();
         let memo = self.style_module_interface_memo.get_mut();
         memo.remove(uri);
         memo.remove(document.uri.as_str());
@@ -1386,21 +1407,15 @@ impl LspShellState {
         }
     }
 
-    #[cfg(feature = "salsa-style-diagnostics")]
     pub(crate) fn mark_style_workspace_snapshot_changed(
         &mut self,
     ) -> omena_query::IncrementalRevisionV0 {
-        let committed = self
-            .style_memo_host
-            .borrow()
-            .as_ref()
-            .map(|host| host.committed_revision().value)
-            .unwrap_or_default();
+        // Host mutations own this revision, including source-only edits.
+        // Memo materialization is lazy and may advance at a different rate.
         let next = self
             .style_workspace_snapshot_revision_hint
-            .max(committed)
-            .saturating_add(1)
-            .max(1);
+            .max(1)
+            .saturating_add(1);
         self.style_workspace_snapshot_revision_hint = next;
         omena_query::IncrementalRevisionV0 { value: next }
     }
@@ -1414,6 +1429,7 @@ impl LspShellState {
     pub fn query_snapshot(&self) -> LspQuerySnapshotV0 {
         LspQuerySnapshotV0 {
             state: LspShellState {
+                workspace_engine: self.workspace_engine.clone(),
                 features: self.features.clone(),
                 diagnostics: self.diagnostics.clone(),
                 resolution: self.resolution.clone(),
@@ -1422,7 +1438,6 @@ impl LspShellState {
                 open_document_uris: self.open_document_uris.clone(),
                 workspace_runtime_registry: self.workspace_runtime_registry.clone(),
                 tide_ledger: self.tide_ledger.clone(),
-                #[cfg(feature = "salsa-style-diagnostics")]
                 style_workspace_snapshot_revision_hint: self.style_workspace_snapshot_revision_hint,
                 document_color_cache: Arc::clone(&self.document_color_cache),
                 cascade_narrowing_substrate_memo: Arc::clone(
@@ -1441,6 +1456,10 @@ impl LspShellState {
 
 #[allow(private_interfaces)]
 impl LspQueryReadView for LspShellState {
+    fn query_workspace_engine(&self) -> &omena_query::OmenaWorkspaceEngineV0 {
+        &self.workspace_engine
+    }
+
     fn query_features(&self) -> &LspFeatureSettings {
         &self.features
     }
@@ -1473,7 +1492,6 @@ impl LspQueryReadView for LspShellState {
         &self.tide_ledger
     }
 
-    #[cfg(feature = "salsa-style-diagnostics")]
     fn query_style_workspace_snapshot_revision_hint(&self) -> u64 {
         self.style_workspace_snapshot_revision_hint
     }
@@ -1526,6 +1544,10 @@ impl LspQuerySnapshotV0 {
 
 #[allow(private_interfaces)]
 impl LspQueryReadView for LspQuerySnapshotV0 {
+    fn query_workspace_engine(&self) -> &omena_query::OmenaWorkspaceEngineV0 {
+        &self.state.workspace_engine
+    }
+
     fn query_features(&self) -> &LspFeatureSettings {
         &self.state.features
     }
@@ -1558,7 +1580,6 @@ impl LspQueryReadView for LspQuerySnapshotV0 {
         &self.state.tide_ledger
     }
 
-    #[cfg(feature = "salsa-style-diagnostics")]
     fn query_style_workspace_snapshot_revision_hint(&self) -> u64 {
         self.state.style_workspace_snapshot_revision_hint
     }

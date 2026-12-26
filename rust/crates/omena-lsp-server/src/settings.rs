@@ -8,6 +8,7 @@ pub(crate) fn apply_feature_settings(state: &mut LspShellState, features: Option
         return;
     };
     state.invalidate_sdk_snapshots_before_owner_mutation();
+    state.mark_style_workspace_snapshot_changed();
     if let Some(value) = features.get("definition").and_then(Value::as_bool) {
         state.features.definition = value;
     }
@@ -33,6 +34,7 @@ pub(crate) fn apply_diagnostic_settings(
         return false;
     };
     state.invalidate_sdk_snapshots_before_owner_mutation();
+    state.mark_style_workspace_snapshot_changed();
     let mut changed = false;
     if let Some(value) = diagnostics
         .get("severity")
@@ -77,6 +79,7 @@ pub(crate) fn apply_resolution_settings(
         || state.resolution.package_manifests != package_manifests;
     if changed {
         state.invalidate_sdk_snapshots_before_owner_mutation();
+        state.mark_style_workspace_snapshot_changed();
         state.resolution.package_manifest_paths = normalized_paths;
         state.resolution.package_manifests = package_manifests;
     }

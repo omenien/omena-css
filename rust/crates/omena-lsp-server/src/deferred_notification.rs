@@ -48,6 +48,7 @@ pub fn resolve_deferred_diagnostics_notification_with_reverse_refresh(
                 return (
                     diagnostics_scheduler::deferred_full_diagnostics_notification(
                         dispatch.uri.as_str(),
+                        dispatch.document_version,
                         json!([]),
                         dispatch.tier_plan,
                     ),
@@ -91,9 +92,9 @@ pub fn resolve_deferred_diagnostics_notification_with_reverse_refresh(
                 if crate::disk_cache::disk_diagnostics_cache_oracle_engaged() {
                     oracle_cached_diagnostics = Some(cached_diagnostics);
                 } else {
-                    let surface_snapshot_id = slot
-                        .load_workspace_snapshot_id()
-                        .or(dispatch.workspace_snapshot_id);
+                    let surface_snapshot_id = dispatch
+                        .workspace_snapshot_id
+                        .or_else(|| slot.load_workspace_snapshot_id());
                     let diagnostics =
                         crate::style_diagnostics_snapshot::attach_workspace_snapshot_id_to_diagnostics(
                             cached_diagnostics,
@@ -102,6 +103,7 @@ pub fn resolve_deferred_diagnostics_notification_with_reverse_refresh(
                     return (
                         diagnostics_scheduler::deferred_full_diagnostics_notification(
                             dispatch.uri.as_str(),
+                            dispatch.document_version,
                             diagnostics,
                             dispatch.tier_plan,
                         ),
@@ -121,7 +123,7 @@ pub fn resolve_deferred_diagnostics_notification_with_reverse_refresh(
                 .map(|resolved| {
                     let snapshot_id = resolved.snapshot_id();
                     reverse_refresh = Some(crate::lsp_output::LspReverseDependencyRefreshV0 {
-                        revision: resolved.selector.revision().value,
+                        revision: dispatch.input_revision,
                         ledger_epoch: dispatch.ledger_epoch,
                         summary: resolved.selector.workspace_cross_file_summary().clone(),
                     });
@@ -161,6 +163,7 @@ pub fn resolve_deferred_diagnostics_notification_with_reverse_refresh(
     (
         diagnostics_scheduler::deferred_full_diagnostics_notification(
             dispatch.uri.as_str(),
+            dispatch.document_version,
             diagnostics,
             dispatch.tier_plan,
         ),

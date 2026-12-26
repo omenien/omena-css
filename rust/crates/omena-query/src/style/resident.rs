@@ -6,7 +6,8 @@ use std::sync::OnceLock;
 #[derive(Debug)]
 pub(crate) struct ResidentStyleV0 {
     path: String,
-    pub(crate) document: std::panic::AssertUnwindSafe<omena_parser::ParsedStyleDocumentV0>,
+    pub(crate) document:
+        std::panic::AssertUnwindSafe<std::sync::Arc<omena_parser::ParsedStyleDocumentV0>>,
     plan: OnceLock<crate::OmenaBundlerHostInputPlanV0>,
     summary: OnceLock<OmenaQueryStyleDocumentSummaryV0>,
     hover: OnceLock<OmenaQueryStyleHoverCandidatesV0>,
@@ -18,13 +19,13 @@ impl ResidentStyleV0 {
     pub(crate) fn new(path: &str, source: &str, dialect: OmenaParserStyleDialect) -> Self {
         Self {
             path: path.into(),
-            document: std::panic::AssertUnwindSafe(
+            document: std::panic::AssertUnwindSafe(std::sync::Arc::new(
                 if transform::style_path_is_css_module_path(path) {
                     omena_parser::ParsedStyleDocumentV0::for_css_module(source, dialect)
                 } else {
                     omena_parser::ParsedStyleDocumentV0::new(source, dialect)
                 },
-            ),
+            )),
             plan: OnceLock::new(),
             summary: OnceLock::new(),
             hover: OnceLock::new(),
@@ -230,6 +231,9 @@ impl ResidentStyleV0 {
                         self.document.parsed(),
                     )
                 },
+                OmenaQueryStyleParserMaterializationV0(std::panic::AssertUnwindSafe(
+                    std::sync::Arc::clone(&self.document),
+                )),
             )
         })
     }
@@ -250,5 +254,29 @@ impl ResidentStyleV0 {
                 self.entry().semantic_runtime_index.as_ref(),
             )
         })
+    }
+}
+
+impl crate::OmenaWorkspaceEngineV0 {
+    /// Borrow both document projections from the same parse, computing
+    /// hover candidates only if this consumer will actually use the index.
+    pub fn with_style_views<R>(
+        &self,
+        path: &str,
+        text: &str,
+        include_hover: bool,
+        read: impl FnOnce(
+            &OmenaQueryStyleDocumentSummaryV0,
+            Option<&OmenaQueryStyleHoverCandidatesV0>,
+        ) -> R,
+    ) -> R {
+        let doc = self.document(
+            0,
+            path,
+            crate::workspace_engine::fnv64_source_content(text),
+            text,
+            omena_parser_dialect_for_style_path(path),
+        );
+        read(doc.summary(), include_hover.then(|| doc.hover()))
     }
 }

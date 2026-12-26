@@ -295,6 +295,7 @@ fn workspace_style_diagnostics_summaries_with_identity_index_mode(
 }
 
 pub(crate) fn workspace_style_diagnostics_summaries_from_resident_sources(
+    workspace: &omena_query::OmenaSdkWorkspaceV0,
     style_sources: &[omena_query::OmenaQueryStyleSourceInputV0],
     is_cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<OmenaQueryStyleDiagnosticsForFileV0>, String> {
@@ -304,10 +305,16 @@ pub(crate) fn workspace_style_diagnostics_summaries_from_resident_sources(
     if is_cancelled() {
         return Err("lint cancelled".to_string());
     }
-    let resolution_inputs = omena_query::OmenaQueryStyleResolutionInputsV0::default();
-    let mut host = OmenaQueryStyleMemoHostV0::new();
+    let resolution_inputs = workspace.resolution_inputs();
+    let mut host = OmenaQueryStyleMemoHostV0::with_engine(workspace.engine());
     let selector = host
-        .workspace_revision_selector(style_sources, &[], &[], &[], &resolution_inputs)
+        .workspace_revision_selector(
+            style_sources,
+            &[],
+            &resolution_inputs.package_manifests,
+            &[],
+            resolution_inputs,
+        )
         .ok_or_else(|| "failed to commit resident workspace lint diagnostics".to_string())?;
     let cross_file_summary = selector.workspace_cross_file_summary();
     let mut summaries = Vec::with_capacity(style_sources.len());
