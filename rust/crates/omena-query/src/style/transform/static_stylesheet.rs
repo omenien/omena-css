@@ -115,7 +115,8 @@ pub(super) fn derive_static_scss_module_use_evaluations_for_transform_context(
 
     let mut emitted_module_identity_keys = BTreeSet::new();
     let mut loaded_module_overrides_by_path = BTreeMap::new();
-    entry
+    let mut evaluations = Vec::new();
+    for (use_rule_ordinal, edge) in entry
         .facts
         .sass_module_edges
         .iter()
@@ -127,74 +128,82 @@ pub(super) fn derive_static_scss_module_use_evaluations_for_transform_context(
                 Some("alias") | Some("default") | Some("wildcard")
             )
         })
-        .filter_map(|(use_rule_ordinal, edge)| {
-            let result = (|| -> Result<Option<StaticScssModuleUseEvaluation>, omena_scss_eval::StableNodeKeyCollisionErrorV0> {
-            let Some(resolved) = resolution_context.resolve_style_module_source(
-                entry.style_path.as_str(),
-                edge.source.as_str(),
+    {
+        let Some(resolved) = resolution_context.resolve_style_module_source(
+            entry.style_path.as_str(),
+            edge.source.as_str(),
+            available_style_paths,
+        ) else {
+            continue;
+        };
+        let Some(source) = source_by_path.get(resolved.as_str()) else {
+            continue;
+        };
+        let variable_overrides =
+            omena_semantic::derive_sass_module_rule_variable_overrides_at_ordinal(
+                entry.style_source.as_str(),
+                "@use",
+                use_rule_ordinal,
+            );
+        let configurable_variable_names =
+            derive_static_scss_module_configurable_variable_names_for_transform_context(
+                resolved.as_str(),
+                source,
                 available_style_paths,
-            ) else { return Ok(None); };
-            let Some(source) = source_by_path.get(resolved.as_str()) else { return Ok(None); };
-            let variable_overrides =
-                omena_semantic::derive_sass_module_rule_variable_overrides_at_ordinal(
-                    entry.style_source.as_str(),
-                    "@use",
-                    use_rule_ordinal,
-                );
-            let configurable_variable_names =
-                derive_static_scss_module_configurable_variable_names_for_transform_context(
-                    resolved.as_str(),
-                    source,
-                    available_style_paths,
-                    source_by_path,
-                    resolution_context,
-                );
-            if !omena_semantic::sass_module_configuration_variables_are_valid(
-                &variable_overrides,
-                &configurable_variable_names,
-            ) {
-                return Ok(None);
-            }
-            let Some(variable_overrides) = omena_semantic::resolve_sass_module_effective_variable_overrides(
-                    resolved.as_str(),
-                    &variable_overrides,
-                    &mut loaded_module_overrides_by_path,
-                ) else { return Ok(None); };
-            let module_identity_key = omena_semantic::summarize_sass_module_instance_identity_key(
+                source_by_path,
+                resolution_context,
+            );
+        if !omena_semantic::sass_module_configuration_variables_are_valid(
+            &variable_overrides,
+            &configurable_variable_names,
+        ) {
+            continue;
+        }
+        let Some(variable_overrides) =
+            omena_semantic::resolve_sass_module_effective_variable_overrides(
                 resolved.as_str(),
                 &variable_overrides,
-            );
-            let Some(module_context) = derive_static_scss_module_context_for_transform_context(
-                StaticScssModuleContextRequest {
-                    style_path: resolved.as_str(),
-                    style_source: source,
-                    variable_overrides: &variable_overrides,
-                    available_style_paths,
-                    source_by_path,
-                    resolution_context,
-                },
-                &mut emitted_module_identity_keys,
                 &mut loaded_module_overrides_by_path,
-            )? else { return Ok(None); };
-            let module_output_css =
-                if emitted_module_identity_keys.insert(module_identity_key.clone()) {
-                    module_context.module_output_css
-                } else {
-                    String::new()
-                };
-            Ok(Some(StaticScssModuleUseEvaluation {
-                source: edge.source.clone(),
-                use_rule_ordinal,
-                module_identity_key,
-                namespace_kind: edge.namespace_kind,
-                namespace: edge.namespace.clone(),
-                module_output_css,
-                variable_exports: module_context.variable_exports,
-            }))
-            })();
-            result.transpose()
-        })
-        .collect()
+            )
+        else {
+            continue;
+        };
+        let module_identity_key = omena_semantic::summarize_sass_module_instance_identity_key(
+            resolved.as_str(),
+            &variable_overrides,
+        );
+        let Some(module_context) = derive_static_scss_module_context_for_transform_context(
+            StaticScssModuleContextRequest {
+                style_path: resolved.as_str(),
+                style_source: source,
+                variable_overrides: &variable_overrides,
+                available_style_paths,
+                source_by_path,
+                resolution_context,
+            },
+            &mut emitted_module_identity_keys,
+            &mut loaded_module_overrides_by_path,
+        )?
+        else {
+            continue;
+        };
+        let module_output_css = if emitted_module_identity_keys.insert(module_identity_key.clone())
+        {
+            module_context.module_output_css
+        } else {
+            String::new()
+        };
+        evaluations.push(StaticScssModuleUseEvaluation {
+            source: edge.source.clone(),
+            use_rule_ordinal,
+            module_identity_key,
+            namespace_kind: edge.namespace_kind,
+            namespace: edge.namespace.clone(),
+            module_output_css,
+            variable_exports: module_context.variable_exports,
+        });
+    }
+    Ok(evaluations)
 }
 
 #[cfg(test)]

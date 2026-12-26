@@ -408,8 +408,8 @@ fn normalized_package_identity(
     for manifest in manifests {
         let manifest_path =
             crate::style_resolution::local_identity_path(&manifest.package_json_path)
-                .ok_or(ModuleIdentityIssuanceErrorV0::UnconfirmedCandidate)?
-                .replace('\\', "/");
+                .ok_or(ModuleIdentityIssuanceErrorV0::UnconfirmedCandidate)?;
+        let manifest_path = manifest_path.replace('\\', "/");
         let Some(parent) = Path::new(&manifest_path).parent() else {
             continue;
         };

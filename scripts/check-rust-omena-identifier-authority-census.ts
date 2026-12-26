@@ -2148,7 +2148,14 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
     unresolvedBindings: withoutLocations(input.unresolvedBindingEdges),
   });
 }
-const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [];
+const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
+  {
+    from: "sha256:3d9962991512c3e87be5274566b4e106070559721a4b9a82f7fa3b2e4a2462f9",
+    to: "sha256:f50f6cbd6bc2daaf17ed035b3ccafc88d5ca5936ebc8a0947ee7f7653dfcf08d",
+    reason:
+      "Reviewed instance reachability, checked key and edit-session migration. The two SDK comparisons still compare full input bytes. Only modeled receiver, field and container sites changed, with no new unmodeled sites.",
+  },
+];
 const expected = `${JSON.stringify(census, null, 2)}\n`;
 if (writeMode) {
   assert.ok(
@@ -2207,6 +2214,43 @@ if (writeMode) {
   assert(existing, "authority baseline is required before writing");
   const from = flowReviewKey(existing.propertyIdentity.authoredEscapeClosure);
   const to = flowReviewKey(census.propertyIdentity.authoredEscapeClosure);
+  if (from !== to) {
+    const before = existing.propertyIdentity.authoredEscapeClosure;
+    const after = census.propertyIdentity.authoredEscapeClosure;
+    const delta = (a: readonly object[], b: readonly object[]) => {
+      const key = (item: object) =>
+        JSON.stringify(item, (field, value) => (field === "line" ? undefined : value));
+      const remaining = new Map<string, number>();
+      for (const item of a) remaining.set(key(item), (remaining.get(key(item)) ?? 0) + 1);
+      return b.filter((item) => {
+        const id = key(item);
+        const count = remaining.get(id) ?? 0;
+        if (count === 0) return true;
+        remaining.set(id, count - 1);
+        return false;
+      });
+    };
+    const compare = (a: typeof before, b: typeof after) => ({
+      sanctions: delta(a.identityFlows, b.identityFlows),
+      calls: delta(a.unresolvedCallEdges, b.unresolvedCallEdges),
+      bindings: delta(a.unresolvedBindingEdges, b.unresolvedBindingEdges),
+      dispatch: delta(a.nativeFlow?.dispatch ?? [], b.nativeFlow?.dispatch ?? []),
+      boundaries: b.countedCannotSee
+        .map((row) => {
+          const prev = a.countedCannotSee.find((p) => p.id === row.id);
+          return {
+            id: row.id,
+            sites: delta(prev?.sites ?? [], row.sites),
+            modeled: delta(prev?.modeled ?? [], row.modeled ?? []),
+          };
+        })
+        .filter((r) => r.sites.length || r.modeled.length),
+    });
+    process.stderr.write(
+      JSON.stringify({ from, to, added: compare(before, after), removed: compare(after, before) }) +
+        "\n",
+    );
+  }
   assert(
     from === to ||
       reviewedFlowTransitions.some(
