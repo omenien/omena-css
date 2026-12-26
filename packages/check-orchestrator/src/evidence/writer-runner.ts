@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   existsSync,
   lstatSync,
+  mkdirSync,
   readFileSync,
   realpathSync,
   unlinkSync,
@@ -86,66 +87,65 @@ export async function runDigestPinnedWriter(
         `fresh evidence reproduction requires committed baseline bytes: ${absentBaseline.outputPath}`,
       );
     }
-    for (const snapshot of outputsBefore) {
-      if (exemptOutputPaths.has(snapshot.outputPath)) continue;
-      const absolutePath = path.join(input.repoRoot, snapshot.outputPath);
-      if (existsSync(absolutePath)) unlinkSync(absolutePath);
-    }
   }
-  const child = spawn(executable, args, {
-    cwd: input.repoRoot,
-    env: process.env,
-    shell: false,
-    stdio: "inherit",
-  });
-  await input.onStartedForTest?.();
-  let exitCode: number;
+  const identity = rootIdentity(input.repoRoot);
   try {
-    exitCode = await new Promise<number>((resolve, reject) => {
+    if (input.requireFreshReproduction) {
+      for (const snapshot of outputsBefore) {
+        if (exemptOutputPaths.has(snapshot.outputPath)) continue;
+        unlinkSync(outputFile(identity.root, snapshot.outputPath));
+      }
+    }
+    const child = spawn(executable, args, {
+      cwd: identity.root,
+      env: process.env,
+      shell: false,
+      stdio: "inherit",
+    });
+    const exited = new Promise<number>((resolve, reject) => {
       child.once("error", reject);
       child.once("close", (code) => resolve(code ?? 1));
     });
+    const [status, hook] = await Promise.allSettled([
+      exited,
+      Promise.resolve().then(input.onStartedForTest),
+    ]);
+    if (status.status === "rejected") throw status.reason;
+    if (hook.status === "rejected") throw hook.reason;
+    const exitCode = status.value;
+    if (exitCode !== 0)
+      throw new Error(`evidence writer exited ${exitCode}: ${input.command.join(" ")}`);
+    identity.verify();
+    const inputsAfter = digestPaths(input.repoRoot, input.inputPaths);
+    const changedInput = [...inputsBefore].find(
+      ([file, digest]) => inputsAfter.get(file) !== digest,
+    );
+    if (changedInput)
+      throw new Error(
+        `evidence writer concurrent-skew: input changed before post-exit acceptance: ${changedInput[0]}`,
+      );
+    for (const { outputPath, bytes } of outputsBefore) {
+      const file = outputFile(identity.root, outputPath);
+      if (!existsSync(file))
+        throw new Error(
+          `evidence writer successful no-op: declared output was not reproduced: ${outputPath}`,
+        );
+      if (
+        (input.requireFreshReproduction || exemptOutputPaths.size > 0) &&
+        bytes !== null &&
+        !readFileSync(file).equals(bytes)
+      ) {
+        throw new Error(
+          `evidence writer fresh reproduction diverged from committed bytes: ${outputPath}`,
+        );
+      }
+    }
+    return { command: [...input.command], outputPaths: [...input.outputPaths], exitCode };
   } catch (error) {
-    restoreOutputs(input.repoRoot, outputsBefore);
+    identity.verify();
+    restoreOutputs(identity.root, outputsBefore, error);
     throw error;
   }
-  if (exitCode !== 0) {
-    restoreOutputs(input.repoRoot, outputsBefore);
-    throw new Error(`evidence writer exited ${exitCode}: ${input.command.join(" ")}`);
-  }
-  const inputsAfter = digestPaths(input.repoRoot, input.inputPaths);
-  const changedInput = [...inputsBefore].find(
-    ([inputPath, digest]) => inputsAfter.get(inputPath) !== digest,
-  );
-  if (changedInput) {
-    restoreOutputs(input.repoRoot, outputsBefore);
-    throw new Error(
-      `evidence writer concurrent-skew: input changed before post-exit acceptance: ${changedInput[0]}`,
-    );
-  }
-  const missingOutput = [...new Set(input.outputPaths)].find(
-    (outputPath) => !existsSync(path.join(input.repoRoot, outputPath)),
-  );
-  if (missingOutput) {
-    restoreOutputs(input.repoRoot, outputsBefore);
-    throw new Error(
-      `evidence writer successful no-op: declared output was not reproduced: ${missingOutput}`,
-    );
-  }
-  if (input.requireFreshReproduction || exemptOutputPaths.size > 0) {
-    const divergentOutput = outputsBefore.find(
-      (snapshot) =>
-        snapshot.bytes !== null &&
-        !readFileSync(path.join(input.repoRoot, snapshot.outputPath)).equals(snapshot.bytes),
-    );
-    if (divergentOutput) {
-      restoreOutputs(input.repoRoot, outputsBefore);
-      throw new Error(
-        `evidence writer fresh reproduction diverged from committed bytes: ${divergentOutput.outputPath}`,
-      );
-    }
-  }
-  return { command: [...input.command], outputPaths: [...input.outputPaths], exitCode };
 }
 
 function digestPaths(repoRoot: string, paths: readonly string[]): ReadonlyMap<string, string> {
@@ -167,7 +167,7 @@ interface OutputSnapshot {
 
 function snapshotOutputs(repoRoot: string, paths: readonly string[]): readonly OutputSnapshot[] {
   return [...new Set(paths)].map((outputPath) => {
-    const absolutePath = path.join(repoRoot, outputPath);
+    const absolutePath = outputFile(realpathSync(repoRoot), outputPath);
     return {
       outputPath,
       bytes: existsSync(absolutePath) ? readFileSync(absolutePath) : null,
@@ -175,15 +175,48 @@ function snapshotOutputs(repoRoot: string, paths: readonly string[]): readonly O
   });
 }
 
-function restoreOutputs(repoRoot: string, snapshots: readonly OutputSnapshot[]): void {
-  for (const snapshot of snapshots) {
-    const absolutePath = path.join(repoRoot, snapshot.outputPath);
-    if (snapshot.bytes === null) {
-      if (existsSync(absolutePath)) unlinkSync(absolutePath);
-    } else {
-      writeOutput(repoRoot, snapshot.outputPath, snapshot.bytes);
+function restoreOutputs(
+  repoRoot: string,
+  snapshots: readonly OutputSnapshot[],
+  failure: unknown,
+): void {
+  const failures: unknown[] = [];
+  for (const { outputPath, bytes } of snapshots) {
+    try {
+      const file = outputFile(repoRoot, outputPath, bytes !== null);
+      if (bytes === null) {
+        if (existsSync(file)) unlinkSync(file);
+      } else writeOutput(repoRoot, outputPath, bytes);
+    } catch (error) {
+      failures.push(error);
     }
   }
+  if (failures.length)
+    throw new AggregateError(
+      [failure, ...failures],
+      "writer failed and some outputs could not be safely restored",
+    );
+}
+
+function rootIdentity(root: string) {
+  const base = path.resolve(root);
+  const actual = realpathSync(base);
+  const identity = lstatSync(actual, { bigint: true });
+  if (!identity.isDirectory()) throw new Error("expected a directory for staged outputs");
+  return {
+    root: actual,
+    verify() {
+      const current = lstatSync(actual, { bigint: true });
+      if (
+        current.ino !== identity.ino ||
+        current.dev !== identity.dev ||
+        realpathSync(base) !== actual ||
+        !current.isDirectory()
+      ) {
+        throw new Error("staging directory changed during the run");
+      }
+    },
+  };
 }
 
 // Fixture staging, mutation replay, and restoring a snapshot share one write boundary.
@@ -191,22 +224,52 @@ function restoreOutputs(repoRoot: string, snapshots: readonly OutputSnapshot[]):
 // the real root before writing. Callers own the private directory for its lifetime.
 export function scopedOutputWriter(root: string, options: { createOnly?: boolean } = {}) {
   const base = path.resolve(root);
-  const actual = realpathSync(base);
-  const identity = lstatSync(actual, { bigint: true });
-  if (!identity.isDirectory()) throw new Error("expected a directory for staged outputs");
+  const identity = rootIdentity(root);
   return (file: string, content: string | Buffer) => {
-    const current = lstatSync(actual, { bigint: true });
-    if (
-      current.ino !== identity.ino ||
-      current.dev !== identity.dev ||
-      !current.isDirectory() ||
-      realpathSync(base) !== actual
-    ) {
-      throw new Error("staging directory changed during the run");
-    }
-    const relative = path.relative(base, path.resolve(base, file));
-    writeOutput(actual, relative, content, options.createOnly);
+    identity.verify();
+    if (file.split(/[\\/]/u).includes(".."))
+      throw new Error("output escaped its staging root: " + file);
+    writeOutput(
+      identity.root,
+      path.relative(base, path.resolve(base, file)),
+      content,
+      options.createOnly,
+    );
   };
+}
+
+// Check parents from the root outward after validating the lexical path.
+// Build a missing directory one component at a time during rollback. Never
+// follow a substituted parent or unlink an output through it.
+function outputFile(root: string, relative: string, restoreParents = false): string {
+  const parts = relative.split(/[\\/]/u);
+  if (
+    !relative ||
+    path.isAbsolute(relative) ||
+    path.win32.isAbsolute(relative) ||
+    parts.includes("..") ||
+    parts.includes(".") ||
+    parts.includes("")
+  ) {
+    throw new Error("output escaped its staging root: " + relative);
+  }
+  let parent = root;
+  const file = parts.pop()!;
+  for (const segment of parts) {
+    parent = path.join(parent, segment);
+    const meta = lstatSync(parent, { throwIfNoEntry: false });
+    if (!meta) {
+      if (restoreParents) mkdirSync(parent);
+      else continue;
+    }
+    if (!(meta ?? lstatSync(parent)).isDirectory())
+      throw new Error("linked output parent: " + parent);
+  }
+  const absolutePath = path.join(parent, file);
+  const previous = lstatSync(absolutePath, { throwIfNoEntry: false });
+  if (previous && (!previous.isFile() || previous.nlink !== 1))
+    throw new Error("refusing linked or special output: " + absolutePath);
+  return absolutePath;
 }
 
 function writeOutput(
@@ -215,21 +278,6 @@ function writeOutput(
   content: string | Buffer,
   createOnly = false,
 ): void {
-  if (!relative || path.isAbsolute(relative) || relative.split(path.sep).includes("..")) {
-    throw new Error("output escaped its staging root: " + relative);
-  }
-  const base = realpathSync(root);
-  const absolutePath = path.resolve(base, relative);
-  let parent = path.dirname(absolutePath);
-  while (parent !== base) {
-    if (!parent.startsWith(base + path.sep) || lstatSync(parent).isSymbolicLink()) {
-      throw new Error("linked output parent: " + parent);
-    }
-    parent = path.dirname(parent);
-  }
-  const previous = lstatSync(absolutePath, { throwIfNoEntry: false });
-  if (previous && (!previous.isFile() || previous.nlink !== 1)) {
-    throw new Error("refusing linked or special output: " + absolutePath);
-  }
+  const absolutePath = outputFile(root, relative);
   writeFileSync(absolutePath, content, { flag: createOnly ? "wx" : "w" });
 }

@@ -1394,6 +1394,13 @@ describe("writer registry portability", () => {
       "process.env.OMENA_CUSTOM_PROPERTY_SKIP_MUTATIONS",
       'process.env["OMENA_CUSTOM_PROPERTY_INCLUDE_MUTATIONS"]',
       "process.env[key]",
+      "const env=process.env; check(env.OMENA_BACKEND)",
+      "const { OMENA_EXECUTION_PARTITION: shard } = process.env",
+      "process.env.OMENA_BINARY_PATH",
+      "process['env'].OMENA_BACKEND",
+      "const {env: config} = process; read(config.OMENA_WASM_PATH)",
+      "const { OMIT, ...rest }=process.env; change(rest)",
+      "const {OMENA_COVERAGE}=process.env",
     ]) {
       expect(detectNotPreviewableInputSeedsForSource("scripts/check.ts", access)).toContainEqual(
         expect.objectContaining({ kind: "environment" }),

@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { checkInstalledHosts } from "./lib/installed-module-hosts.mjs";
 
 const repoRoot = process.cwd();
 for (const credential of ["NPM_TOKEN", "NODE_AUTH_TOKEN"] as const) {
@@ -21,10 +22,7 @@ try {
   ]) {
     execFileSync("pnpm", ["omena-check", "run", gate], { cwd: repoRoot, stdio: "inherit" });
   }
-  execFileSync(process.execPath, ["scripts/check-module-host-packages.mjs"], {
-    cwd: repoRoot,
-    stdio: "inherit",
-  });
+  checkInstalledHosts();
   const pluginRoot = path.join(tempDir, "plugins");
   execFileSync(
     "pnpm",

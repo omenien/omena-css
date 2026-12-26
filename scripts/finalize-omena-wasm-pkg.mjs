@@ -11,6 +11,7 @@
 // Idempotent: safe to re-run; it only writes when a field actually changes.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { scopedOutputWriter } from "../packages/check-orchestrator/src/evidence/writer-runner.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const pkgJsonPath = path.join(repoRoot, "rust", "crates", "omena-wasm", "pkg", "package.json");
@@ -54,7 +55,7 @@ const declarations = path.join(path.dirname(pkgJsonPath), "omena_wasm.d.ts");
 const types = readFileSync(declarations, "utf8");
 const disposable = '/// <reference lib="esnext.disposable" />';
 if (types.includes("[Symbol.dispose]") && !types.includes(disposable)) {
-  writeFileSync(declarations, disposable + "\n" + types, "utf8");
+  scopedOutputWriter(path.dirname(pkgJsonPath))(declarations, disposable + "\n" + types);
 }
 if (changes.length === 0) {
   console.log(`omena-wasm pkg already finalized as ${TARGET_NAME} (no changes)`);

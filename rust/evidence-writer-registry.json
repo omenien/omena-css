@@ -1011,11 +1011,14 @@
       "consumerPaths": [
         "contracts/engine-v2/decisions.md",
         "packages/check-orchestrator/src/evidence/writer-command-authority.ts",
+        "rust/crates/omena-wasm/src/module_binding.rs",
         "scripts/check-js-bundler-host-no-regex-classmap.ts",
         "scripts/check-js-bundler-host-plugin-kind.ts",
         "scripts/check-omena-plugin-package-staging.mjs",
+        "scripts/check-rust-omena-ffi-boundary-typing-census.ts",
         "scripts/check-rust-omena-query-bundle-execution-scope.ts",
         "scripts/engine-v2-contract-idl-files.ts",
+        "scripts/finalize-omena-napi-pkg.mjs",
         "scripts/finalize-omena-plugin-pkgs.mjs",
         "scripts/generate-engine-v2-contract-idl.ts"
       ],
@@ -1025,6 +1028,7 @@
         "core/build/omena-plugin-packages",
         "plugin/package-staging",
         "rust/omena-cascade/property-metadata",
+        "rust/omena-ffi-boundary-typing-census",
         "rust/omena-js-bundler-host-no-regex-classmap",
         "rust/omena-js-bundler-host-plugin-kind",
         "rust/omena-query/bundle-execution-scope"
@@ -4524,12 +4528,14 @@
       ],
       "inputPaths": [
         "rust/crates/omena-napi/src/lib.rs",
+        "rust/crates/omena-napi/src/module_binding.rs",
         "rust/crates/omena-napi/src/sdk_workspace.rs",
         "rust/crates/omena-wasm/src/lib.rs",
+        "rust/crates/omena-wasm/src/module_binding.rs",
         "rust/crates/omena-wasm/src/sdk_workspace.rs"
       ],
       "inputScannerPaths": [],
-      "inputArtifactPaths": [],
+      "inputArtifactPaths": ["packages/css-build-adapter/bundler-host-contract.generated.d.ts"],
       "writerGateIds": [],
       "consumerPaths": [
         "scripts/check-rust-omena-ffi-boundary-typing-census.ts",
@@ -5381,6 +5387,7 @@
         "rust/crates/omena-lsp-server/src/sdk_workflow.rs",
         "rust/crates/omena-lsp-server/src/stdio_runtime/tests.rs",
         "rust/crates/omena-napi/src/lib.rs",
+        "rust/crates/omena-napi/src/module_binding.rs",
         "rust/crates/omena-napi/src/sdk_workspace.rs",
         "rust/crates/omena-query/src/sdk_error.rs",
         "rust/crates/omena-wasm/src/lib.rs",
@@ -5718,6 +5725,24 @@
       "gateIds": ["tooling/update/check-inventory"]
     },
     {
+      "ownerId": "packages/check-orchestrator/src/cli/sync-censuses.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["tooling/evidence-affected-map"]
+    },
+    {
+      "ownerId": "packages/check-orchestrator/src/evidence/writer-runner.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["tooling/evidence-affected-map"]
+    },
+    {
+      "ownerId": "packages/check-orchestrator/src/manifest/cost-ledger.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["tooling/evidence-affected-map"]
+    },
+    {
       "ownerId": "rust/crates/omena-diff-test/wpt-corpus/extracted/tier-zero-coverage.json",
       "kind": "environment",
       "detail": "writer command requires OMENA_WPT_ROOT",
@@ -5742,6 +5767,30 @@
       "gateIds": ["tooling/evidence-affected-map"]
     },
     {
+      "ownerId": "scripts/build-omena-napi.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["core/build/omena-napi"]
+    },
+    {
+      "ownerId": "scripts/check-backend-typecheck-smoke.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["workspace/backend-typecheck-smoke"]
+    },
+    {
+      "ownerId": "scripts/check-docs-site-smoke.mjs",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["docs/smoke"]
+    },
+    {
+      "ownerId": "scripts/check-dual-pin-product-bytes.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/dual-pin-product-bytes"]
+    },
+    {
       "ownerId": "scripts/check-eslint-plugin-smoke.ts",
       "kind": "environment",
       "detail": "process environment is read by the governed module",
@@ -5752,6 +5801,12 @@
       "kind": "environment",
       "detail": "process environment is read by the governed module",
       "gateIds": ["editor/lsp-server-smoke"]
+    },
+    {
+      "ownerId": "scripts/check-packaged-omena-lsp-server-type-fact-protocol.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["release/check/packaged-omena-lsp-server-type-fact-protocol"]
     },
     {
       "ownerId": "scripts/check-packaged-omena-napi-crossplatform.mjs",
@@ -5772,10 +5827,94 @@
       "gateIds": ["release/rehearsal/crate-dry-run"]
     },
     {
+      "ownerId": "scripts/check-release-rehearsal-notes.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["release/rehearsal/notes"]
+    },
+    {
       "ownerId": "scripts/check-release-rehearsal-npm-pack.ts",
       "kind": "environment",
       "detail": "process environment is read by the governed module",
       "gateIds": ["release/rehearsal/npm-pack"]
+    },
+    {
+      "ownerId": "scripts/check-rust-benchmark-instruction-count-advisory.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/benchmark/instruction-count-advisory"]
+    },
+    {
+      "ownerId": "scripts/check-rust-census-instrument-s0.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/census-instrument-s0"]
+    },
+    {
+      "ownerId": "scripts/check-rust-demand-sliced-monotone-fact-propagation-relocation-gate-bound.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/demand-sliced-monotone-fact-propagation-relocation-gate-bound"]
+    },
+    {
+      "ownerId": "scripts/check-rust-evidence-graph-single-authority.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/evidence-graph-single-authority"]
+    },
+    {
+      "ownerId": "scripts/check-rust-feature-resolved-product-reachability.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/feature-resolved-product-reachability"]
+    },
+    {
+      "ownerId": "scripts/check-rust-guarded-cascade-winner-closure.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/guarded-cascade-winner-closure"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-bundler-public-surface.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-bundler/public-surface", "rust/omena-bundler/public-surface:update"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-cli-json-output-census.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-cli-json-output-census"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-cli-persona-presets.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-cli-persona-presets"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-cli-postcss-compat.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-cli-postcss-compat"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-crate-boundary-reviews.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/product-surface-boundary-reviews"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-cross-surface-parity.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-cross-surface-parity", "rust/omena-cross-surface-parity-full"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-css-rustdoc-coverage.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-css/rustdoc-coverage"]
     },
     {
       "ownerId": "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
@@ -5787,6 +5926,28 @@
         "rust/omena-cascade/formalization-mutations",
         "rust/omena-custom-property-fixed-point-formalization"
       ]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-diff-test-sass-spec-upstream-scale.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": [
+        "rust/omena-diff-test-sass-spec-upstream-scale",
+        "rust/omena-diff-test-sass-spec-upstream-scale-fetch",
+        "rust/omena-diff-test-sass-spec-upstream-scale:update"
+      ]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-diff-test-wpt-perf.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-diff-test-wpt-perf", "rust/omena-diff-test-wpt-perf-record"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-diff-test-wpt-promotion.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-diff-test-wpt-promotion"]
     },
     {
       "ownerId": "scripts/check-rust-omena-diff-test-wpt-seed.ts",
@@ -5804,10 +5965,231 @@
       ]
     },
     {
+      "ownerId": "scripts/check-rust-omena-identifier-authority-census.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": [
+        "rust/omena-syntax-authority-raw-scan-census",
+        "rust/omena-syntax-authority-raw-scan-census:update"
+      ]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-keyword-case-authority-census.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": [
+        "rust/omena-keyword-case-authority-census",
+        "rust/omena-keyword-case-authority-census:update"
+      ]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-literal-evidence-census.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-literal-evidence-census"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-lsp-server-external-sif-runtime.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-lsp-server/external-sif-runtime"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-lsp-server-resolver-cache-runtime.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-lsp-server/resolver-cache-runtime"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-lsp-server-runtime-loop.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-lsp-server/runtime-loop"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-lsp-server-type-fact-protocol.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-lsp-server/type-fact-protocol"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-query-dead-reexports.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": [
+        "rust/omena-query/dead-reexport-removal-measurement",
+        "rust/omena-query/dead-reexports"
+      ]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-query-public-surface.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": [
+        "rust/omena-query/public-surface",
+        "rust/omena-query/public-surface-all-features",
+        "rust/omena-query/public-surface:update"
+      ]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-query-transform-differential.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-query/transform-differential"]
+    },
+    {
       "ownerId": "scripts/check-rust-omena-reactive-public-surface.ts",
       "kind": "environment",
       "detail": "process environment is read by the governed module",
       "gateIds": ["rust/omena-reactive/public-surface", "rust/omena-reactive/public-surface:update"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-response-surface-split-census.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-response-surface-split-census"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-sdk-error-mapping-census.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-sdk-error-mapping-census"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-sdk-workflow-parity.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-cross-surface-parity-full"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-style-resolution-authority.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": [
+        "rust/omena-style-resolution-authority",
+        "rust/omena-style-resolution-authority:update"
+      ]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-stylelint-compat.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-stylelint-compat"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-syntax-authority-raw-scan-census.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": [
+        "rust/omena-syntax-authority-raw-scan-census",
+        "rust/omena-syntax-authority-raw-scan-census:update"
+      ]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-tide-model.mjs",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-tide-model"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-value-grammar-differential.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-value-grammar-differential"]
+    },
+    {
+      "ownerId": "scripts/check-rust-omena-wpt-attribution.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/omena-wpt-attribution"]
+    },
+    {
+      "ownerId": "scripts/check-rust-precision-exercise.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/precision-exercise"]
+    },
+    {
+      "ownerId": "scripts/check-rust-precision-floor.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/precision-floor"]
+    },
+    {
+      "ownerId": "scripts/check-rust-product-lab-closure.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/product-lab-closure"]
+    },
+    {
+      "ownerId": "scripts/check-rust-z5-perf-gate-baseline.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": [
+        "rust/benchmark/parser-edit-slope",
+        "rust/z5-perf-baseline",
+        "rust/z5-perf-baseline:update",
+        "rust/z5-perf-complexity-slope",
+        "rust/z5-perf-no-regression"
+      ]
+    },
+    {
+      "ownerId": "scripts/check-ts7-ts-api-surface-lock.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["ts7/ts-api-surface-lock"]
+    },
+    {
+      "ownerId": "scripts/cme.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["editor/omena"]
+    },
+    {
+      "ownerId": "scripts/extract-rust-omena-diff-test-wpt-tier-zero.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": [
+        "rust/omena-diff-test-wpt-extraction-source",
+        "rust/omena-diff-test-wpt-extraction:update",
+        "rust/omena-diff-test-wpt-extractor"
+      ]
+    },
+    {
+      "ownerId": "scripts/lib/parser-edit-slope-gate.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/z5-perf-baseline:update"]
+    },
+    {
+      "ownerId": "scripts/oss-corpus-farm.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": [
+        "rust/lint-finding-census",
+        "rust/lint-finding-census:update",
+        "rust/oss-corpus-farm",
+        "rust/oss-corpus-farm-determinism",
+        "rust/oss-corpus-farm:update"
+      ]
+    },
+    {
+      "ownerId": "scripts/package-extension-vsix.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["release/package/prepared"]
+    },
+    {
+      "ownerId": "scripts/prepare-omena-lsp-server.mjs",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["core/build/omena-lsp-server"]
+    },
+    {
+      "ownerId": "scripts/run-rust-product-tests.ts",
+      "kind": "environment",
+      "detail": "process environment is read by the governed module",
+      "gateIds": ["rust/product-test-execution"]
     },
     {
       "ownerId": "packages/check-orchestrator/src/evidence/scan-surface-registry.ts",

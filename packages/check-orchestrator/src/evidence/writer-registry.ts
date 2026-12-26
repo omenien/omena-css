@@ -2730,26 +2730,67 @@ function sourceContainsIdentifier(
 
 function sourceReadsVariableExecutionInputs(sourceFile: tsTypes.SourceFile): boolean {
   let found = false;
+  const variable = (key: string | null) =>
+    !key ||
+    /^OMENA_|(?:^|_)(?:SKIP|INCLUDE|ONLY|REQUIRE|REQUIRED|BACKEND|PATH|PARTITION)(?:_|$)/u.test(
+      key,
+    );
+  const member = (node: tsTypes.Node) =>
+    ts.isPropertyAccessExpression(node)
+      ? node.name.text
+      : ts.isElementAccessExpression(node) &&
+          (ts.isStringLiteral(node.argumentExpression) ||
+            ts.isNoSubstitutionTemplateLiteral(node.argumentExpression))
+        ? node.argumentExpression.text
+        : null;
   const visit = (node: tsTypes.Node): void => {
-    // Both a computed environment key and a fixed flag selecting test coverage
-    // make file-only previews incomplete. Ordinary named, inert options stay local.
-    if (
-      (ts.isElementAccessExpression(node) || ts.isPropertyAccessExpression(node)) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      ts.isIdentifier(node.expression.expression) &&
-      node.expression.expression.text === "process" &&
-      node.expression.name.text === "env"
-    ) {
-      const key = ts.isPropertyAccessExpression(node)
-        ? node.name.text
-        : ts.isStringLiteral(node.argumentExpression) ||
-            ts.isNoSubstitutionTemplateLiteral(node.argumentExpression)
-          ? node.argumentExpression.text
-          : undefined;
-      if (!key || /(?:^|_)(?:SKIP|INCLUDE|ONLY|REQUIRE|REQUIRED)(?:_|$)/u.test(key)) {
-        found = true;
-        return;
+    if (found) return;
+    // Inspect the environment object at the point of access. An alias can
+    // escape into another function, so a later literal lookup is not required.
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      const owner = unwrapStaticDataExpression(node.expression);
+      if (ts.isIdentifier(owner) && owner.text === "process" && member(node) === "env") {
+        const parent = node.parent;
+        if (
+          (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
+          parent.expression === node
+        ) {
+          found = variable(member(parent));
+        } else if (ts.isVariableDeclaration(parent) && ts.isObjectBindingPattern(parent.name)) {
+          found = parent.name.elements.some(
+            (element) =>
+              !!element.dotDotDotToken ||
+              variable(
+                element.propertyName
+                  ? staticPropertyName(element.propertyName)
+                  : element.name && ts.isIdentifier(element.name)
+                    ? element.name.text
+                    : null,
+              ),
+          );
+        } else {
+          // A spread into a child's env passes through named options unchanged.
+          // The child's own imports and flags are inventoried separately.
+          found = !(
+            ts.isSpreadAssignment(parent) &&
+            ts.isObjectLiteralExpression(parent.parent) &&
+            ts.isPropertyAssignment(parent.parent.parent) &&
+            staticPropertyName(parent.parent.parent.name) === "env"
+          );
+        }
       }
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isObjectBindingPattern(node.name) &&
+      node.initializer &&
+      ts.isIdentifier(node.initializer) &&
+      node.initializer.text === "process"
+    ) {
+      found = node.name.elements.some((element) =>
+        element.propertyName
+          ? staticPropertyName(element.propertyName) === "env"
+          : !!element.name && ts.isIdentifier(element.name) && element.name.text === "env",
+      );
     }
     if (!found) ts.forEachChild(node, visit);
   };

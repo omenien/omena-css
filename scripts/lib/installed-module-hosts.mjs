@@ -2,21 +2,22 @@
 // after both packages have been built. No registry or workspace resolution.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { currentPlatformPackage } from "./omena-napi-host-packages.mjs";
+import { currentPlatformPackage } from "../omena-napi-host-packages.mjs";
+import { scopedOutputWriter } from "../../packages/check-orchestrator/src/evidence/writer-runner.ts";
 
-const repo = path.resolve(import.meta.dirname, "..");
-if (import.meta.main) checkInstalledHosts();
-function checkInstalledHosts() {
+const repo = path.resolve(import.meta.dirname, "../..");
+export function checkInstalledHosts() {
   const host = currentPlatformPackage();
   const native = path.join(repo, "rust/crates/omena-napi/pkg");
   const wasm = path.join(repo, "rust/crates/omena-wasm/pkg");
   const platform = path.join(native, "npm", host.dir);
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "omena-module-hosts-")));
+  const stage = scopedOutputWriter(root, { createOnly: true });
   const requireHere = createRequire(path.join(root, "index.cjs"));
   const run = (bin, args, cwd = root) => {
     try {
@@ -39,10 +40,7 @@ function checkInstalledHosts() {
       );
       return path.join(root, pack.filename);
     });
-    writeFileSync(
-      path.join(root, "package.json"),
-      JSON.stringify({ private: true, type: "module" }),
-    );
+    stage("package.json", JSON.stringify({ private: true, type: "module" }));
     npm([
       "install",
       "--offline",
@@ -73,8 +71,8 @@ function checkInstalledHosts() {
           file,
         );
       }
-    writeFileSync(
-      path.join(root, "consumer.mts"),
+    stage(
+      "consumer.mts",
       `
 import * as native from "@omena/napi";
 import * as wasm from "@omena/wasm";
@@ -118,8 +116,8 @@ for (const host of [native,wasm] as const) {
     ]);
     // A separate process owns the native handle so Windows can clean up the
     // installed addon as soon as it exits.
-    writeFileSync(
-      path.join(root, "probe.mjs"),
+    stage(
+      "probe.mjs",
       `import { verify } from ${JSON.stringify(import.meta.url)};import * as wasm from "@omena/wasm";import native from "@omena/napi";verify(native,wasm,import.meta.dirname);`,
     );
     run(process.execPath, ["probe.mjs"]);

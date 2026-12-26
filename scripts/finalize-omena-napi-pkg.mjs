@@ -16,6 +16,7 @@
 // Idempotent: safe to re-run after each matrix artifact download.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { scopedOutputWriter } from "../packages/check-orchestrator/src/evidence/writer-runner.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const pkgDir = path.join(repoRoot, "rust", "crates", "omena-napi", "pkg");
@@ -156,7 +157,7 @@ function installModuleContract() {
       ...parts.map((part) => readFileSync(path.join(repoRoot, part), "utf8").trimEnd()),
       "",
     ].join("\n");
-    if (readFileSync(file, "utf8") !== next) writeFileSync(file, next, "utf8");
+    if (readFileSync(file, "utf8") !== next) scopedOutputWriter(pkgDir)(file, next);
   };
   append(types, surface, [
     "packages/css-build-adapter/bundler-host-contract.generated.d.ts",

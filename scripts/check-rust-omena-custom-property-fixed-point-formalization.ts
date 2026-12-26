@@ -1,8 +1,7 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -1148,16 +1147,15 @@ function inMutationWorkspace<T>(execute: () => T): T {
   assert.equal(suite, undefined);
   const head = git(repoRoot, "rev-parse", "HEAD").trim();
   verifyClean(repoRoot, head);
-  const scratch = mkdtempSync(path.join(tmpdir(), "omena-custom-property-mutation-"));
+  // Resolve installed dependencies by normal ancestor lookup without copying
+  // or linking host tools into the clean checkout.
+  const parent = path.join(repoRoot, ".omena-ci");
+  mkdirSync(parent, { recursive: true });
+  assert.ok(lstatSync(parent).isDirectory(), "expected a real private build directory");
+  const scratch = mkdtempSync(path.join(parent, "cp-"));
   const root = path.join(scratch, "worktree");
   let added = false;
   try {
-    // Resolve the locked JS tools from the parent, outside both the source and target.
-    symlinkSync(
-      path.join(repoRoot, "node_modules"),
-      path.join(scratch, "node_modules"),
-      "junction",
-    );
     git(
       repoRoot,
       "-c",
