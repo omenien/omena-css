@@ -4,18 +4,15 @@ use crate::EngineInputV2;
 use omena_bridge::{OmenaBridgeParserRangeV0, StyleSemanticGraphSummaryV0};
 use omena_cascade::{
     CascadeComputedValueInputV0, CascadeDeclaration, CascadeKey, CascadeLevel, CascadeValue,
-    ComputedCascadeValueStatusV0, CustomPropertyEnv, CustomPropertyLeastFixedPointEntryV0,
-    LayerOrdinal, OpenWorldTieEvidence, Specificity,
-    compute_cascade_computed_value_with_standard_value_validator_v0, normalized_layer_rank,
-    summarize_custom_property_least_fixed_point,
+    ComputedCascadeValueStatusV0, CustomPropertyEnv, LayerOrdinal, OpenWorldTieEvidence,
+    Specificity, compute_cascade_computed_value_with_standard_value_validator_v0,
+    normalized_layer_rank,
 };
 use omena_parser::{ParserByteSpanV0, ParserPositionV0, ParserRangeV0};
 use omena_query_core::SpecStandardPropertyValueValidatorV0;
 use omena_query_transform_runner::parse_static_css_cascade_value;
 use omena_semantic::DesignTokenRankedReferenceV0;
-use omena_syntax::ident::{
-    AuthoredPropertyTextV0, CanonicalCustomPropertyNameV0, is_ascii_word_continue, render_authored,
-};
+use omena_syntax::ident::{AuthoredPropertyTextV0, CanonicalCustomPropertyNameV0, render_authored};
 
 use crate::{
     AbstractPropertyValueV0, AnalysisPrecisionV1, CascadeContextV0,
@@ -68,7 +65,9 @@ fn cascade_at_position_analysis_result(
     value: OmenaQueryCascadeAtPositionV0,
     revision: u64,
 ) -> OmenaQueryAnalysisResultV0<OmenaQueryCascadeAtPositionV0> {
-    let unresolved_provider_count = usize::from(value.status == "unresolved");
+    let unresolved_provider_count = usize::from(
+        value.status == "unresolved" || value.referenced_declaration_computed_value_indeterminate,
+    );
     OmenaQueryAnalysisResultV0::new(
         value,
         OmenaQueryAnalysisPrecisionV0::new(
@@ -121,8 +120,10 @@ pub fn read_omena_query_cascade_at_position_from_graph(
     graph: &StyleSemanticGraphSummaryV0,
     position: ParserPositionV0,
 ) -> OmenaQueryCascadeAtPositionV0 {
+    let dialect = super::omena_parser_dialect_for_style_path(style_path);
     let positioned_references = positioned_custom_property_reference_facts(
         style_source,
+        dialect,
         graph
             .parser_facts
             .custom_properties
@@ -138,8 +139,10 @@ pub fn read_omena_query_cascade_at_position_from_graph(
         .find(|(_, range)| parser_range_contains_position(range, position));
 
     let Some((reference, reference_range)) = reference else {
-        let custom_property_env = collect_same_file_custom_property_env_from_graph(graph);
-        let fixed_point = summarize_custom_property_least_fixed_point(&custom_property_env);
+        let fixed_point = super::summarize_static_css_custom_property_fixed_point_from_source(
+            style_source,
+            dialect,
+        );
         return OmenaQueryCascadeAtPositionV0 {
             schema_version: "0",
             product: "omena-query.read-cascade-at-position",
@@ -184,24 +187,120 @@ pub fn read_omena_query_cascade_at_position_from_graph(
             ranking.reference_name.to_custom_key() == reference.name.to_custom_key()
                 && ranking.reference_source_order == reference.source_order
         });
-    let custom_property_env = collect_same_file_custom_property_env_from_graph_for_reference_winner(
-        graph,
-        reference.name,
-        ranking.map(|ranking| ranking.winner_declaration_source_order),
-    );
-    let fixed_point = summarize_custom_property_least_fixed_point(&custom_property_env);
-    let computed = compute_referenced_declaration_cascade_value_seed(
-        style_path,
-        style_source,
-        *reference_range,
-        &custom_property_env,
-    );
-    let fixed_point_entry = fixed_point
-        .entries
+    let declarations =
+        super::cascade_checker::collect_query_checker_cascade_declarations_with_dialect(
+            style_source,
+            super::omena_parser_dialect_for_style_path(style_path),
+        );
+    let key = reference.name.to_custom_key();
+    let offset = byte_offset_for_parser_position(style_source, reference_range.start);
+    let owners = declarations
         .iter()
-        .find(|entry| entry.name == reference.name.to_custom_key());
-    let fixed_point_value =
-        fixed_point_entry.and_then(|entry| render_query_cascade_value(&entry.resolved));
+        .filter(|d| offset.is_some_and(|at| d.byte_span.start <= at && at < d.byte_span.end))
+        .collect::<Vec<_>>();
+    let owner = owners.first().copied();
+    let mut roots = std::collections::BTreeSet::from([key.clone()]);
+    let registrations = super::custom_bindings::registrations(style_path, style_source);
+    let mut selected = super::custom_bindings::Selected::default();
+    if let Some(d) = owner {
+        roots.extend(d.input.var_references.iter().map(|n| n.to_custom_key()));
+        for branch in owners {
+            selected.merge(super::custom_bindings::select(
+                &declarations,
+                &registrations,
+                branch.input.selector.as_str(),
+                &branch.input.condition_context,
+                &roots,
+            ));
+        }
+    } else {
+        selected =
+            super::custom_bindings::select(&declarations, &registrations, ":root", &[], &roots);
+    }
+    let fixed_point = &selected.result;
+    let fixed_point_entry = fixed_point.values.get(&key);
+    let winner = selected.winners.get(&key).copied().flatten();
+    let selected_declaration = winner.and_then(|span| {
+        graph
+            .parser_facts
+            .custom_properties
+            .decl_facts
+            .iter()
+            .find(|d| {
+                d.name.to_custom_key() == key
+                    && d.byte_span.start < span.end
+                    && d.byte_span.end > span.start
+            })
+    });
+    let selected_order = selected_declaration.map(|d| d.source_order);
+    let selected_range = selected_declaration.map(|d| {
+        super::parser_range_for_byte_span(
+            style_source,
+            ParserByteSpanV0 {
+                start: d.byte_span.start,
+                end: d.byte_span.end,
+            },
+        )
+    });
+    // A ranked declaration is display evidence only when it is also the
+    // selected declaration. In particular, the historical ranking lacks
+    // importance, and cannot grant a winner across unresolved guards.
+    let ranking = ranking.filter(|r| {
+        r.winner_declaration_file_path
+            .as_deref()
+            .is_some_and(|p| p != style_path)
+            || winner.is_some()
+                && selected_order.is_none_or(|o| o == r.winner_declaration_source_order)
+    });
+    let declaration = owner.map(|d| StyleDeclarationAtOffset {
+        property: d.input.property.clone(),
+        value: d.input.value.clone(),
+        source_order: d.input.source_order as usize,
+    });
+    let mut computed = declaration.and_then(|d| {
+        compute_referenced_declaration_cascade_value_seed(style_path, d, &fixed_point.values)
+    });
+    if let Some(seed) = &mut computed
+        && let Some(e) = fixed_point.evidence.get(&key)
+    {
+        use omena_cascade::CustomBindingReasonV0 as R;
+        let reason = if e.reasons.contains(&R::ExpansionLimit) {
+            Some("customPropertyExpansionLimit")
+        } else if e.reasons.contains(&R::AmbiguousCycle) {
+            Some("customPropertyFallbackCyclePolicy")
+        } else if e.reasons.contains(&R::Conditional) {
+            Some("customPropertyConditionalWinners")
+        } else if e.reasons.contains(&R::IncompleteCascade) {
+            Some("customPropertyIncompleteCascade")
+        } else if e.reasons.contains(&R::Registration) {
+            Some("customPropertyRegistrationContext")
+        } else if e.reasons.contains(&R::Unsupported) {
+            Some("customPropertyUnsupportedValue")
+        } else if e.reasons.contains(&R::InvalidDependency) {
+            Some("customPropertyDependency")
+        } else {
+            None
+        };
+        if fixed_point_entry == Some(&CascadeValue::Indeterminate)
+            && seed.indeterminate
+            && let Some(r) = reason
+        {
+            seed.indeterminate_reason = Some(r);
+            seed.derivation_steps.push(r);
+        }
+        if e.inherited {
+            seed.derivation_steps
+                .push("inheritedComputedCustomProperty");
+        }
+        if e.reasons.contains(&R::InvalidSyntax) {
+            seed.derivation_steps
+                .push("customPropertyRegisteredSyntaxRejected");
+        }
+        if fixed_point.cycles.contains(&key) {
+            seed.derivation_steps.push("customPropertyCycle");
+        }
+    }
+    let fixed_point_value = fixed_point_entry.and_then(render_query_cascade_value);
     let refinement_evidence = fixed_point_value
         .as_deref()
         .map(|value| summarize_query_cascade_refinement_evidence(reference.name, value, ranking));
@@ -213,7 +312,11 @@ pub fn read_omena_query_cascade_at_position_from_graph(
         product: "omena-query.read-cascade-at-position",
         style_path: style_path.to_string(),
         query_position: position,
-        status: if ranking.is_some() {
+        status: if ranking.is_some()
+            || selected_order.is_some()
+            || (fixed_point_entry.is_some_and(|v| *v != CascadeValue::Indeterminate)
+                && registrations.contains_key(&key))
+        {
             "resolved"
         } else {
             "unresolved"
@@ -221,13 +324,14 @@ pub fn read_omena_query_cascade_at_position_from_graph(
         cascade_engine: "omena-cascade",
         reference_name: Some(rendered_reference_name),
         reference_range: Some(*reference_range),
-        winner_declaration_source_order: ranking
-            .map(|ranking| ranking.winner_declaration_source_order),
+        winner_declaration_source_order: selected_order
+            .or_else(|| ranking.map(|ranking| ranking.winner_declaration_source_order)),
         winner_declaration_file_path: ranking
             .and_then(|ranking| ranking.winner_declaration_file_path.clone()),
         winner_declaration_range: ranking
             .and_then(|ranking| ranking.winner_declaration_range)
-            .map(parser_range_from_semantic_range),
+            .map(parser_range_from_semantic_range)
+            .or(selected_range),
         winner_context_kind: ranking.map(|ranking| ranking.winner_context_kind),
         winner_declaration_layer_rank: ranking.map(|ranking| ranking.winner_declaration_layer_rank),
         winner_declaration_layer_name: ranking
@@ -260,10 +364,18 @@ pub fn read_omena_query_cascade_at_position_from_graph(
         referenced_declaration_computed_value_derivation_steps: computed
             .map(|computed| computed.derivation_steps)
             .unwrap_or_default(),
-        custom_property_fixed_point_iteration_count: fixed_point.iteration_count,
-        custom_property_fixed_point_guaranteed_invalid_count: fixed_point.guaranteed_invalid_count,
-        reference_custom_property_fixed_point_status: fixed_point_entry
-            .map(query_custom_property_fixed_point_entry_status),
+        custom_property_fixed_point_iteration_count: fixed_point.component_count.max(1),
+        custom_property_fixed_point_guaranteed_invalid_count: fixed_point
+            .values
+            .values()
+            .filter(|v| **v == CascadeValue::GuaranteedInvalid)
+            .count(),
+        reference_custom_property_fixed_point_status: fixed_point_entry.map(|v| match v {
+            CascadeValue::Indeterminate => "indeterminate",
+            CascadeValue::GuaranteedInvalid => "guaranteedInvalid",
+            _ if selected.raw.get(&key) != Some(v) => "resolvedByLeastFixedPoint",
+            _ => "fixedPointStable",
+        }),
         reference_custom_property_fixed_point_value: fixed_point_value,
         refinement_evidence,
         categorical_evidence: None,
@@ -320,12 +432,9 @@ impl Eq for StyleDeclarationAtOffset {}
 
 fn compute_referenced_declaration_cascade_value_seed(
     style_path: &str,
-    style_source: &str,
-    reference_range: ParserRangeV0,
+    declaration: StyleDeclarationAtOffset,
     custom_property_env: &CustomPropertyEnv,
 ) -> Option<ReferencedDeclarationComputedValueSeed> {
-    let reference_offset = byte_offset_for_parser_position(style_source, reference_range.start)?;
-    let declaration = style_declaration_at_byte_offset(style_source, reference_offset)?;
     let cascade_value = parse_static_css_cascade_value(&declaration.value)?;
     let property_key = declaration.property.to_property_name().canonical_key();
     let declaration_id = format!("{style_path}:{property_key:?}:{}", declaration.source_order);
@@ -378,18 +487,6 @@ fn compute_referenced_declaration_cascade_value_seed(
     })
 }
 
-fn query_custom_property_fixed_point_entry_status(
-    entry: &CustomPropertyLeastFixedPointEntryV0,
-) -> &'static str {
-    if entry.guaranteed_invalid {
-        "guaranteedInvalid"
-    } else if entry.changed {
-        "resolvedByLeastFixedPoint"
-    } else {
-        "fixedPointStable"
-    }
-}
-
 fn summarize_query_cascade_refinement_evidence(
     reference_name: &AuthoredPropertyTextV0,
     fixed_point_value: &str,
@@ -431,89 +528,6 @@ fn summarize_query_cascade_refinement_evidence(
     summarize_cascade_dimensional_refinement_bridge_v0(&family, &[predicate])
 }
 
-fn collect_same_file_custom_property_env_from_graph(
-    graph: &StyleSemanticGraphSummaryV0,
-) -> CustomPropertyEnv {
-    let mut latest_values = BTreeMap::new();
-    for declaration in &graph.parser_facts.custom_properties.decl_facts {
-        let Some(value) = parse_static_css_cascade_value(&declaration.value) else {
-            continue;
-        };
-        let property_key = declaration.name.to_custom_key();
-        let entry = latest_values
-            .entry(property_key)
-            .or_insert((declaration.source_order, value.clone()));
-        if declaration.source_order >= entry.0 {
-            *entry = (declaration.source_order, value);
-        }
-    }
-    latest_values
-        .into_iter()
-        .map(|(name, (_, value))| (name, value))
-        .collect()
-}
-
-fn collect_same_file_custom_property_env_from_graph_for_reference_winner(
-    graph: &StyleSemanticGraphSummaryV0,
-    reference_name: &AuthoredPropertyTextV0,
-    winner_declaration_source_order: Option<usize>,
-) -> CustomPropertyEnv {
-    let mut env = collect_same_file_custom_property_env_from_graph(graph);
-    let Some(winner_declaration_source_order) = winner_declaration_source_order else {
-        return env;
-    };
-    let Some(winner) = graph
-        .parser_facts
-        .custom_properties
-        .decl_facts
-        .iter()
-        .find(|declaration| {
-            declaration.name.to_custom_key() == reference_name.to_custom_key()
-                && declaration.source_order == winner_declaration_source_order
-        })
-    else {
-        return env;
-    };
-    let Some(value) = parse_static_css_cascade_value(&winner.value) else {
-        return env;
-    };
-    env.insert(reference_name.to_custom_key(), value);
-    env
-}
-
-fn style_declaration_at_byte_offset(
-    source: &str,
-    offset: usize,
-) -> Option<StyleDeclarationAtOffset> {
-    let start = source
-        .get(..offset)?
-        .rfind(['{', ';'])
-        .map(|index| index + 1)
-        .unwrap_or(0);
-    let end = source
-        .get(offset..)?
-        .find([';', '}'])
-        .map(|index| offset + index)
-        .unwrap_or(source.len());
-    if start >= end {
-        return None;
-    }
-
-    let statement = source.get(start..end)?.trim();
-    let colon = statement.find(':')?;
-    let property = statement.get(..colon)?.trim();
-    let value = statement.get(colon + 1..)?.trim();
-    if property.is_empty() || value.is_empty() {
-        return None;
-    }
-
-    Some(StyleDeclarationAtOffset {
-        property: AuthoredPropertyTextV0::new(property),
-        value: value.to_string(),
-        source_order: source.get(..start).unwrap_or_default().matches(';').count(),
-    })
-}
-
 fn query_computed_cascade_value_status(status: &ComputedCascadeValueStatusV0) -> &'static str {
     match status {
         ComputedCascadeValueStatusV0::Resolved => "resolved",
@@ -543,27 +557,6 @@ fn render_query_cascade_value(value: &CascadeValue) -> Option<String> {
     }
 }
 
-fn custom_property_ref_byte_spans(source: &str, name: &str) -> Vec<ParserByteSpanV0> {
-    let mut spans = Vec::new();
-    let mut search_offset = 0usize;
-
-    while let Some(relative_match) = source[search_offset..].find(name) {
-        let name_start = search_offset + relative_match;
-        let name_end = name_start + name.len();
-        if source[..name_start].trim_end().ends_with("var(")
-            && is_selector_name_boundary(source, name_end)
-        {
-            spans.push(ParserByteSpanV0 {
-                start: name_start,
-                end: name_end,
-            });
-        }
-        search_offset += relative_match + name.len();
-    }
-
-    spans
-}
-
 #[derive(Debug, Clone, Copy)]
 struct CustomPropertyReferenceFactView<'a> {
     name: &'a AuthoredPropertyTextV0,
@@ -572,28 +565,24 @@ struct CustomPropertyReferenceFactView<'a> {
 
 fn positioned_custom_property_reference_facts<'a>(
     source: &str,
+    dialect: omena_parser::StyleDialect,
     ref_facts: impl IntoIterator<Item = CustomPropertyReferenceFactView<'a>>,
 ) -> Vec<(CustomPropertyReferenceFactView<'a>, ParserRangeV0)> {
     let ref_facts = ref_facts.into_iter().collect::<Vec<_>>();
     let line_index = omena_query_line_index(source);
     let mut ranges_by_name =
         BTreeMap::<CanonicalCustomPropertyNameV0, VecDeque<ParserRangeV0>>::new();
-    for fact in &ref_facts {
-        let identity_key = fact.name.to_custom_key();
-        if ranges_by_name.contains_key(&identity_key) {
-            continue;
-        }
-        let mut rendered_name = String::new();
-        let _ = render_authored(fact.name, &mut rendered_name);
-        ranges_by_name.insert(
-            identity_key,
-            custom_property_ref_byte_spans(source, &rendered_name)
-                .into_iter()
-                .map(|span| parser_range_for_byte_span_with_line_index(source, &line_index, span))
-                .collect(),
+    let lexed = omena_parser::lex(source, dialect);
+    for token in omena_parser::custom_property_reference_tokens_v0(lexed.tokens()) {
+        let key = omena_syntax::ident::PropertyNameV0::canonical_custom_key(&token.text);
+        let span = ParserByteSpanV0 {
+            start: u32::from(token.range.start()) as usize,
+            end: u32::from(token.range.end()) as usize,
+        };
+        ranges_by_name.entry(key).or_default().push_back(
+            parser_range_for_byte_span_with_line_index(source, &line_index, span),
         );
     }
-
     let mut ordered_ref_facts = ref_facts;
     ordered_ref_facts.sort_by_key(|fact| fact.source_order);
     ordered_ref_facts
@@ -605,13 +594,6 @@ fn positioned_custom_property_reference_facts<'a>(
                 .map(|range| (fact, range))
         })
         .collect()
-}
-
-fn is_selector_name_boundary(source: &str, byte_offset: usize) -> bool {
-    source[byte_offset..]
-        .chars()
-        .next()
-        .is_none_or(|ch| !is_ascii_word_continue(ch))
 }
 
 fn parser_range_from_semantic_range(range: OmenaBridgeParserRangeV0) -> ParserRangeV0 {

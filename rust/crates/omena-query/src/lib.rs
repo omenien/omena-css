@@ -499,6 +499,9 @@ pub use omena_resolver::{
 };
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
+pub use style::inspect_custom_bindings_v0;
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
 pub mod source_flow_experiment {
     pub use crate::source::{
         OmenaQueryClassSiteTypeFactInputV0,

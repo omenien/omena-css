@@ -2723,13 +2723,13 @@ const staticVarShadowSummary = JSON.parse(
 assert.equal(staticVarShadowSummary.product, "omena-query.transform-execute");
 assert.equal(
   staticVarShadowSummary.execution.outputCss,
-  '@property --registered { syntax: "<length>"; inherits: false; initial-value: 2rem; } @property --dynamic { syntax: "<color>"; inherits: false; initial-value: teal; } @keyframes pulse { to { color: 2rem; } } :root { --brand: red; --gap: 2rem; --shadow: 0 0 var(--gap) var(--also-broken; --tone: red; --tone: blue !important; --dynamic: env(theme-color); --css-wide: initial; } .card { --brand: blue; color: var(--brand); margin: 2rem; border-color: var(--tone); margin-left: 2rem; box-shadow: 0 0 2rem var(--broken; text-decoration-color: var(--dynamic); } .other { color: var(--brand); box-shadow: 0 0 2rem var(--also-broken; background: linear-gradient(2rem, white), 2rem; outline-color: var(--css-wide, blue); }',
+  '@property --registered { syntax: "<length>"; inherits: false; initial-value: var(--gap); } @property --dynamic { syntax: "<color>"; inherits: false; initial-value: teal; } @keyframes pulse { to { color: var(--gap); } } :root { --brand: red; --gap: 2rem; --shadow: 0 0 var(--gap) var(--also-broken; --tone: red; --tone: blue !important; --dynamic: env(theme-color); --css-wide: initial; } .card { --brand: blue; color: var(--brand); margin: 2rem; border-color: var(--tone); margin-left: var(--registered); box-shadow: 0 0 var(--gap) var(--broken; text-decoration-color: var(--dynamic); } .other { color: var(--brand); box-shadow: var(--shadow); background: linear-gradient(2rem, white), 2rem; outline-color: var(--css-wide, blue); }',
 );
 assert.deepEqual(staticVarShadowSummary.execution.executedPassIds, [
   "custom-property-static-resolve",
   "print-css",
 ]);
-assert.equal(staticVarShadowSummary.execution.mutationCount, 7);
+assert.equal(staticVarShadowSummary.execution.mutationCount, 2);
 
 const staticVarPreludeResult = spawnSync(
   "cargo",
@@ -2768,13 +2768,13 @@ const staticVarPreludeSummary = JSON.parse(
 assert.equal(staticVarPreludeSummary.product, "omena-query.transform-execute");
 assert.equal(
   staticVarPreludeSummary.execution.outputCss,
-  ":root { --wide: 40rem; --mode: dark; --color: red; --scope-root: .card; } @custom-media --wide (min-width: 40rem); @container card style(--mode: dark) { .card { color: red; } } @supports (color: red) { .card { border-color: currentColor; } } @media (min-width: 40rem) { .card { color: red; } } @scope (.card) { .card { color: red; } }",
+  ":root { --wide: 40rem; --mode: dark; --color: red; --scope-root: .card; } @custom-media --wide (min-width: var(--wide)); @container card style(--mode: var(--mode)) { .card { color: red; } } @supports (color: var(--color)) { .card { border-color: currentColor; } } @media (min-width: var(--wide)) { .card { color: red; } } @scope (var(--scope-root)) { .card { color: red; } }",
 );
 assert.deepEqual(staticVarPreludeSummary.execution.executedPassIds, [
   "custom-property-static-resolve",
   "print-css",
 ]);
-assert.equal(staticVarPreludeSummary.execution.mutationCount, 8);
+assert.equal(staticVarPreludeSummary.execution.mutationCount, 3);
 
 const staticBranchResolutionResult = spawnSync(
   "cargo",
@@ -2819,16 +2819,15 @@ const staticBranchResolutionSummary = JSON.parse(
 assert.equal(staticBranchResolutionSummary.product, "omena-query.transform-execute");
 assert.equal(
   staticBranchResolutionSummary.execution.outputCss,
-  "  :root { --display: grid; --zero: 0px; } .value { color: red; } .var { color: blue; }  ",
+  "  :root { --display: grid; --zero: 0px; } .value { color: red; } .var { color: blue; }  @media (max-width: var(--zero)) { .var-media { color: blue; } }",
 );
 assert.deepEqual(staticBranchResolutionSummary.execution.executedPassIds, [
   "value-resolution",
-  "custom-property-static-resolve",
   "supports-static-eval",
   "media-static-eval",
   "print-css",
 ]);
-assert.equal(staticBranchResolutionSummary.execution.mutationCount, 10);
+assert.equal(staticBranchResolutionSummary.execution.mutationCount, 7);
 assert.equal(staticBranchResolutionSummary.execution.passPlan.violatedDagEdgeCount, 0);
 
 const scopeValueResolutionResult = spawnSync(

@@ -2920,8 +2920,22 @@ impl<'text> Parser<'text> {
                 .copied()
                 .filter(|kind| !matches!(kind, SyntaxKind::Comma | SyntaxKind::RightParen)),
         );
-        let recovery = argument_recovery.as_slice();
         let function_name = self.current_text().map(str::to_owned);
+        // A branch separator is part of the function during lookahead too.
+        // Classifying the call as bogus would let later projections treat it
+        // as the end of the surrounding declaration.
+        if function_name
+            .as_deref()
+            .is_some_and(|name| name.eq_ignore_ascii_case("if"))
+        {
+            argument_recovery.retain(|kind| {
+                !matches!(
+                    kind,
+                    SyntaxKind::Semicolon | SyntaxKind::SassOptionalSemicolon
+                )
+            });
+        }
+        let recovery = argument_recovery.as_slice();
         let function_range = self.current_range();
         let argument_count = self.current_function_top_level_argument_count_before(recovery);
         let has_empty_argument_slot =
@@ -2952,17 +2966,6 @@ impl<'text> Parser<'text> {
             self.token_current();
             self.builder.start_node(arguments_kind);
             argument_recovery.push(SyntaxKind::RightParen);
-            if function_name
-                .as_deref()
-                .is_some_and(|name| matches_ignore_ascii_case(name, &["if"]))
-            {
-                argument_recovery.retain(|kind| {
-                    !matches!(
-                        kind,
-                        SyntaxKind::Semicolon | SyntaxKind::SassOptionalSemicolon
-                    )
-                });
-            }
             if uses_component_value_arguments {
                 self.parse_component_value_list_until(&argument_recovery);
             } else {

@@ -3590,13 +3590,19 @@ fn memo_source_element_computed_value_by_key(
 
     for identity in identities {
         match source_element_static_custom_property_env(db, workspace, &identity) {
-            Ok(local_custom_property_env) => custom_property_env.extend(local_custom_property_env),
+            Ok(local_custom_property_env) => {
+                custom_property_env = omena_cascade::compute_custom_bindings_v0(
+                    &local_custom_property_env,
+                    &custom_property_env,
+                    &BTreeMap::new(),
+                    super::custom_bindings::validate,
+                )
+                .values;
+            }
             Err(status) => {
                 return element_computed_value_report(target, property, parent_chain, status, None);
             }
         }
-        custom_property_env =
-            omena_cascade::resolve_custom_property_env_least_fixed_point(&custom_property_env);
         let projection = memo_source_element_static_declarations(
             db,
             workspace,
@@ -3650,6 +3656,25 @@ fn memo_source_element_computed_value_by_key(
     )
 }
 
+// JSX element spans include all descendants. The nearest containing
+// owner supplies the inline declaration, never its enclosing element.
+fn owns_inline_span(
+    index: &OmenaQuerySourceSyntaxIndexV0,
+    identity: &omena_cascade::ElementIdentityV0,
+    start: usize,
+    end: usize,
+) -> bool {
+    start >= identity.byte_start
+        && end <= identity.byte_end
+        && !index.element_parent_edges.iter().any(|edge| {
+            edge.parent.source_path == identity.source_path
+                && edge.parent.byte_span.start == identity.byte_start
+                && edge.parent.byte_span.end == identity.byte_end
+                && edge.child.byte_span.start <= start
+                && edge.child.byte_span.end >= end
+        })
+}
+
 fn source_element_static_custom_property_env(
     db: &dyn salsa::Database,
     workspace: OmenaQueryStyleWorkspaceInputV0,
@@ -3692,8 +3717,12 @@ fn source_element_static_custom_property_env(
                 .to_property_name()
                 .as_custom_key()
                 .is_some()
-                && declaration.byte_span.start >= identity.byte_start
-                && declaration.byte_span.end <= identity.byte_end
+                && owns_inline_span(
+                    index,
+                    identity,
+                    declaration.byte_span.start,
+                    declaration.byte_span.end,
+                )
         })
     {
         let value = declaration
@@ -3759,8 +3788,12 @@ fn memo_source_element_static_declarations(
         .iter()
         .filter(|declaration| {
             declaration.property_name.to_property_name().canonical_key() == property_key
-                && declaration.byte_span.start >= identity.byte_start
-                && declaration.byte_span.end <= identity.byte_end
+                && owns_inline_span(
+                    index,
+                    &identity,
+                    declaration.byte_span.start,
+                    declaration.byte_span.end,
+                )
         })
     {
         if !declaration.static_value {
@@ -7448,6 +7481,55 @@ $_private-token: changed;
                 true,
             ))
         );
+    }
+
+    #[test]
+    fn source_element_computed_value_inherits_computed_tokens_from_the_revision_that_declared_them()
+    {
+        use omena_cascade::{CascadeValue, ElementIdentityV0};
+        let path = "/workspace/theme.tsx";
+        let mut warm = OmenaQueryStyleMemoHostV0::new();
+        for (outer, expected) in [("red", "red"), ("blue", "blue"), ("red", "red")] {
+            let source=r#"const App=()=> <div style={{"--tone":"TONE","--base":"var(--tone)",color:"var(--base)"}}><span style={{"--tone":"green",color:"var(--base)"}}/><i style={{color:"purple"}}/></div>"#.replace("TONE",outer);
+            let index = summarize_omena_query_source_syntax_index_for_source_language(
+                path,
+                &source,
+                None,
+                vec![],
+                vec![],
+            );
+            let elements = index.source_elements.clone();
+            let docs = [OmenaQuerySourceDocumentInputV0 {
+                source_path: path.into(),
+                source_source: source,
+                source_syntax_index: Some(index),
+                has_unresolved_style_import: false,
+            }];
+            for (element, want) in elements.iter().zip([expected, expected, "purple"]) {
+                let target = ElementIdentityV0 {
+                    source_path: path.into(),
+                    byte_start: element.identity.byte_span.start,
+                    byte_end: element.identity.byte_span.end,
+                };
+                let value = warm.source_element_computed_value(
+                    &docs,
+                    target.clone(),
+                    AuthoredPropertyTextV0::new("color"),
+                );
+                let cold = OmenaQueryStyleMemoHostV0::new().source_element_computed_value(
+                    &docs,
+                    target,
+                    AuthoredPropertyTextV0::new("color"),
+                );
+                assert_eq!(value.computed_value, cold.computed_value);
+                assert_eq!(
+                    value.computed_value.as_ref().map(|v| &v.value),
+                    Some(&CascadeValue::Literal(want.into())),
+                    "{value:?}"
+                );
+            }
+            assert_eq!(elements.len(), 3);
+        }
     }
 
     #[test]

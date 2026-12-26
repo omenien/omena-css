@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use omena_cascade::CascadeStandardValueVerdictV0;
 #[cfg(feature = "salsa-memo")]
@@ -26,9 +26,8 @@ use omena_syntax::ident::{
 use super::super::{
     ParserByteSpanV0, ParserRangeV0, omena_parser_dialect_for_style_path, omena_query_line_index,
     parser_range_for_byte_span_with_line_index,
-    summarize_static_css_custom_property_fixed_point_from_source,
 };
-use super::custom_property_registration::collect_query_checker_custom_property_registrations;
+use super::custom_property_registration::registration_inventory;
 use super::declaration_facts::collect_parsed_declaration_fact_collection;
 #[cfg(feature = "salsa-memo")]
 use super::declaration_facts::collect_parsed_declaration_fact_collection_from_syntax_and_context;
@@ -40,7 +39,6 @@ use super::source_scanner::{
     query_value_has_important_suffix, split_query_selector_list, strip_query_statement_comments,
     trimmed_query_span,
 };
-use super::value_references::collect_query_var_reference_facts_in_value;
 #[cfg(test)]
 use super::value_references::collect_query_var_references_in_value;
 
@@ -52,8 +50,11 @@ pub(super) fn collect_query_checker_cascade_input(
     let collection =
         collect_query_checker_cascade_declaration_collection(style_uri, source, dialect);
     let declarations = collection.declarations;
-    let custom_property_registrations =
-        collect_query_checker_custom_property_registrations(style_uri, source);
+    let (custom_property_registrations, nested) = registration_inventory(style_uri, source);
+    let regs = super::super::custom_bindings::registrations_from_inventory(
+        &custom_property_registrations,
+        nested,
+    );
     let line_index = omena_query_line_index(source);
     let declaration_ranges = declarations
         .iter()
@@ -68,19 +69,11 @@ pub(super) fn collect_query_checker_cascade_input(
             )
         })
         .collect::<BTreeMap<_, _>>();
-    let guaranteed_invalid_custom_properties =
-        summarize_static_css_custom_property_fixed_point_from_source(source, dialect)
-            .entries
-            .into_iter()
-            .filter(|entry| entry.guaranteed_invalid)
-            .map(|entry| entry.name)
-            .collect::<BTreeSet<_>>();
     let mut custom_properties_by_name = BTreeMap::<
         CanonicalCustomPropertyNameV0,
         (
             AuthoredPropertyTextV0,
             BTreeMap<CanonicalCustomPropertyNameV0, AuthoredPropertyTextV0>,
-            bool,
             ParserByteSpanV0,
         ),
     >::new();
@@ -95,19 +88,40 @@ pub(super) fn collect_query_checker_cascade_input(
                 (
                     declaration.input.property.clone(),
                     BTreeMap::new(),
-                    guaranteed_invalid_custom_properties.contains(&property_key),
                     declaration.byte_span,
                 )
             });
-        entry.2 |= guaranteed_invalid_custom_properties.contains(&property_key);
-        for dependency in collect_query_var_reference_facts_in_value(&declaration.input.value) {
-            entry.1.entry(dependency.key).or_insert(dependency.authored);
+        for dependency in &declaration.input.var_references {
+            entry
+                .1
+                .entry(dependency.to_custom_key())
+                .or_insert_with(|| dependency.clone());
         }
     }
 
+    // Structural edges outside SCCs also support fan-out diagnostics.
+    // Only a union-cycle requires a feasible, per-element witness.
+    let edges = custom_properties_by_name
+        .iter()
+        .map(|(name, (_, deps, _))| (name.clone(), deps.keys().cloned().collect()))
+        .collect();
+    let components = omena_cascade::custom_property_cyclic_components_v0(&edges);
+    let facts =
+        super::super::custom_bindings::diagnostic_bindings(&regs, &declarations, &components);
+    let members = facts.cycles;
+    if !components.is_empty() {
+        for (name, (_, dependencies, _)) in &mut custom_properties_by_name {
+            if let Some(label) = components.get(name) {
+                dependencies.retain(|key, _| {
+                    components.get(key) != Some(label)
+                        || (members.contains(name) && members.contains(key))
+                });
+            }
+        }
+    }
     let custom_property_ranges = custom_properties_by_name
         .iter()
-        .map(|(property_key, (_, _, _, byte_span))| {
+        .map(|(property_key, (_, _, byte_span))| {
             (
                 property_key.clone(),
                 parser_range_for_byte_span_with_line_index(source, &line_index, *byte_span),
@@ -116,13 +130,13 @@ pub(super) fn collect_query_checker_cascade_input(
         .collect::<BTreeMap<_, _>>();
     let custom_properties = custom_properties_by_name
         .into_iter()
-        .map(|(_, (authored, dependencies, guaranteed_invalid, _))| {
-            OmenaCheckerCustomPropertyInputV0 {
+        .map(
+            |(key, (authored, dependencies, _))| OmenaCheckerCustomPropertyInputV0 {
                 name: authored,
                 dependencies: dependencies.into_values().collect(),
-                guaranteed_invalid,
-            }
-        })
+                guaranteed_invalid: facts.invalid.contains_key(&key),
+            },
+        )
         .collect::<Vec<_>>();
     let checker_declarations = declarations
         .into_iter()
@@ -138,6 +152,7 @@ pub(super) fn collect_query_checker_cascade_input(
             custom_property_registrations,
         },
         declaration_ranges,
+        invalid: facts.invalid,
         custom_property_ranges,
         topology_incomplete_unresolved_count: collection.topology_incomplete_unresolved_count,
         standard_property_value_verdicts,
@@ -145,6 +160,13 @@ pub(super) fn collect_query_checker_cascade_input(
 }
 
 pub(super) struct QueryCheckerCascadeInputCollection {
+    pub(super) invalid: BTreeMap<
+        CanonicalCustomPropertyNameV0,
+        (
+            ParserByteSpanV0,
+            omena_cascade::CustomPropertyGuaranteedInvalidReasonV0,
+        ),
+    >,
     pub(super) checker_input: OmenaCheckerCascadeInputV0,
     pub(super) declaration_ranges: BTreeMap<String, ParserRangeV0>,
     pub(super) custom_property_ranges: BTreeMap<CanonicalCustomPropertyNameV0, ParserRangeV0>,

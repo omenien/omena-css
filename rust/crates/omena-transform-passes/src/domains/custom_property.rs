@@ -2,12 +2,12 @@ use std::collections::{BTreeMap, VecDeque};
 
 use cstree::text::{TextRange, TextSize};
 use omena_cascade::{
-    CascadeValue, CustomPropertyEnv, resolve_custom_property_env_least_fixed_point,
-    substitute_custom_properties,
+    CascadeValue, CustomPropertyEnv, compute_custom_bindings_v0,
+    substitute_custom_properties_against_resolved_env,
 };
 use omena_parser::{LexedToken, StyleDialect};
 use omena_syntax::{
-    SyntaxKind, css_keyword,
+    SyntaxKind,
     ident::{
         AuthoredPropertyTextV0, CanonicalCustomPropertyNameV0, CanonicalPropertyKeyV0,
         PropertyNameV0, is_css_name_continue, render_authored,
@@ -34,7 +34,7 @@ use crate::domains::{
     reachability::rule_slice_matches_reachable_class_context,
 };
 use crate::helpers::{
-    blocks::{at_rule_block_start, at_rule_prelude_end_index, rule_block_token_indexes},
+    blocks::{at_rule_prelude_end_index, rule_block_token_indexes},
     collections::push_unique_string,
     declarations::collect_simple_declarations_in_block,
     identifiers::{canonical_custom_property_key, normalize_custom_property_name},
@@ -42,16 +42,10 @@ use crate::helpers::{
         TransformIrReplacementKindV0, TransformIrSourceReplacementErrorV0,
         TransformIrSourceReplacementV0, delete_ir_nodes_in_ir,
     },
-    rules::{
-        SimpleRuleSlice, collect_declaration_ordinary_rule_slices,
-        collect_top_level_ordinary_rule_slices,
-    },
+    rules::{SimpleRuleSlice, collect_declaration_ordinary_rule_slices},
     source_rewrite::replace_source_ranges,
-    tokens::{matching_right_brace_index, skip_whitespace_tokens, token_end, token_start},
-    values::{
-        matching_function_call_end, parse_whole_function_value_arguments,
-        split_top_level_value_arguments,
-    },
+    tokens::{matching_right_brace_index, token_end, token_start},
+    values::matching_function_call_end,
 };
 use crate::model::TransformSemanticRemovalCandidate;
 
@@ -113,22 +107,18 @@ fn push_unique_custom_property_key(
 pub(crate) fn collect_custom_property_registration_rules(
     tokens: &[omena_parser::LexedToken],
 ) -> Vec<CustomPropertyRegistrationRule> {
-    let mut rules = Vec::new();
-    let mut index = 0;
-
-    while index < tokens.len() {
-        if tokens[index].kind == SyntaxKind::AtKeyword
-            && tokens[index].text.eq_ignore_ascii_case("@property")
-            && let Some((rule, next_index)) = parse_custom_property_registration_rule(tokens, index)
-        {
-            rules.push(rule);
-            index = next_index;
-            continue;
-        }
-        index += 1;
-    }
-
-    rules
+    omena_parser::collect_custom_property_registrations_v0(tokens)
+        .into_iter()
+        .map(|r| CustomPropertyRegistrationRule {
+            property_key: r.name.to_custom_key(),
+            name: r.name,
+            start: r.span.start,
+            end: r.span.end,
+            syntax: r.syntax,
+            inherits: r.inherits,
+            initial_value: r.initial_value,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -166,47 +156,6 @@ mod authored_property_identity_tests {
     }
 }
 
-fn parse_custom_property_registration_rule(
-    tokens: &[omena_parser::LexedToken],
-    at_property_index: usize,
-) -> Option<(CustomPropertyRegistrationRule, usize)> {
-    let name_index = skip_whitespace_tokens(tokens, at_property_index + 1, tokens.len());
-    let name = normalize_custom_property_name(tokens.get(name_index)?.text.as_str())?.to_string();
-    let property_key = canonical_custom_property_key(&name)?;
-    let block_start_index = at_rule_block_start(tokens, name_index + 1)?;
-    let close_index = matching_right_brace_index(tokens, block_start_index)?;
-    let declarations = collect_simple_declarations_in_block(tokens, block_start_index, close_index);
-    let syntax = declarations
-        .iter()
-        .find(|declaration| declaration.property_key.as_str() == "syntax" && !declaration.important)
-        .map(|declaration| declaration.value.clone());
-    let inherits = declarations
-        .iter()
-        .find(|declaration| {
-            declaration.property_key.as_str() == "inherits" && !declaration.important
-        })
-        .map(|declaration| declaration.value.clone());
-    let initial_value = declarations
-        .into_iter()
-        .find(|declaration| {
-            declaration.property_key.as_str() == "initial-value" && !declaration.important
-        })
-        .map(|declaration| declaration.value);
-
-    Some((
-        CustomPropertyRegistrationRule {
-            name: AuthoredPropertyTextV0::new(name),
-            property_key,
-            start: token_start(&tokens[at_property_index]),
-            end: token_end(&tokens[close_index]),
-            syntax,
-            inherits,
-            initial_value,
-        },
-        close_index + 1,
-    ))
-}
-
 pub(crate) fn close_custom_property_dependency_graph(
     roots: Vec<CanonicalCustomPropertyNameV0>,
     dependencies_by_name: &BTreeMap<
@@ -236,68 +185,15 @@ pub(crate) fn close_custom_property_dependency_graph(
 pub(crate) fn collect_custom_property_references_in_value(
     value: &str,
 ) -> Vec<CanonicalCustomPropertyNameV0> {
-    let mut names = Vec::new();
-    let mut index = 0usize;
-    let mut quote: Option<char> = None;
-
-    while index < value.len() {
-        let Some(ch) = value[index..].chars().next() else {
-            break;
-        };
-
-        if let Some(quote_ch) = quote {
-            index += ch.len_utf8();
-            if ch == '\\' {
-                if let Some(escaped) = value[index..].chars().next() {
-                    index += escaped.len_utf8();
-                }
-            } else if ch == quote_ch {
-                quote = None;
-            }
-            continue;
-        }
-
-        match ch {
-            '"' | '\'' => {
-                quote = Some(ch);
-                index += ch.len_utf8();
-            }
-            _ if value[index..]
-                .get(.."var(".len())
-                .is_some_and(|text| text.eq_ignore_ascii_case("var(")) =>
-            {
-                let left_paren_index = index + "var".len();
-                let Some(close_index) = matching_function_call_end(value, left_paren_index) else {
-                    index += ch.len_utf8();
-                    continue;
-                };
-                let Some(arguments) =
-                    split_top_level_value_arguments(&value[left_paren_index + 1..close_index])
-                else {
-                    index = close_index + ')'.len_utf8();
-                    continue;
-                };
-                if let [name, fallback @ ..] = arguments.as_slice()
-                    && let Some(name) = canonical_custom_property_key(name)
-                {
-                    push_unique_custom_property_key(&mut names, name);
-                    for fallback_value in fallback {
-                        for fallback_name in
-                            collect_custom_property_references_in_value(fallback_value)
-                        {
-                            push_unique_custom_property_key(&mut names, fallback_name);
-                        }
-                    }
-                }
-                index = close_index + ')'.len_utf8();
-            }
-            _ => {
-                index += ch.len_utf8();
-            }
-        }
+    if !value.contains('(') {
+        return Vec::new();
     }
-
-    names
+    let tokens = lex(value, StyleDialect::Css);
+    let mut seen = std::collections::BTreeSet::new();
+    omena_parser::custom_property_reference_tokens_v0(tokens.tokens())
+        .filter_map(|token| canonical_custom_property_key(&token.text))
+        .filter(|key| seen.insert(key.clone()))
+        .collect()
 }
 
 pub(crate) fn collect_custom_property_references_in_container_style_query_prelude(
@@ -1479,17 +1375,19 @@ fn custom_property_registration_rule_from_ir(
     let declarations = collect_simple_declarations_between_from_ir(ir, block_start, block_end);
     let syntax = declarations
         .iter()
-        .find(|declaration| declaration.property_key.as_str() == "syntax" && !declaration.important)
+        .rfind(|declaration| {
+            declaration.property_key.as_str() == "syntax" && !declaration.important
+        })
         .map(|declaration| declaration.value.clone());
     let inherits = declarations
         .iter()
-        .find(|declaration| {
+        .rfind(|declaration| {
             declaration.property_key.as_str() == "inherits" && !declaration.important
         })
         .map(|declaration| declaration.value.clone());
     let initial_value = declarations
         .into_iter()
-        .find(|declaration| {
+        .rfind(|declaration| {
             declaration.property_key.as_str() == "initial-value" && !declaration.important
         })
         .map(|declaration| declaration.value);
@@ -2007,313 +1905,354 @@ pub(crate) fn substitute_static_css_custom_properties_with_lexer(
 ) -> (String, usize) {
     let lexed = lex(source, dialect);
     let tokens = lexed.tokens();
-    let env_rules = collect_top_level_ordinary_rule_slices(source, tokens);
-    let env = resolve_custom_property_env_least_fixed_point(
-        &collect_static_root_custom_property_env(tokens, &env_rules),
-    );
+    let (_, env, declarations) = collect_static_root_custom_property_env(source, dialect, tokens);
     if env.is_empty() {
         return (source.to_string(), 0);
     }
-
     let mut replacements = Vec::new();
-    replacements.extend(collect_static_custom_property_at_rule_prelude_replacements(
-        source, tokens, &env,
-    ));
-    let mut index = 0;
-    while index < tokens.len() {
-        let Some(close_index) = (tokens[index].kind == SyntaxKind::LeftBrace)
-            .then(|| matching_right_brace_index(tokens, index))
-            .flatten()
+    for d in declarations {
+        // A descriptor or an at-rule prelude does not supply an element
+        // on which var() can be computed. Turning invalid syntax into a
+        // valid @media or @property can activate an entirely different rule.
+        if d.property_key.as_custom().is_some() || d.selector_contexts.is_empty() {
+            continue;
+        }
+        let Some(text) = source.get(d.value_span.start..d.value_span.end) else {
+            continue;
+        };
+        let Some(resolved) =
+            substitute_static_custom_property_references_in_value(text.trim(), &env)
         else {
-            index += 1;
             continue;
         };
-        for declaration in collect_simple_declarations_in_block(tokens, index, close_index) {
-            if declaration.property_key.as_custom().is_some() {
-                continue;
-            }
-            let Some(resolved_value) =
-                substitute_static_custom_property_references_in_value(&declaration.value, &env)
-            else {
-                continue;
-            };
-            let mut replacement = String::new();
-            let _ = render_authored(&declaration.property, &mut replacement);
-            replacement.push_str(": ");
-            replacement.push_str(resolved_value.as_str());
-            replacement.push(';');
-            replacements.push((declaration.start, declaration.end, replacement));
+        // A var() postpones grammar checking until after the cascade.
+        // A parse-time rejection after folding could reveal a losing
+        // declaration instead of the unset result.
+        if omena_abstract_value::validate_standard_property_value_v0(
+            d.property_key.as_str(),
+            &resolved,
+        )
+        .class
+            != omena_abstract_value::CssValueValidationClassV0::Valid
+        {
+            continue;
         }
-        index += 1;
+        let space = if d.important { " " } else { "" };
+        replacements.push((
+            d.value_span.start,
+            d.value_span.end,
+            format!(" {resolved}{space}"),
+        ));
     }
-
     replace_source_ranges(source, &replacements)
-}
-
-fn collect_static_custom_property_at_rule_prelude_replacements(
-    source: &str,
-    tokens: &[omena_parser::LexedToken],
-    env: &CustomPropertyEnv,
-) -> Vec<(usize, usize, String)> {
-    let mut replacements = Vec::new();
-    let mut index = 0usize;
-
-    while index < tokens.len() {
-        if tokens[index].kind != SyntaxKind::AtKeyword
-            || !at_rule_prelude_can_reference_custom_properties(&tokens[index].text)
-        {
-            index += 1;
-            continue;
-        }
-        let Some(prelude_end_index) = at_rule_prelude_end_index(tokens, index + 1) else {
-            break;
-        };
-        if !matches!(
-            tokens[prelude_end_index].kind,
-            SyntaxKind::LeftBrace | SyntaxKind::Semicolon
-        ) {
-            index = prelude_end_index.saturating_add(1);
-            continue;
-        }
-        let start = token_end(&tokens[index]);
-        let end = token_start(&tokens[prelude_end_index]);
-        if start < end
-            && let Some(resolved) =
-                substitute_static_custom_property_references_in_value(&source[start..end], env)
-        {
-            replacements.push((start, end, resolved));
-        }
-        index = prelude_end_index.saturating_add(1);
-    }
-
-    replacements
 }
 
 fn substitute_static_custom_property_references_in_value(
     value: &str,
     env: &CustomPropertyEnv,
 ) -> Option<String> {
-    let mut output = String::with_capacity(value.len());
-    let mut cursor = 0usize;
-    let mut index = 0usize;
-    let mut quote: Option<char> = None;
-    let mut changed = false;
-
-    while index < value.len() {
-        let ch = value[index..].chars().next()?;
-
-        if let Some(quote_ch) = quote {
-            index += ch.len_utf8();
-            if ch == '\\' {
-                let escaped = value[index..].chars().next()?;
-                index += escaped.len_utf8();
-            } else if ch == quote_ch {
-                quote = None;
-            }
-            continue;
-        }
-
-        match ch {
-            '"' | '\'' => {
-                quote = Some(ch);
-                index += ch.len_utf8();
-            }
-            _ if value[index..]
-                .get(.."var(".len())
-                .is_some_and(|text| text.eq_ignore_ascii_case("var(")) =>
-            {
-                let left_paren_index = index + "var".len();
-                let Some(close_index) = matching_function_call_end(value, left_paren_index) else {
-                    index += ch.len_utf8();
-                    continue;
-                };
-                let Some(arguments) =
-                    split_top_level_value_arguments(&value[left_paren_index + 1..close_index])
-                else {
-                    index += ch.len_utf8();
-                    continue;
-                };
-                let Some(var_value) = parse_static_var_arguments(&arguments) else {
-                    index += ch.len_utf8();
-                    continue;
-                };
-                let resolved_value = substitute_custom_properties(&var_value, env);
-                let Some(resolved_value) = render_static_cascade_value(&resolved_value) else {
-                    index += ch.len_utf8();
-                    continue;
-                };
-                output.push_str(&value[cursor..index]);
-                output.push_str(&resolved_value);
-                index = close_index + ')'.len_utf8();
-                cursor = index;
-                changed = true;
-            }
-            _ => {
-                index += ch.len_utf8();
-            }
-        }
-    }
-
-    if !changed {
+    let parsed = parse_static_custom_property_env_value(value)?;
+    if !matches!(
+        parsed,
+        CascadeValue::Composite(_) | CascadeValue::Var { .. }
+    ) {
         return None;
     }
-    output.push_str(&value[cursor..]);
-    Some(output)
+    let resolved = substitute_custom_properties_against_resolved_env(&parsed, env);
+    let text = render_static_cascade_value(&resolved)?;
+    (!text.trim().is_empty()
+        && text.len() <= 65536
+        && parse_css_wide_custom_property_env_value(&text).is_none())
+    .then_some(text)
 }
 
 pub(crate) fn collect_static_root_custom_property_env(
+    source: &str,
+    dialect: StyleDialect,
     tokens: &[omena_parser::LexedToken],
-    rules: &[SimpleRuleSlice],
-) -> CustomPropertyEnv {
+) -> (
+    CustomPropertyEnv,
+    CustomPropertyEnv,
+    Vec<omena_parser::ParserDeclarationSyntaxFactV0>,
+) {
     let mut env = CustomPropertyEnv::new();
-    let mut blocked_names = Vec::new();
-    let registrations = collect_custom_property_registration_rules(tokens);
+    let mut blocked_names = std::collections::BTreeSet::new();
+    let registrations = omena_parser::collect_custom_property_registrations_v0(tokens);
 
-    for rule in rules {
-        if css_keyword(&rule.selector).equals(":root") {
-            continue;
-        }
-        let Some((block_start_index, block_end_index)) =
-            rule_block_token_indexes(tokens, rule.block_start, rule.block_end)
-        else {
+    // Only the parser owns declaration boundaries, including semicolons
+    // inside functions. Keep the containing block as proof of source-order
+    // priority. A different block may differ by layer, condition or scope.
+    let declarations = omena_parser::collect_parser_declaration_syntax_facts(source, dialect);
+    let mut by_name = BTreeMap::<_, BTreeMap<_, _>>::new();
+    let mut blocks = Vec::new();
+    let mut cursor = 0;
+    for d in &declarations {
+        let Some(name) = d.property_key.as_custom() else {
             continue;
         };
-        for declaration in
-            collect_simple_declarations_in_block(tokens, block_start_index, block_end_index)
-        {
-            if let Some(property_key) = declaration.property_key.as_custom().cloned()
-                && !blocked_names.contains(&property_key)
-            {
-                blocked_names.push(property_key);
+        while cursor < tokens.len() && token_start(&tokens[cursor]) < d.byte_span.start {
+            match tokens[cursor].kind {
+                SyntaxKind::LeftBrace => blocks.push(cursor),
+                SyntaxKind::RightBrace => {
+                    blocks.pop();
+                }
+                _ => {}
             }
+            cursor += 1;
+        }
+        // Other selectors may bind on the subject or an ancestor. No
+        // unconditional winner can then be inferred for the entire sheet.
+        let root = matches!(d.selector_contexts.as_slice(),[selector] if !selector.reset_to_root
+            && !selector.selector_members.is_empty()
+            && selector.selector_members.iter().all(|m|m.eq_ignore_ascii_case(":root")||m.eq_ignore_ascii_case("html"))
+            && selector.selector_members.iter().any(|m|m.eq_ignore_ascii_case(":root")));
+        if !root || d.important || blocks.is_empty() {
+            blocked_names.insert(name.clone());
+            continue;
+        }
+        let Some(text) = source.get(d.value_span.start..d.value_span.end) else {
+            blocked_names.insert(name.clone());
+            continue;
+        };
+        let Some(value) = parse_static_custom_property_env_value(text.trim()) else {
+            blocked_names.insert(name.clone());
+            continue;
+        };
+        by_name.entry(name).or_default().insert(
+            blocks.last().copied(),
+            (value, d.condition_contexts.is_empty()),
+        );
+    }
+    // An unconditional root definition and identical conditional winners
+    // suffice even if the media/supports guards themselves are unknown.
+    for (name, blocks) in by_name {
+        if let Some((winner, _)) = blocks.values().find(|(_, unconditional)| *unconditional)
+            && blocks.values().all(|(candidate, _)| candidate == winner)
+        {
+            env.insert(name.clone(), winner.clone());
+        } else {
+            blocked_names.insert(name.clone());
+        }
+    }
+    for r in &registrations {
+        if r.nested {
+            blocked_names.insert(r.name.to_custom_key());
         }
     }
 
-    for rule in rules {
-        if !css_keyword(&rule.selector).equals(":root") {
-            continue;
-        }
-        let Some((block_start_index, block_end_index)) =
-            rule_block_token_indexes(tokens, rule.block_start, rule.block_end)
-        else {
-            continue;
-        };
-        for declaration in
-            collect_simple_declarations_in_block(tokens, block_start_index, block_end_index)
-        {
-            let Some(property_key) = declaration.property_key.as_custom().cloned() else {
-                continue;
-            };
-            if declaration.important {
-                env.remove(&property_key);
-                if !blocked_names.contains(&property_key) {
-                    blocked_names.push(property_key);
-                }
-                continue;
-            }
-            if blocked_names.contains(&property_key) {
-                continue;
-            }
-            if env.contains_key(&property_key) {
-                env.remove(&property_key);
-                blocked_names.push(property_key);
-                continue;
-            }
-            let Some(value) = parse_static_custom_property_env_value(&declaration.value) else {
-                env.remove(&property_key);
-                if !blocked_names.contains(&property_key) {
-                    blocked_names.push(property_key);
-                }
-                continue;
-            };
-            env.insert(property_key, value);
-        }
-    }
-
-    let mut registration_names = Vec::new();
+    let mut registration_names = std::collections::BTreeSet::new();
     for registration in registrations {
-        let registration_key = registration.property_key;
+        let registration_key = registration.name.to_custom_key();
         if blocked_names.contains(&registration_key) {
             continue;
         }
         if registration_names.contains(&registration_key) {
             env.remove(&registration_key);
-            blocked_names.push(registration_key);
+            blocked_names.insert(registration_key);
             continue;
         }
-        registration_names.push(registration_key.clone());
-        if env.contains_key(&registration_key) {
-            continue;
-        }
-        let Some(initial_value) = registration.initial_value else {
-            continue;
-        };
-        let Some(value) = parse_static_custom_property_env_value(&initial_value) else {
-            continue;
+        registration_names.insert(registration_key.clone());
+        let initial = registration.initial_value.as_deref().and_then(|text| {
+            let syntax = registration.syntax.as_deref()?.trim();
+            if !((syntax.starts_with('"') && syntax.ends_with('"'))
+                || (syntax.starts_with('\'') && syntax.ends_with('\'')))
+                || syntax.len() < 2
+                || !registration.inherits.as_deref().is_some_and(|s| {
+                    matches!(s.trim().to_ascii_lowercase().as_str(), "true" | "false")
+                })
+            {
+                return None;
+            }
+            let syntax = &syntax[1..syntax.len() - 1];
+            if omena_cascade::registration_needs_element_context_v0(syntax, text)
+                || syntax != "*"
+                    && omena_abstract_value::validate_registered_property_value_v0(syntax, text)
+                        .class
+                        != omena_abstract_value::CssValueValidationClassV0::Valid
+            {
+                return None;
+            }
+            match parse_static_custom_property_env_value(text)? {
+                value @ CascadeValue::Literal(_) => Some(value),
+                _ => None,
+            }
+        });
+        // Both inheritance modes agree when the authored winner
+        // equals the validated constant initial. Otherwise registration
+        // requires element-specific validation before a rewrite.
+        let value = match (initial, env.get(&registration_key)) {
+            (Some(initial), None) => initial,
+            (Some(initial), Some(defined)) if *defined == initial => initial,
+            _ => CascadeValue::Indeterminate,
         };
         env.insert(registration_key, value);
     }
 
-    env
+    for name in blocked_names {
+        env.insert(name, CascadeValue::Indeterminate);
+    }
+    // Unknown inheritance or a CSS-wide reset must not look like
+    // an absent variable during static rewriting.
+    for value in env.values_mut() {
+        if matches!(
+            value,
+            CascadeValue::Initial | CascadeValue::Inherit | CascadeValue::Unset
+        ) {
+            *value = CascadeValue::Indeterminate;
+        }
+    }
+    let consensus =
+        compute_custom_bindings_v0(&env, &Default::default(), &Default::default(), |_, _| None);
+    for (name, value) in &consensus.values {
+        if *value == CascadeValue::Indeterminate {
+            env.insert(name.clone(), CascadeValue::Indeterminate);
+        }
+    }
+    (env, consensus.values, declarations)
 }
 
 pub(crate) fn parse_static_custom_property_env_value(value: &str) -> Option<CascadeValue> {
-    if let Some(value) = parse_css_wide_custom_property_env_value(value) {
-        return Some(value);
-    }
-    if contains_runtime_dependent_css_function(value) {
+    if value.len() > 65536 || value.contains("/*") {
         return None;
     }
-    parse_static_var_value(value)
-        .or_else(|| parse_static_composite_custom_property_env_value(value))
+    if let Some(wide) = parse_css_wide_custom_property_env_value(value) {
+        return Some(wide);
+    }
+    // The lexer decides which occurrences are function tokens. In
+    // particular, unquoted url(var(...)) is a bad URL, never a var().
+    let lexed = lex(value, StyleDialect::Css);
+    let tokens = lexed.tokens();
+    let mut ends = vec![0usize; tokens.len()];
+    let mut brackets = Vec::new();
+    use SyntaxKind as K;
+    for (i, t) in tokens.iter().enumerate() {
+        match t.kind {
+            K::BadUrl | K::BadString => return None,
+            K::LeftParen | K::LeftBracket | K::LeftBrace => {
+                if brackets.len() >= 64 {
+                    return None;
+                }
+                brackets.push((
+                    i,
+                    match t.kind {
+                        K::LeftParen => K::RightParen,
+                        K::LeftBracket => K::RightBracket,
+                        _ => K::RightBrace,
+                    },
+                ));
+            }
+            K::RightParen | K::RightBracket | K::RightBrace => {
+                let (open, close) = brackets.pop()?;
+                if close != t.kind {
+                    return None;
+                }
+                ends[open] = i;
+            }
+            K::Semicolon if brackets.is_empty() => return None,
+            _ => {}
+        }
+    }
+    if !brackets.is_empty() {
+        return None;
+    }
+    parse_static_value_tokens(value, tokens, &ends, 0, tokens.len())
+}
+
+// Only var() introduces a nested substitution. Its fallback is the complete
+// component sequence after the *first* comma, including further commas.
+fn parse_static_value_tokens(
+    value: &str,
+    tokens: &[LexedToken],
+    ends: &[usize],
+    mut first: usize,
+    mut end: usize,
+) -> Option<CascadeValue> {
+    use SyntaxKind as K;
+    while first < end && tokens[first].kind.is_trivia() {
+        first += 1;
+    }
+    while first < end && (tokens[end - 1].kind.is_trivia() || tokens[end - 1].kind == K::Eof) {
+        end -= 1;
+    }
+    if end == first {
+        return Some(CascadeValue::Literal(String::new()));
+    }
+    if end == first + 1
+        && tokens[first].kind == K::Ident
+        && let Some(wide) = parse_css_wide_custom_property_env_value(&tokens[first].text)
+    {
+        return Some(wide);
+    }
+    let mut cursor = token_start(&tokens[first]);
+    let mut parts = Vec::new();
+    let mut i = first;
+    while i + 1 < end {
+        let token = &tokens[i];
+        if token.kind != K::Ident || tokens[i + 1].kind != K::LeftParen {
+            i += 1;
+            continue;
+        }
+        let function = omena_syntax::ident::decode_css_identifier_escapes(&token.text);
+        match function.to_ascii_lowercase().as_str() {
+            "env" | "attr" | "if" | "random" | "first-valid" => return None,
+            "var" => {}
+            _ => {
+                i += 1;
+                continue;
+            }
+        }
+        let close = ends[i + 1];
+        if close >= end {
+            return None;
+        }
+        let mut args = (i + 2..close).filter(|&j| !tokens[j].kind.is_trivia());
+        let t = &tokens[args.next()?];
+        if !matches!(t.kind, K::CustomPropertyName | K::Ident) {
+            return None;
+        }
+        let name = PropertyNameV0::from_authored(&t.text).as_custom_key()?;
+        if name.as_str().len() <= 2 {
+            return None;
+        }
+        let fallback = match args.next() {
+            None => None,
+            Some(j) if tokens[j].kind == K::Comma => Some(Box::new(parse_static_value_tokens(
+                value,
+                tokens,
+                ends,
+                j + 1,
+                close,
+            )?)),
+            Some(_) => return None,
+        };
+        if cursor < token_start(token) {
+            parts.push(CascadeValue::Literal(
+                value[cursor..token_start(token)].to_string(),
+            ));
+        }
+        parts.push(CascadeValue::Var { name, fallback });
+        cursor = token_end(&tokens[close]);
+        i = close + 1;
+    }
+    let limit = token_end(&tokens[end - 1]);
+    if cursor < limit {
+        parts.push(CascadeValue::Literal(value[cursor..limit].to_string()));
+    }
+    if parts.len() == 1 {
+        parts.pop()
+    } else {
+        Some(CascadeValue::Composite(parts))
+    }
 }
 
 fn parse_css_wide_custom_property_env_value(value: &str) -> Option<CascadeValue> {
     match value.trim().to_ascii_lowercase().as_str() {
         "initial" => Some(CascadeValue::Initial),
-        "inherit" | "unset" | "revert" | "revert-layer" => Some(CascadeValue::Inherit),
+        "inherit" => Some(CascadeValue::Inherit),
+        "unset" => Some(CascadeValue::Unset),
+        "revert" | "revert-layer" => Some(CascadeValue::Indeterminate),
         _ => None,
     }
-}
-
-fn contains_runtime_dependent_css_function(value: &str) -> bool {
-    let mut index = 0usize;
-    let mut quote: Option<char> = None;
-
-    while index < value.len() {
-        let Some(ch) = value[index..].chars().next() else {
-            break;
-        };
-
-        if let Some(quote_ch) = quote {
-            index += ch.len_utf8();
-            if ch == '\\' {
-                if let Some(escaped) = value[index..].chars().next() {
-                    index += escaped.len_utf8();
-                }
-            } else if ch == quote_ch {
-                quote = None;
-            }
-            continue;
-        }
-
-        match ch {
-            '"' | '\'' => {
-                quote = Some(ch);
-                index += ch.len_utf8();
-            }
-            _ if css_function_name_starts_at(value, index, "env")
-                || css_function_name_starts_at(value, index, "attr") =>
-            {
-                return true;
-            }
-            _ => {
-                index += ch.len_utf8();
-            }
-        }
-    }
-
-    false
 }
 
 fn css_function_name_starts_at(value: &str, index: usize, function_name: &str) -> bool {
@@ -2335,106 +2274,19 @@ fn css_function_name_starts_at(value: &str, index: usize, function_name: &str) -
     !is_css_name_continue(previous)
 }
 
-fn parse_static_composite_custom_property_env_value(value: &str) -> Option<CascadeValue> {
-    let mut parts = Vec::new();
-    let mut cursor = 0;
-    let mut index = 0;
-    let mut quote = None;
-    let mut found_var = false;
-
-    while index < value.len() {
-        let Some(ch) = value[index..].chars().next() else {
-            break;
-        };
-        if let Some(quote_ch) = quote {
-            index += ch.len_utf8();
-            if ch == '\\' {
-                if let Some(next_ch) = value[index..].chars().next() {
-                    index += next_ch.len_utf8();
-                }
-            } else if ch == quote_ch {
-                quote = None;
-            }
-            continue;
-        }
-
-        match ch {
-            '"' | '\'' => {
-                quote = Some(ch);
-                index += ch.len_utf8();
-            }
-            _ if value[index..]
-                .get(.."var(".len())
-                .is_some_and(|text| text.eq_ignore_ascii_case("var(")) =>
-            {
-                let left_paren_index = index + "var".len();
-                let Some(close_index) = matching_function_call_end(value, left_paren_index) else {
-                    index += ch.len_utf8();
-                    continue;
-                };
-                let Some(arguments) =
-                    split_top_level_value_arguments(&value[left_paren_index + 1..close_index])
-                else {
-                    index = close_index + ')'.len_utf8();
-                    continue;
-                };
-                let Some(var_value) = parse_static_var_arguments(&arguments) else {
-                    index += ch.len_utf8();
-                    continue;
-                };
-                if cursor < index {
-                    parts.push(CascadeValue::Literal(value[cursor..index].to_string()));
-                }
-                parts.push(var_value);
-                index = close_index + ')'.len_utf8();
-                cursor = index;
-                found_var = true;
-            }
-            _ => {
-                index += ch.len_utf8();
-            }
-        }
-    }
-
-    if !found_var {
-        return Some(CascadeValue::Literal(value.to_string()));
-    }
-    if cursor < value.len() {
-        parts.push(CascadeValue::Literal(value[cursor..].to_string()));
-    }
-    Some(CascadeValue::Composite(parts))
-}
-
-fn parse_static_var_value(value: &str) -> Option<CascadeValue> {
-    let arguments = parse_whole_function_value_arguments(value, "var")?;
-    parse_static_var_arguments(&arguments)
-}
-
-fn parse_static_var_arguments(arguments: &[String]) -> Option<CascadeValue> {
-    let (name, fallback_arguments) = arguments.split_first()?;
-    let property = PropertyNameV0::from_authored(name);
-    let name = property.as_custom_key()?;
-    if fallback_arguments.is_empty() {
-        return Some(CascadeValue::Var {
-            name,
-            fallback: None,
-        });
-    }
-
-    let fallback = parse_static_custom_property_env_value(&fallback_arguments.join(", "))?;
-    Some(CascadeValue::Var {
-        name,
-        fallback: Some(Box::new(fallback)),
-    })
-}
-
 fn render_static_cascade_value(value: &CascadeValue) -> Option<String> {
     match value {
         CascadeValue::Literal(value) => Some(value.clone()),
         CascadeValue::Composite(parts) => {
             let mut output = String::new();
             for part in parts {
-                output.push_str(&render_static_cascade_value(part)?);
+                let text = render_static_cascade_value(part)?;
+                if output.len() + text.len() > 65536
+                    || !omena_cascade::custom_property_boundary_is_safe_v0(&output, &text)
+                {
+                    return None;
+                }
+                output.push_str(&text);
             }
             Some(output)
         }

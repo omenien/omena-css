@@ -185,6 +185,15 @@ fn compute_cascade_computed_value_inner(
     }
 
     let substituted_value = substitute_custom_properties(&cascaded_value, &custom_property_env);
+    if substituted_value == CascadeValue::Indeterminate {
+        derivation_steps.push("customPropertySubstitutionIndeterminate");
+        return computed_value_from_unknown_metadata(
+            property,
+            winner_declaration_id,
+            ComputedCascadeIndeterminateReasonV0::CascadeOutcomeIndeterminate,
+            derivation_steps,
+        );
+    }
     if substituted_value == CascadeValue::GuaranteedInvalid {
         derivation_steps.push("substitutionProducedGuaranteedInvalid");
         derivation_steps.push("invalidAtComputedValueTimeFallsBackAsUnset");
@@ -308,7 +317,13 @@ fn render_substituted_standard_value(value: &CascadeValue) -> Option<String> {
     match value {
         CascadeValue::Literal(value) => Some(value.clone()),
         CascadeValue::Composite(parts) => parts.iter().try_fold(String::new(), |mut text, part| {
-            text.push_str(render_substituted_standard_value(part)?.as_str());
+            let segment = render_substituted_standard_value(part)?;
+            if text.len() + segment.len() > 65536
+                || !crate::custom_property_boundary_is_safe_v0(&text, &segment)
+            {
+                return None;
+            }
+            text.push_str(&segment);
             Some(text)
         }),
         CascadeValue::Initial => Some("initial".to_string()),

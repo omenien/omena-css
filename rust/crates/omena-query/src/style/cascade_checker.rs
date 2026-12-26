@@ -16,7 +16,7 @@ mod source_scanner;
 mod theory_hints;
 mod value_references;
 use confidence::summarize_query_cascade_confidence_for_evaluation;
-pub(super) use custom_property_registration::collect_query_checker_custom_property_registrations;
+pub(super) use custom_property_registration::registration_inventory;
 use diagnostic_render::{
     query_cascade_checker_code, query_cascade_checker_diagnostic_severity,
     query_cascade_checker_diagnostic_tags, summarize_query_cascade_narrowing_for_evaluation,
@@ -54,14 +54,25 @@ use super::{
     parser_range_for_byte_span_with_line_index,
 };
 
+#[cfg(test)]
 /// Cascade diagnostics with optional theory hints; overlaps with `circularVar` fold into its provenance.
 pub(super) fn summarize_query_cascade_checker_diagnostics_with_deep_analysis(
     style_uri: &str,
     source: &str,
     deep_analysis: bool,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
+    cascade_checker_diagnostics(style_uri, source, deep_analysis, &[])
+}
+
+pub(super) fn cascade_checker_diagnostics(
+    style_uri: &str,
+    source: &str,
+    deep_analysis: bool,
+    candidates: &[crate::OmenaQueryStyleHoverCandidateV0],
+) -> Vec<OmenaQueryStyleDiagnosticV0> {
     let QueryCheckerCascadeInputCollection {
         checker_input,
+        invalid,
         declaration_ranges,
         custom_property_ranges,
         topology_incomplete_unresolved_count,
@@ -122,6 +133,35 @@ pub(super) fn summarize_query_cascade_checker_diagnostics_with_deep_analysis(
 
     // Build product diagnostics first so `circularVar` ranges are known before theory-hint deduplication.
     let line_index = omena_query_line_index(source);
+    for (name, (span, cause)) in invalid {
+        let declaration = parser_range_for_byte_span_with_line_index(source, &line_index, span);
+        let Some(range) = candidates
+            .iter()
+            .find(|c| {
+                c.kind == "customPropertyDeclaration"
+                    && c.property_key.as_ref() == Some(&name)
+                    && c.range.start >= declaration.start
+                    && c.range.end <= declaration.end
+            })
+            .map(|c| c.range)
+        else {
+            continue;
+        };
+        use omena_cascade::CustomPropertyGuaranteedInvalidReasonV0 as Cause;
+        let reason = match cause {
+            Cause::CycleMember => "is a member of a cyclic custom-property dependency component",
+            Cause::MissingReference => "references a missing custom property without a fallback",
+            Cause::InvalidDependencyWithoutFallback => {
+                "depends on a guaranteed-invalid custom property without a fallback"
+            }
+        };
+        diagnostics.push(OmenaQueryStyleDiagnosticV0{
+            code:"guaranteedInvalidCustomProperty",severity:"warning",
+            provenance:omena_query_evidence_graph_provenance!["omena-cascade.custom-property-bindings","omena-query.cascade-aware-diagnostics"],
+            range,message:format!("CSS custom property '{}' computes to the guaranteed-invalid value because it {reason}.",name.as_str()),
+            tags:Vec::new(),create_custom_property:None,cascade_narrowing:None,cascade_confidence:None,polynomial_provenance:None,cross_file_scc:None,
+        });
+    }
     for evaluation in gate.evaluations {
         if topology_incomplete_unresolved_count.is_some()
             && matches!(

@@ -16,6 +16,10 @@ mod instrumentation;
 mod language;
 mod layer_path;
 mod lex;
+mod property_registration;
+pub use property_registration::{
+    ParsedCustomRegistrationV0, collect_custom_property_registrations_v0,
+};
 mod parse;
 mod parse_tree_contract_idl_generated;
 // R1 narrow public surface: `public_product` is private; only this curated set
@@ -107,7 +111,7 @@ pub(crate) use instrumentation::{
 };
 pub use language::StyleLanguage;
 pub use layer_path::layer_paths_from_cst;
-pub use lex::{LexResult, LexedToken};
+pub use lex::{LexResult, LexedToken, custom_property_reference_tokens_v0};
 pub(crate) use lex::{Token, Tokenizer, public_token_text};
 pub use parse::{
     HirId, ParseEntryPoint, ParseError, ParseErrorCode, ParseResult, ParseReuseCache,

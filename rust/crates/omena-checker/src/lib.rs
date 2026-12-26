@@ -2723,44 +2723,14 @@ fn cyclic_custom_property_names(
                 property
                     .dependencies
                     .iter()
-                    .filter(|dependency| {
-                        let dependency_key = dependency.to_custom_key();
-                        custom_properties
-                            .iter()
-                            .any(|property| property.name.to_custom_key() == dependency_key)
-                    })
                     .map(AuthoredPropertyTextV0::to_custom_key)
-                    .collect::<Vec<_>>(),
+                    .collect(),
             )
         })
-        .collect::<BTreeMap<_, _>>();
-    graph
-        .keys()
-        .filter(|name| custom_property_reaches_name(name, name, &graph, &mut BTreeSet::new()))
-        .cloned()
+        .collect();
+    omena_cascade::custom_property_cyclic_components_v0(&graph)
+        .into_keys()
         .collect()
-}
-
-fn custom_property_reaches_name(
-    start: &CanonicalCustomPropertyNameV0,
-    current: &CanonicalCustomPropertyNameV0,
-    graph: &BTreeMap<CanonicalCustomPropertyNameV0, Vec<CanonicalCustomPropertyNameV0>>,
-    visited: &mut BTreeSet<CanonicalCustomPropertyNameV0>,
-) -> bool {
-    let Some(dependencies) = graph.get(current) else {
-        return false;
-    };
-    for dependency in dependencies {
-        if dependency == start {
-            return true;
-        }
-        if visited.insert(dependency.clone())
-            && custom_property_reaches_name(start, dependency, graph, visited)
-        {
-            return true;
-        }
-    }
-    false
 }
 
 /// Pre-1.0 nominal compatibility input.

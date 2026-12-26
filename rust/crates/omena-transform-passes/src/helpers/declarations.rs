@@ -84,8 +84,20 @@ fn parse_simple_declaration_slice(
 
     let mut value_tokens: Vec<&LexedToken> = Vec::new();
     let mut index = colon_index + 1;
+    let mut depth = 0usize;
+    let mut recovery = None;
     while index < block_end {
         match tokens[index].kind {
+            SyntaxKind::LeftParen | SyntaxKind::LeftBracket => depth += 1,
+            SyntaxKind::RightParen | SyntaxKind::RightBracket => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    recovery = None;
+                }
+            }
+            SyntaxKind::Semicolon if depth > 0 => {
+                recovery.get_or_insert((index, value_tokens.len()));
+            }
             SyntaxKind::Semicolon => {
                 return build_simple_declaration_slice(
                     property,
@@ -97,11 +109,23 @@ fn parse_simple_declaration_slice(
                 );
             }
             SyntaxKind::LeftBrace | SyntaxKind::RightBrace => return None,
-            _ => value_tokens.push(&tokens[index]),
+            _ => {}
         }
+        value_tokens.push(&tokens[index]);
         index += 1;
     }
 
+    // Fall back only if the containing function was never closed.
+    if let Some((at, length)) = recovery {
+        return build_simple_declaration_slice(
+            property,
+            property_token,
+            &value_tokens[..length],
+            token_end(&tokens[at]),
+            source_order,
+            at + 1,
+        );
+    }
     let last_value_token = value_tokens.last()?;
     build_simple_declaration_slice(
         property,

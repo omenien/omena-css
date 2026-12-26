@@ -104,69 +104,11 @@ pub fn summarize_omena_query_cascade_aware_style_diagnostics_with_deep_analysis(
     candidates: &[OmenaQueryStyleHoverCandidateV0],
     deep_analysis: bool,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
-    let declarations_by_name = candidates
-        .iter()
-        .filter(|candidate| candidate.kind == "customPropertyDeclaration")
-        .filter_map(|candidate| Some((candidate.property_key.clone()?, candidate.range)))
-        .collect::<BTreeMap<_, _>>();
-
-    let dialect = omena_parser_dialect_for_style_path(style_uri);
-    let mut diagnostics =
-        summarize_static_css_custom_property_fixed_point_from_source(source, dialect)
-            .entries
-            .into_iter()
-            .filter(|entry| entry.guaranteed_invalid)
-            .filter_map(|entry| {
-                declarations_by_name.get(&entry.name).copied().map(|range| {
-                    OmenaQueryStyleDiagnosticV0 {
-                        code: "guaranteedInvalidCustomProperty",
-                        severity: "warning",
-                        provenance: omena_query_evidence_graph_provenance![
-                            "omena-transform-passes.custom-property-lfp",
-                            "omena-query.cascade-aware-diagnostics",
-                        ],
-                        range,
-                        message: guaranteed_invalid_custom_property_message(&entry),
-                        tags: Vec::new(),
-                        create_custom_property: None,
-                        cascade_narrowing: None,
-                        cascade_confidence: None,
-                        polynomial_provenance: None,
-                        cross_file_scc: None,
-                    }
-                })
-            })
-            .collect::<Vec<_>>();
-
-    diagnostics.extend(
-        summarize_query_cascade_checker_diagnostics_with_deep_analysis(
-            style_uri,
-            source,
-            deep_analysis,
-        ),
-    );
-
-    diagnostics
-}
-
-fn guaranteed_invalid_custom_property_message(
-    entry: &omena_cascade::CustomPropertyLeastFixedPointEntryV0,
-) -> String {
-    let cause = match entry.guaranteed_invalid_reason {
-        Some(omena_cascade::CustomPropertyGuaranteedInvalidReasonV0::CycleMember) => {
-            "is a member of a cyclic custom-property dependency component"
-        }
-        Some(omena_cascade::CustomPropertyGuaranteedInvalidReasonV0::MissingReference) => {
-            "references a missing custom property without a fallback"
-        }
-        Some(
-            omena_cascade::CustomPropertyGuaranteedInvalidReasonV0::InvalidDependencyWithoutFallback,
-        ) => "depends on a guaranteed-invalid custom property without a fallback",
-        None => "has no classified guaranteed-invalid cause",
-    };
-    format!(
-        "CSS custom property '{}' computes to the guaranteed-invalid value because it {cause}.",
-        entry.name.as_str()
+    super::super::cascade_checker::cascade_checker_diagnostics(
+        style_uri,
+        source,
+        deep_analysis,
+        candidates,
     )
 }
 

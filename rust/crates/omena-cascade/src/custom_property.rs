@@ -367,6 +367,44 @@ fn collect_custom_property_reference_indices(
     }
 }
 
+/// Return component labels only for nodes participating in a cycle.
+/// A label is local to this call. Unresolved references do not create nodes.
+pub fn custom_property_cyclic_components_v0(
+    edges: &BTreeMap<CanonicalCustomPropertyNameV0, Vec<CanonicalCustomPropertyNameV0>>,
+) -> BTreeMap<CanonicalCustomPropertyNameV0, usize> {
+    let names = edges.keys().collect::<Vec<_>>();
+    let index = names
+        .iter()
+        .enumerate()
+        .map(|(i, k)| (k.as_str(), i))
+        .collect::<HashMap<_, _>>();
+    let graph = CustomPropertyDependencyGraph {
+        edges: edges
+            .values()
+            .map(|deps| {
+                deps.iter()
+                    .filter_map(|k| index.get(k.as_str()).copied())
+                    .collect()
+            })
+            .collect(),
+        names,
+        index_by_name: index,
+        values: vec![&CascadeValue::Indeterminate; edges.len()],
+    };
+    let mut result = BTreeMap::new();
+    for (label, group) in strongly_connected_components(&graph)
+        .into_iter()
+        .enumerate()
+    {
+        if component_is_cyclic(&group, &graph) {
+            for i in group {
+                result.insert(graph.names[i].clone(), label);
+            }
+        }
+    }
+    result
+}
+
 fn strongly_connected_components(graph: &CustomPropertyDependencyGraph<'_>) -> Vec<Vec<usize>> {
     let mut finish_order = Vec::with_capacity(graph.names.len());
     let mut visited = vec![false; graph.names.len()];
@@ -538,7 +576,8 @@ fn custom_property_least_fixed_point_proof() -> CustomPropertyLeastFixedPointPro
     custom_property_bounded_fixed_point_computation_witness()
 }
 
-fn substitute_custom_properties_against_resolved_env(
+/// Substitute into an environment already computed for this element.
+pub fn substitute_custom_properties_against_resolved_env(
     value: &CascadeValue,
     resolved_env: &CustomPropertyEnv,
 ) -> CascadeValue {
@@ -599,7 +638,12 @@ fn substitute_custom_properties_with_reason(
             ),
         },
         CascadeValue::Composite(parts) => {
-            let mut resolved_parts = Vec::with_capacity(parts.len());
+            // Bound the compatibility tree as well as the compact value
+            // projection. In particular, repeated empty substitutions may
+            // exhaust the node budget without contributing any bytes.
+            let mut nodes = 0usize;
+            let mut bytes = 0usize;
+            let mut resolved_parts = Vec::with_capacity(parts.len().min(4096));
             let mut invalid_reason = None;
             for part in parts {
                 let outcome = substitute_custom_properties_with_reason(
@@ -608,6 +652,26 @@ fn substitute_custom_properties_with_reason(
                     resolved_values,
                     invalid_reasons,
                 );
+                let mut stack = vec![(&outcome.value, 1usize)];
+                while let Some((part, depth)) = stack.pop() {
+                    nodes += 1;
+                    match part {
+                        CascadeValue::Literal(text) => bytes += text.len(),
+                        CascadeValue::Composite(parts)
+                            if depth < 64 && parts.len() + stack.len() <= 4096 =>
+                        {
+                            stack.extend(parts.iter().map(|p| (p, depth + 1)))
+                        }
+                        CascadeValue::Composite(_) | CascadeValue::Indeterminate => nodes = 4097,
+                        _ => {}
+                    }
+                    if nodes > 4096 || bytes > 65536 {
+                        return CustomPropertySubstitutionOutcome {
+                            value: CascadeValue::Indeterminate,
+                            invalid_reason: None,
+                        };
+                    }
+                }
                 invalid_reason = invalid_reason.or(outcome.invalid_reason);
                 resolved_parts.push(outcome.value);
             }
@@ -690,3 +754,6 @@ fn cascade_value_is_resolved(value: &CascadeValue) -> bool {
         | CascadeValue::Unset => false,
     }
 }
+
+mod conditional;
+pub use conditional::*;

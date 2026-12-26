@@ -74,6 +74,36 @@ pub struct LexedToken {
     pub text: String,
 }
 
+/// The first argument of each CSS var() must be a single custom-property
+/// name. The remaining tokens, including an empty sequence, are its
+/// fallback. The outer scan visits nested calls without recursion.
+pub fn custom_property_reference_tokens_v0(
+    tokens: &[LexedToken],
+) -> impl Iterator<Item = &LexedToken> {
+    tokens.iter().enumerate().filter_map(|(index, token)| {
+        if token.kind != SyntaxKind::Ident
+            || !omena_syntax::ident::decode_css_identifier_escapes(&token.text)
+                .eq_ignore_ascii_case("var")
+            || tokens.get(index + 1)?.kind != SyntaxKind::LeftParen
+        {
+            return None;
+        }
+        let mut args = tokens[index + 2..].iter().filter(|t| !t.kind.is_trivia());
+        let name = args.next()?;
+        if !matches!(
+            name.kind,
+            SyntaxKind::Ident | SyntaxKind::CustomPropertyName
+        ) || !matches!(
+            args.next()?.kind,
+            SyntaxKind::Comma | SyntaxKind::RightParen
+        ) {
+            return None;
+        }
+        let key = omena_syntax::ident::PropertyNameV0::from_authored(&name.text).as_custom_key()?;
+        (key.as_str().len() > 2).then_some(name)
+    })
+}
+
 pub(crate) fn public_token_text(text: &str) -> String {
     text.chars()
         .map(css_syntax_preprocessed_char)

@@ -1565,12 +1565,27 @@ fn dispatch_text_local_pass(
     handler: TransformTextLocalPassHandlerV0,
     current_ir: &TransformIrV0,
     dialect: StyleDialect,
+    linked_stylesheets: bool,
     context: &TransformExecutionContextV0,
 ) -> Option<TransformPassDispatchResultV0> {
     debug_assert_eq!(
         omena_transform_cst::transform_pass_class(handler.kind),
         TransformPassClassV0::TextLocal
     );
+    if handler.kind == TransformPassKind::StaticVarSubstitution
+        && (context.closed_style_world == Some(false)
+            || linked_stylesheets
+            || context.cascade_peers.is_some())
+    {
+        return Some(TransformPassDispatchResultV0::blocked(
+            pass_id,
+            current_ir.source_text().len(),
+            TransformBlockedReasonV0::MissingPrecondition {
+                precondition: TransformPreconditionV0::ClosedStyleWorldBundle,
+            },
+            "static variable resolution requires the complete selected declaration environment",
+        ));
+    }
     let input = TransformTextLocalPassInputV0::from_ir(
         current_ir,
         handler.window_scope,
@@ -1583,6 +1598,21 @@ fn dispatch_text_local_pass(
     let mutation_count = output.mutation_count;
     let provenance_mutation_spans = output.provenance_mutation_spans().to_vec();
     let next_css = output.into_document_css();
+    if handler.kind == TransformPassKind::StaticVarSubstitution
+        && mutation_count == 0
+        && !crate::domains::custom_property::collect_custom_property_references_in_value(&next_css)
+            .is_empty()
+    {
+        return Some(TransformPassDispatchResultV0::blocked(
+            pass_id,
+            input_byte_len,
+            TransformBlockedReasonV0::PrecisionBelowFloor {
+                required: FactPrecision::Exact,
+                observed: FactPrecision::Unknown,
+            },
+            "no element-scoped variable substitution has a proven stable and grammar-valid result",
+        ));
+    }
     let mut result = TransformPassDispatchResultV0::textual_mutation(
         pass_id,
         input_byte_len,
@@ -2781,6 +2811,7 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
                         handler,
                         &document.current_ir,
                         dialect,
+                        closed_world_bundle.is_some_and(|b| b.linked_modules().len() > 1),
                         context,
                     )
                 }

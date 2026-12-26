@@ -714,10 +714,12 @@ fn functional_pseudo_specificity(
         // through :not() or an intermediate complex selector. In a forgiving
         // list a discarded branch must not contribute its numeric weight.
         "has" if in_has => Some((Specificity::ZERO, SpecificityExactnessV0::Inexact)),
-        "has" => Some(most_specific_argument_specificity(arguments, depth, true)),
-        "is" | "not" | "matches" => {
-            Some(most_specific_argument_specificity(arguments, depth, in_has))
-        }
+        "has" => Some(most_specific_argument_specificity(
+            arguments, depth, true, true,
+        )),
+        "is" | "not" | "matches" => Some(most_specific_argument_specificity(
+            arguments, depth, in_has, false,
+        )),
         _ => None,
     }
 }
@@ -729,6 +731,7 @@ fn most_specific_argument_specificity(
     arguments: &str,
     depth: usize,
     in_has: bool,
+    relative: bool,
 ) -> (Specificity, SpecificityExactnessV0) {
     let branches = split_selector_list(arguments);
     if branches.is_empty() {
@@ -740,7 +743,18 @@ fn most_specific_argument_specificity(
     for branch in branches {
         // Component splitting discards empty and trailing combinators. Check
         // the complete branch before using a maximum for admission.
-        if !omena_parser::is_expanded_selector_branch(branch.trim_ascii()) {
+        // A leading combinator is legal only for a direct relative
+        // selector of :has(). Nested :is() inherits the ban on :has(),
+        // but does not inherit the relative grammar.
+        let text = branch.trim_ascii();
+        let subject = if relative {
+            text.strip_prefix(['>', '+', '~'])
+                .unwrap_or(text)
+                .trim_ascii_start()
+        } else {
+            text
+        };
+        if !omena_parser::is_expanded_selector_branch(subject) {
             exactness = SpecificityExactnessV0::Inexact;
         }
         let (specificity, branch_exactness) =
@@ -839,6 +853,8 @@ mod tests {
             "#hero:has(:has(.a))",
             "#hero:not(:has(:has(.a)))",
             "#hero:has(:not(:has(.a)))",
+            "#hero:has(:is(> .x,.btn))",
+            "#hero:has(> > .x)",
             "#hero::before",
             "#hero:before",
             "#hero:unknown",

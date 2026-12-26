@@ -18,10 +18,10 @@ fn execution_runtime_resolves_unique_static_root_custom_properties() {
         ],
     );
 
-    assert_eq!(execution.mutation_count, 11);
+    assert_eq!(execution.mutation_count, 10);
     assert_eq!(
         execution.output_css,
-        r#":root { --brand: red; --gap: 2rem; --shadow: 0 0 var(--gap); --alias: var(--brand); --dynamic: var(--alias); --fallback: var(--missing, blue); --dup: red; --dup: blue; --cycle-a: var(--cycle-b); --cycle-b: var(--cycle-a); } @property --registered { syntax: "<color>"; inherits: false; initial-value: red; } @keyframes pulse { to { color: red; } } .card { color: red; margin: 2rem; border-color: blue; background: var(--dup); outline-color: red; text-decoration-color: blue; caret-color: green; box-shadow: 0 0 2rem; filter: drop-shadow(blue 0 0); } @media screen { .card { color: red; } }"#
+        r#":root { --brand: red; --gap: 2rem; --shadow: 0 0 var(--gap); --alias: var(--brand); --dynamic: var(--alias); --fallback: var(--missing, blue); --dup: red; --dup: blue; --cycle-a: var(--cycle-b); --cycle-b: var(--cycle-a); } @property --registered { syntax: "<color>"; inherits: false; initial-value: var(--brand); } @keyframes pulse { to { color: var(--brand); } } .card { color: red; margin: 2rem; border-color: blue; background: blue; outline-color: red; text-decoration-color: blue; caret-color: green; box-shadow: 0 0 2rem; filter: drop-shadow(blue 0 0); } @media screen { .card { color: red; } }"#
     );
     assert_eq!(
         execution.executed_pass_ids,
@@ -66,7 +66,7 @@ fn execution_runtime_preserves_css_wide_custom_property_keywords() {
 }
 
 #[test]
-fn execution_runtime_resolves_static_custom_properties_in_at_rule_preludes() {
+fn execution_runtime_only_substitutes_element_values_inside_wrappers() {
     let source = r#":root { --wide: 40rem; --mode: dark; --color: red; --scope-root: .card; } @custom-media --wide (min-width: var(--wide)); @container card style(--mode: var(--mode)) { .card { color: var(--color); } } @supports (color: var(--color)) { .card { border-color: currentColor; } } @media (min-width: var(--wide)) { .card { color: var(--color); } } @scope (var(--scope-root)) { .card { color: var(--color); } }"#;
     let execution = execute_transform_passes_on_source(
         source,
@@ -76,10 +76,10 @@ fn execution_runtime_resolves_static_custom_properties_in_at_rule_preludes() {
         ],
     );
 
-    assert_eq!(execution.mutation_count, 8);
+    assert_eq!(execution.mutation_count, 3);
     assert_eq!(
         execution.output_css,
-        r#":root { --wide: 40rem; --mode: dark; --color: red; --scope-root: .card; } @custom-media --wide (min-width: 40rem); @container card style(--mode: dark) { .card { color: red; } } @supports (color: red) { .card { border-color: currentColor; } } @media (min-width: 40rem) { .card { color: red; } } @scope (.card) { .card { color: red; } }"#
+        r#":root { --wide: 40rem; --mode: dark; --color: red; --scope-root: .card; } @custom-media --wide (min-width: var(--wide)); @container card style(--mode: var(--mode)) { .card { color: red; } } @supports (color: var(--color)) { .card { border-color: currentColor; } } @media (min-width: var(--wide)) { .card { color: red; } } @scope (var(--scope-root)) { .card { color: red; } }"#
     );
     assert_eq!(
         execution.executed_pass_ids,
@@ -88,7 +88,7 @@ fn execution_runtime_resolves_static_custom_properties_in_at_rule_preludes() {
 }
 
 #[test]
-fn execution_runtime_recovers_static_custom_property_substitution_after_malformed_var() {
+fn execution_runtime_preserves_static_custom_property_substitution_after_malformed_var() {
     let source = r#":root { --brand: red; --gap: 2rem; } .card { border: 1px solid var(--brand) var(--broken; box-shadow: 0 0 var(--gap) var(--also-broken; }"#;
     let execution = execute_transform_passes_on_source(
         source,
@@ -98,15 +98,19 @@ fn execution_runtime_recovers_static_custom_property_substitution_after_malforme
         ],
     );
 
-    assert_eq!(execution.mutation_count, 2);
-    assert_eq!(
-        execution.output_css,
-        r#":root { --brand: red; --gap: 2rem; } .card { border: 1px solid red var(--broken; box-shadow: 0 0 2rem var(--also-broken; }"#
-    );
+    assert_eq!(execution.mutation_count, 0);
+    assert_eq!(execution.output_css, source);
+    assert!(matches!(
+        execution.decisions.first(),
+        Some(crate::model::TransformDecision::Blocked {
+            reason: crate::model::TransformBlockedReasonV0::PrecisionBelowFloor { .. },
+            ..
+        })
+    ));
 }
 
 #[test]
-fn execution_runtime_recovers_static_custom_property_env_after_malformed_var() {
+fn execution_runtime_preserves_static_custom_property_env_after_malformed_var() {
     let source = r#":root { --gap: 2rem; --shadow: 0 0 var(--gap) var(--broken; } .card { box-shadow: var(--shadow); }"#;
     let execution = execute_transform_passes_on_source(
         source,
@@ -116,11 +120,15 @@ fn execution_runtime_recovers_static_custom_property_env_after_malformed_var() {
         ],
     );
 
-    assert_eq!(execution.mutation_count, 1);
-    assert_eq!(
-        execution.output_css,
-        r#":root { --gap: 2rem; --shadow: 0 0 var(--gap) var(--broken; } .card { box-shadow: 0 0 2rem var(--broken; }"#
-    );
+    assert_eq!(execution.mutation_count, 0);
+    assert_eq!(execution.output_css, source);
+    assert!(matches!(
+        execution.decisions.first(),
+        Some(crate::model::TransformDecision::Blocked {
+            reason: crate::model::TransformBlockedReasonV0::PrecisionBelowFloor { .. },
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -199,16 +207,15 @@ fn execution_runtime_resolves_identifier_values_before_static_branch_evaluation(
         execution.executed_pass_ids,
         vec![
             "value-resolution",
-            "custom-property-static-resolve",
             "supports-static-eval",
             "media-static-eval",
             "print-css"
         ]
     );
-    assert_eq!(execution.mutation_count, 10);
+    assert_eq!(execution.mutation_count, 7);
     assert_eq!(
         execution.output_css,
-        "  :root { --display: grid; --zero: 0px; } .value { color: red; } .var { color: blue; }  "
+        "  :root { --display: grid; --zero: 0px; } .value { color: red; } .var { color: blue; }  @media (max-width: var(--zero)) { .var-media { color: blue; } }"
     );
 }
 
@@ -277,4 +284,120 @@ fn execution_runtime_resolves_imported_static_css_modules_values_from_context() 
         execution.executed_pass_ids,
         vec!["value-resolution", "print-css"]
     );
+}
+
+#[test]
+fn static_value_needs_all_possible_declarations_and_a_consistent_cycle_policy() {
+    for decl in [
+        ":root{--a:red}@media (min-width:1px){:root{--a:blue}}",
+        ":root{--a:red}@supports(display:grid){.btn{--a:blue}}",
+        ":root{--ok:green;--a:var(--ok,var(--a))}",
+        ":root{--a:if(style(--x:yes):red;else:green)}",
+        ":root{--a:red}@property --a{syntax:'<color>';inherits:false;initial-value:green}",
+        ":root{--b:red;--a:var(--b)} .btn{--b:blue}",
+        ":root{--a:red;--b:var(--a)}@media (min-width:1px){:root{--a:var(--b)}}",
+        ":root{--a:var(--b,red)}@media print{:root{--b:blue}}",
+        ":root{--a:attr(data-tone);}",
+        ":root{--a:red}:root{--a:blue !important}",
+        ":root{--a:red}@layer x{.btn{--a:blue}}",
+    ] {
+        let css =
+            format!("{decl}:root{{--safe:2px}} .btn{{color:var(--a, black);padding:var(--safe);}}");
+        let out =
+            execute_transform_passes_on_source(&css, &[TransformPassKind::StaticVarSubstitution]);
+        assert!(
+            out.output_css.contains("color:var(--a, black)"),
+            "{}",
+            out.output_css
+        );
+        assert!(
+            out.output_css.contains("padding: 2px;"),
+            "{}",
+            out.output_css
+        );
+    }
+}
+
+#[test]
+fn static_substitution_preserves_invalid_at_computed_time_and_token_boundaries() {
+    for css in [
+        ":root{--a:12}.card{padding:var(--a)px}",
+        ":root{--a:1px}.card{color:red;color:var(--a)}",
+        ":root{--a:1px}@media(min-width:var(--a)){.card{color:red}}",
+        ":root{--a:xyz}@supports(color:var(--a)){.card{color:red}}",
+        ":root{--a:red}@property --t{syntax:'<color>';inherits:false;initial-value:var(--a)}.card{color:var(--t,green)}",
+        ":root{--a:12;--b:var(--a)px}.card{padding:var(--b,1px)}",
+    ] {
+        let out =
+            execute_transform_passes_on_source(css, &[TransformPassKind::StaticVarSubstitution]);
+        assert_eq!(out.output_css, css);
+        assert!(
+            matches!(
+                out.decisions.first(),
+                Some(crate::model::TransformDecision::Blocked { .. })
+            ),
+            "{css} {:?}",
+            out.decisions
+        );
+    }
+    let css = ":root{--a:1px}.card{padding:var(--a)!important;color:var(--a)}";
+    let out = execute_transform_passes_on_source(css, &[TransformPassKind::StaticVarSubstitution]);
+    assert_eq!(
+        out.output_css,
+        ":root{--a:1px}.card{padding: 1px !important;color:var(--a)}"
+    );
+    let open = execute_transform_passes_on_source_with_dialect_and_context(
+        css,
+        StyleDialect::Css,
+        &[TransformPassKind::StaticVarSubstitution],
+        &TransformExecutionContextV0 {
+            closed_style_world: Some(false),
+            ..Default::default()
+        },
+    );
+    assert_eq!(open.output_css, css);
+    assert!(matches!(
+        open.decisions.first(),
+        Some(crate::model::TransformDecision::Blocked { .. })
+    ));
+}
+
+#[test]
+fn static_resolution_preserves_bad_urls_and_respects_registration_activation() {
+    for css in [
+        r#":root{--u:"/a.png"}.card{background-image:none;background-image:url(var(--u))}"#,
+        r#"@media(max-width:1px){@property --a{syntax:"<color>";inherits:false;initial-value:red}}.card{color:var(--a,green)}"#,
+        r#":root{--a:1px}.card{padding:var(--t,var(--a)px)}"#,
+    ] {
+        let out =
+            execute_transform_passes_on_source(css, &[TransformPassKind::StaticVarSubstitution]);
+        assert_eq!(out.output_css, css);
+    }
+    let css = r#"@property --a{syntax:"<color>";inherits:false;initial-value:red;initial-value:blue}.card{color:var(--a)}"#;
+    let out = execute_transform_passes_on_source(css, &[TransformPassKind::StaticVarSubstitution]);
+    assert!(
+        out.output_css.ends_with(".card{color: blue}"),
+        "{}",
+        out.output_css
+    );
+}
+
+#[test]
+fn static_resolution_requires_one_value_across_every_root_winner() {
+    for globals in [
+        ":root{--a:12px}@media print{:root{--a:12px}}",
+        ":root,html{--a:12px}",
+        "@layer theme{:root{--a:12px}}",
+        ":root{--a:9px;--a:12px}",
+        "@property --a{syntax:'<length>';inherits:false;initial-value:12px}:root{--a:12px}",
+    ] {
+        let css = format!("{globals}.card{{padding:var(--a)}}");
+        let out =
+            execute_transform_passes_on_source(&css, &[TransformPassKind::StaticVarSubstitution]);
+        assert!(
+            out.output_css.ends_with(".card{padding: 12px}"),
+            "{}",
+            out.output_css
+        );
+    }
 }

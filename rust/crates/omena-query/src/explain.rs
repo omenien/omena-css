@@ -242,9 +242,27 @@ impl OmenaQueryExplainSourceSpanV0 {
     }
 }
 
+/// A projection of the already executed query. Resolution of a name,
+/// the value of its binding and the outcome at the use site can differ.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CascadeComputation {
+    reference: String,
+    range: ParserRangeV0,
+    binding_status: Option<&'static str>,
+    binding_value: Option<String>,
+    computed_status: Option<&'static str>,
+    computed_value: Option<String>,
+    invalid_at_computed_value_time: bool,
+    indeterminate_reason: Option<&'static str>,
+    steps: Vec<&'static str>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OmenaQueryExplainResponseV0 {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cascade_computation: Option<CascadeComputation>,
     schema_version: &'static str,
     product: &'static str,
     target: OmenaQueryExplainTargetV0,
@@ -265,6 +283,7 @@ impl OmenaQueryExplainResponseV0 {
         Self {
             schema_version: "0",
             product: "omena-query.explain",
+            cascade_computation: None,
             target,
             availability,
             primary_fact,
@@ -792,7 +811,7 @@ fn explain_cascade(result: &OmenaQueryCascadeAtPositionV0) -> OmenaQueryExplainR
             )]
         })
         .unwrap_or_default();
-    OmenaQueryExplainResponseV0::new(
+    let mut report = OmenaQueryExplainResponseV0::new(
         OmenaQueryExplainTargetV0::Cascade {
             style_path: result.style_path.clone(),
             position: result.query_position,
@@ -808,7 +827,24 @@ fn explain_cascade(result: &OmenaQueryCascadeAtPositionV0) -> OmenaQueryExplainR
         ),
         Vec::new(),
         related_spans,
-    )
+    );
+    if let Some((reference, range)) = result.reference_name.as_ref().zip(result.reference_range) {
+        report.cascade_computation = Some(CascadeComputation {
+            reference: reference.clone(),
+            range,
+            binding_status: result.reference_custom_property_fixed_point_status,
+            binding_value: result.reference_custom_property_fixed_point_value.clone(),
+            computed_status: result.referenced_declaration_computed_value_status,
+            computed_value: result.referenced_declaration_computed_value.clone(),
+            invalid_at_computed_value_time: result
+                .referenced_declaration_invalid_at_computed_value_time,
+            indeterminate_reason: result.referenced_declaration_computed_value_indeterminate_reason,
+            steps: result
+                .referenced_declaration_computed_value_derivation_steps
+                .clone(),
+        });
+    }
+    report
 }
 
 fn explain_bundle_unavailable(chunk_reference: &str) -> OmenaQueryExplainResponseV0 {

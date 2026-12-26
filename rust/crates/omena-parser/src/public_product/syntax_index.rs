@@ -280,20 +280,29 @@ fn declaration_syntax_with_context(
     let mut important_start = None;
     let mut property_name = String::new();
     let mut property_is_custom = node.kind() == SyntaxKind::CustomPropertyDeclaration;
+    let mut depth = 0usize;
     let mut value_text = String::new();
     for token in node
         .descendants_with_tokens()
         .filter_map(|element| element.into_token())
     {
         let token_span = byte_span(token.text_range());
-        if token.parent().kind() == SyntaxKind::ImportantAnnotation {
+        match token.kind() {
+            SyntaxKind::LeftParen | SyntaxKind::LeftBracket | SyntaxKind::LeftBrace => depth += 1,
+            SyntaxKind::RightParen | SyntaxKind::RightBracket | SyntaxKind::RightBrace => {
+                depth = depth.saturating_sub(1)
+            }
+            _ => {}
+        }
+        if depth == 0 && token.parent().kind() == SyntaxKind::ImportantAnnotation {
             important_start.get_or_insert(token_span.start);
         }
         if colon.is_none() && token.kind() == SyntaxKind::Colon {
             colon = Some(token_span);
             continue;
         }
-        if colon.is_some()
+        if depth == 0
+            && colon.is_some()
             && value_end.is_none()
             && matches!(
                 token.kind(),
@@ -302,7 +311,7 @@ fn declaration_syntax_with_context(
         {
             value_end = Some(token_span.start);
         }
-        if token.kind() == SyntaxKind::Semicolon {
+        if depth == 0 && token.kind() == SyntaxKind::Semicolon {
             declaration_span.end = declaration_span.end.min(token_span.start);
         }
 
@@ -646,4 +655,25 @@ fn byte_span(range: cstree::text::TextRange) -> ParserByteSpanV0 {
         start: u32::from(range.start()) as usize,
         end: u32::from(range.end()) as usize,
     }
+}
+
+#[cfg(test)]
+#[test]
+fn conditional_value_separator_belongs_to_the_function() {
+    let source = ":root {--a: if(style(--x: yes):red;else:green); --b:var(--a)}";
+    let parsed = crate::parse_only(source, StyleDialect::Css);
+    let sites = ProductSyntaxIndexV0::declarations_from_parse(source, &parsed);
+    assert_eq!(sites.len(), 2);
+    assert_eq!(sites[0].value_text, "if(style(--x: yes):red;else:green)");
+    assert_eq!(
+        source[sites[0].value_span.start..sites[0].value_span.end].trim(),
+        sites[0].value_text
+    );
+    assert_eq!(sites[1].value_text, "var(--a)");
+    assert!(
+        !parsed
+            .syntax()
+            .descendants()
+            .any(|n| n.kind() == SyntaxKind::BogusFunctionCall)
+    );
 }

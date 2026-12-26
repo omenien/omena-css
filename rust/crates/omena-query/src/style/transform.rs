@@ -1480,7 +1480,9 @@ impl OmenaQueryBundleArtifactV0 {
 
 fn needs_cascade_peers(set: &ConsumerBuildPassSetV0) -> bool {
     set.effective.iter().any(|id| {
-        id == TransformPassKind::LayerFlatten.id() || id == TransformPassKind::ScopeFlatten.id()
+        id == TransformPassKind::LayerFlatten.id()
+            || id == TransformPassKind::ScopeFlatten.id()
+            || id == TransformPassKind::StaticVarSubstitution.id()
     })
 }
 

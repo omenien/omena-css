@@ -26,6 +26,9 @@ thread_local! {
 }
 
 mod cascade_position;
+mod custom_bindings;
+#[cfg(feature = "test-support")]
+pub use custom_bindings::inspect_custom_bindings_v0;
 mod code_actions;
 mod completion;
 mod cross_file_hypergraph;

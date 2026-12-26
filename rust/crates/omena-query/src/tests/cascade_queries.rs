@@ -572,6 +572,7 @@ fn tracked_style_var_sites_have_the_pinned_product_status_distribution() {
     assert!(tracked.status.success());
 
     let mut site_count = 0usize;
+    let mut uncertain = BTreeMap::new();
     let mut statuses = BTreeMap::<String, usize>::new();
     for relative_path in String::from_utf8(tracked.stdout)
         .expect("tracked paths are UTF-8")
@@ -607,18 +608,34 @@ fn tracked_style_var_sites_have_the_pinned_product_status_distribution() {
                 .referenced_declaration_computed_value_status
                 .unwrap_or("none")
                 .to_string();
+            if status == "indeterminate" {
+                let basename = relative_path.rsplit('/').next().expect("file");
+                *uncertain
+                    .entry((basename.to_owned(), line + 1))
+                    .or_insert(0) += 1;
+            }
             *statuses.entry(status).or_default() += 1;
         }
     }
 
     println!("trackedVarSiteCount={site_count} statuses={statuses:?}");
+    // Explicitly pin the affected sites. Light/dark overrides differ,
+    // and .summaryGrid may or may not descend from .dashboardShell.
+    let mut conditional = BTreeMap::new();
+    for line in [201, 203, 330, 331, 351, 351, 355, 386, 396, 397, 422] {
+        *conditional
+            .entry(("bootstrap-reboot-v5.3.3.css".to_owned(), line))
+            .or_insert(0) += 1;
+    }
+    conditional.insert(("next-dashboard-shell.module.scss".to_owned(), 21), 1);
+    assert_eq!(uncertain, conditional);
     assert_eq!(site_count, 40, "the git-tracked var() site census changed");
     assert_eq!(
         statuses,
         BTreeMap::from([
-            ("initial".to_string(), 1),
-            ("invalidAtComputedValueTime".to_string(), 15),
-            ("resolved".to_string(), 24),
+            ("indeterminate".to_string(), 12),
+            ("invalidAtComputedValueTime".to_string(), 16),
+            ("resolved".to_string(), 12),
         ]),
         "the product status distribution for tracked var() sites changed"
     );
@@ -717,8 +734,109 @@ fn read_cascade_at_position_reports_unknown_metadata_as_indeterminate() {
     assert!(cascade.referenced_declaration_computed_value.is_none());
     assert!(!cascade.referenced_declaration_invalid_at_computed_value_time);
     assert!(cascade.referenced_declaration_computed_value_indeterminate);
+    // unset must consult inheritance before the initial value. This
+    // property has neither metadata dependency registered.
     assert_eq!(
         cascade.referenced_declaration_computed_value_indeterminate_reason,
-        Some("propertyInitialValueMetadataUnavailable")
+        Some("propertyInheritanceMetadataUnavailable")
     );
+}
+
+#[test]
+fn selected_variables_keep_dependency_context_inheritance_registration_and_ownership() {
+    let probe = |css: &str| {
+        let src = format!("{css} .btn {{ color:var(--a, black); }}");
+        read_omena_query_cascade_at_position(
+            "test.css",
+            &src,
+            &sample_input(),
+            ParserPositionV0 {
+                line: 0,
+                character: src.rfind("--a,").expect("reference") + 1,
+            },
+        )
+        .expect("query")
+    };
+    for (css, expected) in [
+        (":root{--b:red;--a:var(--b)}.btn{--b:blue}", Some("red")),
+        (":root{--a:var(--b,blue)}.btn{--b:red}", Some("blue")),
+        (
+            ":root{--a:red}.btn{--a:green!important;--a:blue}",
+            Some("green"),
+        ),
+        (":root{--a:red}.btn{--a:inherit}", Some("red")),
+        (":root{--a:var(--none,)}", Some("")),
+        (
+            ":root{--a:red}.btn{--a:initial}",
+            Some("guaranteed-invalid"),
+        ),
+        (":root{--a:var(--ok,var(--a));--ok:green}", None),
+        (":root{--a:red}@media(min-width:1px){:root{--a:blue}}", None),
+        (":root{--a:if(style(--x:yes):red;else:green)}", None),
+        (
+            ":root{--a:var(--b);--b:red}@media(min-width:1px){:root{--b:blue}}",
+            None,
+        ),
+        (
+            ":root{--a:red}@property --a{syntax:\"<color>\"; inherits:false; initial-value:green}",
+            Some("green"),
+        ),
+        (
+            ":root{--a:var(--b);--b:red}@media(min-width:1px){:root{--a:red;--b:var(--a)}}",
+            Some("red"),
+        ),
+    ] {
+        let result = probe(css);
+        assert_eq!(
+            result
+                .reference_custom_property_fixed_point_value
+                .as_deref(),
+            expected,
+            "{css}: {result:?}"
+        );
+        if expected.is_none() {
+            assert_eq!(
+                result.reference_custom_property_fixed_point_status,
+                Some("indeterminate"),
+                "{css}"
+            );
+            assert!(
+                result.referenced_declaration_computed_value_indeterminate,
+                "{css}"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_cycle_is_invented_from_non_coexisting_variable_edges() {
+    for (source, cycle) in [
+        (
+            ":root{--a:12px;--b:var(--a)}@media(prefers-color-scheme:dark){:root{--a:var(--b);--b:20px}}",
+            false,
+        ),
+        (
+            ":root{--a:12px;--b:var(--a)}@media(prefers-color-scheme:dark){:root{--a:var(--b)}}",
+            true,
+        ),
+        (":root{--x:var(--a,var(--x));--a:green}", false),
+        (":root{--x:var(--missing,var(--x))}", true),
+        ("html{--x:var(--y)}:root{--y:var(--x)}", true),
+        ("div.card{--x:var(--y)}.card{--y:var(--x)}", true),
+        (".a{--x:var(--y)}.b{--y:var(--x)}", true),
+        ("div{--x:var(--y)}span{--y:var(--x)}", false),
+        (".a{--x:var(--y)}.b{--y:var(--x)}.a.b{--x:green}", false),
+    ] {
+        let r = crate::summarize_omena_query_style_diagnostics_for_file(
+            "file:///test.css",
+            source,
+            &[],
+        );
+        assert_eq!(
+            r.diagnostics.iter().any(|d| d.code == "circularVar"),
+            cycle,
+            "{source} {:?}",
+            r.diagnostics
+        );
+    }
 }

@@ -74,7 +74,6 @@ use crate::helpers::ir_transaction::{
     TransformIrReplacementKindV0, TransformIrSourceReplacementErrorV0,
     TransformIrSourceReplacementV0, replace_ir_node_spans_in_ir,
 };
-use crate::helpers::rules::collect_top_level_ordinary_rule_slices;
 use crate::model::{
     TransformClassNameRewriteV0, TransformCssModuleComposesResolutionV0,
     TransformCssModuleValueResolutionV0, TransformDesignTokenRouteV0, TransformImportInlineV0,
@@ -466,8 +465,7 @@ pub fn summarize_static_css_custom_property_fixed_point_from_source(
 ) -> CustomPropertyLeastFixedPointSummaryV0 {
     let lexed = lex(source, dialect);
     let tokens = lexed.tokens();
-    let env_rules = collect_top_level_ordinary_rule_slices(source, tokens);
-    let env = collect_static_root_custom_property_env(tokens, &env_rules);
+    let (env, _, _) = collect_static_root_custom_property_env(source, dialect, tokens);
     summarize_custom_property_least_fixed_point(&env)
 }
 

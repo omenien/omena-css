@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use omena_query_core::split_top_level_value_arguments;
 use omena_syntax::ident::{AuthoredPropertyTextV0, CanonicalCustomPropertyNameV0, PropertyNameV0};
 
 #[derive(Debug, Clone)]
@@ -27,117 +26,21 @@ pub(super) fn collect_query_var_references_in_value(value: &str) -> Vec<Authored
 pub(super) fn collect_query_var_reference_facts_in_value(
     value: &str,
 ) -> Vec<QueryCustomPropertyReferenceV0> {
+    if !value.contains('(') {
+        return Vec::new();
+    }
+    let lexed = omena_parser::lex(value, omena_parser::StyleDialect::Css);
     let mut references = BTreeMap::new();
-    let mut index = 0usize;
-    let mut quote: Option<char> = None;
-    while index < value.len() {
-        let Some(ch) = value[index..].chars().next() else {
-            break;
-        };
-        if let Some(quote_ch) = quote {
-            index += ch.len_utf8();
-            if ch == '\\' {
-                if let Some(escaped) = value[index..].chars().next() {
-                    index += escaped.len_utf8();
-                }
-            } else if ch == quote_ch {
-                quote = None;
-            }
-            continue;
-        }
-
-        match ch {
-            '"' | '\'' => {
-                quote = Some(ch);
-                index += ch.len_utf8();
-            }
-            _ if function_name_starts_at(value, index, "var") => {
-                let open_index = index + "var".len();
-                let Some(close_index) = matching_paren_end(value, open_index) else {
-                    index += ch.len_utf8();
-                    continue;
-                };
-                collect_var_references_from_arguments(
-                    &value[open_index + 1..close_index],
-                    &mut references,
-                );
-                index = close_index + 1;
-            }
-            _ => index += ch.len_utf8(),
-        }
+    for token in omena_parser::custom_property_reference_tokens_v0(lexed.tokens()) {
+        let authored = PropertyNameV0::from_authored(&token.text).authored_text();
+        references
+            .entry(authored.to_custom_key())
+            .or_insert(authored);
     }
     references
         .into_iter()
         .map(|(key, authored)| QueryCustomPropertyReferenceV0 { authored, key })
         .collect()
-}
-
-fn collect_var_references_from_arguments(
-    arguments: &str,
-    references: &mut BTreeMap<CanonicalCustomPropertyNameV0, AuthoredPropertyTextV0>,
-) {
-    let parts = split_top_level_value_arguments(arguments, 0)
-        .map(|segments| segments.into_iter().map(|segment| segment.text).collect())
-        .unwrap_or_else(|| vec![arguments]);
-    let Some(first_argument) = parts.first().map(|part| part.trim()) else {
-        return;
-    };
-    let property = PropertyNameV0::from_authored(first_argument);
-    if let Some(property_key) = property.as_custom_key() {
-        references
-            .entry(property_key)
-            .or_insert_with(|| property.authored_text());
-    }
-    for fallback in parts.iter().skip(1) {
-        for reference in collect_query_var_reference_facts_in_value(fallback) {
-            references
-                .entry(reference.key)
-                .or_insert(reference.authored);
-        }
-    }
-}
-
-fn function_name_starts_at(value: &str, index: usize, function_name: &str) -> bool {
-    value
-        .get(index..index + function_name.len())
-        .is_some_and(|name| name.eq_ignore_ascii_case(function_name))
-        && value[index + function_name.len()..].starts_with('(')
-}
-
-fn matching_paren_end(source: &str, open_index: usize) -> Option<usize> {
-    if source.as_bytes().get(open_index).copied()? != b'(' {
-        return None;
-    }
-    let mut index = open_index + 1;
-    let mut depth = 1usize;
-    let mut quote: Option<char> = None;
-    while index < source.len() {
-        let ch = source[index..].chars().next()?;
-        if let Some(quote_ch) = quote {
-            index += ch.len_utf8();
-            if ch == '\\' {
-                if let Some(escaped) = source[index..].chars().next() {
-                    index += escaped.len_utf8();
-                }
-            } else if ch == quote_ch {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '"' | '\'' => quote = Some(ch),
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(index);
-                }
-            }
-            _ => {}
-        }
-        index += ch.len_utf8();
-    }
-    None
 }
 
 #[cfg(test)]
@@ -150,6 +53,16 @@ mod tests {
         text
     }
 
+    #[test]
+    fn empty_fallback_is_a_real_read_but_trivia_is_not() {
+        let values = collect_query_var_references_in_value(
+            "VAR(/*1*/--x,) var(--x ()) var(--x()) /* var(--y) */ 'var(--z)' avar(--z)",
+        );
+        assert_eq!(
+            values.iter().map(authored_text).collect::<Vec<_>>(),
+            ["--x"]
+        );
+    }
     #[test]
     fn nested_var_fallbacks_remain_value_facts_not_declaration_scanning() {
         assert_eq!(

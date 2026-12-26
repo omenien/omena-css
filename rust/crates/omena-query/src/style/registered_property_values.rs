@@ -4,19 +4,16 @@ use std::collections::BTreeMap;
 
 use omena_cascade::{
     CascadeComputedValueInputV0, CascadeComputedValueResultV0, CascadeRegisteredCustomPropertyV0,
-    CascadeRegisteredValueVerdictV0, CascadeValue, CustomPropertyEnv,
-    compute_cascade_computed_value,
+    CascadeRegisteredValueVerdictV0, CascadeValue, compute_cascade_computed_value,
 };
 use omena_query_checker_orchestrator::active_omena_checker_custom_property_registrations_v0;
-use omena_query_core::{CssValueValidationClassV0, validate_registered_property_value_v0};
 use omena_query_transform_runner::parse_static_css_cascade_value;
 use omena_syntax::ident::{AuthoredPropertyTextV0, PropertyNameV0};
 use serde::Serialize;
 
 use super::cascade_checker::{
-    collect_query_checker_cascade_declarations,
-    collect_query_checker_custom_property_registrations,
-    query_runtime_cascade_declaration_from_input,
+    collect_query_checker_cascade_declarations, query_runtime_cascade_declaration_from_input,
+    registration_inventory,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -63,8 +60,9 @@ pub fn summarize_omena_query_registered_custom_property_computed_value_v0(
     property: &str,
     parent_computed_value: Option<CascadeValue>,
 ) -> OmenaQueryRegisteredCustomPropertyComputedValueV0 {
-    let registration_inputs =
-        collect_query_checker_custom_property_registrations(style_uri, source);
+    let (registration_inputs, nested) = registration_inventory(style_uri, source);
+    let registrations =
+        super::custom_bindings::registrations_from_inventory(&registration_inputs, nested);
     let active_registrations =
         active_omena_checker_custom_property_registrations_v0(registration_inputs.as_slice());
     let property_key = PropertyNameV0::canonical_custom_key(property);
@@ -74,7 +72,21 @@ pub fn summarize_omena_query_registered_custom_property_computed_value_v0(
     let mut matched_value_count = 0usize;
     let mut unmatched_value_count = 0usize;
     let mut unknown_value_count = 0usize;
-    let declarations = collect_query_checker_cascade_declarations(source)
+    let declarations = collect_query_checker_cascade_declarations(source);
+    let selected = super::custom_bindings::select_registered(
+        &declarations,
+        &registrations,
+        selector,
+        &property_key,
+        parent_computed_value.as_ref(),
+    );
+    let winner = selected.winners.get(&property_key).copied().flatten();
+    let evidence = selected.result.evidence.get(&property_key);
+    let consensus = selected.result.values.get(&property_key).cloned();
+    let projection_unknown = consensus == Some(CascadeValue::Indeterminate);
+    let cyclic = selected.result.cycles.contains(&property_key);
+    let env = selected.result.values;
+    let declarations = declarations
         .into_iter()
         .filter(|declaration| {
             declaration
@@ -82,31 +94,36 @@ pub fn summarize_omena_query_registered_custom_property_computed_value_v0(
                 .property
                 .to_property_name()
                 .same_as(&property_name)
-                && declaration.input.selector.as_str() == selector
-                && declaration.input.condition_context.is_empty()
+                && winner == Some(declaration.byte_span)
         })
         .map(|declaration| {
             let mut cascade_declaration =
                 query_runtime_cascade_declaration_from_input(&declaration.input);
             cascade_declaration.value =
                 parse_static_css_cascade_value(declaration.input.value.as_str())
-                    .unwrap_or(CascadeValue::GuaranteedInvalid);
+                    .unwrap_or(CascadeValue::Indeterminate);
             if let Some(registration) = active_registration {
-                let verdict = match validate_registered_property_value_v0(
+                let substituted = omena_cascade::substitute_custom_properties_against_resolved_env(
+                    &cascade_declaration.value,
+                    &env,
+                );
+                let substituted_text = match &substituted {
+                    CascadeValue::Literal(text) => text.as_str(),
+                    _ => declaration.input.value.as_str(),
+                };
+                let verdict = match super::custom_bindings::validate(
                     registration.syntax.as_str(),
-                    declaration.input.value.as_str(),
-                )
-                .class
-                {
-                    CssValueValidationClassV0::Valid => {
+                    substituted_text,
+                ) {
+                    Some(true) => {
                         matched_value_count += 1;
                         CascadeRegisteredValueVerdictV0::Matched
                     }
-                    CssValueValidationClassV0::Invalid => {
+                    Some(false) => {
                         unmatched_value_count += 1;
                         CascadeRegisteredValueVerdictV0::Unmatched
                     }
-                    CssValueValidationClassV0::NotValidatable => {
+                    None => {
                         unknown_value_count += 1;
                         CascadeRegisteredValueVerdictV0::Unknown
                     }
@@ -140,14 +157,55 @@ pub fn summarize_omena_query_registered_custom_property_computed_value_v0(
         None => (None, true),
     };
     let registration_applied = registered_custom_property.is_some();
-    let computed_value = compute_cascade_computed_value(CascadeComputedValueInputV0 {
+    let mut computed_value = compute_cascade_computed_value(CascadeComputedValueInputV0 {
         property: AuthoredPropertyTextV0::new(property),
         declarations,
-        custom_property_env: CustomPropertyEnv::new(),
+        custom_property_env: env,
         parent_computed_value,
         registered_custom_property,
         standard_property_value_verdicts: BTreeMap::new(),
     });
+
+    // The core projection supplies verdicts and typed failure metadata
+    // for a unique declaration. The value and identity across all feasible
+    // cascades belong to the shared selector, including inherited reads.
+    use omena_cascade::{
+        ComputedCascadeIndeterminateReasonV0 as R, ComputedCascadeValueStatusV0 as S,
+    };
+    if projection_unknown {
+        computed_value.status = S::Indeterminate;
+        computed_value.value = CascadeValue::Indeterminate;
+        computed_value.winner_declaration_id = None;
+        computed_value.used_initial_value = false;
+        computed_value.inherited = false;
+        computed_value.invalid_at_computed_value_time = false;
+        computed_value.indeterminate_reason = Some(R::CascadeOutcomeIndeterminate);
+        computed_value.fallback_indeterminate_reason = None;
+        computed_value.derivation_steps = vec!["customPropertyProjectionIndeterminate"];
+    } else if let Some(value) = consensus
+        && (winner.is_none() || cyclic || computed_value.status != S::Indeterminate)
+        && (value != computed_value.value
+            || cyclic
+            || (winner.is_none() && selected.partitions > 1))
+    {
+        let inherited = evidence.is_some_and(|e| e.inherited);
+        let invalid = cyclic || computed_value.invalid_at_computed_value_time;
+        computed_value.status = if invalid {
+            S::InvalidAtComputedValueTime
+        } else if inherited {
+            S::Inherited
+        } else {
+            S::Resolved
+        };
+        computed_value.value = value;
+        computed_value.inherited = inherited;
+        computed_value.invalid_at_computed_value_time = invalid;
+        computed_value.used_initial_value = !inherited && invalid && active_registration.is_some();
+        computed_value.indeterminate_reason = None;
+        computed_value.fallback_indeterminate_reason = None;
+        computed_value.derivation_steps = vec!["customPropertyProjectionConsensus"];
+    }
+    let registration_projection_complete = registration_projection_complete && !projection_unknown;
 
     OmenaQueryRegisteredCustomPropertyComputedValueV0 {
         schema_version: "0",
@@ -356,5 +414,71 @@ mod tests {
                 "computedValueResolved",
             ]
         );
+    }
+
+    #[test]
+    fn guarded_registered_values_require_consensus_and_do_not_invent_a_winner() {
+        let reg = r#"@property --a{syntax:"<length>";inherits:false;initial-value:8px}"#;
+        let read = |src: &str, selector: &str| {
+            summarize_omena_query_registered_custom_property_computed_value_v0(
+                "test.css", src, selector, "--a", None,
+            )
+        };
+        for base in ["", ".box{--a:12px}"] {
+            let r = read(
+                &format!("{reg}{base}@media (min-width:600px){{.box{{--a:24px}}}}"),
+                ".box",
+            );
+            assert_eq!(r.computed_value.value, CascadeValue::Indeterminate);
+            assert!(!r.registration_projection_complete);
+            assert_eq!(r.computed_value.winner_declaration_id, None);
+        }
+        let equal = read(
+            &format!("{reg}.box{{--a:12px}}@supports(display:grid){{.box{{--a:12px}}}}"),
+            ".box",
+        );
+        assert_eq!(
+            equal.computed_value.value,
+            CascadeValue::Literal("12px".into())
+        );
+        assert!(equal.computed_value.winner_declaration_id.is_none());
+        let uncertain = read(
+            &format!("@media (max-width:1px){{{reg}}}:root{{--a:10px}}"),
+            ".box",
+        );
+        assert_eq!(uncertain.computed_value.value, CascadeValue::Indeterminate);
+        assert!(!uncertain.registration_applied);
+        assert_eq!(
+            read(&format!("{reg}:root{{--a:10px}}"), "html")
+                .computed_value
+                .value,
+            CascadeValue::Literal("10px".into())
+        );
+    }
+
+    #[test]
+    fn cycles_and_missing_dependencies_use_the_registered_invalid_value_semantics() {
+        for (syntax, expected) in [
+            ("*", CascadeValue::GuaranteedInvalid),
+            ("<length>", CascadeValue::Literal("9px".into())),
+        ] {
+            for value in ["var(--a)", "var(--other)"] {
+                let css = format!(
+                    r#"@property --a{{syntax:"{syntax}";inherits:true;initial-value:3px}}:root{{--a:9px}}.box{{--a:{value}}}"#
+                );
+                let report = super::super::custom_bindings::select_registered(
+                    &collect_query_checker_cascade_declarations(&css),
+                    &super::super::custom_bindings::registrations("test.css", &css),
+                    ".box",
+                    &PropertyNameV0::canonical_custom_key("--a"),
+                    None,
+                );
+                assert_eq!(
+                    report.result.values[&PropertyNameV0::canonical_custom_key("--a")],
+                    expected,
+                    "{css}"
+                );
+            }
+        }
     }
 }
