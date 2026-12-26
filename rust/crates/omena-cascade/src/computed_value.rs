@@ -313,7 +313,9 @@ fn compute_cascade_computed_value_inner(
     }
 }
 
-fn render_substituted_standard_value(value: &CascadeValue) -> Option<String> {
+/// Reconstruct substituted tokens only if their concatenation preserves CSS
+/// token boundaries. Used by both the validator and per-guard explanations.
+pub fn render_substituted_standard_value(value: &CascadeValue) -> Option<String> {
     match value {
         CascadeValue::Literal(value) => Some(value.clone()),
         CascadeValue::Composite(parts) => parts.iter().try_fold(String::new(), |mut text, part| {

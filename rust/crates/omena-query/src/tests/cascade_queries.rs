@@ -840,3 +840,101 @@ fn no_cycle_is_invented_from_non_coexisting_variable_edges() {
         );
     }
 }
+
+#[test]
+fn math_is_checked_per_feasible_element_before_guard_join() {
+    let probe = |source: &str| {
+        read_omena_query_cascade_at_position(
+            "probe.css",
+            source,
+            &sample_input(),
+            ParserPositionV0 {
+                line: 0,
+                character: source.rfind("--a").expect("reference"),
+            },
+        )
+        .expect("query")
+    };
+    let css = ":root{--a:1px;--b:1px}@media (width > 800px){:root{--a:2s;--b:2s}}.p{opacity:calc(var(--a) / var(--b))}";
+    let q = probe(css);
+    let guarded = q.guarded_math.expect("math");
+    assert_eq!(guarded.status, "valid");
+    assert_eq!(guarded.arms.len(), 2);
+    assert!(!q.referenced_declaration_invalid_at_computed_value_time);
+    assert!(q.referenced_declaration_computed_value_indeterminate);
+    let conflict = probe(&css.replace("--b:2s", "--b:2px"));
+    let arms = conflict.guarded_math.expect("guarded math");
+    assert_eq!(arms.status, "conditional");
+    assert_eq!(arms.arms[0].status, "valid");
+    assert_eq!(arms.arms[1].status, "invalid");
+    assert_eq!(arms.arms[0].inactive, arms.arms[1].active);
+    assert!(!conflict.referenced_declaration_invalid_at_computed_value_time);
+    let missing = probe(".p{width:calc(2 * var(--a, 4px))}");
+    assert_eq!(missing.guarded_math.expect("fallback").status, "valid");
+    assert_eq!(
+        missing.referenced_declaration_computed_value.as_deref(),
+        Some("calc(2 * 4px)")
+    );
+    let unknown = probe(
+        r#"@media print{@property --a{syntax:"<length>";inherits:false;initial-value:1px}}.p{width:calc(2 * var(--a, 4px))}"#,
+    );
+    let report = unknown
+        .guarded_math
+        .expect("a conditional registration is not an absent binding");
+    assert!(!report.budget_exceeded);
+    assert_eq!(report.arms[0].status, "indeterminateBinding");
+    let guards = (1..=9)
+        .map(|i| format!("@media(min-width:{i}px){{:root{{--a:1px}}}}"))
+        .collect::<String>();
+    let capped = probe(&format!("{guards}.p{{width:calc(2 * var(--a))}}"))
+        .guarded_math
+        .expect("budget");
+    assert!(capped.budget_exceeded);
+    assert_eq!(capped.status, "unknown");
+    let absent = probe(".a{--x:1px}.p{width:calc(var(--x) + var(--a))}");
+    assert_eq!(
+        absent.guarded_math.expect("required").arms[0].status,
+        "invalidSubstitution"
+    );
+    let guarded = probe(".a{--x:1px}.p{width:calc(var(--x) + var(--a, 1px))}");
+    assert_eq!(
+        guarded.guarded_math.expect("fallback").arms[0].status,
+        "indeterminateBinding"
+    );
+    let joined = probe(".p{width:calc(var(--a, 1)px)}");
+    assert_eq!(
+        joined.guarded_math.expect("join").arms[0].status,
+        "unsafeTokenBoundary"
+    );
+}
+
+#[test]
+fn math_error_sites_use_authored_value_offsets_and_css_dialect() {
+    for (path, raw, expected) in [
+        ("a.css", "calc(1px + 1s)", true),
+        ("a.css", "calc(1px/**/+/**/2px)", true),
+        ("a.css", "calc(1px /**/+/**/ 2px)", false),
+        ("a.css", "calc(1px + 1rem)", false),
+        ("a.scss", "calc(100% - math.div(16px, 2))", false),
+        ("a.less", "calc(100% - @gap)", false),
+    ] {
+        let source = format!("/*🧩*/.p{{width:  {raw} !important;}}");
+        let result = crate::summarize_omena_query_style_diagnostics_for_file(path, &source, &[]);
+        let error = result
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "invalidPropertyValue");
+        assert_eq!(error.is_some(), expected, "{path} {raw}: {result:?}");
+        if let Some(d) = error {
+            let expected = source
+                .split_once('+')
+                .expect("operator")
+                .0
+                .encode_utf16()
+                .count();
+            assert_eq!(d.range.start.character, expected);
+            assert_eq!(d.range.end.character, expected + 1);
+            assert!(d.provenance.contains(&"omena-abstract-value.typed-math"));
+        }
+    }
+}

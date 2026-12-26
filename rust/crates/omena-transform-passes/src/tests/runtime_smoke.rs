@@ -357,10 +357,10 @@ fn execution_runtime_reduces_simple_same_unit_calc_values() {
         ],
     );
 
-    assert_eq!(execution.mutation_count, 35);
+    assert_eq!(execution.mutation_count, 31);
     assert_eq!(
         execution.output_css,
-        r#".card { width: 3px; height: 8rem; margin: calc(1px + 2rem); padding: 9px; margin-block-start: 5px; color: 3; gap: 0.75rem; inset: 3px; letter-spacing: 2px; border-width: 3px; z-index: 4; scale: 0; box-shadow: 0 0 3px red; transform: translate(8px, 2rem); min-width: 4px; max-width: 2rem; block-size: min(2em, 1rem); opacity: 0.5; outline-width: 6px; flex-basis: 24px; inline-size: 4px; line-height: 0.5; stroke-width: 2px; order: -1; top: 9px; right: 12px; bottom: 9px; left: 9px; translate: 12px; rotate: round(nearest, 5px, 2px); margin-left: 1px; margin-right: 2px; perspective: mod(-10px, 3px); border-spacing: 5px; flex-grow: 5; margin-bottom: hypot(3px, 4rem); animation-duration: 0.5s; grid-row: 8; filter: brightness(1); font-size: 2rem; min-height: sqrt(4px); line-width: pow(2px, 2); }"#
+        r#".card { width: 3px; height: 8rem; margin: calc(1px + 2rem); padding: 9px; margin-block-start: 5px; color: calc(1 + 2); gap: calc(.5rem+.25rem); inset: 3px; letter-spacing: 2px; border-width: 3px; z-index: 4; scale: 0; box-shadow: 0 0 3px red; transform: translate(8px, 2rem); min-width: 4px; max-width: 2rem; block-size: min(2em, 1rem); opacity: 0.5; outline-width: 6px; flex-basis: 24px; inline-size: 4px; line-height: 0.5; stroke-width: 2px; order: -1; top: 9px; right: 12px; bottom: 9px; left: 9px; translate: 12px; rotate: round(nearest, 5px, 2px); margin-left: 1px; margin-right: 2px; perspective: mod(-10px, 3px); border-spacing: 5px; flex-grow: 5; margin-bottom: hypot(3px, 4rem); animation-duration: sqrt(.25)s; grid-row: 8; filter: brightness(1); font-size: log(100, 10)rem; min-height: sqrt(4px); line-width: pow(2px, 2); }"#
     );
     assert_eq!(
         execution.executed_pass_ids,
@@ -433,5 +433,67 @@ fn execution_runtime_uses_dialect_lexer_for_scss_silent_comments() {
     assert_eq!(
         execution.output_css,
         ".a { \n  color: red;\n  content: \"// keep\";\n}"
+    );
+}
+
+#[test]
+fn calc_fold_must_not_revive_losing_declarations_or_join_tokens() {
+    for (property, expr) in [
+        ("padding-left", "calc(5px - 15px)"),
+        ("z-index", "calc(3 / 2)"),
+        ("animation-duration", "min(-3s, 5s)"),
+        ("z-index", "calc(1 - 3.5)"),
+        ("column-count", "calc(1 - 1)"),
+        ("width", "calc(1px+ 2px)"),
+        ("width", "calc(1px/**/+/**/2px)"),
+        ("transform", "translateX(calc(1px+2px))"),
+        ("opacity", "calc(1e200 * 1e200)"),
+        ("width", "sqrt(4)px"),
+        ("opacity", "calc(1 * 1fr / 1fr)"),
+        ("width", "calc(0)"),
+        ("padding-left", "sign(0px)"),
+        ("transform", "translateX(calc(1 - 1))"),
+        ("box-shadow", "0 0 sqrt(0) blue"),
+        ("width", "calc(7 + 0)"),
+        ("width", "calc(2px * 2px)"),
+        ("width", "calc(2px / 0)"),
+        ("content", r#""calc(1px + 2px)""#),
+    ] {
+        let source = format!(".p{{{property}:inherit;{property}:{expr}}}");
+        let out = execute_transform_passes_on_source(&source, &[TransformPassKind::CalcReduction]);
+        assert_eq!(out.output_css, source, "{property}: {expr}");
+    }
+    let source = ":root{--w:calc(5px - 15px);--z:calc(3 / 2)}.p{width:100px;width:var(--w);z-index:99;z-index:var(--z);margin:calc(12px / 2)}";
+    let out = execute_transform_passes_on_source(
+        source,
+        &[
+            TransformPassKind::StaticVarSubstitution,
+            TransformPassKind::CalcReduction,
+        ],
+    );
+    assert!(
+        out.output_css.contains("width: calc(5px - 15px)"),
+        "{}",
+        out.output_css
+    );
+    assert!(out.output_css.contains("z-index: calc(3 / 2)"));
+    assert!(out.output_css.contains("margin:6px"));
+    assert!(out.output_css.contains("--w:calc(5px - 15px)"));
+}
+
+#[test]
+fn calc_fold_preserves_small_nonzero_literals_after_substitution() {
+    let source = ":root{--tiny:calc(1e-10px * 3)}.probe{margin-left:19px;margin-left:var(--tiny)}";
+    let out = execute_transform_passes_on_source(
+        source,
+        &[
+            TransformPassKind::StaticVarSubstitution,
+            TransformPassKind::CalcReduction,
+        ],
+    );
+    assert!(
+        out.output_css.ends_with("margin-left: 0.0000000003px}"),
+        "{}",
+        out.output_css
     );
 }

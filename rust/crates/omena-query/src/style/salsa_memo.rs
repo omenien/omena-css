@@ -1425,6 +1425,7 @@ fn memo_style_cascade_declarations(
             parsed,
         );
     cascade_checker::collect_query_checker_cascade_declarations_from_syntax_and_context(
+        file.style_source(db),
         syntax_facts,
         &context_index,
     )

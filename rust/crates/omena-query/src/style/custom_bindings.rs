@@ -27,7 +27,8 @@ const MAX_WINNER_CHECKS: usize = 8192;
 pub(super) fn validate(syntax: &str, text: &str) -> Option<bool> {
     match validate_registered_property_value_v0(syntax, text).class {
         CssValueValidationClassV0::Valid => {
-            (!omena_cascade::registration_needs_element_context_v0(syntax, text)).then_some(true)
+            (!omena_query_core::css_value_needs_computation_context_v0(syntax, text))
+                .then_some(true)
         }
         CssValueValidationClassV0::Invalid => Some(false),
         CssValueValidationClassV0::NotValidatable => None,
@@ -346,8 +347,29 @@ pub(super) fn select(
         forced,
         roots,
         Context::default(),
+        None,
     )
 }
+
+pub(super) fn select_observed(
+    declarations: &[Decl],
+    registrations: &BTreeMap<Key, CustomRegistrationV0>,
+    anchor: &str,
+    forced: &[String],
+    roots: &BTreeSet<Key>,
+    observer: &mut BindingObserver<'_>,
+) -> Selected {
+    select_in(
+        declarations,
+        registrations,
+        anchor,
+        forced,
+        roots,
+        Context::default(),
+        Some(observer),
+    )
+}
+type BindingObserver<'a> = dyn FnMut(&BTreeSet<&str>, &BTreeSet<&str>, &Env, bool) + 'a;
 
 pub(super) fn select_registered(
     declarations: &[Decl],
@@ -367,6 +389,7 @@ pub(super) fn select_registered(
             parent: parent.map(|v| (property, v)),
             subject: None,
         },
+        None,
     )
 }
 
@@ -377,6 +400,7 @@ fn select_in(
     forced: &[String],
     roots: &BTreeSet<Key>,
     context: Context<'_>,
+    mut observer: Option<&mut BindingObserver<'_>>,
 ) -> Selected {
     let mut grouped = BTreeMap::<&Key, Vec<&Decl>>::new();
     for decl in declarations {
@@ -518,7 +542,11 @@ fn select_in(
     if guards.len() > MAX_GUARDS
         || (1usize << guards.len()) * selection.candidates.len() > MAX_WINNER_CHECKS
     {
-        return selection.arm(&active, true, forced);
+        let arm = selection.arm(&active, true, forced);
+        if let Some(observe) = observer {
+            observe(&active, &guards, &arm.result.values, true);
+        }
+        return arm;
     }
     let mut result = Selected::default();
     for mask in 0..(1usize << guards.len()) {
@@ -530,7 +558,11 @@ fn select_in(
             }
         }
         if feasible(&active) {
-            result.merge(selection.arm(&active, false, forced));
+            let arm = selection.arm(&active, false, forced);
+            if let Some(observe) = observer.as_mut() {
+                observe(&active, &guards, &arm.result.values, false);
+            }
+            result.merge(arm);
         }
     }
     if result.partitions == 0 {
@@ -711,6 +743,7 @@ pub(super) fn diagnostic_bindings(
                     subject: Some(&el),
                     ..Default::default()
                 },
+                None,
             );
             members.extend(hit.observed_cycles);
         }

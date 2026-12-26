@@ -11,14 +11,7 @@ use omena_transform_cst::{IrNodeKindV0, IrNodeV0, TransformIrV0};
 use crate::runtime::lex_cache::lex_cached as lex;
 
 use crate::{
-    domains::number::{
-        compress_number_prefix, format_css_number, parse_numeric_value_with_unit,
-        parse_reducible_abs_value, parse_reducible_calc_value, parse_reducible_clamp_value,
-        parse_reducible_exp_value, parse_reducible_hypot_value, parse_reducible_log_value,
-        parse_reducible_max_value, parse_reducible_min_value, parse_reducible_mod_value,
-        parse_reducible_pow_value, parse_reducible_rem_value, parse_reducible_round_value,
-        parse_reducible_sign_value, parse_reducible_sqrt_value,
-    },
+    domains::number::{compress_number_prefix, parse_numeric_value_with_unit},
     helpers::{
         ascii::normalize_ascii_whitespace,
         blocks::at_rule_block_indexes,
@@ -27,10 +20,7 @@ use crate::{
             TransformIrSourceReplacementV0, replace_ir_node_spans_in_ir,
         },
         tokens::{token_end, token_start},
-        values::{
-            matching_function_call_end,
-            substitute_static_css_function_references_in_value_until_stable,
-        },
+        values::matching_function_call_end,
     },
 };
 
@@ -730,27 +720,14 @@ fn reverse_static_media_range_operator(operator: &str) -> &'static str {
 }
 
 fn normalize_static_media_range_value(value: &str) -> Cow<'_, str> {
-    let substituted = substitute_static_css_function_references_in_value_until_stable(
-        value,
-        &[
-            ("calc", parse_reducible_calc_value),
-            ("min", parse_reducible_min_value),
-            ("max", parse_reducible_max_value),
-            ("clamp", parse_reducible_clamp_value),
-            ("abs", parse_reducible_abs_value),
-            ("sign", parse_reducible_sign_value),
-            ("round", parse_reducible_round_value),
-            ("mod", parse_reducible_mod_value),
-            ("rem", parse_reducible_rem_value),
-            ("hypot", parse_reducible_hypot_value),
-            ("sqrt", parse_reducible_sqrt_value),
-            ("pow", parse_reducible_pow_value),
-            ("exp", parse_reducible_exp_value),
-            ("log", parse_reducible_log_value),
-        ],
-    )
-    .map(Cow::Owned)
-    .unwrap_or(Cow::Borrowed(value));
+    let substituted = super::calc::fold_static_math(value)
+        .filter(|s| {
+            parse_numeric_value_with_unit(s).is_some_and(|v| {
+                super::unit_properties::is_css_length_unit(&v.unit.to_ascii_lowercase())
+            })
+        })
+        .map(Cow::Owned)
+        .unwrap_or(Cow::Borrowed(value));
 
     if let Some(normalized) = normalize_static_media_numeric_value(substituted.as_ref())
         && normalized != substituted.as_ref()
@@ -772,7 +749,7 @@ fn normalize_static_media_numeric_value(value: &str) -> Option<String> {
 
     Some(format!(
         "{}{unit}",
-        compress_number_prefix(&format_css_number(parsed.value))
+        compress_number_prefix(&parsed.value.to_string())
     ))
 }
 

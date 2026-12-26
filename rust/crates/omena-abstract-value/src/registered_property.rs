@@ -556,14 +556,15 @@ fn is_literal_css_ident(value: &str) -> bool {
             .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
 }
 
-const LENGTH_UNITS: &[&str] = &[
-    "cap", "ch", "cm", "dvb", "dvh", "dvi", "dvw", "em", "ex", "ic", "in", "lh", "lvb", "lvh",
-    "lvi", "lvw", "mm", "pc", "pt", "px", "q", "rem", "rlh", "svb", "svh", "svi", "svw", "vb",
-    "vh", "vi", "vmax", "vmin", "vw",
+pub(crate) const LENGTH_UNITS: &[&str] = &[
+    "rcap", "rch", "rex", "ric", "dvmin", "dvmax", "svmin", "svmax", "lvmin", "lvmax", "cap", "ch",
+    "cm", "dvb", "dvh", "dvi", "dvw", "em", "ex", "ic", "in", "lh", "lvb", "lvh", "lvi", "lvw",
+    "mm", "pc", "pt", "px", "q", "rem", "rlh", "svb", "svh", "svi", "svw", "vb", "vh", "vi",
+    "vmax", "vmin", "vw",
 ];
-const ANGLE_UNITS: &[&str] = &["deg", "grad", "rad", "turn"];
-const TIME_UNITS: &[&str] = &["ms", "s"];
-const RESOLUTION_UNITS: &[&str] = &["dpcm", "dppx", "dpi", "x"];
+pub(crate) const ANGLE_UNITS: &[&str] = &["deg", "grad", "rad", "turn"];
+pub(crate) const TIME_UNITS: &[&str] = &["ms", "s"];
+pub(crate) const RESOLUTION_UNITS: &[&str] = &["dpcm", "dppx", "dpi", "x"];
 
 #[cfg(test)]
 mod tests {
@@ -759,7 +760,7 @@ mod tests {
             ("'<length>'", "var(--x)"),
             ("'<length>'", "env(safe-area-inset-top)"),
             ("'<length>'", "attr(data-gap)"),
-            ("'<length>'", "calc(100% - 8px)"),
+            ("'<length>'", "calc(var(--x) - 8px)"),
             ("'<foo>'", "8px"),
             ("'* | <length>'", "8px"),
         ] {
@@ -1083,8 +1084,8 @@ mod tests {
             (
                 "'<length>'",
                 &["16px"][..],
-                &["var(--x)", "calc(100% - 8px)"][..],
-                &["customvalue", "red", "50%"][..],
+                &["var(--x)", "calc(var(--x) - 8px)"][..],
+                &["customvalue", "red", "50%", "calc(100% - 8px)"][..],
             ),
             (
                 "'<percentage>'",
@@ -1094,7 +1095,7 @@ mod tests {
             ),
             (
                 "'<length-percentage>'",
-                &["16px", "50%"][..],
+                &["16px", "50%", "calc(100% - 8px)"][..],
                 &["var(--x)"][..],
                 &["customvalue", "red", "30deg"][..],
             ),

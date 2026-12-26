@@ -2764,6 +2764,30 @@ impl PartialEq for OmenaQueryCascadeInsightV0 {
 
 impl Eq for OmenaQueryCascadeInsightV0 {}
 
+/// A type witness for the *use* of a custom property. Loci in the judgement
+/// index the substituted text, never the possibly unrelated source spelling.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmenaQueryMathArmV0 {
+    pub selector: String,
+    pub active: Vec<String>,
+    pub inactive: Vec<String>,
+    pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub substituted: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub judgement: Option<omena_query_core::CssMathJudgementV0>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmenaQueryGuardedMathV0 {
+    /// When set, the listed branches are insufficient to infer a verdict.
+    pub budget_exceeded: bool,
+    pub status: &'static str,
+    pub arms: Vec<OmenaQueryMathArmV0>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OmenaQueryCascadeAtPositionV0 {
@@ -2797,6 +2821,8 @@ pub struct OmenaQueryCascadeAtPositionV0 {
     pub custom_property_fixed_point_guaranteed_invalid_count: usize,
     pub reference_custom_property_fixed_point_status: Option<&'static str>,
     pub reference_custom_property_fixed_point_value: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guarded_math: Option<OmenaQueryGuardedMathV0>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refinement_evidence: Option<CascadeDimensionalRefinementBridgeV0>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2852,6 +2878,7 @@ impl PartialEq for OmenaQueryCascadeAtPositionV0 {
                 == other.reference_custom_property_fixed_point_status
             && self.reference_custom_property_fixed_point_value
                 == other.reference_custom_property_fixed_point_value
+            && self.guarded_math == other.guarded_math
             && self.refinement_evidence == other.refinement_evidence
             && self.categorical_evidence == other.categorical_evidence
     }

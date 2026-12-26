@@ -435,6 +435,69 @@ pub fn match_registered_property_value_v0(syntax: &str, value: &str) -> CssValue
     )
 }
 
+// Whole-value contexts can distinguish proven type failure from the generic
+// "unvalidated standard function" refusal. Keep unsupported contexts and
+// composite declarations on the registry path.
+fn validate_math(
+    context: Option<crate::CssMathContextV0>,
+    grammar: &str,
+    value: &str,
+) -> Option<CssValueValidationV0> {
+    use crate::{CssMathJudgementV0 as J, CssMathReasonV0 as R};
+    use CssValueValidationClassV0 as Class;
+    use CssValueValidationReasonV0 as Reason;
+    if !value.contains('(') {
+        return None;
+    }
+    let context = context?;
+    let components = css_value_component_stream(value, 0).ok()?;
+    let [component] = components.as_slice() else {
+        return None;
+    };
+    let CssValueComponentKindV0::Function { name, .. } = &component.kind else {
+        return None;
+    };
+    if !spec_grammar_registry()
+        .entry("functions", &format!("{name}()"))
+        .is_some_and(|e| {
+            e.boundary.classification == SpecGrammarBoundaryClassificationV0::InBoundary
+                && e.syntax.is_some()
+        })
+    {
+        return None;
+    }
+    let judgement = crate::typed_math::whole_math(Some(context), &components)?;
+    let unmatched = |locus| CssValueGrammarVerdictV0::Unmatched {
+        grammar: grammar.to_owned(),
+        locus,
+    };
+    let (class, reason, verdict) = match judgement {
+        J::Valid { .. } => (
+            Class::Valid,
+            Reason::GrammarMatched,
+            CssValueGrammarVerdictV0::Matched {
+                grammar: grammar.to_owned(),
+                consumed_components: 1,
+            },
+        ),
+        J::Invalid { locus, .. } => (Class::Invalid, Reason::GrammarUnmatched, unmatched(locus)),
+        J::Unknown { reason, locus, .. } => (
+            Class::NotValidatable,
+            match reason {
+                R::Substitution => Reason::DeferredSubstitution,
+                R::Budget => Reason::MatchBudgetExhausted,
+                _ => Reason::UnvalidatedStandardFunction,
+            },
+            unmatched(locus),
+        ),
+    };
+    Some(CssValueValidationV0 {
+        class,
+        reason,
+        verdict,
+    })
+}
+
 pub fn validate_standard_property_value_v0(property: &str, value: &str) -> CssValueValidationV0 {
     let property = PropertyNameV0::from_authored(property);
     let canonical_property = property.canonical_name();
@@ -443,6 +506,34 @@ pub fn validate_standard_property_value_v0(property: &str, value: &str) -> CssVa
         .entry("properties", canonical_property)
         .map(|entry| entry.boundary.classification)
         .unwrap_or(SpecGrammarBoundaryClassificationV0::InBoundary);
+    if classification == SpecGrammarBoundaryClassificationV0::InBoundary
+        && value.contains('(')
+        && let Some(grammar) = registry
+            .entry("properties", canonical_property)
+            .and_then(|e| e.syntax.as_deref())
+        && let Some(v) = validate_math(crate::CssMathContextV0::property(&property), grammar, value)
+    {
+        return v;
+    }
+    if classification == SpecGrammarBoundaryClassificationV0::InBoundary
+        && value.contains('(')
+        && let Some(grammar) = registry
+            .entry("properties", canonical_property)
+            .and_then(|e| e.syntax.as_deref())
+        && let Ok(parts) = css_value_component_stream(value, 0)
+        && !contains_deferred_css_value(&parts)
+        && let Some(crate::CssMathJudgementV0::Invalid { locus, .. }) =
+            crate::typed_math::invalid_component(&property, &parts)
+    {
+        return CssValueValidationV0 {
+            class: CssValueValidationClassV0::Invalid,
+            reason: CssValueValidationReasonV0::GrammarUnmatched,
+            verdict: CssValueGrammarVerdictV0::Unmatched {
+                grammar: grammar.to_owned(),
+                locus,
+            },
+        };
+    }
     let (verdict, matcher_coverage_complete) =
         match_standard_property_value_with_coverage_v0(&property, value);
     let matcher_coverage_complete = matcher_coverage_complete
@@ -479,6 +570,10 @@ impl CascadeStandardValueValidatorV0 for SpecStandardPropertyValueValidatorV0 {
 }
 
 pub fn validate_registered_property_value_v0(syntax: &str, value: &str) -> CssValueValidationV0 {
+    let grammar = strip_matching_quotes(syntax.trim()).trim();
+    if let Some(v) = validate_math(crate::CssMathContextV0::registered(grammar), grammar, value) {
+        return v;
+    }
     adjudicate_css_value_validation(value, match_registered_property_value_v0(syntax, value))
 }
 
@@ -493,6 +588,38 @@ fn adjudicate_css_value_validation(
         true,
         false,
     )
+}
+
+// Some built-ins (image, transform-function, color) recognize only a
+// function head. Matching that wrapper is not a proof for its nested math.
+// Preserve the distinction between a recognized wrapper and an unsupported
+// inner calculation context. Do not transplant the outer property context.
+fn contains_opaque_math(tokens: &[CssValueComponentV0]) -> bool {
+    fn walk(t: &CssValueComponentV0, opaque: bool) -> bool {
+        match &t.kind {
+            CssValueComponentKindV0::Function { name, arguments } => {
+                if matches!(name.as_str(), "calc" | "min" | "max" | "clamp") {
+                    return opaque;
+                }
+                if !opaque && crate::typed_math::typed_transform_arguments(name, arguments) {
+                    return false;
+                }
+                let nested = opaque
+                    || matches!(
+                        classify_registered_property_declared_value_v0(&t.text),
+                        DeclaredValueKindV0::TransformFunction
+                            | DeclaredValueKindV0::ImageFunction
+                            | DeclaredValueKindV0::ColorFunction
+                    );
+                arguments.iter().any(|t| walk(t, nested))
+            }
+            CssValueComponentKindV0::Parenthesized { values }
+            | CssValueComponentKindV0::Bracketed { values }
+            | CssValueComponentKindV0::Braced { values } => values.iter().any(|t| walk(t, opaque)),
+            _ => false,
+        }
+    }
+    tokens.iter().any(|t| walk(t, false))
 }
 
 fn adjudicate_css_value_validation_with_boundary(
@@ -531,7 +658,10 @@ fn adjudicate_css_value_validation_with_boundary(
             CssValueValidationClassV0::NotValidatable,
             CssValueValidationReasonV0::VendorExtension,
         )
-    } else if has_unvalidated_standard_function {
+    } else if has_unvalidated_standard_function
+        || (matches!(verdict,CssValueGrammarVerdictV0::Matched{ref grammar,..} if grammar.trim()!="*")
+            && components.as_deref().is_some_and(contains_opaque_math))
+    {
         (
             CssValueValidationClassV0::NotValidatable,
             CssValueValidationReasonV0::UnvalidatedStandardFunction,
@@ -2926,284 +3056,31 @@ fn math_function_matches_reference(
     component: &CssValueComponentV0,
     registry: &SpecGrammarRegistryV0,
 ) -> bool {
-    if reference.category != ReferenceCategory::Type
-        || !matches!(
-            reference.name.as_str(),
-            "number" | "length" | "percentage" | "length-percentage" | "time" | "angle"
-        )
-    {
+    if reference.category != ReferenceCategory::Type {
         return false;
     }
-    let CssValueComponentKindV0::Function { name, arguments } = &component.kind else {
+    let Some(context) = crate::CssMathContextV0::reference(&reference.name) else {
         return false;
     };
-    if !matches!(name.as_str(), "calc" | "min" | "max" | "clamp") {
+    let CssValueComponentKindV0::Function { name, .. } = &component.kind else {
         return false;
-    }
-    let registry_name = format!("{name}()");
-    if !registry
-        .entry("functions", registry_name.as_str())
-        .is_some_and(|entry| {
-            entry.boundary.classification == SpecGrammarBoundaryClassificationV0::InBoundary
-                && entry.syntax.is_some()
-        })
+    };
+    if !matches!(name.as_str(), "calc" | "min" | "max" | "clamp")
+        || !registry
+            .entry("functions", &format!("{name}()"))
+            .is_some_and(|entry| {
+                entry.boundary.classification == SpecGrammarBoundaryClassificationV0::InBoundary
+                    && entry.syntax.is_some()
+            })
     {
         return false;
     }
-    math_function_result_kind(name, arguments, registry)
-        .is_some_and(|kind| math_kind_matches_reference(kind, reference.name.as_str()))
-        && math_range_is_provably_accepted(reference.range.as_ref(), arguments)
-}
-
-fn split_math_argument_groups(arguments: &[CssValueComponentV0]) -> Vec<&[CssValueComponentV0]> {
-    let mut groups = Vec::new();
-    let mut start = 0;
-    for (index, component) in arguments.iter().enumerate() {
-        if matches!(component.kind, CssValueComponentKindV0::Comma) {
-            groups.push(&arguments[start..index]);
-            start = index + 1;
-        }
-    }
-    groups.push(&arguments[start..]);
-    groups
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MathValueKind {
-    Number,
-    Length,
-    Percentage,
-    LengthPercentage,
-    Time,
-    Angle,
-}
-
-fn math_kind_matches_reference(kind: MathValueKind, reference: &str) -> bool {
+    // Values 4 range checking happens after computation for math functions.
+    // No sign or magnitude of a single leaf proves a range error here.
     matches!(
-        (kind, reference),
-        (MathValueKind::Number, "number")
-            | (MathValueKind::Length, "length" | "length-percentage")
-            | (
-                MathValueKind::Percentage,
-                "percentage" | "length-percentage"
-            )
-            | (MathValueKind::LengthPercentage, "length-percentage")
-            | (MathValueKind::Time, "time")
-            | (MathValueKind::Angle, "angle")
+        crate::typed_math::judge_component(context, component),
+        crate::CssMathJudgementV0::Valid { .. }
     )
-}
-
-fn math_function_result_kind(
-    name: &str,
-    arguments: &[CssValueComponentV0],
-    registry: &SpecGrammarRegistryV0,
-) -> Option<MathValueKind> {
-    if !matches!(name, "calc" | "min" | "max" | "clamp") {
-        return None;
-    }
-    let registry_name = format!("{name}()");
-    if !registry
-        .entry("functions", registry_name.as_str())
-        .is_some_and(|entry| {
-            entry.boundary.classification == SpecGrammarBoundaryClassificationV0::InBoundary
-                && entry.syntax.is_some()
-        })
-    {
-        return None;
-    }
-    let groups = split_math_argument_groups(arguments);
-    let arity_matches = match name {
-        "calc" => groups.len() == 1,
-        "min" | "max" => !groups.is_empty(),
-        "clamp" => groups.len() == 3,
-        _ => false,
-    };
-    if !arity_matches {
-        return None;
-    }
-    let mut kinds = groups
-        .iter()
-        .map(|group| MathExpressionParser::new(group, registry).parse())
-        .collect::<Option<Vec<_>>>()?
-        .into_iter();
-    let first = kinds.next()?;
-    kinds.try_fold(first, unify_additive_math_kinds)
-}
-
-fn unify_additive_math_kinds(left: MathValueKind, right: MathValueKind) -> Option<MathValueKind> {
-    if left == right {
-        return Some(left);
-    }
-    if matches!(
-        (left, right),
-        (MathValueKind::Length, MathValueKind::Percentage)
-            | (MathValueKind::Percentage, MathValueKind::Length)
-            | (MathValueKind::LengthPercentage, MathValueKind::Length)
-            | (MathValueKind::Length, MathValueKind::LengthPercentage)
-            | (MathValueKind::LengthPercentage, MathValueKind::Percentage)
-            | (MathValueKind::Percentage, MathValueKind::LengthPercentage)
-    ) {
-        return Some(MathValueKind::LengthPercentage);
-    }
-    None
-}
-
-struct MathExpressionParser<'a> {
-    components: &'a [CssValueComponentV0],
-    cursor: usize,
-    registry: &'a SpecGrammarRegistryV0,
-}
-
-impl<'a> MathExpressionParser<'a> {
-    fn new(components: &'a [CssValueComponentV0], registry: &'a SpecGrammarRegistryV0) -> Self {
-        Self {
-            components,
-            cursor: 0,
-            registry,
-        }
-    }
-
-    fn parse(mut self) -> Option<MathValueKind> {
-        let kind = self.parse_sum()?;
-        (self.cursor == self.components.len()).then_some(kind)
-    }
-
-    fn parse_sum(&mut self) -> Option<MathValueKind> {
-        let mut left = self.parse_product()?;
-        loop {
-            if self.peek_binary_additive_operator().is_none() {
-                break;
-            }
-            self.cursor += 1;
-            let right = self.parse_product()?;
-            left = unify_additive_math_kinds(left, right)?;
-        }
-        Some(left)
-    }
-
-    fn parse_product(&mut self) -> Option<MathValueKind> {
-        let mut left = self.parse_unary()?;
-        while let Some(operator) = self.peek_operator(&["*", "/"]).map(str::to_owned) {
-            self.cursor += 1;
-            let right = self.parse_unary()?;
-            left = match operator.as_str() {
-                "*" if left == MathValueKind::Number => right,
-                "*" if right == MathValueKind::Number => left,
-                "/" if right == MathValueKind::Number => left,
-                _ => return None,
-            };
-        }
-        Some(left)
-    }
-
-    fn parse_unary(&mut self) -> Option<MathValueKind> {
-        if self.peek_operator(&["+", "-"]).is_some() {
-            self.cursor += 1;
-            return self.parse_unary();
-        }
-        self.parse_operand()
-    }
-
-    fn parse_operand(&mut self) -> Option<MathValueKind> {
-        let component = self.components.get(self.cursor)?;
-        self.cursor += 1;
-        match &component.kind {
-            CssValueComponentKindV0::Number => Some(MathValueKind::Number),
-            CssValueComponentKindV0::Percentage => Some(MathValueKind::Percentage),
-            CssValueComponentKindV0::Dimension => {
-                match classify_registered_property_declared_value_v0(component.text.as_str()) {
-                    DeclaredValueKindV0::Dimension(DeclaredNumericTypeV0::Length) => {
-                        Some(MathValueKind::Length)
-                    }
-                    DeclaredValueKindV0::Dimension(DeclaredNumericTypeV0::Percentage) => {
-                        Some(MathValueKind::Percentage)
-                    }
-                    DeclaredValueKindV0::Dimension(DeclaredNumericTypeV0::Time) => {
-                        Some(MathValueKind::Time)
-                    }
-                    DeclaredValueKindV0::Dimension(DeclaredNumericTypeV0::Angle) => {
-                        Some(MathValueKind::Angle)
-                    }
-                    _ => None,
-                }
-            }
-            CssValueComponentKindV0::Function { name, arguments } => {
-                math_function_result_kind(name, arguments, self.registry)
-            }
-            CssValueComponentKindV0::Parenthesized { values } => {
-                MathExpressionParser::new(values, self.registry).parse()
-            }
-            CssValueComponentKindV0::Ident
-            | CssValueComponentKindV0::Hash
-            | CssValueComponentKindV0::String
-            | CssValueComponentKindV0::Url
-            | CssValueComponentKindV0::Bracketed { .. }
-            | CssValueComponentKindV0::Braced { .. }
-            | CssValueComponentKindV0::Comma
-            | CssValueComponentKindV0::Slash
-            | CssValueComponentKindV0::Delimiter => None,
-        }
-    }
-
-    fn peek_operator(&self, expected: &[&str]) -> Option<&str> {
-        let component = self.components.get(self.cursor)?;
-        (matches!(
-            component.kind,
-            CssValueComponentKindV0::Delimiter | CssValueComponentKindV0::Slash
-        ) || (matches!(component.kind, CssValueComponentKindV0::Ident)
-            && matches!(component.text.as_str(), "+" | "-")))
-        .then_some(component.text.as_str())
-        .filter(|operator| expected.contains(operator))
-    }
-
-    fn peek_binary_additive_operator(&self) -> Option<&str> {
-        let previous = self
-            .cursor
-            .checked_sub(1)
-            .and_then(|index| self.components.get(index))?;
-        let operator_component = self.components.get(self.cursor)?;
-        let next = self.components.get(self.cursor + 1)?;
-        self.peek_operator(&["+", "-"]).filter(|_| {
-            previous.span.end < operator_component.span.start
-                && operator_component.span.end < next.span.start
-        })
-    }
-}
-
-fn math_range_is_provably_accepted(
-    range: Option<&NumericRange>,
-    components: &[CssValueComponentV0],
-) -> bool {
-    let Some(range) = range else {
-        return true;
-    };
-    if !range
-        .min
-        .as_deref()
-        .and_then(parse_numeric_value_with_unit)
-        .is_some_and(|numeric| numeric.value == 0.0)
-        || range.max.is_some()
-    {
-        return false;
-    }
-    components.iter().all(|component| match &component.kind {
-        CssValueComponentKindV0::Number
-        | CssValueComponentKindV0::Percentage
-        | CssValueComponentKindV0::Dimension => parse_numeric_value_with_unit(&component.text)
-            .is_some_and(|numeric| numeric.value >= 0.0),
-        CssValueComponentKindV0::Function { arguments, .. }
-        | CssValueComponentKindV0::Parenthesized { values: arguments } => {
-            math_range_is_provably_accepted(Some(range), arguments)
-        }
-        CssValueComponentKindV0::Delimiter => matches!(component.text.as_str(), "+" | "-"),
-        CssValueComponentKindV0::Comma | CssValueComponentKindV0::Slash => true,
-        CssValueComponentKindV0::Ident => matches!(component.text.as_str(), "+" | "-"),
-        CssValueComponentKindV0::Hash
-        | CssValueComponentKindV0::String
-        | CssValueComponentKindV0::Url
-        | CssValueComponentKindV0::Bracketed { .. }
-        | CssValueComponentKindV0::Braced { .. } => false,
-    })
 }
 
 fn numeric_range_accepts(range: Option<&NumericRange>, source: &str) -> bool {

@@ -173,6 +173,7 @@ pub fn read_omena_query_cascade_at_position_from_graph(
                 .guaranteed_invalid_count,
             reference_custom_property_fixed_point_status: None,
             reference_custom_property_fixed_point_value: None,
+            guarded_math: None,
             refinement_evidence: None,
             categorical_evidence: None,
         };
@@ -202,15 +203,33 @@ pub fn read_omena_query_cascade_at_position_from_graph(
     let mut roots = std::collections::BTreeSet::from([key.clone()]);
     let registrations = super::custom_bindings::registrations(style_path, style_source);
     let mut selected = super::custom_bindings::Selected::default();
+    let mut math = GuardedMath::default();
     if let Some(d) = owner {
         roots.extend(d.input.var_references.iter().map(|n| n.to_custom_key()));
+        let property = d.input.property.to_property_name();
+        let name = property.canonical_name();
+        let css_stage = dialect == omena_parser::StyleDialect::Css;
+        math.seen_math =
+            css_stage && omena_query_core::type_css_math_v0(name, &d.input.value).is_some();
+        let expr = if css_stage && d.property_key.as_standard().is_some() {
+            parse_static_css_cascade_value(&d.input.value)
+        } else {
+            None
+        };
         for branch in owners {
-            selected.merge(super::custom_bindings::select(
+            let selector = branch.input.selector.as_str();
+            let conditions = &branch.input.condition_context;
+            selected.merge(super::custom_bindings::select_observed(
                 &declarations,
                 &registrations,
-                branch.input.selector.as_str(),
-                &branch.input.condition_context,
+                selector,
+                conditions,
                 &roots,
+                &mut |on, guards, env, overflow| {
+                    if let Some(value) = &expr {
+                        math.observe(name, selector, value, env, (on, guards), overflow);
+                    }
+                },
             ));
         }
     } else {
@@ -377,8 +396,97 @@ pub fn read_omena_query_cascade_at_position_from_graph(
             _ => "fixedPointStable",
         }),
         reference_custom_property_fixed_point_value: fixed_point_value,
+        guarded_math: math.finish(),
         refinement_evidence,
         categorical_evidence: None,
+    }
+}
+
+#[derive(Default)]
+struct GuardedMath {
+    arms: Vec<crate::OmenaQueryMathArmV0>,
+    seen_math: bool,
+    bytes: usize,
+    truncated: bool,
+}
+impl GuardedMath {
+    fn observe(
+        &mut self,
+        property: &str,
+        selector: &str,
+        value: &CascadeValue,
+        env: &CustomPropertyEnv,
+        conditions: (
+            &std::collections::BTreeSet<&str>,
+            &std::collections::BTreeSet<&str>,
+        ),
+        overflow: bool,
+    ) {
+        use omena_cascade::{
+            render_substituted_standard_value, substitute_custom_properties_against_resolved_env,
+        };
+        use omena_query_core::{CssMathJudgementV0 as J, type_css_math_v0};
+        if self.truncated {
+            return;
+        }
+        let (active, guards) = conditions;
+        let expanded = substitute_custom_properties_against_resolved_env(value, env);
+        let text = render_substituted_standard_value(&expanded);
+        let judgement = text.as_deref().and_then(|s| type_css_math_v0(property, s));
+        self.seen_math |= judgement.is_some();
+        let status = match judgement {
+            Some(J::Valid { .. }) => "valid",
+            Some(J::Invalid { .. }) => "invalid",
+            Some(J::Unknown { .. }) => "unknown",
+            None if expanded == CascadeValue::GuaranteedInvalid => "invalidSubstitution",
+            None if expanded == CascadeValue::Indeterminate => "indeterminateBinding",
+            None if text.is_none() => "unsafeTokenBoundary",
+            None => "otherGrammar",
+        };
+        let extra = selector.len()
+            + active
+                .iter()
+                .chain(guards.iter())
+                .map(|g| g.len())
+                .sum::<usize>()
+            + text.as_ref().map_or(0, String::len);
+        if self.arms.len() >= 256 || extra > 256 * 1024 - self.bytes || overflow {
+            self.truncated = true;
+            return;
+        }
+        self.bytes += extra;
+        self.arms.push(crate::OmenaQueryMathArmV0 {
+            selector: selector.to_owned(),
+            active: active.iter().map(|s| s.to_string()).collect(),
+            inactive: guards.difference(active).map(|s| s.to_string()).collect(),
+            status,
+            substituted: text,
+            judgement,
+        });
+    }
+
+    fn finish(self) -> Option<crate::OmenaQueryGuardedMathV0> {
+        if !self.seen_math {
+            return None;
+        }
+        let status = if self.truncated || self.arms.is_empty() {
+            "unknown"
+        } else if self.arms.iter().all(|a| a.status == "valid") {
+            "valid"
+        } else if self.arms.iter().all(|a| a.status == "invalid") {
+            "invalid"
+        } else if self.arms.iter().any(|a| a.status == "invalid")
+            && self.arms.iter().any(|a| a.status == "valid")
+        {
+            "conditional"
+        } else {
+            "unknown"
+        };
+        Some(crate::OmenaQueryGuardedMathV0 {
+            status,
+            budget_exceeded: self.truncated,
+            arms: self.arms,
+        })
     }
 }
 

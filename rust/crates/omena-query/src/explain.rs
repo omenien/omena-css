@@ -247,6 +247,8 @@ impl OmenaQueryExplainSourceSpanV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CascadeComputation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guarded_math: Option<crate::OmenaQueryGuardedMathV0>,
     reference: String,
     range: ParserRangeV0,
     binding_status: Option<&'static str>,
@@ -830,6 +832,7 @@ fn explain_cascade(result: &OmenaQueryCascadeAtPositionV0) -> OmenaQueryExplainR
     );
     if let Some((reference, range)) = result.reference_name.as_ref().zip(result.reference_range) {
         report.cascade_computation = Some(CascadeComputation {
+            guarded_math: result.guarded_math.clone(),
             reference: reference.clone(),
             range,
             binding_status: result.reference_custom_property_fixed_point_status,

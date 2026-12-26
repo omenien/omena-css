@@ -1937,6 +1937,9 @@ pub(crate) fn substitute_static_css_custom_properties_with_lexer(
         {
             continue;
         }
+        if !omena_abstract_value::css_math_substitution_is_portable_v0(&resolved) {
+            continue;
+        }
         let space = if d.important { " " } else { "" };
         replacements.push((
             d.value_span.start,
@@ -2064,7 +2067,7 @@ pub(crate) fn collect_static_root_custom_property_env(
                 return None;
             }
             let syntax = &syntax[1..syntax.len() - 1];
-            if omena_cascade::registration_needs_element_context_v0(syntax, text)
+            if omena_abstract_value::css_value_needs_computation_context_v0(syntax, text)
                 || syntax != "*"
                     && omena_abstract_value::validate_registered_property_value_v0(syntax, text)
                         .class

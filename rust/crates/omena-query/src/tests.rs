@@ -317,6 +317,7 @@ fn cascade_at_position_identity_uses_sealed_property_keys() {
         custom_property_fixed_point_guaranteed_invalid_count: 0,
         reference_custom_property_fixed_point_status: None,
         reference_custom_property_fixed_point_value: None,
+        guarded_math: None,
         refinement_evidence: None,
         categorical_evidence: None,
     };

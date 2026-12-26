@@ -2031,8 +2031,9 @@ pub fn active_omena_checker_custom_property_registrations_v0(
                 .initial_value
                 .as_deref()
                 .is_some_and(|initial| {
-                    validate_registered_property_value_v0(syntax, initial).class
-                        == CssValueValidationClassV0::Valid
+                    !omena_abstract_value::css_value_needs_computation_context_v0(syntax, initial)
+                        && validate_registered_property_value_v0(syntax, initial).class
+                            == CssValueValidationClassV0::Valid
                 })
         {
             continue;

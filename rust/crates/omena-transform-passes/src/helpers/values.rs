@@ -4,7 +4,6 @@ pub(crate) use omena_value_lattice::{
     split_top_level_value_arguments_owned as split_top_level_value_arguments,
     split_top_level_whitespace_value_components_owned as split_top_level_whitespace_value_components,
     substitute_static_css_function_references_in_value,
-    substitute_static_css_function_references_in_value_until_stable,
 };
 
 pub(crate) fn matching_function_end(text: &str, open_paren_index: usize) -> Option<usize> {

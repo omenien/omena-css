@@ -193,7 +193,9 @@ fn static_css_function_at<'a>(
     for (function_name, parse_function_value) in functions {
         if static_css_function_left_boundary(value, index)
             && tail.len() > function_name.len()
-            && tail[..function_name.len()].eq_ignore_ascii_case(function_name)
+            && tail
+                .get(..function_name.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(function_name))
             && tail[function_name.len()..].starts_with('(')
         {
             return Some((*function_name, *parse_function_value));

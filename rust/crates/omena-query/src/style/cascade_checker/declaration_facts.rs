@@ -22,6 +22,7 @@ use super::value_references::collect_query_var_references_in_value;
 pub(in crate::style) struct ParsedDeclarationFactV0 {
     pub(in crate::style) declaration_id: String,
     pub(in crate::style) byte_span: ParserByteSpanV0,
+    pub(in crate::style) value_span: ParserByteSpanV0,
     pub(in crate::style) selector: CanonicalSelector,
     pub(in crate::style) property_name: AuthoredPropertyTextV0,
     pub(in crate::style) property_key: CanonicalPropertyKeyV0,
@@ -38,6 +39,7 @@ impl PartialEq for ParsedDeclarationFactV0 {
     fn eq(&self, other: &Self) -> bool {
         self.declaration_id == other.declaration_id
             && self.byte_span == other.byte_span
+            && self.value_span == other.value_span
             && self.selector == other.selector
             && self.property_key == other.property_key
             && self.value == other.value
@@ -93,16 +95,21 @@ pub(in crate::style) fn collect_parsed_declaration_fact_collection(
 ) -> ParsedDeclarationFactCollectionV0 {
     let (syntax_facts, context_index) =
         collect_parser_declaration_syntax_and_style_context_from_source(source, dialect);
-    collect_parsed_declaration_fact_collection_from_syntax_and_context(syntax_facts, &context_index)
+    collect_parsed_declaration_fact_collection_from_syntax_and_context(
+        source,
+        syntax_facts,
+        &context_index,
+    )
 }
 
 pub(in crate::style) fn collect_parsed_declaration_fact_collection_from_syntax_and_context(
+    source: &str,
     syntax_facts: Vec<ParserDeclarationSyntaxFactV0>,
     context_index: &StyleContextIndexV0,
 ) -> ParsedDeclarationFactCollectionV0 {
     let topology_incomplete_unresolved_count = (!context_index.layer_index.topology_complete)
         .then_some(context_index.layer_index.unresolved_topology_count);
-    let facts = join_declaration_syntax_and_context(syntax_facts, context_index);
+    let facts = join_declaration_syntax_and_context(source, syntax_facts, context_index);
     ParsedDeclarationFactCollectionV0 {
         facts,
         topology_incomplete_unresolved_count,
@@ -110,6 +117,7 @@ pub(in crate::style) fn collect_parsed_declaration_fact_collection_from_syntax_a
 }
 
 fn join_declaration_syntax_and_context(
+    source: &str,
     syntax_facts: Vec<ParserDeclarationSyntaxFactV0>,
     context_index: &StyleContextIndexV0,
 ) -> Vec<ParsedDeclarationFactV0> {
@@ -133,12 +141,27 @@ fn join_declaration_syntax_and_context(
                 blocked.insert(syntax_fact.property_key.clone());
                 continue;
             };
-            let value = syntax_fact.value_text.clone();
+            // The normalized spelling is suitable for display, but a comment
+            // separates tokens without satisfying calc's whitespace grammar.
+            // Keep the parser span tied to the very same snapshot for a
+            // possible math use, including through a custom property.
+            let raw = source.get(syntax_fact.value_span.start..syntax_fact.value_span.end);
+            let value = match raw {
+                Some(raw)
+                    if raw.contains("/*")
+                        && (raw.contains('(')
+                            || syntax_fact.property_key.as_custom().is_some()) =>
+                {
+                    raw.trim().to_owned()
+                }
+                _ => syntax_fact.value_text.clone(),
+            };
             let (layer_name, layer_order) =
                 layer_binding_for_span(context_index, syntax_fact.byte_span);
             facts.push(ParsedDeclarationFactV0 {
                 declaration_id: declaration_id_for_source_order(source_order),
                 byte_span: syntax_fact.byte_span,
+                value_span: syntax_fact.value_span,
                 semantic_context_ids: semantic_context_ids_for_selector(
                     context_index,
                     selector.as_str(),

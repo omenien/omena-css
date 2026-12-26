@@ -17,6 +17,7 @@ mod reduced_product;
 mod registered_property;
 mod selector_projection;
 mod semiring;
+mod typed_math;
 mod typed_value;
 mod types;
 mod value_grammar;
@@ -55,6 +56,7 @@ pub use reduced_product::{
 pub use registered_property::*;
 pub use selector_projection::*;
 pub use semiring::*;
+pub use typed_math::*;
 pub use typed_value::*;
 pub use types::*;
 pub use value_grammar::*;

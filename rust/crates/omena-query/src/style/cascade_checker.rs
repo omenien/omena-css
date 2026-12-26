@@ -74,6 +74,7 @@ pub(super) fn cascade_checker_diagnostics(
         checker_input,
         invalid,
         declaration_ranges,
+        math_failures,
         custom_property_ranges,
         topology_incomplete_unresolved_count,
         standard_property_value_verdicts,
@@ -224,12 +225,37 @@ pub(super) fn cascade_checker_diagnostics(
         if cascade_confidence.is_some() {
             provenance.extend(["omena-cascade.margin", "omena-query.cascade-confidence"]);
         }
+        let (range, message) = if evaluation.rule_code_name == "invalid-property-value"
+            && let Some(&(range, reason)) = evaluation
+                .declaration_ids
+                .first()
+                .and_then(|id| math_failures.get(id))
+        {
+            use omena_query_core::CssMathReasonV0 as R;
+            provenance.push("omena-abstract-value.typed-math");
+            let message = match reason {
+                R::IncompatibleSum => {
+                    "Incompatible dimensions in CSS arithmetic. The terms must have a consistent type."
+                }
+                R::IncompatibleContext => {
+                    "The result of this CSS calculation has the wrong dimension for the property."
+                }
+                R::OperatorWhitespace => {
+                    "The binary + and - operators require whitespace on both sides."
+                }
+                R::ArgumentCount => "This CSS math function has the wrong number of arguments.",
+                _ => "Invalid CSS arithmetic. Check the operands and operators.",
+            };
+            (range, message.to_owned())
+        } else {
+            (range, evaluation.message)
+        };
         diagnostics.push(OmenaQueryStyleDiagnosticV0 {
             code: query_cascade_checker_code(evaluation.rule_code_name),
             severity: query_cascade_checker_diagnostic_severity(evaluation.rule_code_name),
             provenance,
             range,
-            message: evaluation.message,
+            message,
             tags: query_cascade_checker_diagnostic_tags(evaluation.rule_code_name),
             create_custom_property: None,
             cascade_narrowing,

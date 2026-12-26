@@ -1,5 +1,5 @@
 use omena_parser::{LexedToken, StyleDialect, lex};
-use omena_syntax::SyntaxKind;
+use omena_syntax::{SyntaxKind, ident::decode_css_identifier_escapes};
 
 use crate::ValueByteSpanV0;
 
@@ -65,7 +65,7 @@ pub fn css_value_component_stream(
         tokens: lexed.tokens(),
         cursor: 0,
     };
-    let values = parser.parse_until(None)?;
+    let values = parser.parse_until(None, 0)?;
     if parser.cursor != parser.tokens.len() {
         let token = &parser.tokens[parser.cursor];
         return Err(parser.error_at(token, "unexpected closing token in CSS value"));
@@ -84,6 +84,7 @@ impl ComponentStreamParser<'_> {
     fn parse_until(
         &mut self,
         closing: Option<SyntaxKind>,
+        depth: usize,
     ) -> Result<Vec<CssValueComponentV0>, CssValueTokenStreamErrorV0> {
         let mut values = Vec::new();
         loop {
@@ -107,29 +108,39 @@ impl ComponentStreamParser<'_> {
             if is_closing_kind(token.kind) {
                 return Err(self.error_at(token, "mismatched closing token in CSS value"));
             }
-            values.push(self.parse_one()?);
+            // Check before recursing. Deep input must not overflow a host thread.
+            if depth > 64 {
+                return Err(self.error_at(token, "CSS component nesting budget exceeded"));
+            }
+            values.push(self.parse_one(depth)?);
         }
     }
 
-    fn parse_one(&mut self) -> Result<CssValueComponentV0, CssValueTokenStreamErrorV0> {
+    fn parse_one(
+        &mut self,
+        depth: usize,
+    ) -> Result<CssValueComponentV0, CssValueTokenStreamErrorV0> {
         let token = self.tokens[self.cursor].clone();
         let start = token_start(&token);
-        if let Some(open_index) = is_ident_text(token.text.as_str())
-            .then(|| self.next_non_trivia(self.cursor + 1))
-            .flatten()
-            .filter(|(_, next)| {
-                next.kind == SyntaxKind::LeftParen && token_end(&token) == token_start(next)
-            })
-            .map(|(open_index, _)| open_index)
+        if let Some(open_index) = matches!(
+            token.kind,
+            SyntaxKind::Ident | SyntaxKind::CustomPropertyName
+        )
+        .then(|| self.next_non_trivia(self.cursor + 1))
+        .flatten()
+        .filter(|(_, next)| {
+            next.kind == SyntaxKind::LeftParen && token_end(&token) == token_start(next)
+        })
+        .map(|(open_index, _)| open_index)
         {
             self.cursor = open_index + 1;
-            let arguments = self.parse_until(Some(SyntaxKind::RightParen))?;
+            let arguments = self.parse_until(Some(SyntaxKind::RightParen), depth + 1)?;
             let end = token_end(&self.tokens[self.cursor - 1]);
             return Ok(self.component(
                 start,
                 end,
                 CssValueComponentKindV0::Function {
-                    name: token.text.to_ascii_lowercase(),
+                    name: decode_css_identifier_escapes(token.text.as_str()).to_ascii_lowercase(),
                     arguments,
                 },
             ));
@@ -146,7 +157,7 @@ impl ComponentStreamParser<'_> {
             SyntaxKind::Comma => CssValueComponentKindV0::Comma,
             SyntaxKind::Slash => CssValueComponentKindV0::Slash,
             SyntaxKind::LeftParen => {
-                let values = self.parse_until(Some(SyntaxKind::RightParen))?;
+                let values = self.parse_until(Some(SyntaxKind::RightParen), depth + 1)?;
                 let end = token_end(&self.tokens[self.cursor - 1]);
                 return Ok(self.component(
                     start,
@@ -155,7 +166,7 @@ impl ComponentStreamParser<'_> {
                 ));
             }
             SyntaxKind::LeftBracket => {
-                let values = self.parse_until(Some(SyntaxKind::RightBracket))?;
+                let values = self.parse_until(Some(SyntaxKind::RightBracket), depth + 1)?;
                 let end = token_end(&self.tokens[self.cursor - 1]);
                 return Ok(self.component(
                     start,
@@ -164,11 +175,11 @@ impl ComponentStreamParser<'_> {
                 ));
             }
             SyntaxKind::LeftBrace => {
-                let values = self.parse_until(Some(SyntaxKind::RightBrace))?;
+                let values = self.parse_until(Some(SyntaxKind::RightBrace), depth + 1)?;
                 let end = token_end(&self.tokens[self.cursor - 1]);
                 return Ok(self.component(start, end, CssValueComponentKindV0::Braced { values }));
             }
-            _ if is_ident_text(token.text.as_str()) => CssValueComponentKindV0::Ident,
+            SyntaxKind::Ident | SyntaxKind::CustomPropertyName => CssValueComponentKindV0::Ident,
             _ => CssValueComponentKindV0::Delimiter,
         };
         Ok(self.component(start, token_end(&token), kind))
@@ -232,21 +243,6 @@ fn is_closing_kind(kind: SyntaxKind) -> bool {
         kind,
         SyntaxKind::RightParen | SyntaxKind::RightBracket | SyntaxKind::RightBrace
     )
-}
-
-fn is_ident_text(text: &str) -> bool {
-    let mut chars = text.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    (first == '-' || first == '_' || first.is_alphabetic() || !first.is_ascii())
-        && chars.all(|character| {
-            character == '-'
-                || character == '_'
-                || character.is_alphanumeric()
-                || !character.is_ascii()
-                || character == '\\'
-        })
 }
 
 #[cfg(test)]

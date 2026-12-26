@@ -34,14 +34,12 @@ pub fn parse_reducible_abs_value(value: &str) -> Option<String> {
 pub fn parse_reducible_sign_value(value: &str) -> Option<String> {
     let inner = parse_whole_function_value_inner(value, "sign")?;
     let parsed = parse_reducible_numeric_expression(inner)?;
-    let value = if parsed.value > 0.0 {
-        1.0
-    } else if parsed.value < 0.0 {
-        -1.0
+    let value = if parsed.value == 0.0 {
+        parsed.value
     } else {
-        0.0
+        parsed.value.signum()
     };
-    Some(format_css_number(value))
+    Some(format_calculated_number(value))
 }
 
 pub fn parse_reducible_ceil_value(value: &str) -> Option<String> {
@@ -118,7 +116,7 @@ pub fn parse_reducible_sqrt_value(value: &str) -> Option<String> {
     if !parsed.unit.is_empty() || parsed.value < 0.0 {
         return None;
     }
-    Some(format_css_number(parsed.value.sqrt()))
+    Some(format_calculated_number(parsed.value.sqrt()))
 }
 
 pub fn parse_reducible_pow_value(value: &str) -> Option<String> {
@@ -132,7 +130,7 @@ pub fn parse_reducible_pow_value(value: &str) -> Option<String> {
         return None;
     }
     let value = base.value.powf(exponent.value);
-    value.is_finite().then(|| format_css_number(value))
+    value.is_finite().then(|| format_calculated_number(value))
 }
 
 pub fn parse_reducible_exp_value(value: &str) -> Option<String> {
@@ -142,7 +140,7 @@ pub fn parse_reducible_exp_value(value: &str) -> Option<String> {
         return None;
     }
     let value = parsed.value.exp();
-    value.is_finite().then(|| format_css_number(value))
+    value.is_finite().then(|| format_calculated_number(value))
 }
 
 pub fn parse_reducible_log_value(value: &str) -> Option<String> {
@@ -167,7 +165,7 @@ pub fn parse_reducible_log_value(value: &str) -> Option<String> {
         _ => return None,
     };
     let result = value.value.log(base);
-    result.is_finite().then(|| format_css_number(result))
+    result.is_finite().then(|| format_calculated_number(result))
 }
 
 pub fn parse_reducible_min_value(value: &str) -> Option<String> {
@@ -190,7 +188,11 @@ pub fn parse_reducible_clamp_value(value: &str) -> Option<String> {
         return None;
     }
     let selected = preferred.value.min(maximum.value).max(minimum.value);
-    Some(format!("{}{}", format_css_number(selected), minimum.unit))
+    Some(format!(
+        "{}{}",
+        format_calculated_number(selected),
+        minimum.unit
+    ))
 }
 
 fn parse_reducible_extreme_value(
@@ -212,7 +214,7 @@ fn parse_reducible_extreme_value(
         selected = reduce(selected, candidate.value);
     }
 
-    Some(format!("{}{}", format_css_number(selected), unit))
+    Some(format!("{}{}", format_calculated_number(selected), unit))
 }
 
 fn parse_reducible_positive_remainder_value(value: &str, function_name: &str) -> Option<String> {
@@ -290,6 +292,9 @@ pub fn parse_numeric_value_with_unit(text: &str) -> Option<NumericValueV0<'_>> {
 }
 
 fn parse_reducible_numeric_expression(inner: &str) -> Option<NumericValueV0<'_>> {
+    if inner.len() > 65536 || inner.bytes().filter(|b| *b == b'(').count() > 64 {
+        return None;
+    }
     let mut parser = NumericExpressionParser::new(inner);
     let parsed = parser.parse_expression()?;
     parser.skip_whitespace();
@@ -313,9 +318,22 @@ impl<'a> NumericExpressionParser<'a> {
             let Some(operator) = self.peek_char().filter(|ch| matches!(ch, '+' | '-')) else {
                 break;
             };
+            if self.index == 0
+                || !self.text.as_bytes()[self.index - 1].is_ascii_whitespace()
+                || !self
+                    .text
+                    .as_bytes()
+                    .get(self.index + 1)
+                    .is_some_and(u8::is_ascii_whitespace)
+            {
+                return None;
+            }
             self.index += operator.len_utf8();
             let right = self.parse_term()?;
             left = combine_numeric_additive(left, right, operator)?;
+            if !left.value.is_finite() {
+                return None;
+            }
         }
         Some(left)
     }
@@ -330,6 +348,9 @@ impl<'a> NumericExpressionParser<'a> {
             self.index += operator.len_utf8();
             let right = self.parse_factor()?;
             left = combine_numeric_multiplicative(left, right, operator)?;
+            if !left.value.is_finite() {
+                return None;
+            }
         }
         Some(left)
     }
@@ -439,7 +460,7 @@ fn combine_numeric_multiplicative<'a>(
 }
 
 fn format_numeric_value_with_unit(value: NumericValueV0<'_>) -> String {
-    format!("{}{}", format_css_number(value.value), value.unit)
+    format!("{}{}", format_calculated_number(value.value), value.unit)
 }
 
 fn is_css_numeric_unit_continue(ch: char) -> bool {
@@ -455,6 +476,15 @@ pub fn format_css_number(value: f64) -> String {
         .trim_end_matches('0')
         .trim_end_matches('.')
         .to_string()
+}
+
+fn format_calculated_number(value: f64) -> String {
+    if value.fract() == 0.0 {
+        return format!("{value:.0}");
+    }
+    // Preserve a round-trip spelling. Six-decimal rounding can turn
+    // 0.0000001 into zero before the next multiplication or comparison.
+    value.to_string()
 }
 
 pub fn numeric_prefix_end(text: &str) -> Option<usize> {

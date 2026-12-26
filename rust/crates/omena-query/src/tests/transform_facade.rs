@@ -1974,7 +1974,7 @@ fn transform_plan_keeps_plain_css_imports_out_of_scss_evaluator() {
 
 #[test]
 fn exposes_transform_plan_egg_witnesses_from_source_execution() {
-    let source = ".a:is(.ready) { width: calc(7 + 0); } .b:is(.x, .x) { color: red; } .c:where(.y, .y) { color: blue; }";
+    let source = ".a:is(.ready) { z-index: calc(7 + 0); } .b:is(.x, .x) { color: red; } .c:where(.y, .y) { color: blue; }";
     let target_support = OmenaQueryTargetFeatureSupportV0 {
         vendor_prefix_required: false,
         supports_light_dark: true,
@@ -2025,7 +2025,7 @@ fn exposes_transform_plan_egg_witnesses_from_source_execution() {
     assert!(summary.execution.output_css.contains(".a.ready"));
     assert!(summary.execution.output_css.contains(".b.x"));
     assert!(summary.execution.output_css.contains(".c:where(.y)"));
-    assert!(summary.execution.output_css.contains("width: 7"));
+    assert!(summary.execution.output_css.contains("z-index: 7"));
     assert!(
         summary.egg_witnesses.iter().any(|witness| {
             witness.source_kind == "selectorIsDedup" && witness.css_after == ".x"

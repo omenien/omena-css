@@ -5,9 +5,11 @@ use omena_cascade::CascadeStandardValueVerdictV0;
 use omena_parser::ParserDeclarationSyntaxFactV0;
 #[cfg(test)]
 use omena_query_checker_orchestrator::CanonicalSelector;
+#[cfg(test)]
+use omena_query_checker_orchestrator::standard_property_value_verdicts_v0;
 use omena_query_checker_orchestrator::{
     OmenaCheckerCascadeDeclarationInputV0, OmenaCheckerCascadeInputV0,
-    OmenaCheckerCustomPropertyInputV0, standard_property_value_verdicts_v0,
+    OmenaCheckerCustomPropertyInputV0, standard_property_value_verdict_v0,
 };
 #[cfg(feature = "salsa-memo")]
 use omena_semantic::StyleContextIndexV0;
@@ -138,13 +140,59 @@ pub(super) fn collect_query_checker_cascade_input(
             },
         )
         .collect::<Vec<_>>();
+    let standard_property_value_verdicts = declarations
+        .iter()
+        .filter_map(|d| {
+            let name = d.property_key.as_standard()?.as_str();
+            let value = d.input.value.as_str();
+            // An authored Sass/Less expression is not the emitted CSS token stream.
+            let verdict = if dialect != StyleDialect::Css
+                && omena_query_core::type_css_math_v0(name, value).is_some()
+            {
+                CascadeStandardValueVerdictV0::Unknown
+            } else {
+                standard_property_value_verdict_v0(name, value)
+            };
+            Some((d.input.declaration_id.clone(), verdict))
+        })
+        .collect::<BTreeMap<_, _>>();
+    // The optional locus is only needed for an actual CSS mismatch.
+    let math_failures = declarations
+        .iter()
+        .filter_map(|d| {
+            let name = d.property_key.as_standard()?;
+            if dialect != StyleDialect::Css
+                || standard_property_value_verdicts.get(&d.input.declaration_id)
+                    != Some(&CascadeStandardValueVerdictV0::Unmatched)
+                || !d.input.value.contains('(')
+            {
+                return None;
+            }
+            let omena_query_core::CssMathJudgementV0::Invalid { locus, reason, .. } =
+                omena_query_core::type_css_math_v0(name.as_str(), &d.input.value)?
+            else {
+                return None;
+            };
+            let authored = source.get(d.value_span.start..d.value_span.end)?;
+            let at = d.value_span.start + authored.len() - authored.trim_start().len();
+            if !source
+                .get(at..d.value_span.end)?
+                .starts_with(&d.input.value)
+            {
+                return None;
+            }
+            let span = ParserByteSpanV0 {
+                start: at + locus.start,
+                end: at + locus.end,
+            };
+            let range = parser_range_for_byte_span_with_line_index(source, &line_index, span);
+            Some((d.input.declaration_id.clone(), (range, reason)))
+        })
+        .collect();
     let checker_declarations = declarations
         .into_iter()
         .map(|declaration| declaration.input)
         .collect::<Vec<_>>();
-    let standard_property_value_verdicts =
-        standard_property_value_verdicts_v0(checker_declarations.as_slice());
-
     QueryCheckerCascadeInputCollection {
         checker_input: OmenaCheckerCascadeInputV0 {
             declarations: checker_declarations,
@@ -152,6 +200,7 @@ pub(super) fn collect_query_checker_cascade_input(
             custom_property_registrations,
         },
         declaration_ranges,
+        math_failures,
         invalid: facts.invalid,
         custom_property_ranges,
         topology_incomplete_unresolved_count: collection.topology_incomplete_unresolved_count,
@@ -160,6 +209,7 @@ pub(super) fn collect_query_checker_cascade_input(
 }
 
 pub(super) struct QueryCheckerCascadeInputCollection {
+    pub(super) math_failures: BTreeMap<String, (ParserRangeV0, omena_query_core::CssMathReasonV0)>,
     pub(super) invalid: BTreeMap<
         CanonicalCustomPropertyNameV0,
         (
@@ -179,6 +229,7 @@ pub(in crate::style) struct QueryCheckerCascadeDeclaration {
     pub(in crate::style) input: OmenaCheckerCascadeDeclarationInputV0,
     pub(in crate::style) property_key: CanonicalPropertyKeyV0,
     pub(in crate::style) byte_span: ParserByteSpanV0,
+    pub(in crate::style) value_span: ParserByteSpanV0,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -213,20 +264,26 @@ pub(in crate::style) fn collect_query_checker_cascade_declarations_with_dialect(
 
 #[cfg(feature = "salsa-memo")]
 pub(in crate::style) fn collect_query_checker_cascade_declarations_from_syntax_and_context(
+    source: &str,
     syntax_facts: Vec<ParserDeclarationSyntaxFactV0>,
     context_index: &StyleContextIndexV0,
 ) -> Vec<QueryCheckerCascadeDeclaration> {
     #[cfg(test)]
     cascade_declarations_collect_probe::record();
-    collect_parsed_declaration_fact_collection_from_syntax_and_context(syntax_facts, context_index)
-        .facts
-        .into_iter()
-        .map(|fact| QueryCheckerCascadeDeclaration {
-            input: fact.checker_input(),
-            property_key: fact.property_key,
-            byte_span: fact.byte_span,
-        })
-        .collect()
+    collect_parsed_declaration_fact_collection_from_syntax_and_context(
+        source,
+        syntax_facts,
+        context_index,
+    )
+    .facts
+    .into_iter()
+    .map(|fact| QueryCheckerCascadeDeclaration {
+        input: fact.checker_input(),
+        property_key: fact.property_key,
+        byte_span: fact.byte_span,
+        value_span: fact.value_span,
+    })
+    .collect()
 }
 
 fn collect_query_checker_cascade_declaration_collection(
@@ -263,6 +320,7 @@ fn collect_query_checker_cascade_declaration_collection_from_facts(
                 input: fact.checker_input(),
                 property_key: fact.property_key,
                 byte_span: fact.byte_span,
+                value_span: fact.value_span,
             })
             .collect(),
         topology_incomplete_unresolved_count: collection.topology_incomplete_unresolved_count,
@@ -578,6 +636,13 @@ fn push_query_checker_declaration(
             origin: omena_cascade::CascadeOriginV0::Author,
             important,
             var_references: collect_query_var_references_in_value(&value),
+        },
+        value_span: {
+            let start = trimmed_start + raw_statement.rfind(&value).unwrap_or(0);
+            ParserByteSpanV0 {
+                start,
+                end: start + value.len(),
+            }
         },
         byte_span: ParserByteSpanV0 {
             start: trimmed_start,

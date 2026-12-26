@@ -593,8 +593,15 @@ pub fn substitute_custom_properties_against_resolved_env(
                 .iter()
                 .map(|part| substitute_custom_properties_against_resolved_env(part, resolved_env))
                 .collect::<Vec<_>>();
+            // A required substitution that can never succeed invalidates the
+            // whole sequence, even when a sibling binding is unknown.
             if resolved_parts.contains(&CascadeValue::GuaranteedInvalid) {
                 return CascadeValue::GuaranteedInvalid;
+            }
+            // A selected but unknown binding remains unknown at every nesting
+            // level. It is distinct from a token join rejected by serialization.
+            if resolved_parts.contains(&CascadeValue::Indeterminate) {
+                return CascadeValue::Indeterminate;
             }
             CascadeValue::Composite(resolved_parts)
         }

@@ -562,8 +562,7 @@ pub fn summarize_dimension_vector_domain_v0(values: &[String]) -> DimensionVecto
     let mut entries = values
         .iter()
         .flat_map(|value| {
-            extract_calc_expression_v0(value)
-                .map(parse_dimension_vector_values_from_expression_v0)
+            math_dimension_values(value)
                 .unwrap_or_else(|| parse_dimension_vector_value_v0(value).into_iter().collect())
         })
         .collect::<Vec<_>>();
@@ -1291,47 +1290,31 @@ fn calc_dimension_diagnostic_for_value_v0(
     property_name: &AuthoredPropertyTextV0,
     value: &str,
 ) -> Option<CalcDimensionDiagnosticV0> {
-    let expression = extract_calc_expression_v0(value)?;
-    let dimension_values = parse_dimension_vector_values_from_expression_v0(expression);
-    let non_number_values = dimension_values
-        .iter()
-        .filter(|entry| entry.vector != dimension_vector_number_v0())
-        .collect::<Vec<_>>();
-    if non_number_values.len() < 2 {
-        return None;
-    }
-
-    let observed_units = non_number_values
-        .iter()
-        .map(|entry| entry.unit.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    let observed_vectors = non_number_values
-        .iter()
-        .map(|entry| entry.vector)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    let unit_families = non_number_values
-        .iter()
-        .map(|entry| entry.unit_family)
-        .collect::<BTreeSet<_>>();
-    let has_percentage = non_number_values
-        .iter()
-        .any(|entry| entry.vector.percentage != 0);
-    let has_non_percentage = non_number_values
-        .iter()
-        .any(|entry| entry.vector.percentage == 0);
-    let kind = if has_percentage && has_non_percentage {
-        CalcDimensionDiagnosticKindV0::ContextDependentDimension
-    } else if observed_vectors.len() > 1 {
-        CalcDimensionDiagnosticKindV0::DimensionalMismatch
-    } else if unit_families.len() > 1 {
-        CalcDimensionDiagnosticKindV0::MixedDimension
-    } else {
+    use omena_abstract_value::{CssMathJudgementV0, CssMathReasonV0, type_css_math_v0};
+    let property = property_name.to_property_name();
+    let CssMathJudgementV0::Invalid {
+        reason: CssMathReasonV0::IncompatibleSum | CssMathReasonV0::IncompatibleContext,
+        ..
+    } = type_css_math_v0(property.canonical_name(), value)?
+    else {
         return None;
     };
+    let dimension_values = math_dimension_values(value)?;
+    let observed_units = dimension_values
+        .iter()
+        .filter(|e| !e.unit.is_empty())
+        .map(|e| e.unit.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let observed_vectors = dimension_values
+        .iter()
+        .map(|e| e.vector)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let expression = value.split_once('(')?.1.rsplit_once(')')?.0.trim();
+    let kind = CalcDimensionDiagnosticKindV0::DimensionalMismatch;
 
     Some(CalcDimensionDiagnosticV0 {
         schema_version: REFINEMENT_SCHEMA_VERSION_V0,
@@ -1348,15 +1331,13 @@ fn calc_dimension_diagnostic_for_value_v0(
     })
 }
 
-fn parse_dimension_vector_values_from_expression_v0(
-    expression: &str,
-) -> Vec<DimensionVectorValueV0> {
-    expression
-        .split(|ch: char| {
-            ch.is_ascii_whitespace() || matches!(ch, '+' | '-' | '*' | '/' | '(' | ')' | ',')
-        })
-        .filter_map(parse_dimension_vector_value_v0)
-        .collect()
+fn math_dimension_values(value: &str) -> Option<Vec<DimensionVectorValueV0>> {
+    Some(
+        omena_abstract_value::css_math_literals_v0(value)?
+            .iter()
+            .filter_map(|v| parse_dimension_vector_value_v0(v))
+            .collect(),
+    )
 }
 
 fn parse_dimension_vector_value_v0(value: &str) -> Option<DimensionVectorValueV0> {
@@ -1386,13 +1367,6 @@ fn parse_dimension_vector_value_v0(value: &str) -> Option<DimensionVectorValueV0
         unit_family,
         vector,
     })
-}
-
-fn extract_calc_expression_v0(value: &str) -> Option<&str> {
-    let start = value.find("calc(")? + "calc(".len();
-    let rest = &value[start..];
-    let end = rest.rfind(')')?;
-    Some(rest[..end].trim())
 }
 
 fn dimension_vector_for_unit_v0(unit: &str) -> Option<(&'static str, DimensionVectorV0)> {
@@ -1854,19 +1828,21 @@ mod tests {
         assert!(!diagnostics.liquid_haskell_complete);
         assert!(!diagnostics.stronger_type_safety_claim_ready);
         assert!(!diagnostics.theorem_claimed);
-        assert_eq!(diagnostics.diagnostic_count, 3);
+        assert_eq!(diagnostics.diagnostic_count, 1);
         assert!(diagnostics.diagnostics.iter().any(|diagnostic| {
             diagnostic.kind == CalcDimensionDiagnosticKindV0::DimensionalMismatch
                 && diagnostic.expression == "1px + 2s"
         }));
-        assert!(diagnostics.diagnostics.iter().any(|diagnostic| {
-            diagnostic.kind == CalcDimensionDiagnosticKindV0::MixedDimension
-                && diagnostic.expression == "1px + 2rem"
-        }));
-        assert!(diagnostics.diagnostics.iter().any(|diagnostic| {
-            diagnostic.kind == CalcDimensionDiagnosticKindV0::ContextDependentDimension
-                && diagnostic.expression == "100% - 1rem"
-        }));
+        let ratios = ["calc(1px / 1rem)".to_owned(), "calc(1px * 1px)".to_owned()];
+        let numeric =
+            summarize_calc_dimension_diagnostics_v0(&authored_property("opacity"), &ratios);
+        assert_eq!(numeric.diagnostic_count, 1);
+        assert_eq!(numeric.diagnostics[0].expression, "1px * 1px");
+        assert_eq!(
+            summarize_calc_dimension_diagnostics_v0(&authored_property("--open"), &values)
+                .diagnostic_count,
+            0
+        );
     }
 
     #[test]

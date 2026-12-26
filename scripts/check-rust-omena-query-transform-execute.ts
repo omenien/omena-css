@@ -2678,13 +2678,13 @@ const mathFunctionReductionSummary = JSON.parse(
 assert.equal(mathFunctionReductionSummary.product, "omena-query.transform-execute");
 assert.equal(
   mathFunctionReductionSummary.execution.outputCss,
-  ".card { width: 4px; height: 2rem; margin: min(1px, 1rem); opacity: 0.5; outline-width: 6px; flex-basis: 24px; inline-size: 4px; line-height: 0.5; stroke-width: 2px; order: -1; top: 9px; right: 12px; bottom: 9px; left: 9px; rotate: round(nearest, 5px, 2px); margin-left: 1px; margin-right: 2px; perspective: mod(-10px, 3px); border-spacing: 5px; flex-grow: 5; margin-bottom: hypot(3px, 4rem); animation-duration: 0.5s; grid-row: 8; filter: brightness(1); font-size: 2rem; min-height: sqrt(4px); line-width: pow(2px, 2); }",
+  ".card { width: 4px; height: 2rem; margin: min(1px, 1rem); opacity: 0.5; outline-width: 6px; flex-basis: 24px; inline-size: 4px; line-height: 0.5; stroke-width: 2px; order: -1; top: 9px; right: 12px; bottom: 9px; left: 9px; rotate: round(nearest, 5px, 2px); margin-left: 1px; margin-right: 2px; perspective: mod(-10px, 3px); border-spacing: 5px; flex-grow: 5; margin-bottom: hypot(3px, 4rem); animation-duration: sqrt(.25)s; grid-row: 8; filter: brightness(1); font-size: log(100, 10)rem; min-height: sqrt(4px); line-width: pow(2px, 2); }",
 );
 assert.deepEqual(mathFunctionReductionSummary.execution.executedPassIds, [
   "calc-reduction",
   "print-css",
 ]);
-assert.equal(mathFunctionReductionSummary.execution.mutationCount, 21);
+assert.equal(mathFunctionReductionSummary.execution.mutationCount, 19);
 
 const staticVarShadowResult = spawnSync(
   "cargo",

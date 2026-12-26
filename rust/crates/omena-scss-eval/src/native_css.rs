@@ -347,6 +347,7 @@ pub fn summarize_native_css_static_edit_plan(
         &functions,
     ));
     edits.extend(native_css_function_call_static_edits(
+        source,
         &function_call_evaluations,
         &functions,
     ));
@@ -435,6 +436,7 @@ pub fn summarize_native_css_static_edit_plan_from_transform_ir(
         &functions,
     ));
     edits.extend(native_css_function_call_static_edits(
+        source,
         &function_call_evaluations,
         &functions,
     ));
@@ -1161,15 +1163,37 @@ fn native_css_if_function_edge_ir_allows_fold(
 }
 
 fn native_css_function_call_static_edits(
+    source: &str,
     surface: &OmenaScssEvalNativeCssFunctionCallEvaluationSurfaceV0,
     functions: &[OmenaScssEvalNativeCssFunctionV0],
 ) -> Vec<OmenaScssEvalNativeCssStaticEditV0> {
+    // A typed result can depend on the element used to evaluate the
+    // function. Moving its spelling into an inherited custom property would
+    // re-evaluate it on the consumer. A direct same-element call has no such
+    // transfer. A relative value can still satisfy the syntax of a parameter.
+    let mut declarations = None;
     surface
         .calls
         .iter()
         .filter(|call| !native_css_function_call_is_inside_function_declaration(call, functions))
         .filter_map(|call| {
             let replacement = call.evaluated_value.as_ref()?;
+            if !omena_abstract_value::css_math_substitution_is_portable_v0(replacement) {
+                return None;
+            }
+            if omena_abstract_value::css_value_needs_computation_context_v0("<length>", replacement)
+            {
+                let decls = declarations.get_or_insert_with(|| {
+                    omena_parser::collect_parser_declaration_syntax_facts(source, StyleDialect::Css)
+                });
+                let decl = decls.iter().find(|d| {
+                    d.value_span.start <= call.source_span_start
+                        && call.source_span_end <= d.value_span.end
+                })?;
+                if decl.property_key.as_custom().is_some() {
+                    return None;
+                }
+            }
             (call.decision == "foldToStaticValue").then(|| OmenaScssEvalNativeCssStaticEditV0 {
                 start: call.source_span_start,
                 end: call.source_span_end,

@@ -2768,6 +2768,7 @@ dependencies = [
  "omena-parser",
  "omena-query",
  "omena-reachability-datalog-lab",
+ "omena-refinement",
  "omena-resolver",
  "omena-scss-eval",
  "omena-semantic",
