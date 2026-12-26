@@ -307,23 +307,23 @@ const probes = checks.filter(
     ].includes(x.kind) && x.arms.every((s) => s !== "indeterminateBinding"),
 );
 const chrome = browser((rows) => {
-  const el = document.createElement("div"),
-    ref = document.createElement("div"),
-    s = document.createElement("style");
+  const el = globalThis.document.createElement("div"),
+    ref = globalThis.document.createElement("div"),
+    s = globalThis.document.createElement("style");
   el.className = "probe";
-  document.body.style.width = "403px";
-  document.body.append(el, ref);
-  document.head.append(s);
+  globalThis.document.body.style.width = "403px";
+  globalThis.document.body.append(el, ref);
+  globalThis.document.head.append(s);
   return rows.flatMap(({ id, source, property, arms, query }) =>
     arms.map((want, k) => {
       s.textContent = source.replace(/@media\s*\([^)]*\)/g, k ? "@media all" : "@media not all");
-      const cs = getComputedStyle(el);
+      const cs = globalThis.getComputedStyle(el);
       const actual = cs.getPropertyValue(property);
       const text = query.guardedMath?.arms[k]?.substituted;
       ref.style.cssText = "";
       if (text) ref.style.setProperty(property, text);
-      const accepts = !!text && CSS.supports(property, text);
-      const control = getComputedStyle(ref).getPropertyValue(property);
+      const accepts = !!text && globalThis.CSS.supports(property, text);
+      const control = globalThis.getComputedStyle(ref).getPropertyValue(property);
       return {
         id,
         k,

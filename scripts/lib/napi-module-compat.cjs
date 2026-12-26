@@ -4,7 +4,7 @@ function optionalModuleInput(text) {
   return text == null || text.trim() === "" ? undefined : JSON.parse(text);
 }
 module.exports.readBundlerSourceRequestsJson = function (text) {
-  return JSON.stringify(nativeBinding.readBundlerSourceRequests(JSON.parse(text)));
+  return JSON.stringify(module.exports.readBundlerSourceRequests(JSON.parse(text)));
 };
 module.exports.buildTargetWithPassesJson = function (
   path,
@@ -16,7 +16,7 @@ module.exports.buildTargetWithPassesJson = function (
   manifests,
 ) {
   return JSON.stringify(
-    nativeBinding.buildTargetWithPasses(
+    module.exports.buildTargetWithPasses(
       path,
       JSON.parse(sources),
       target,
@@ -28,7 +28,7 @@ module.exports.buildTargetWithPassesJson = function (
   );
 };
 for (const operation of ["planModule", "replaceModuleInputs", "queryEntryModule"]) {
-  Object.defineProperty(nativeBinding.Workspace.prototype, operation + "Json", {
+  Object.defineProperty(module.exports.Workspace.prototype, operation + "Json", {
     configurable: true,
     writable: true,
     value(text) {

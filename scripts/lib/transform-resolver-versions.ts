@@ -54,5 +54,5 @@ export function resolverCatalog(root: string, refresh = false) {
       prev = [...pair];
     }
   }
-  return { versions, text: JSON.stringify({ ...pin, versions }) + "\n" };
+  return { versions, pin: { ...pin, versions } };
 }

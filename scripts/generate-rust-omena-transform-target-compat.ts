@@ -167,7 +167,9 @@ async function main(): Promise<void> {
     mdnBrowserCompatData,
   );
 
+  const versions = await stableJson(resolverPath, catalog.pin);
   if (checkOnly) {
+    assert.equal(readText(resolverPath), versions, resolverPath + " is stale");
     assert.equal(readText(syntaxIntervalsPath), syntaxIntervals, syntaxIntervalsPath + " is stale");
     assert.equal(
       readText(browserThresholdsPath),
@@ -185,7 +187,7 @@ async function main(): Promise<void> {
       `${nativeStage2CoveragePath} is stale`,
     );
   } else if (writeMode) {
-    writeText(resolverPath, catalog.text);
+    writeText(resolverPath, versions);
     writeText(syntaxIntervalsPath, syntaxIntervals);
     writeText(browserThresholdsPath, browserThresholdsSource);
     writeText(passFeatureBindingsPath, passFeatureBindingsSource);

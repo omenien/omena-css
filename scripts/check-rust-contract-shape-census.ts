@@ -156,7 +156,7 @@ const currentCensus: SerdeCensus = {
 };
 
 if (writeSerde) {
-  writeFileSync(serdeCensusPath, `${JSON.stringify(currentCensus, null, 2)}\n`);
+  writeFileSync(serdeCensusPath, formatEvidenceJsonArtifact(currentCensus, serdeCensusPath));
 } else {
   const expected = JSON.parse(readFileSync(serdeCensusPath, "utf8")) as SerdeCensus;
   assert.equal(expected.schemaVersion, "0", "serde field census schemaVersion");

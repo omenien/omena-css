@@ -428,16 +428,18 @@ for (const q of qs)
     });
   }
 const observed = browser((rows) => {
-  const e = document.createElement("div"),
-    s = document.createElement("style");
+  const e = globalThis.document.createElement("div"),
+    s = globalThis.document.createElement("style");
   e.className = "probe";
-  document.body.append(e);
-  document.head.append(s);
-  const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  globalThis.document.body.append(e);
+  globalThis.document.head.append(s);
+  const ctx = globalThis.document
+    .createElement("canvas")
+    .getContext("2d", { willReadFrequently: true });
   function read(x, scheme) {
-    document.documentElement.style.colorScheme = scheme;
+    globalThis.document.documentElement.style.colorScheme = scheme;
     s.textContent = x;
-    const c = getComputedStyle(e);
+    const c = globalThis.getComputedStyle(e);
     ctx.clearRect(0, 0, 1, 1);
     ctx.fillStyle = c.color;
     ctx.fillRect(0, 0, 1, 1);
@@ -450,7 +452,7 @@ const observed = browser((rows) => {
     ].join("|");
   }
   return rows.map(({ d, css, out }) => [
-    CSS.supports("(" + d + ")"),
+    globalThis.CSS.supports("(" + d + ")"),
     ...["normal", "light", "dark"].map((scheme) => [read(css, scheme), read(out, scheme)]),
   ]);
 }, outputs);

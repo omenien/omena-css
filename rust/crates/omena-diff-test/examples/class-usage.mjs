@@ -554,7 +554,7 @@ function check(c, r, model, oracle, binding) {
   same(sorted(t.scope.reads), sorted(model.reads), "candidates");
   same(sorted(t.scope.excludedTypeImports), sorted(model.excluded), "guard");
   same(sorted(t.definitions), sorted(model.definitions), "definitions");
-  const canonical = t.premises.map(({ applied, ...p }) => p);
+  const canonical = t.premises.map(({ applied: _applied, ...p }) => p);
   same(sorted(canonical), sorted(model.premises), "occurrences");
   const ord = canonical.map((p) => model.premises.findIndex((m) => json(m) === json(p)));
   const alternatives = new Map();

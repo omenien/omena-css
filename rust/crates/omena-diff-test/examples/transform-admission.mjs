@@ -2,7 +2,7 @@
 // defines the population. Never consume Omena's declarations or winners.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync } from "node:fs";
 import { join, basename } from "node:path";
 import postcss from "postcss";
 import { browser } from "./browser-observations.mjs";
@@ -70,7 +70,8 @@ for (const count of [0, 1, 2, 4])
           let source = "@layer " + (reverse ? "hi, lo" : "lo, hi") + "; @layer hi { " + a + " }";
           if (count) source += " @layer lo { " + b + " }";
           const ast = postcss.parse(source);
-          for (const layer of [...ast.nodes]) layer.replaceWith(...(layer.nodes ?? []));
+          // Each replacement mutates the parent. Walk the original siblings once.
+          for (const layer of ast.nodes.slice()) layer.replaceWith(...(layer.nodes ?? []));
           rows.push({
             id,
             path: "App.css",
@@ -161,20 +162,20 @@ const results = bins.map((bin) => {
 });
 const observed = browser(
   ({ cells, styles }) => {
-    const style = document.createElement("style");
-    document.head.append(style);
-    document.body.style.color = "rgb(0, 0, 0)";
+    const style = globalThis.document.createElement("style");
+    globalThis.document.head.append(style);
+    globalThis.document.body.style.color = "rgb(0, 0, 0)";
     const nodes = [];
     for (const tag of ["span", "div"])
       for (const c of cells) {
-        let parent = document.body;
+        let parent = globalThis.document.body;
         for (let i = 0; i < c.depth; i++) {
-          const e = document.createElement("section");
+          const e = globalThis.document.createElement("section");
           e.className = "lvl";
           parent.append(e);
           parent = e;
         }
-        const el = document.createElement(tag);
+        const el = globalThis.document.createElement(tag);
         for (let j = 0; j < 4; j++) if (c.classes & (1 << j)) el.classList.add("abcd"[j]);
         for (let j = 0; j < 3; j++) if (c.guards & (1 << j)) el.setAttribute("data-g" + j, "");
         parent.append(el);
@@ -182,7 +183,7 @@ const observed = browser(
       }
     return styles.map((css) => {
       style.textContent = css;
-      return nodes.map((n) => Number(getComputedStyle(n).color.match(/, (\d+)\)$/)[1]));
+      return nodes.map((n) => Number(globalThis.getComputedStyle(n).color.match(/, (\d+)\)$/)[1]));
     });
   },
   { cells, styles: [...matrix.keys()] },

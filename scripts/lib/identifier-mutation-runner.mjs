@@ -90,7 +90,7 @@ export function syntaxWorker() {
 }
 
 export async function runMutationLanes(cases, concurrency, execute) {
-  const results = new Array(cases.length);
+  const results = Array.from({ length: cases.length });
   let next = 0;
   let stopped = false;
   const jobs = Array.from({ length: Math.min(concurrency, cases.length) }, async () => {

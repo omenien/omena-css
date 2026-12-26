@@ -4,26 +4,6 @@
   "private": true,
   "main": "./index.cjs",
   "types": "./index.d.ts",
-  "typescript": {
-    "contentMapper": {
-      "extensions": [
-        ".module.css"
-      ],
-      "compilerOptions": [],
-      "dynamicConfig": false,
-      "exec": [
-        "node",
-        "index.cjs"
-      ]
-    }
-  },
-  "dependencies": {
-    "@omena/css-build-adapter": "workspace:*",
-    "vscode-jsonrpc": "^10.0.2"
-  },
-  "peerDependencies": {
-    "typescript": ">=7.1.0 <8"
-  },
   "exports": {
     ".": {
       "types": "./index.d.ts",
@@ -39,6 +19,26 @@
     },
     "./host-bytes": {
       "types": "./host-bytes.d.ts"
+    }
+  },
+  "dependencies": {
+    "@omena/css-build-adapter": "workspace:*",
+    "vscode-jsonrpc": "^10.0.2"
+  },
+  "peerDependencies": {
+    "typescript": ">=7.1.0 <8"
+  },
+  "typescript": {
+    "contentMapper": {
+      "compilerOptions": [],
+      "dynamicConfig": false,
+      "exec": [
+        "node",
+        "index.cjs"
+      ],
+      "extensions": [
+        ".module.css"
+      ]
     }
   }
 }

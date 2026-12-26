@@ -161,14 +161,14 @@ for (const [i, [p, v]] of inputs.entries())
     });
   }
 const measurements = browser((rows) => {
-  const s = document.createElement("style");
-  document.head.append(s);
-  document.body.innerHTML = "<div class=probe>test</div>";
-  const e = document.querySelector(".probe");
+  const s = globalThis.document.createElement("style");
+  globalThis.document.head.append(s);
+  globalThis.document.body.innerHTML = "<div class=probe>test</div>";
+  const e = globalThis.document.querySelector(".probe");
   return rows.map((r) =>
     [r.source, r.out].map((src) => {
       s.textContent = src;
-      return getComputedStyle(e).getPropertyValue(r.p);
+      return globalThis.getComputedStyle(e).getPropertyValue(r.p);
     }),
   );
 }, rows);

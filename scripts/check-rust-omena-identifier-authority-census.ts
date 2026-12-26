@@ -7321,7 +7321,7 @@ function initializerValue(raw: string): string {
   if (!raw.includes("else")) return raw;
   const structural = maskCommentsStringsAndTestItems(raw, false);
   let depth = 0;
-  for (const m of structural.matchAll(/[()\[\]{}]|\b(?:if|else)\b/gu)) {
+  for (const m of structural.matchAll(/[()[\]{}]|\b(?:if|else)\b/gu)) {
     const token = m[0];
     if (depth === 0 && token === "if") return raw;
     if (depth === 0 && token === "else" && /^\s*\{/u.test(structural.slice(m.index + 4)))

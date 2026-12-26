@@ -224,15 +224,15 @@ for (let i = 0; i < 2; i++)
 save("timing", records);
 const { ua, rows } = browser(
   (rows) => {
-    const e = document.createElement("div");
-    document.body.append(e);
+    const e = globalThis.document.createElement("div");
+    globalThis.document.body.append(e);
     return {
       ua: navigator.userAgent,
       rows: rows.map(({ property: p, value: v }) => {
         e.style.cssText = "";
-        const s = CSS.supports(p, v);
+        const s = globalThis.CSS.supports(p, v);
         if (s) e.style.setProperty(p, v);
-        return [s, s ? getComputedStyle(e).getPropertyValue(p) : null];
+        return [s, s ? globalThis.getComputedStyle(e).getPropertyValue(p) : null];
       }),
     };
   },

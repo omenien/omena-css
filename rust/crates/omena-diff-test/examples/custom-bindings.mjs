@@ -572,15 +572,15 @@ function measured(input) {
   });
   const actual = browser(
     (rows) => {
-      const el = document.createElement("div"),
-        style = document.createElement("style");
-      document.body.append(el);
-      document.head.append(style);
+      const el = globalThis.document.createElement("div"),
+        style = globalThis.document.createElement("style");
+      globalThis.document.body.append(el);
+      globalThis.document.head.append(style);
       el.className = "probe";
       return rows.map((source) => {
         style.textContent =
           source + ".probe{--sentinel:var(--a,missing);--observation:var(--sentinel)}";
-        const s = getComputedStyle(el);
+        const s = globalThis.getComputedStyle(el);
         const value = s.getPropertyValue("--observation").trim();
         return {
           value: value === "missing" ? ["invalid"] : ["literal", value],
@@ -603,14 +603,14 @@ function measured(input) {
   const draft = comparisons.filter((v) => !same(v.all.value, v.read.value));
   const observed = browser(
     (rows) => {
-      const style = document.createElement("style");
-      document.head.append(style);
-      const el = document.createElement("div");
+      const style = globalThis.document.createElement("style");
+      globalThis.document.head.append(style);
+      const el = globalThis.document.createElement("div");
       el.className = "probe";
-      document.body.append(el);
+      globalThis.document.body.append(el);
       return rows.map((src) => {
         style.textContent = src;
-        const s = getComputedStyle(el);
+        const s = globalThis.getComputedStyle(el);
         return [s.fontSize, s.paddingLeft, s.getPropertyValue("--a").trim()];
       });
     },
@@ -628,14 +628,14 @@ function measured(input) {
   const outs = run(css);
   const observations = browser(
     (rows) => {
-      const el = document.createElement("div"),
-        style = document.createElement("style");
-      document.body.append(el);
-      document.head.append(style);
+      const el = globalThis.document.createElement("div"),
+        style = globalThis.document.createElement("style");
+      globalThis.document.body.append(el);
+      globalThis.document.head.append(style);
       el.className = "probe";
       return rows.map((src) => {
         style.textContent = src;
-        return getComputedStyle(el).width;
+        return globalThis.getComputedStyle(el).width;
       });
     },
     css.map((v) => v.source),

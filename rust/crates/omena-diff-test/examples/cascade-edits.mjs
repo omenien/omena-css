@@ -197,16 +197,16 @@ const styles = [...new Set(rows.map((x) => x.css.text))],
 for (let i = 0; i < styles.length; i += 1250) {
   const chunk = styles.slice(i, i + 1250);
   const outputs = browser((input) => {
-    const el = document.createElement("div");
+    const el = globalThis.document.createElement("div");
     el.className = "a b";
     el.dataset.on = "";
-    document.body.append(el);
-    document.body.style.color = "black";
-    const style = document.createElement("style");
-    document.head.append(style);
+    globalThis.document.body.append(el);
+    globalThis.document.body.style.color = "black";
+    const style = globalThis.document.createElement("style");
+    globalThis.document.head.append(style);
     return input.map((css) => {
       style.textContent = css;
-      return getComputedStyle(el).color;
+      return globalThis.getComputedStyle(el).color;
     });
   }, chunk);
   outputs.forEach((val, k) => chromium.set(chunk[k], val));
@@ -366,9 +366,9 @@ const guards = [
 const readings = browser(
   ({ widths, guards }) =>
     widths.map((width) => {
-      const frame = document.createElement("iframe");
+      const frame = globalThis.document.createElement("iframe");
       frame.style.cssText = "border:none;width:" + width + "px;height:50px";
-      document.body.append(frame);
+      globalThis.document.body.append(frame);
       const w = frame.contentWindow;
       const env = guards.map((g) => w.matchMedia(g.slice(6)).matches);
       const doc = w.document;

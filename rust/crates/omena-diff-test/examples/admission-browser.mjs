@@ -22,29 +22,29 @@ const outputs = bins.map((bin) => {
 });
 const values = browser(
   ({ rows, outputs }) => {
-    const style = document.createElement("style");
-    document.head.append(style);
-    const root = document.createElement("section");
+    const style = globalThis.document.createElement("style");
+    globalThis.document.head.append(style);
+    const root = globalThis.document.createElement("section");
     root.className = "app card";
-    document.body.append(root);
+    globalThis.document.body.append(root);
     for (const tag of ["div", "span", "a", "button"])
       for (const key of ["x", "]div[y", "]#fake[y", "n"]) {
-        const el = document.createElement(tag);
+        const el = globalThis.document.createElement(tag);
         el.className = "btn primary hero";
         el.dataset.x = key;
         if (key === "]#fake[y" && tag === "span") el.id = "real";
         root.append(el);
       }
-    const box = document.createElement("article");
+    const box = globalThis.document.createElement("article");
     box.className = "btn";
     box.innerHTML = '<em class="hero"></em>';
-    document.body.append(box);
+    globalThis.document.body.append(box);
     const subjects = [root, ...root.children, box, box.firstElementChild];
     const computed = (css) => {
       style.textContent = css;
       return subjects.map((el) => {
-        const s = getComputedStyle(el);
-        const pseudo = getComputedStyle(el, "::before");
+        const s = globalThis.getComputedStyle(el);
+        const pseudo = globalThis.getComputedStyle(el, "::before");
         return [
           s.color,
           s.borderImageSource,
