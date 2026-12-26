@@ -4,6 +4,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadCiWorkflowRegistry } from "../../../packages/check-orchestrator/src/manifest/ci-workflow";
 
+import {
+  verifyParserBuild,
+  compareParserDigests,
+} from "../../../scripts/check-sccache-divergence.mjs";
+
 const repoRoot = path.resolve(__dirname, "../../..");
 
 // g131-S3: the consolidation's two mandatory arms.
@@ -143,7 +148,48 @@ describe("consolidated CI graph (g131-S3)", () => {
     expect(divergence).toContain("cron:");
     expect(divergence).toContain("issues: write");
     expect(divergence).toContain("escalate-ci-failure");
-    expect(divergence).toContain("diff /tmp/digest-sccache.txt /tmp/digest-plain.txt");
+    expect(divergence).toContain("node ./scripts/check-sccache-divergence.mjs");
+  });
+
+  it("requires one actual Rust cache service on the rebuilt parser and byte agreement", () => {
+    const file = "/target/debug/libomena_parser.rlib";
+    const parser = {
+      reason: "compiler-artifact",
+      target: { name: "omena_parser", kind: ["lib"] },
+      profile: { test: false },
+      fresh: false,
+      filenames: [file],
+    };
+    const stats = {
+      cache_hits: { counts: { Rust: 1 } },
+      cache_misses: { counts: {} },
+      compilations: 0,
+      compile_fails: 0,
+      requests_executed: 1,
+    };
+    const log = (...units: unknown[]) =>
+      [...units, { reason: "build-finished", success: true }]
+        .map((v) => JSON.stringify(v))
+        .join("\n");
+    expect(verifyParserBuild(log(parser), file, stats)).toMatchObject({ target: parser.target });
+    for (const changes of [
+      { requests_executed: 0 },
+      { cache_hits: { counts: { Rust: 0 } } },
+      { compilations: 1 },
+      { cache_misses: { counts: { Rust: 1 } } },
+    ])
+      expect(() => verifyParserBuild(log(parser), file, { ...stats, ...changes })).toThrow();
+    for (const logData of [
+      log(),
+      log(parser, parser),
+      log({ ...parser, fresh: true }),
+      log({ ...parser, filenames: ["stale.rlib"] }),
+      log({ ...parser, target: { name: "dependency" } }),
+    ])
+      expect(() => verifyParserBuild(logData, file, stats)).toThrow();
+    expect(() => compareParserDigests("", "")).toThrow();
+    expect(() => compareParserDigests("1".repeat(64), "2".repeat(64))).toThrow();
+    compareParserDigests("1".repeat(64), "1".repeat(64));
   });
 
   it(

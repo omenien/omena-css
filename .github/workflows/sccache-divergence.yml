@@ -25,39 +25,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      # Stage-5 hardening: the comparison must be CACHE-SERVED vs PLAIN, and
-      # the cache-served build must PROVE it read the cache (hit count > 0) —
-      # otherwise the guard compares two fresh compiles and passes vacuously.
-      - name: Warm the sccache cache
-        run: |
-          export RUSTC_WRAPPER=sccache
-          export SCCACHE_GHA_ENABLED=true
-          cargo build --manifest-path rust/Cargo.toml -p omena-parser --locked
-          cargo clean --manifest-path rust/Cargo.toml -p omena-parser
-          sccache --zero-stats
-      - name: Rebuild omena-parser FROM the cache and assert hits
-        run: |
-          export RUSTC_WRAPPER=sccache
-          export SCCACHE_GHA_ENABLED=true
-          cargo build --manifest-path rust/Cargo.toml -p omena-parser --locked
-          find rust/target/debug -maxdepth 2 -name 'libomena_parser*.rlib' -exec sha256sum {} \; \
-            | awk '{print $1}' | sort > /tmp/digest-sccache.txt
-          sccache --show-stats
-          HITS=$(sccache --show-stats | awk '/Cache hits/ {print $3; exit}')
-          echo "cache hits: ${HITS}"
-          test "${HITS:-0}" -gt 0 || { echo "::error::divergence guard is vacuous: the cache-served build recorded zero hits"; exit 1; }
-          cargo clean --manifest-path rust/Cargo.toml -p omena-parser
-      - name: Build omena-parser without sccache
-        run: |
-          cargo build --manifest-path rust/Cargo.toml -p omena-parser --locked
-          find rust/target/debug -maxdepth 2 -name 'libomena_parser*.rlib' -exec sha256sum {} \; \
-            | awk '{print $1}' | sort > /tmp/digest-plain.txt
-      - name: Compare deterministic digests
-        run: |
-          diff /tmp/digest-sccache.txt /tmp/digest-plain.txt
-          echo "cache-served and plain builds produced identical rlib digests"
+      - name: Verify a cache-served parser against an uncached build
+        run: node ./scripts/check-sccache-divergence.mjs
+        env:
+          SCCACHE_GHA_ENABLED: "true"
       - name: Escalate scheduled failure
-        if: ${{ failure() }}
+        if: ${{ failure() && github.event_name == 'schedule' }}
         uses: ./.github/actions/escalate-ci-failure
         with:
           title: "CI failure: sccache-divergence / divergence"
