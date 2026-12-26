@@ -92,7 +92,7 @@ struct State<'a, F> {
     graph: &'a CustomPropertyDependencyGraph<'a>,
     parent: &'a CustomPropertyEnv,
     registrations: &'a BTreeMap<Key, CustomRegistrationV0>,
-    validate: &'a F,
+    compute: &'a F,
     evidence: Vec<CustomBindingEvidenceV0>,
     visiting: Vec<usize>,
     cyclic: Vec<bool>,
@@ -158,7 +158,7 @@ pub fn registration_needs_element_context_v0(syntax: &str, text: &str) -> bool {
         })
 }
 
-impl<F: Fn(&str, &str) -> Option<bool>> State<'_, F> {
+impl<F: Fn(&str, &str) -> RegisteredComputationV0> State<'_, F> {
     fn unknown(&mut self, i: usize, reason: Reason) -> V {
         self.evidence[i].reasons.insert(reason);
         V::Indeterminate
@@ -275,13 +275,15 @@ impl<F: Fn(&str, &str) -> Option<bool>> State<'_, F> {
                 && reg.syntax != "*"
                 && let V::Literal(text) = &result
             {
-                match (self.validate)(&reg.syntax, text) {
-                    Some(true) => {}
-                    Some(false) => {
+                match (self.compute)(&reg.syntax, text) {
+                    RegisteredComputationV0::Computed(value) => result = V::Literal(value),
+                    RegisteredComputationV0::Invalid => {
                         self.evidence[i].reasons.insert(Reason::InvalidSyntax);
                         result = self.unset(i);
                     }
-                    None => result = self.unknown(i, Reason::Registration),
+                    RegisteredComputationV0::Unknown => {
+                        result = self.unknown(i, Reason::Registration)
+                    }
                 }
             }
         }
@@ -349,6 +351,33 @@ pub fn compute_custom_bindings_v0(
     registrations: &BTreeMap<Key, CustomRegistrationV0>,
     validate: impl Fn(&str, &str) -> Option<bool>,
 ) -> ComputedCustomBindingsV0 {
+    compute_custom_bindings_with_computation_v0(local, parent, registrations, |syntax, text| {
+        match validate(syntax, text) {
+            Some(true) if syntax.contains("<integer>") && text.contains('(') => {
+                RegisteredComputationV0::Unknown
+            }
+            Some(true) => RegisteredComputationV0::Computed(text.to_owned()),
+            Some(false) => RegisteredComputationV0::Invalid,
+            None => RegisteredComputationV0::Unknown,
+        }
+    })
+}
+
+/// A consumer of a registered custom property receives its computed tokens.
+/// Separating invalid from unknown is essential to the unset/fallback decision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegisteredComputationV0 {
+    Computed(String),
+    Invalid,
+    Unknown,
+}
+
+pub fn compute_custom_bindings_with_computation_v0(
+    local: &CustomPropertyEnv,
+    parent: &CustomPropertyEnv,
+    registrations: &BTreeMap<Key, CustomRegistrationV0>,
+    compute: impl Fn(&str, &str) -> RegisteredComputationV0,
+) -> ComputedCustomBindingsV0 {
     let mut env = local.clone();
     for key in parent.keys().chain(registrations.keys()) {
         env.entry(key.clone()).or_insert(V::Unset);
@@ -361,7 +390,7 @@ pub fn compute_custom_bindings_v0(
         graph: &graph,
         parent,
         registrations,
-        validate: &validate,
+        compute: &compute,
         evidence: vec![CustomBindingEvidenceV0::default(); n],
         visiting: vec![],
         cyclic: vec![false; n],

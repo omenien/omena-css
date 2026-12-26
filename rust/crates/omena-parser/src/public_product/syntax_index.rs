@@ -93,6 +93,7 @@ impl ProductSyntaxIndexV0 {
                 SyntaxKind::Declaration | SyntaxKind::CustomPropertyDeclaration => {
                     if let Some(declaration) = declaration_syntax(
                         source,
+                        parsed.dialect(),
                         node,
                         declaration_source_order,
                         &mut declaration_context_cache,
@@ -126,6 +127,7 @@ impl ProductSyntaxIndexV0 {
         let root = parsed.syntax();
         collect_declarations_from_subtree(
             source,
+            parsed.dialect(),
             &root,
             &mut Vec::new(),
             &mut Vec::new(),
@@ -252,6 +254,7 @@ fn parameter_list_span(node: &SyntaxNode<SyntaxKind>) -> Option<ParserByteSpanV0
 
 fn declaration_syntax(
     source: &str,
+    dialect: StyleDialect,
     node: &SyntaxNode<SyntaxKind>,
     source_order: usize,
     context_cache: &mut DeclarationContextCache,
@@ -259,6 +262,7 @@ fn declaration_syntax(
     let (selector_contexts, condition_contexts) = declaration_contexts(source, node, context_cache);
     declaration_syntax_with_context(
         source,
+        dialect,
         node,
         source_order,
         selector_contexts,
@@ -268,6 +272,7 @@ fn declaration_syntax(
 
 fn declaration_syntax_with_context(
     source: &str,
+    dialect: StyleDialect,
     node: &SyntaxNode<SyntaxKind>,
     source_order: usize,
     selector_contexts: Vec<ParserDeclarationSelectorContextV0>,
@@ -278,6 +283,7 @@ fn declaration_syntax_with_context(
     let mut colon = None;
     let mut value_end = None;
     let mut important_start = None;
+    let mut waiting_for_important = false;
     let mut property_name = String::new();
     let mut property_is_custom = node.kind() == SyntaxKind::CustomPropertyDeclaration;
     let mut depth = 0usize;
@@ -287,6 +293,33 @@ fn declaration_syntax_with_context(
         .filter_map(|element| element.into_token())
     {
         let token_span = byte_span(token.text_range());
+        // CSS declaration-value excludes a top-level bang. Only the
+        // terminal !important priority (possibly split by comments) is
+        // removed. An invalid declaration must not shadow an earlier one.
+        let css_custom = dialect == StyleDialect::Css && property_is_custom;
+        if css_custom
+            && depth == 0
+            && colon.is_some()
+            && !token.kind().is_trivia()
+            && !matches!(token.kind(), SyntaxKind::Semicolon | SyntaxKind::Eof)
+        {
+            let raw = source.get(token_span.start..token_span.end)?;
+            if waiting_for_important {
+                if !omena_syntax::ident::decode_css_identifier_escapes(raw)
+                    .eq_ignore_ascii_case("important")
+                {
+                    return None;
+                }
+                waiting_for_important = false;
+            } else if important_start.is_some() {
+                return None;
+            } else if token.kind() == SyntaxKind::Important
+                || (token.kind() == SyntaxKind::Delim && raw == "!")
+            {
+                important_start = Some(token_span.start);
+                waiting_for_important = raw == "!";
+            }
+        }
         match token.kind() {
             SyntaxKind::LeftParen | SyntaxKind::LeftBracket | SyntaxKind::LeftBrace => depth += 1,
             SyntaxKind::RightParen | SyntaxKind::RightBracket | SyntaxKind::RightBrace => {
@@ -294,7 +327,7 @@ fn declaration_syntax_with_context(
             }
             _ => {}
         }
-        if depth == 0 && token.parent().kind() == SyntaxKind::ImportantAnnotation {
+        if !css_custom && depth == 0 && token.parent().kind() == SyntaxKind::ImportantAnnotation {
             important_start.get_or_insert(token_span.start);
         }
         if colon.is_none() && token.kind() == SyntaxKind::Colon {
@@ -326,6 +359,9 @@ fn declaration_syntax_with_context(
         if let Some(target) = target {
             append_normalized_declaration_token(source, token.kind(), token_span, target);
         }
+    }
+    if waiting_for_important {
+        return None;
     }
     let colon = colon?;
     let value_span = ParserByteSpanV0 {
@@ -360,6 +396,7 @@ fn declaration_syntax_with_context(
 
 fn collect_declarations_from_subtree(
     source: &str,
+    dialect: StyleDialect,
     node: &SyntaxNode<SyntaxKind>,
     selector_contexts: &mut Vec<ParserDeclarationSelectorContextV0>,
     condition_contexts: &mut Vec<String>,
@@ -371,6 +408,7 @@ fn collect_declarations_from_subtree(
     ) {
         if let Some(declaration) = declaration_syntax_with_context(
             source,
+            dialect,
             node,
             declarations.len(),
             selector_contexts.clone(),
@@ -396,6 +434,7 @@ fn collect_declarations_from_subtree(
     for child in node.children() {
         collect_declarations_from_subtree(
             source,
+            dialect,
             child,
             selector_contexts,
             condition_contexts,

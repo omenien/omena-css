@@ -2067,16 +2067,13 @@ pub(crate) fn collect_static_root_custom_property_env(
                 return None;
             }
             let syntax = &syntax[1..syntax.len() - 1];
-            if omena_abstract_value::css_value_needs_computation_context_v0(syntax, text)
-                || syntax != "*"
-                    && omena_abstract_value::validate_registered_property_value_v0(syntax, text)
-                        .class
-                        != omena_abstract_value::CssValueValidationClassV0::Valid
-            {
+            let CascadeValue::Literal(text) = parse_static_custom_property_env_value(text)? else {
                 return None;
-            }
-            match parse_static_custom_property_env_value(text)? {
-                value @ CascadeValue::Literal(_) => Some(value),
+            };
+            match omena_abstract_value::compute_registered_tokens_v0(syntax, &text) {
+                omena_cascade::RegisteredComputationV0::Computed(value) => {
+                    Some(CascadeValue::Literal(value))
+                }
                 _ => None,
             }
         });
@@ -2151,7 +2148,8 @@ pub(crate) fn parse_static_custom_property_env_value(value: &str) -> Option<Casc
                 }
                 ends[open] = i;
             }
-            K::Semicolon if brackets.is_empty() => return None,
+            K::Semicolon | K::Important if brackets.is_empty() => return None,
+            K::Delim if t.text == "!" && brackets.is_empty() => return None,
             _ => {}
         }
     }

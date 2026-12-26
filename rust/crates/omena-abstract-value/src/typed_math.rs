@@ -274,11 +274,8 @@ fn math_name(t: &Token) -> Option<&str> {
     }
 }
 
-/// A recognized CSS transform head alone has no authority over the
-/// argument types. Require a complete argument list and use each slot's
-/// calculation context. A different signature falls back to the registry.
-pub(crate) fn typed_transform_arguments(name: &str, args: &[Token]) -> bool {
-    let (context, pair) = match name {
+fn transform_slots(name: &str) -> Option<(Context, bool)> {
+    Some(match name {
         "translate" | "translatex" | "translatey" => {
             (Context::LengthPercentage, name == "translate")
         }
@@ -287,7 +284,16 @@ pub(crate) fn typed_transform_arguments(name: &str, args: &[Token]) -> bool {
             (Context::Angle, name == "skew")
         }
         "scale" | "scalex" | "scaley" | "scalez" => (Context::NumberOrPercentage, name == "scale"),
-        _ => return false,
+        _ => return None,
+    })
+}
+
+/// A recognized CSS transform head alone has no authority over the
+/// argument types. Require a complete argument list and use each slot's
+/// calculation context. A different signature falls back to the registry.
+pub(crate) fn typed_transform_arguments(name: &str, args: &[Token]) -> bool {
+    let Some((context, pair)) = transform_slots(name) else {
+        return false;
     };
     let accepts = |t: &Token| {
         if math_name(t).is_some() {
@@ -295,6 +301,9 @@ pub(crate) fn typed_transform_arguments(name: &str, args: &[Token]) -> bool {
         }
         if !matches!(t.kind, Kind::Number | Kind::Dimension | Kind::Percentage) {
             return false;
+        }
+        if matches!(t.kind, Kind::Number) && t.text.parse::<f64>() == Ok(0.) {
+            return true;
         }
         let mut tree = Calculation::new(context);
         tree.operand(t).is_ok_and(|ty| context.accepts(ty))
@@ -572,14 +581,107 @@ pub(crate) fn whole_math(context: Option<Context>, tokens: &[Token]) -> Option<J
 // Only report a failed premise when *all* positions in the shorthand
 // use the same calculation context. Never infer validity of its siblings.
 pub(crate) fn invalid_component(property: &PropertyNameV0, tokens: &[Token]) -> Option<Judgement> {
+    if property.canonical_name() == "transform" {
+        return inspect_slots(property, tokens).filter(|j| matches!(j, Judgement::Invalid { .. }));
+    }
     let context = Context::property(property)?;
-    if tokens.len()<2 || !matches!(property.canonical_name(),"margin"|"padding"|"gap"|"inset"|"border-radius"|"border-width")||
-        tokens.iter().any(|t|matches!(&t.kind,Kind::Function{name,..} if matches!(name.as_str(),"var"|"attr"|"env"))){return None;}
+    let pending = |t: &Token| {
+        matches!(&t.kind,Kind::Function{name,..}
+        if matches!(name.as_str(),"var"|"attr"|"env"))
+    };
+    if tokens.len() < 2 || !uniform_slots(property) || tokens.iter().any(pending) {
+        return None;
+    }
     tokens.iter().find_map(|t| {
         math_name(t)?;
         let result = judge_component(context, t);
         matches!(result, Judgement::Invalid { .. }).then_some(result)
     })
+}
+
+fn uniform_slots(property: &PropertyNameV0) -> bool {
+    matches!(
+        property.canonical_name(),
+        "margin" | "padding" | "gap" | "inset" | "border-radius" | "border-width"
+    )
+}
+
+// A transform signature fixes each slot's type, including unitless zero
+// outside a calculation. An unknown signature cannot grant validity to
+// another slot. A single result cannot represent different result types.
+fn inspect_slots(property: &PropertyNameV0, tokens: &[Token]) -> Option<Judgement> {
+    let mut slots = Vec::new();
+    if uniform_slots(property) {
+        let context = Context::property(property)?;
+        for t in tokens {
+            if math_name(t).is_some() {
+                slots.push((context, t));
+            }
+        }
+    } else if property.canonical_name() == "transform" {
+        for t in tokens {
+            let Kind::Function { name, arguments } = &t.kind else {
+                return None;
+            };
+            let (context, pair) = transform_slots(name)?;
+            match arguments.as_slice() {
+                [_] => (),
+                [_, comma, _] if pair && matches!(comma.kind, Kind::Comma) => (),
+                _ => return None,
+            }
+            for a in arguments {
+                if math_name(a).is_some() {
+                    slots.push((context, a));
+                }
+            }
+        }
+    }
+    let mut slots = slots.into_iter();
+    let (ctx, first) = slots.next()?;
+    let mut result = judge_component(ctx, first);
+    for (context, token) in slots {
+        if matches!(result, Judgement::Invalid { .. }) {
+            break;
+        }
+        let next = judge_component(context, token);
+        if matches!(next, Judgement::Invalid { .. }) {
+            return Some(next);
+        }
+        if next != result {
+            result = Judgement::Unknown {
+                context: None,
+                reason: Why::UnsupportedContext,
+                locus: locus(token),
+            };
+        }
+    }
+    Some(result)
+}
+
+/// At a use site, report embedded arithmetic as well as a single whole
+/// calculation. A positive slot judgement requires a valid enclosing value.
+/// This is a consumer of the grammar, never used by the grammar itself.
+pub fn inspect_css_math_use_v0(property: &str, value: &str) -> Option<Judgement> {
+    if let result @ Some(_) = type_css_math_v0(property, value) {
+        return result;
+    }
+    if !value.contains('(') {
+        return None;
+    }
+    let property = PropertyNameV0::from_authored(property);
+    let tokens = css_value_component_stream(value, 0).ok()?;
+    let result = inspect_slots(&property, &tokens)?;
+    if matches!(result, Judgement::Valid { .. })
+        && crate::validate_standard_property_value_v0(property.canonical_name(), value).class
+            != crate::CssValueValidationClassV0::Valid
+    {
+        return Some(Judgement::Unknown {
+            context: None,
+            reason: Why::UnsupportedContext,
+            locus: locus(tokens.first()?),
+        });
+    }
+    Some(result)
 }
 
 /// Inspect a whole math expression for a standard property. Offsets are UTF-8
@@ -752,10 +854,59 @@ pub fn css_math_substitution_is_portable_v0(value: &str) -> bool {
     portable(&tokens, false)
 }
 
+/// Convert a registered value after var() expansion, before it is read by
+/// another binding. Validity of the registration does not imply that its
+/// original calculation is a serialization of the computed value.
+pub fn compute_registered_tokens_v0(
+    syntax: &str,
+    text: &str,
+) -> omena_cascade::RegisteredComputationV0 {
+    use crate::CssValueValidationClassV0 as V;
+    use omena_cascade::RegisteredComputationV0 as C;
+    let syntax = syntax.trim().trim_matches(['\'', '"']);
+    if syntax == "*" {
+        return C::Computed(text.to_owned());
+    }
+    match crate::validate_registered_property_value_v0(syntax, text).class {
+        V::Invalid => return C::Invalid,
+        V::NotValidatable => return C::Unknown,
+        V::Valid => {}
+    }
+    // Registration validity is distinct from whether the computed
+    // tokens may be replayed on another element. A light-dark() selected
+    // on a light parent cannot be relocated to a dark child.
+    if registered_value_uses_context(syntax, text, true) {
+        return C::Unknown;
+    }
+    if syntax.contains("<integer>") && text.contains('(') {
+        if syntax != "<integer>" || text.len() > MAX_BYTES {
+            return C::Unknown;
+        }
+        let Some(v) = omena_value_lattice::parse_reducible_calc_value(text) else {
+            return C::Unknown;
+        };
+        let Ok(n) = v.parse::<f64>() else {
+            return C::Unknown;
+        };
+        if !n.is_finite() || n.abs() > 16_777_216.0 {
+            return C::Unknown;
+        }
+        // CSS rounds halves toward positive infinity, including negatives.
+        let floor = n.floor();
+        let rounded = if n - floor >= 0.5 { floor + 1.0 } else { floor };
+        return C::Computed((rounded as i32).to_string());
+    }
+    C::Computed(text.to_owned())
+}
+
 /// Reject registrations or cross-element inline plans whose value depends on
 /// the element or on a document-specific computed environment. An unsupported
 /// function must not silently prove independence from font-relative units.
 pub fn css_value_needs_computation_context_v0(syntax: &str, text: &str) -> bool {
+    registered_value_uses_context(syntax, text, false)
+}
+
+fn registered_value_uses_context(syntax: &str, text: &str, replay: bool) -> bool {
     let syntax = syntax.trim().trim_matches(['\'', '"']);
     if syntax == "*" {
         return false;
@@ -814,6 +965,7 @@ pub fn css_value_needs_computation_context_v0(syntax: &str, text: &str) -> bool 
                             | "sibling-count"
                             | "sibling-index"
                     ) || name.starts_with("--")
+                        || (replay && matches!(name.as_str(), "light-dark" | "contrast-color"))
                     {
                         return true;
                     }

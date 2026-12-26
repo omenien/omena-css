@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use omena_cascade::{
     CascadeKey, CascadeValue as V, ComputedCustomBindingsV0, CustomBindingReasonV0 as Reason,
     CustomPropertyEnv as Env, CustomRegistrationV0, SelectorMatchVerdict,
-    compute_custom_bindings_v0, selector_co_match_verdict,
+    compute_custom_bindings_with_computation_v0, selector_co_match_verdict,
 };
 use omena_parser::ParserByteSpanV0;
 use omena_query_checker_orchestrator::active_omena_checker_custom_property_registrations_v0;
-use omena_query_core::{CssValueValidationClassV0, validate_registered_property_value_v0};
+use omena_query_core::compute_registered_tokens_v0;
 use omena_query_transform_runner::parse_static_css_cascade_value;
 use omena_syntax::ident::CanonicalCustomPropertyNameV0 as Key;
 
@@ -25,13 +25,11 @@ const MAX_BINDINGS: usize = 256;
 const MAX_WINNER_CHECKS: usize = 8192;
 
 pub(super) fn validate(syntax: &str, text: &str) -> Option<bool> {
-    match validate_registered_property_value_v0(syntax, text).class {
-        CssValueValidationClassV0::Valid => {
-            (!omena_query_core::css_value_needs_computation_context_v0(syntax, text))
-                .then_some(true)
-        }
-        CssValueValidationClassV0::Invalid => Some(false),
-        CssValueValidationClassV0::NotValidatable => None,
+    use omena_cascade::RegisteredComputationV0 as C;
+    match compute_registered_tokens_v0(syntax, text) {
+        C::Computed(_) => Some(true),
+        C::Invalid => Some(false),
+        C::Unknown => None,
     }
 }
 
@@ -54,11 +52,12 @@ pub(super) fn registrations_from_inventory(
                 .map_or(
                     V::GuaranteedInvalid,
                     |text| match parse_static_css_cascade_value(text) {
-                        Some(V::Literal(s))
-                            if syntax == "*" || validate(&syntax, &s) == Some(true) =>
-                        {
-                            V::Literal(s)
-                        }
+                        Some(V::Literal(s)) => match compute_registered_tokens_v0(&syntax, &s) {
+                            omena_cascade::RegisteredComputationV0::Computed(value) => {
+                                V::Literal(value)
+                            }
+                            _ => V::Indeterminate,
+                        },
                         _ => V::Indeterminate,
                     },
                 );
@@ -207,8 +206,12 @@ impl Selection<'_> {
             root.insert(key.clone(), V::Indeterminate);
             child.insert(key.clone(), V::Indeterminate);
         }
-        let mut parent =
-            compute_custom_bindings_v0(&root, &Env::new(), &self.registrations, validate);
+        let mut parent = compute_custom_bindings_with_computation_v0(
+            &root,
+            &Env::new(),
+            &self.registrations,
+            compute_registered_tokens_v0,
+        );
         if !self.root_only
             && let Some((name, value)) = self.parent
         {
@@ -234,8 +237,12 @@ impl Selection<'_> {
                 }
             }
         } else {
-            let mut computed =
-                compute_custom_bindings_v0(&child, &parent.values, &self.registrations, validate);
+            let mut computed = compute_custom_bindings_with_computation_v0(
+                &child,
+                &parent.values,
+                &self.registrations,
+                compute_registered_tokens_v0,
+            );
             if child.is_empty() {
                 computed.component_count = parent.component_count;
             }

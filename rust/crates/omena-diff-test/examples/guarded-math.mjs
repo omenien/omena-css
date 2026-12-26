@@ -125,7 +125,58 @@ for (const property of Object.keys(prop))
         literal,
       );
     }
+for (const [initial, local] of [
+  ["calc(1 / 3)", ""],
+  ["calc(-3 / 2)", ""],
+  ["calc(3 / 2)", ""],
+  ["0", ".probe{--a:calc(3 / 2)}"],
+  ["calc(3 / 2)", ".probe{--a:1px}"],
+])
+  add(
+    '@property --a{syntax:"<integer>";inherits:false;initial-value:' + initial + "}" + local,
+    "margin-left",
+    "calc(var(--a) * 10px)",
+    ["valid"],
+    "integer",
+  );
+for (const s of [
+  "20px !",
+  "20px !bad",
+  "20px !important",
+  "20px!important",
+  "20px !/**/important",
+  "20px !important trailing",
+])
+  add(":root{--a:2px;--a:" + s + "}", "width", "calc(var(--a,10px) + 1px)", ["valid"], "priority");
 for (const [prefix, property, v, expected, kind] of [
+  [
+    ":root{--a:4px}@media (min-width:800px){:root{--a:1s}}",
+    "margin",
+    "calc(var(--a) + 2px) 8px",
+    ["valid", "invalid"],
+    "shorthand",
+  ],
+  [
+    ":root{--a:4px}@media (min-width:800px){:root{--a:1s}}",
+    "transform",
+    "translateX(calc(var(--a) + 2px))",
+    ["valid", "invalid"],
+    "transform",
+  ],
+  [
+    ":root{--a:1s}@media (min-width:800px){:root{--a:2deg}}",
+    "width",
+    "calc(var(--a) + 1px)",
+    ["invalid", "invalid"],
+    "allInvalid",
+  ],
+  [
+    "@media (min-width:800px){:root{--a:2px}}",
+    "width",
+    "calc(var(--a) + 1px)",
+    ["invalidSubstitution", "valid"],
+    "conditionallyMissing",
+  ],
   [
     ":root{--a:1px;--b:1px}@media (width > 800px){:root{--a:2s;--b:2s}}",
     "opacity",
@@ -199,18 +250,20 @@ const checks = rows.map((x) => {
   assert.equal(y.id, x.id);
   const g = y.query?.guardedMath,
     got = g?.arms.map((a) => a.status);
+  const invalid = (s) => ["invalid", "invalidSubstitution"].includes(s);
   const status =
     x.arms.length && x.arms.every((s) => s === "valid")
       ? "valid"
-      : x.arms.length && x.arms.every((s) => s === "invalid")
+      : x.arms.length && x.arms.every(invalid)
         ? "invalid"
-        : x.arms.includes("valid") && x.arms.includes("invalid")
+        : x.arms.includes("valid") && x.arms.some(invalid)
           ? "conditional"
           : "unknown";
   const error =
     g?.budgetExceeded !== (x.kind === "guardCap") ||
     JSON.stringify(got) !== JSON.stringify(x.arms) ||
     g?.status !== status ||
+    (x.kind === "allInvalid" && !y.query?.referencedDeclarationInvalidAtComputedValueTime) ||
     y.diagnostics.some((d) => d.code === "invalidPropertyValue") ||
     (x.arms.includes("valid") && !!y.query?.referencedDeclarationInvalidAtComputedValueTime);
   return {
@@ -237,6 +290,12 @@ const probes = checks.filter(
       "guard",
       "registered",
       "correlated",
+      "allInvalid",
+      "conditionallyMissing",
+      "priority",
+      "integer",
+      "transform",
+      "shorthand",
       "registrationBadInitial",
       "registrationGoodInitial",
       "registrationMissingInitial",

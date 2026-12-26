@@ -210,7 +210,7 @@ pub fn read_omena_query_cascade_at_position_from_graph(
         let name = property.canonical_name();
         let css_stage = dialect == omena_parser::StyleDialect::Css;
         math.seen_math =
-            css_stage && omena_query_core::type_css_math_v0(name, &d.input.value).is_some();
+            css_stage && omena_query_core::inspect_css_math_use_v0(name, &d.input.value).is_some();
         let expr = if css_stage && d.property_key.as_standard().is_some() {
             parse_static_css_cascade_value(&d.input.value)
         } else {
@@ -276,8 +276,14 @@ pub fn read_omena_query_cascade_at_position_from_graph(
         value: d.input.value.clone(),
         source_order: d.input.source_order as usize,
     });
+    let guarded_math = math.finish();
     let mut computed = declaration.and_then(|d| {
-        compute_referenced_declaration_cascade_value_seed(style_path, d, &fixed_point.values)
+        compute_referenced_declaration_cascade_value_seed(
+            style_path,
+            d,
+            &fixed_point.values,
+            guarded_math.as_ref(),
+        )
     });
     if let Some(seed) = &mut computed
         && let Some(e) = fixed_point.evidence.get(&key)
@@ -396,7 +402,7 @@ pub fn read_omena_query_cascade_at_position_from_graph(
             _ => "fixedPointStable",
         }),
         reference_custom_property_fixed_point_value: fixed_point_value,
-        guarded_math: math.finish(),
+        guarded_math,
         refinement_evidence,
         categorical_evidence: None,
     }
@@ -425,14 +431,16 @@ impl GuardedMath {
         use omena_cascade::{
             render_substituted_standard_value, substitute_custom_properties_against_resolved_env,
         };
-        use omena_query_core::{CssMathJudgementV0 as J, type_css_math_v0};
+        use omena_query_core::{CssMathJudgementV0 as J, inspect_css_math_use_v0};
         if self.truncated {
             return;
         }
         let (active, guards) = conditions;
         let expanded = substitute_custom_properties_against_resolved_env(value, env);
         let text = render_substituted_standard_value(&expanded);
-        let judgement = text.as_deref().and_then(|s| type_css_math_v0(property, s));
+        let judgement = text
+            .as_deref()
+            .and_then(|s| inspect_css_math_use_v0(property, s));
         self.seen_math |= judgement.is_some();
         let status = match judgement {
             Some(J::Valid { .. }) => "valid",
@@ -469,15 +477,15 @@ impl GuardedMath {
         if !self.seen_math {
             return None;
         }
+        let invalid =
+            |a: &crate::OmenaQueryMathArmV0| matches!(a.status, "invalid" | "invalidSubstitution");
         let status = if self.truncated || self.arms.is_empty() {
             "unknown"
         } else if self.arms.iter().all(|a| a.status == "valid") {
             "valid"
-        } else if self.arms.iter().all(|a| a.status == "invalid") {
+        } else if self.arms.iter().all(invalid) {
             "invalid"
-        } else if self.arms.iter().any(|a| a.status == "invalid")
-            && self.arms.iter().any(|a| a.status == "valid")
-        {
+        } else if self.arms.iter().any(invalid) && self.arms.iter().any(|a| a.status == "valid") {
             "conditional"
         } else {
             "unknown"
@@ -542,22 +550,44 @@ fn compute_referenced_declaration_cascade_value_seed(
     style_path: &str,
     declaration: StyleDeclarationAtOffset,
     custom_property_env: &CustomPropertyEnv,
+    guarded_math: Option<&crate::OmenaQueryGuardedMathV0>,
 ) -> Option<ReferencedDeclarationComputedValueSeed> {
     let cascade_value = parse_static_css_cascade_value(&declaration.value)?;
     let property_key = declaration.property.to_property_name().canonical_key();
     let declaration_id = format!("{style_path}:{property_key:?}:{}", declaration.source_order);
+    // The join of unequal token streams can be indeterminate while their
+    // computed outcomes coincide. Only carry failure across the join if
+    // every branch closes at the validator boundary for this property.
+    use omena_cascade::CascadeStandardValueVerdictV0 as Verdict;
+    let all_invalid = guarded_math.is_some_and(|g| {
+        g.status == "invalid"
+            && g.arms.len() > 1
+            && g.arms.iter().all(|a| {
+                a.status == "invalidSubstitution"
+                    || a.substituted.as_ref().is_some_and(|text| {
+                        omena_query_checker_orchestrator::standard_property_value_verdict_v0(
+                            property_key.as_str(),
+                            text,
+                        ) == Verdict::Unmatched
+                    })
+            })
+    });
     let standard_property_value_verdicts = if property_key.as_custom().is_none() {
         BTreeMap::from([(
             declaration_id.clone(),
-            omena_query_checker_orchestrator::standard_property_value_verdict_v0(
-                property_key.as_str(),
-                &declaration.value,
-            ),
+            if all_invalid {
+                Verdict::Unmatched
+            } else {
+                omena_query_checker_orchestrator::standard_property_value_verdict_v0(
+                    property_key.as_str(),
+                    &declaration.value,
+                )
+            },
         )])
     } else {
         BTreeMap::new()
     };
-    let result = compute_cascade_computed_value_with_standard_value_validator_v0(
+    let mut result = compute_cascade_computed_value_with_standard_value_validator_v0(
         CascadeComputedValueInputV0 {
             property: declaration.property.clone(),
             declarations: vec![CascadeDeclaration {
@@ -583,6 +613,11 @@ fn compute_referenced_declaration_cascade_value_seed(
         &SpecStandardPropertyValueValidatorV0,
     );
 
+    if all_invalid {
+        result
+            .derivation_steps
+            .insert(0, "allGuardedBranchesInvalid");
+    }
     Some(ReferencedDeclarationComputedValueSeed {
         property: declaration.property,
         value: declaration.value,

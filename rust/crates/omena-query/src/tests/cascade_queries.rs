@@ -909,6 +909,91 @@ fn math_is_checked_per_feasible_element_before_guard_join() {
 }
 
 #[test]
+fn computed_bindings_reach_their_consumers_before_guard_join() {
+    let probe = |source: &str| {
+        read_omena_query_cascade_at_position(
+            "probe.css",
+            source,
+            &sample_input(),
+            ParserPositionV0 {
+                line: 0,
+                character: source.rfind("var(").expect("reference") + 4,
+            },
+        )
+        .expect("query")
+    };
+    for (initial, local, expected) in [
+        ("calc(1 / 3)", "", "0"),
+        ("calc(3 / 2)", "", "2"),
+        ("calc(-3 / 2)", "", "-1"),
+        ("0", "--a:calc(3 / 2);", "2"),
+        ("calc(3 / 2)", "--a:1px;", "2"),
+    ] {
+        let css = format!(
+            r#"@property --a{{syntax:"<integer>";inherits:false;initial-value:{initial}}}.p{{{local}width:calc(var(--a) * 10px)}}"#
+        );
+        assert_eq!(
+            probe(&css).referenced_declaration_computed_value,
+            Some(format!("calc({expected} * 10px)")),
+            "{css}"
+        );
+    }
+    let chain = probe(
+        r#"@property --x{syntax:"<integer>";inherits:true;initial-value:0}:root{--x:calc(3 / 2);--b:calc(10px * var(--x))}.p{width:var(--b)}"#,
+    );
+    assert_eq!(
+        chain.referenced_declaration_computed_value.as_deref(),
+        Some("calc(10px * 2)")
+    );
+    let color = probe(
+        r#"@property --x{syntax:"<color>";inherits:true;initial-value:light-dark(white,black)}:root{color-scheme:light}.p{color-scheme:dark;color:var(--x,red)}"#,
+    );
+    assert!(color.referenced_declaration_computed_value_indeterminate);
+    assert!(color.referenced_declaration_computed_value.is_none());
+    for (declarations, expected) in [
+        ("--a:20px !", "10px"),
+        ("--a:2px;--a:20px !", "2px"),
+        ("--a:20px !bad", "10px"),
+        ("--a:20px !important", "20px"),
+        ("--a:20px!important", "20px"),
+        ("--a:20px !/**/important", "20px"),
+        ("--a:20px !important trailing", "10px"),
+        ("--a:2px!important;--a:3px", "2px"),
+    ] {
+        let css =
+            format!(":root{{{declarations};--b:var(--a,10px)}}.p{{width:calc(var(--b) + 1px)}}");
+        assert_eq!(
+            probe(&css).referenced_declaration_computed_value,
+            Some(format!("calc({expected} + 1px)")),
+            "{css}"
+        );
+    }
+    for value in [
+        "margin:calc(var(--a) + 2px) 8px",
+        "transform:translateX(calc(var(--a) + 2px))",
+        "transform:translate(0,calc(var(--a) + 2px))",
+    ] {
+        let css =
+            format!(":root{{--a:4px}}@media (min-width:800px){{:root{{--a:1s}}}}.p{{{value}}}");
+        let g = probe(&css).guarded_math.expect("slots");
+        assert_eq!(g.status, "conditional", "{css} {g:?}");
+    }
+    let invalid = probe(
+        ":root{--a:1s}@media(min-width:800px){:root{--a:2deg}}.p{width:calc(var(--a) + 1px)}",
+    );
+    assert!(invalid.referenced_declaration_invalid_at_computed_value_time);
+    assert_eq!(invalid.guarded_math.expect("math").status, "invalid");
+    assert!(
+        invalid
+            .referenced_declaration_computed_value_derivation_steps
+            .contains(&"allGuardedBranchesInvalid")
+    );
+    let partial = probe("@media(min-width:800px){:root{--a:2px}}.p{width:calc(var(--a) + 1px)}");
+    assert_eq!(partial.guarded_math.expect("math").status, "conditional");
+    assert!(!partial.referenced_declaration_invalid_at_computed_value_time);
+}
+
+#[test]
 fn math_error_sites_use_authored_value_offsets_and_css_dialect() {
     for (path, raw, expected) in [
         ("a.css", "calc(1px + 1s)", true),
