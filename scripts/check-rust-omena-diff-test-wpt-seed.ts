@@ -510,7 +510,12 @@ for (const expectation of expectations) {
 }
 
 const criticalRegressionCount = reports.filter((report) => report.outcomeCell === "oLW").length;
-assert.equal(criticalRegressionCount, 0, "WPT seed corpus has omena-only failures");
+assert.equal(
+  criticalRegressionCount,
+  0,
+  "WPT seed corpus has omena-only failures: " +
+    JSON.stringify(reports.filter((report) => report.outcomeCell === "oLW")),
+);
 const stage2PromotionBlockers = stage2Blockers({
   manifestStage: manifest.stage,
   policyStage: policy.stage,

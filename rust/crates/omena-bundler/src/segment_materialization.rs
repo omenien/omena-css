@@ -670,14 +670,8 @@ impl<'a> SegmentInput<'a> {
             }
             edges.sort_by_key(|e| e.import_ordinal);
         }
-        let (occurrences, safety) = if source.contains('@') {
-            (
-                collect_import_occurrence_facts_from_cst(source, parsed, instance),
-                inspect_module_cst_segment_safety(source, parsed),
-            )
-        } else {
-            (Vec::new(), ModuleCstSegmentSafety::default())
-        };
+        let occurrences = collect_import_occurrence_facts_from_cst(source, parsed, instance);
+        let safety = inspect_module_cst_segment_safety(source, parsed);
         if dependencies.is_some() && occurrences.len() != edges.len() {
             return Err(LinkedEmissionSegmentRefusalReasonV0::InvalidOccurrenceTarget);
         }

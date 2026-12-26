@@ -12,6 +12,7 @@ type Outcome =
   | "compiledCrateVisible"
   | "compatibilityPromiseRestored"
   | "integrationConsumerRequired"
+  | "downstreamConsumerRequired"
   | "warningFreeDeletionRequired"
   | "testOnlyExcluded";
 
@@ -70,7 +71,7 @@ interface VisibilityExperiment {
       readonly allFeaturesRootNameLossFromPickup: number;
       readonly postPickupPublicAdditionCount: number;
       readonly postPickupPublicAdditionNames: readonly string[];
-      readonly compiledVisibilityReductionCount: 276;
+      readonly compiledVisibilityReductionCount: 275;
       readonly compiledVisibilityNamesAbsentFromPickupDefaultCount: 20;
       readonly defaultOnlyNarrowingCount: 44;
       readonly retiredRefreshSurfaceCount: 3;
@@ -109,9 +110,9 @@ interface DefaultWarningDispositions {
   readonly product: "omena-query.default-feature-warning-dispositions";
   readonly feature: "transform-catalog-trace";
   readonly defaultWarningFloor: 0;
-  readonly measuredForcedWarningCount: 83;
-  readonly newlyDispositionedWarningCount: 60;
-  readonly preexistingAllowedWarningCount: 23;
+  readonly measuredForcedWarningCount: 41;
+  readonly newlyDispositionedWarningCount: 19;
+  readonly preexistingAllowedWarningCount: 22;
   readonly dispositions: {
     readonly retainedForFeatureEnabledQuerySurface: readonly string[];
     readonly preexistingTargetedAllowance: readonly string[];
@@ -242,7 +243,8 @@ function validateExperiment(
   assert.equal(candidate.rows.length, candidate.authoredCandidateCount);
   assert.equal(new Set(candidate.rows.map((row) => row.name)).size, candidate.rows.length);
   assert.deepEqual(candidate.outcomeCounts, {
-    compiledCrateVisible: 276,
+    compiledCrateVisible: 275,
+    downstreamConsumerRequired: 1,
     compatibilityPromiseRestored: 3,
     integrationConsumerRequired: 8,
     warningFreeDeletionRequired: 86,
@@ -280,6 +282,20 @@ function validateExperiment(
       assert.equal(row.visibility, "public");
     }
 
+    if (row.outcome === "downstreamConsumerRequired") {
+      assert.equal(row.name, "OmenaQueryStyleDocumentSummaryV0");
+      const consumer = readFileSync(
+        path.join(repoRoot, "rust/crates/omena-lsp-server/src/document_refresh.rs"),
+        "utf8",
+      );
+      assert.match(
+        consumer,
+        /impl From<omena_query::OmenaQueryStyleDocumentSummaryV0> for LspStyleDocumentSummary/u,
+      );
+      for (const surface of [defaultPublicApiSnapshotPath, allFeaturesPublicApiSnapshotPath]) {
+        assert.ok(publicApiRootNames(readFileSync(surface, "utf8")).has(row.name));
+      }
+    }
     if (row.outcome === "integrationConsumerRequired") {
       observedIntegrationNames.add(row.name);
       assert.match(
@@ -412,7 +428,7 @@ function validateReexportBoundaryReconstruction(candidate: VisibilityExperiment)
   };
   assert.equal(pickupSemverRegister.intents?.length ?? 0, 0);
   assert.equal(reconstruction.pickupEntryGate.semverIntentCount, 0);
-  assert.equal(currentSemverRegister.intents?.length ?? 0, 10);
+  assert.equal(currentSemverRegister.intents?.length ?? 0, 14);
 
   const replay = reconstruction.explicitReexportReplay;
   assert.equal(replay.pickupWildcardReexportCount, 15);
@@ -884,9 +900,9 @@ function validateDefaultWarningDispositions(
   assert.equal(candidate.product, "omena-query.default-feature-warning-dispositions");
   assert.equal(candidate.feature, "transform-catalog-trace");
   assert.equal(candidate.defaultWarningFloor, 0);
-  assert.equal(candidate.measuredForcedWarningCount, 83);
-  assert.equal(candidate.newlyDispositionedWarningCount, 60);
-  assert.equal(candidate.preexistingAllowedWarningCount, 23);
+  assert.equal(candidate.measuredForcedWarningCount, 41);
+  assert.equal(candidate.newlyDispositionedWarningCount, 19);
+  assert.equal(candidate.preexistingAllowedWarningCount, 22);
   assert.equal(
     candidate.dispositions.retainedForFeatureEnabledQuerySurface.length,
     candidate.newlyDispositionedWarningCount,
@@ -920,7 +936,7 @@ function runDefaultWarningDispositionSelftest(
         },
         measured,
       ),
-    /60|disposition set drifted/u,
+    /19|disposition set drifted/u,
   );
 }
 

@@ -598,8 +598,12 @@ impl OmenaSdkWorkspaceV0 {
             .resident_style_inputs()
             .iter()
             .find(|s| s.style_path == path)?;
-        let offset = super::byte_offset_for_parser_position(&style.style_source, position)?;
         let document = self.document_for_input(path, &style.style_source, &[]);
+        let offset = super::byte_offset_for_parser_position_with_line_index(
+            &style.style_source,
+            document.line_index(),
+            position,
+        )?;
         let bindings = document.declaration()?.public_bindings();
         let mut hits = bindings.into_iter().filter(|b| {
             b.kind

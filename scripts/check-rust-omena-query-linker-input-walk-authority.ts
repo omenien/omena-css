@@ -21,30 +21,33 @@ const fixturePaths = [
 ] as const;
 
 const originalTransformSource = read(transformPath);
-const sourceWalkAnchor = "let modules = style_sources_to_transform_bundle_modules(style_sources);";
+const sourceWalkAnchor =
+  "let modules = style_sources_to_transform_bundle_modules(style_sources, &[]);";
 const transformSource = injectSecondSourceWalk
   ? replaceExactlyOnce(
       originalTransformSource,
       sourceWalkAnchor,
-      `${sourceWalkAnchor}\n    let _duplicate_modules = style_sources_to_transform_bundle_modules(style_sources);`,
+      `${sourceWalkAnchor}\n    let _duplicate_modules = style_sources_to_transform_bundle_modules(style_sources, &[]);`,
     )
   : originalTransformSource;
 const testSource = read(testPath);
 
+const splitEntry = functionSource(
+  transformSource,
+  "summarize_omena_query_bundle_code_split_workspace_plan",
+);
+const splitPlan = functionSource(transformSource, "split_plan_from_projection");
 const dependencyProducer = functionSource(
   transformSource,
   "collect_omena_query_bundle_code_split_dependency_specifiers",
 );
 assert.equal(
-  occurrences(dependencyProducer, "style_sources_to_transform_bundle_modules(style_sources)"),
+  occurrences(splitEntry, "style_sources_to_transform_bundle_modules("),
   1,
   "code-split dependency facts must perform exactly one shared parsed-module walk",
 );
 assert.equal(
-  occurrences(
-    dependencyProducer,
-    "project_omena_transform_bundle_linker_inputs_from_parsed_modules",
-  ),
+  occurrences(splitEntry, "project_omena_transform_bundle_linker_inputs_from_parsed_modules"),
   1,
   "code-split dependency facts must project the shared parsed modules exactly once",
 );
@@ -63,6 +66,19 @@ assert.equal(
   0,
   "code-split dependency collection must not reopen the full source summary",
 );
+
+assert.equal(occurrences(splitEntry, "split_plan_from_projection("), 1);
+assert.equal(
+  occurrences(splitPlan, "collect_omena_query_bundle_code_split_dependency_specifiers("),
+  1,
+);
+assert.match(splitEntry, /split_plan_from_projection\([\s\S]*&modules,\s*&projection,/u);
+for (const consumer of [splitPlan, dependencyProducer]) {
+  assert.doesNotMatch(
+    consumer,
+    /style_sources_to_transform_bundle_modules|project_omena_transform_bundle_linker_inputs_from_parsed_modules|collect_style_facts|ParsedStyleDocumentV0::new/u,
+  );
+}
 
 const reachabilityConsumer = functionSource(
   transformSource,
@@ -89,12 +105,15 @@ const parsedModuleProducer = functionSource(
   "style_sources_to_transform_bundle_modules",
 );
 assert.equal(
-  occurrences(parsedModuleProducer, "parse_omena_query_omena_parser_style_source"),
+  occurrences(parsedModuleProducer, "omena_parser::ParsedStyleDocumentV0::new("),
   1,
-  "the shared parsed-module producer must parse once through the query parser facade",
+  "the shared parsed-module producer must parse once through the parser document owner",
 );
 assert.equal(
-  occurrences(parsedModuleProducer, "omena_parser::facts_from_cst"),
+  occurrences(
+    parsedModuleProducer,
+    "TransformBundleParsedModuleInputV0::from_document(&source.style_path, &document)",
+  ),
   1,
   "the shared parsed-module producer must derive facts from the single parse result",
 );
@@ -115,7 +134,7 @@ const linkerProjection = functionSource(
   "prepare_transform_bundle_linker_projection",
 );
 assert.equal(
-  occurrences(linkerProjection, "style_sources_to_transform_bundle_modules(style_sources)"),
+  occurrences(linkerProjection, "style_sources_to_transform_bundle_modules("),
   1,
   "linker projection must consume the shared parsed-module producer once",
 );
@@ -125,7 +144,10 @@ assert.equal(
   "per-instance projection must not parse source text",
 );
 assert.ok(
-  linkerProjection.includes(".with_configuration_hashes(configurations)"),
+  occurrences(linkerProjection, "configure_linker_projection(") === 1 &&
+    functionSource(transformSource, "configure_linker_projection").includes(
+      ".with_configuration_hashes(configurations)",
+    ),
   "configuration instances must expand from parsed module facts",
 );
 

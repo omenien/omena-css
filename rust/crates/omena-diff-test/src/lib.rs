@@ -3037,12 +3037,12 @@ fn source_cfg_refinement_input(include_source_cfg: bool) -> EngineInputV2 {
             exact_type_fact_with_optional_cfg(
                 "expr-primary",
                 "btn-primary",
-                include_source_cfg.then(branchy_type_fact_control_flow_graph),
+                include_source_cfg.then(|| branchy_type_fact_control_flow_graph("btn-primary")),
             ),
             exact_type_fact_with_optional_cfg(
                 "expr-secondary",
                 "btn-secondary",
-                include_source_cfg.then(branchy_type_fact_control_flow_graph),
+                include_source_cfg.then(|| branchy_type_fact_control_flow_graph("btn-secondary")),
             ),
         ],
     }
@@ -3073,18 +3073,37 @@ fn exact_type_fact_with_optional_cfg(
     }
 }
 
-fn branchy_type_fact_control_flow_graph() -> TypeFactControlFlowGraphV2 {
-    TypeFactControlFlowGraphV2 {
+fn branchy_type_fact_control_flow_graph(rhs: &str) -> TypeFactControlFlowGraphV2 {
+    let mut graph = TypeFactControlFlowGraphV2 {
         entry_block_id: "entry".to_string(),
         blocks: vec![
-            type_fact_control_flow_block("entry", "entry", "entry", &["branch:0"]),
+            type_fact_control_flow_block("entry", "entry", "entry", &["prefix"]),
+            type_fact_control_flow_block("prefix", "assignment", "assignFacts", &["branch:0"]),
             type_fact_control_flow_block("branch:0", "branch", "branch", &["then:0", "else:0"]),
-            type_fact_control_flow_block("then:0", "assignment", "concatFacts", &["join:0"]),
+            type_fact_control_flow_block(
+                "then:0",
+                "assignment",
+                "compoundAppendFacts",
+                &["join:0"],
+            ),
             type_fact_control_flow_block("else:0", "assignment", "assignFacts", &["join:0"]),
             type_fact_control_flow_block("join:0", "join", "join", &["exit"]),
             type_fact_control_flow_block("exit", "exit", "exit", &[]),
         ],
+    };
+    for block in &mut graph.blocks {
+        if block.kind == "assignment" {
+            // One branch builds the observed name with +=, the other assigns
+            // it directly. No source transfer may inherit the final type fact.
+            let operand = match block.id.as_str() {
+                "prefix" => "btn-",
+                "then:0" => rhs.trim_start_matches("btn-"),
+                _ => rhs,
+            };
+            block.facts = Some(exact_type_fact_with_optional_cfg(&block.id, operand, None).facts);
+        }
     }
+    graph
 }
 
 fn type_fact_control_flow_block(
@@ -3202,6 +3221,7 @@ struct WorkspaceSnapshotIdSurfaceCandidateV0 {
 fn workspace_snapshot_id_type_census_v0() -> (bool, usize, usize) {
     let salsa_memo_source = include_str!("../../omena-query/src/style/salsa_memo.rs");
     let lsp_output_source = include_str!("../../omena-lsp-server/src/lsp_output.rs");
+    let lsp_render = include_str!("../../omena-lsp-server/src/style_diagnostics/render.rs");
     let lsp_style_diagnostics_source =
         include_str!("../../omena-lsp-server/src/style_diagnostics.rs");
     let lsp_style_diagnostics_snapshot_source =
@@ -3221,13 +3241,17 @@ fn workspace_snapshot_id_type_census_v0() -> (bool, usize, usize) {
         .filter(|candidate| !candidate.has_snapshot_id)
         .count();
     let surface_census_count = surface_candidates.len();
-    let render_path_ready = lsp_style_diagnostics_source.contains("inputs.snapshot_id")
+    let render_path_ready = lsp_style_diagnostics_source
+        .contains("current_style_workspace_snapshot_id(state)")
+        && lsp_render.contains("inputs.snapshot_id")
+        && lsp_render.contains("data.insert(\"snapshotId\"")
         && lsp_style_diagnostics_snapshot_source.contains("\"snapshotId\"")
         && lsp_style_diagnostics_snapshot_source
             .contains("OmenaWorkspaceSnapshotIdV0::from_revision")
         && !lsp_style_diagnostics_snapshot_source.contains("compute_omena_sif_leaf_hash_v1")
         && lsp_deferred_source.contains("dispatch.workspace_snapshot_id.or(snapshot_id)")
-        && lsp_parallel_source.contains("OmenaWorkspaceSnapshotIdV0::from_revision")
+        && lsp_parallel_source.contains("current_style_workspace_snapshot_id(state)")
+        && lsp_parallel_source.contains("attach_workspace_snapshot_id_to_diagnostics(")
         && !lsp_parallel_source.contains("workspace_snapshot_id_for_style_diagnostics_surface");
     let surface_scan_ready = surface_census_count
         >= WORKSPACE_SNAPSHOT_ID_SURFACE_CENSUS_BASELINE_V0

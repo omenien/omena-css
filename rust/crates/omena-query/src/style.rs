@@ -577,34 +577,42 @@ fn hover_candidates_from_facts(
     style_source: &str,
     facts: &ParsedStyleFacts,
 ) -> OmenaQueryStyleHoverCandidatesV0 {
-    let dialect = facts.dialect;
     let line_index = omena_query_line_index(style_source);
+    hover_candidates_with_line_index(style_source, facts, &line_index)
+}
+
+fn hover_candidates_with_line_index(
+    style_source: &str,
+    facts: &ParsedStyleFacts,
+    line_index: &OmenaLineIndexV0,
+) -> OmenaQueryStyleHoverCandidatesV0 {
+    let dialect = facts.dialect;
     let mut seen = BTreeSet::new();
     let mut candidates = Vec::new();
     collect_style_selector_hover_candidates_from_omena_parser_facts(
         style_source,
-        &line_index,
+        line_index,
         facts.selectors.as_slice(),
         &mut seen,
         &mut candidates,
     );
     collect_custom_property_hover_candidates_from_omena_parser_facts(
         style_source,
-        &line_index,
+        line_index,
         facts.variables.as_slice(),
         &mut seen,
         &mut candidates,
     );
     collect_sass_symbol_hover_candidates_from_omena_parser_facts(
         style_source,
-        &line_index,
+        line_index,
         facts.sass_symbols.as_slice(),
         &mut seen,
         &mut candidates,
     );
     collect_sass_partial_evaluator_selector_candidates_from_omena_parser_facts(
         style_source,
-        &line_index,
+        line_index,
         facts.sass_includes.as_slice(),
         &mut seen,
         &mut candidates,
@@ -2080,7 +2088,7 @@ fn collect_omena_query_style_fact_entry_from_raw(
         sass_module_public_mixin_names,
         sass_module_public_function_names,
     ) = sass_module_public_member_names_from_parser_facts(&raw_facts);
-    let compositions_complete = module_interface::composition_occurrences_bound(&raw_facts);
+    let compositions_complete = parser_facade::composition_occurrences_bound(&raw_facts);
     let facts = summarize_omena_query_omena_parser_style_facts_from_facts(raw_facts, dialect);
     let semantic_runtime_index = semantic_runtime_index_from_query_style_facts(style_path, &facts);
     OmenaQueryStyleFactEntry(std::sync::Arc::new(StyleFactData {
@@ -4928,7 +4936,7 @@ pub(crate) fn parser_range_for_byte_span(source: &str, span: ParserByteSpanV0) -
     parser_range_for_byte_span_with_line_index(source, &line_index, span)
 }
 
-fn parser_range_for_byte_span_with_line_index(
+pub(crate) fn parser_range_for_byte_span_with_line_index(
     source: &str,
     line_index: &OmenaLineIndexV0,
     span: ParserByteSpanV0,
@@ -5001,7 +5009,7 @@ fn byte_offset_for_parser_position_with_line_index(
     offset
 }
 
-fn omena_query_line_index(source: &str) -> OmenaLineIndexV0 {
+pub(crate) fn omena_query_line_index(source: &str) -> OmenaLineIndexV0 {
     #[cfg(test)]
     LINE_INDEX_BUILD_COUNT.with(|count| {
         count.set(count.get().saturating_add(1));

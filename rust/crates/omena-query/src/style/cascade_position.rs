@@ -26,7 +26,7 @@ use crate::{
 };
 
 use super::{
-    byte_offset_for_parser_position, omena_query_line_index,
+    byte_offset_for_parser_position_with_line_index, omena_query_line_index,
     parser_range_for_byte_span_with_line_index,
     summarize_omena_query_style_semantic_graph_from_source,
 };
@@ -194,7 +194,12 @@ pub fn read_omena_query_cascade_at_position_from_graph(
             super::omena_parser_dialect_for_style_path(style_path),
         );
     let key = reference.name.to_custom_key();
-    let offset = byte_offset_for_parser_position(style_source, reference_range.start);
+    let line_index = omena_query_line_index(style_source);
+    let offset = byte_offset_for_parser_position_with_line_index(
+        style_source,
+        &line_index,
+        reference_range.start,
+    );
     let owners = declarations
         .iter()
         .filter(|d| offset.is_some_and(|at| d.byte_span.start <= at && at < d.byte_span.end))
@@ -253,8 +258,9 @@ pub fn read_omena_query_cascade_at_position_from_graph(
     });
     let selected_order = selected_declaration.map(|d| d.source_order);
     let selected_range = selected_declaration.map(|d| {
-        super::parser_range_for_byte_span(
+        parser_range_for_byte_span_with_line_index(
             style_source,
+            &line_index,
             ParserByteSpanV0 {
                 start: d.byte_span.start,
                 end: d.byte_span.end,

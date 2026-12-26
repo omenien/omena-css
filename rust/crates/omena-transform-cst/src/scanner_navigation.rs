@@ -2,44 +2,48 @@
 use omena_parser::LexedToken;
 use omena_syntax::SyntaxKind;
 
-pub fn matching_right_paren_token_index(
+fn paired_end(
     tokens: &[LexedToken],
-    left_paren_index: usize,
+    left: usize,
+    open: SyntaxKind,
+    close: SyntaxKind,
 ) -> Option<usize> {
-    let mut depth = 0usize;
-    for (index, token) in tokens.iter().enumerate().skip(left_paren_index) {
-        match token.kind {
-            SyntaxKind::LeftParen => depth += 1,
-            SyntaxKind::RightParen => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(index);
-                }
+    if tokens.get(left)?.kind != open {
+        return None;
+    }
+    let mut depth = 1usize;
+    for (index, token) in tokens.iter().enumerate().skip(left + 1) {
+        if token.kind == open {
+            depth += 1;
+        } else if token.kind == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(index);
             }
-            _ => {}
         }
     }
     None
 }
 
-pub fn matching_right_brace_token_index(
+pub fn matching_right_paren_token_index(
     tokens: &[LexedToken],
-    left_brace_index: usize,
+    left_paren_index: usize,
 ) -> Option<usize> {
-    let mut depth = 0usize;
-    for (index, token) in tokens.iter().enumerate().skip(left_brace_index) {
-        match token.kind {
-            SyntaxKind::LeftBrace => depth += 1,
-            SyntaxKind::RightBrace => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(index);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    paired_end(
+        tokens,
+        left_paren_index,
+        SyntaxKind::LeftParen,
+        SyntaxKind::RightParen,
+    )
+}
+
+pub fn braced_block_end(tokens: &[LexedToken], left_brace_index: usize) -> Option<usize> {
+    paired_end(
+        tokens,
+        left_brace_index,
+        SyntaxKind::LeftBrace,
+        SyntaxKind::RightBrace,
+    )
 }
 
 pub fn matching_block_end_token_index(
@@ -47,8 +51,13 @@ pub fn matching_block_end_token_index(
     block_start_index: usize,
 ) -> Option<usize> {
     match tokens.get(block_start_index)?.kind {
-        SyntaxKind::LeftBrace => matching_right_brace_token_index(tokens, block_start_index),
-        SyntaxKind::SassIndent => matching_sass_dedent_token_index(tokens, block_start_index),
+        SyntaxKind::LeftBrace => braced_block_end(tokens, block_start_index),
+        SyntaxKind::SassIndent => paired_end(
+            tokens,
+            block_start_index,
+            SyntaxKind::SassIndent,
+            SyntaxKind::SassDedent,
+        ),
         _ => None,
     }
 }
@@ -59,26 +68,6 @@ pub fn next_block_start_token_index(tokens: &[LexedToken], mut index: usize) -> 
             SyntaxKind::LeftBrace | SyntaxKind::SassIndent => return Some(index),
             SyntaxKind::Semicolon | SyntaxKind::SassOptionalSemicolon => return None,
             _ => index += 1,
-        }
-    }
-    None
-}
-
-fn matching_sass_dedent_token_index(
-    tokens: &[LexedToken],
-    sass_indent_index: usize,
-) -> Option<usize> {
-    let mut depth = 0usize;
-    for (index, token) in tokens.iter().enumerate().skip(sass_indent_index) {
-        match token.kind {
-            SyntaxKind::SassIndent => depth += 1,
-            SyntaxKind::SassDedent => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(index);
-                }
-            }
-            _ => {}
         }
     }
     None

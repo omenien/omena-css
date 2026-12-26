@@ -107,6 +107,7 @@ pub(super) fn cascade_checker_diagnostics(
         checker_input.clone(),
         &standard_property_value_verdicts,
     );
+    let line_index = omena_query_line_index(source);
     if !gate.enforcement_passed {
         return vec![OmenaQueryStyleDiagnosticV0 {
             code: "checkerDiagnosticGateFailed",
@@ -115,8 +116,9 @@ pub(super) fn cascade_checker_diagnostics(
                 "omena-query-checker-orchestrator.cascade-gate",
                 "omena-query.cascade-checker",
             ],
-            range: parser_range_for_byte_span(
+            range: parser_range_for_byte_span_with_line_index(
                 source,
+                &line_index,
                 ParserByteSpanV0 {
                     start: 0,
                     end: source.len(),
@@ -133,7 +135,6 @@ pub(super) fn cascade_checker_diagnostics(
     }
 
     // Build product diagnostics first so `circularVar` ranges are known before theory-hint deduplication.
-    let line_index = omena_query_line_index(source);
     for (name, (span, cause)) in invalid {
         let declaration = parser_range_for_byte_span_with_line_index(source, &line_index, span);
         let Some(range) = candidates

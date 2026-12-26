@@ -580,7 +580,7 @@ fn css_import_request(
             let (_, raw) = token.text.split_once('(')?;
             Some((first, first + 1, raw.strip_suffix(')')?.trim().to_string()))
         }
-        _ if token.text.eq_ignore_ascii_case("url") => {
+        _ if crate::matches_ignore_ascii_case(token.text, &["url"]) => {
             let open = first + 1;
             if open >= end || tokens[open].kind != SyntaxKind::LeftParen {
                 return None;

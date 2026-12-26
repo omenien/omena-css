@@ -82,8 +82,10 @@ pub fn custom_property_reference_tokens_v0(
 ) -> impl Iterator<Item = &LexedToken> {
     tokens.iter().enumerate().filter_map(|(index, token)| {
         if token.kind != SyntaxKind::Ident
-            || !omena_syntax::ident::decode_css_identifier_escapes(&token.text)
-                .eq_ignore_ascii_case("var")
+            || !crate::matches_ignore_ascii_case(
+                &omena_syntax::ident::decode_css_identifier_escapes(&token.text),
+                &["var"],
+            )
             || tokens.get(index + 1)?.kind != SyntaxKind::LeftParen
         {
             return None;

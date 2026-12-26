@@ -1112,15 +1112,13 @@ export async function runModuleConsumerGate(root) {
   const source = ".primary { color: red; }";
   const write = scopedOutputWriter(root);
   const endpoint = { host: "127.0.0.1", port: 0 };
-  let chrome, page;
+  let chrome;
   try {
     write(
       "index.html",
       '<!doctype html><button id="target">Test</button><script type="module" src="/main.ts"></script>',
     );
     chrome = await launchChrome(findChromeBinary(), root);
-    page = await openCdpPage(chrome.debugPort);
-    const diagnostics = collectBrowserDiagnostics(page);
     const mixed = [
       source,
       ".카드 { right: 0; } .café { left: 0; }",
@@ -1239,7 +1237,9 @@ export async function runModuleConsumerGate(root) {
     await checkOpaqueReads(root, installed("@omena/napi"), omenaCss);
     await checkCompositionUsage(root, installed("@omena/napi"), omenaCss);
     await checkDeletionAuthority(root, installed);
-    await checkEntryUsage(root, build, omenaCss, installed("@omena/napi"), page);
+    await withConsumerPage(chrome.debugPort, "entry-usage", async (page) => {
+      await checkEntryUsage(root, build, omenaCss, installed("@omena/napi"), page);
+    });
     await checkPairedEmission(root, installed);
     write("sub/paint.css", '#target{padding-left:27px;background-image:url("./icon.svg")}');
     write("sub/control.css", "#target{padding-left:6px}");
@@ -1669,176 +1669,181 @@ export async function runModuleConsumerGate(root) {
             }
             server = await preview(config());
           }
-          await navigateCdpPage(page, server.resolvedUrls.local[0]);
-          const result = await waitForValue(
-            () => evaluate(page, "window.result?.()"),
-            Boolean,
-            5000,
-          ).catch((error) => {
-            throw new Error(label + " entry failed: " + diagnostics.join(", "), { cause: error });
-          });
-          assert.ok(result, label + " failed to load " + diagnostics.join(", "));
-          if (dynamic) {
-            assert.deepEqual(await evaluate(page, "window.duplicate"), [true, true, true], label);
-            const count = await evaluate(
-              page,
-              `Array.from(document.styleSheets).flatMap(s=>Array.from(s.cssRules)).filter(r=>r.selectorText==="."+CSS.escape(window.result().token)).length`,
-            );
-            assert.equal(count, 1, label);
-            if (name === "dynamic") {
-              let ssr;
-              if (stage === "serve") ssr = await server.ssrLoadModule("/ssr.ts");
-              else {
-                const options = config();
-                const dir = path.join(root, "ssr");
-                options.build = {
-                  ssr: path.join(root, "ssr.ts"),
-                  outDir: dir,
-                  rolldownOptions: { output: { entryFileNames: "server.mjs" } },
-                };
-                await build(options);
-                ssr = await import(pathToFileURL(path.join(dir, "server.mjs")).href);
+          await withConsumerPage(chrome.debugPort, label, async (page, diagnostics) => {
+            await navigateCdpPage(page, server.resolvedUrls.local[0]);
+            const result = await waitForValue(
+              () => evaluate(page, "window.result?.()"),
+              Boolean,
+              5000,
+            ).catch((error) => {
+              throw new Error(label + " entry failed: " + diagnostics.join(", "), { cause: error });
+            });
+            assert.ok(result, label + " failed to load " + diagnostics.join(", "));
+            if (dynamic) {
+              assert.deepEqual(await evaluate(page, "window.duplicate"), [true, true, true], label);
+              const count = await evaluate(
+                page,
+                `Array.from(document.styleSheets).flatMap(s=>Array.from(s.cssRules)).filter(r=>r.selectorText==="."+CSS.escape(window.result().token)).length`,
+              );
+              assert.equal(count, 1, label);
+              if (name === "dynamic") {
+                let ssr;
+                if (stage === "serve") ssr = await server.ssrLoadModule("/ssr.ts");
+                else {
+                  const options = config();
+                  const dir = path.join(root, "ssr");
+                  options.build = {
+                    ssr: path.join(root, "ssr.ts"),
+                    outDir: dir,
+                    rolldownOptions: { output: { entryFileNames: "server.mjs" } },
+                  };
+                  await build(options);
+                  ssr = await import(pathToFileURL(path.join(dir, "server.mjs")).href);
+                }
+                assert.equal(ssr.primary, ssr.default.primary, label);
+                assert.equal(ssr.primary, result.token, label);
               }
-              assert.equal(ssr.primary, ssr.default.primary, label);
-              assert.equal(ssr.primary, result.token, label);
             }
-          }
-          if (extension) {
-            const f = await evaluate(page, "window.families");
-            assert.deepEqual(
-              f.classNames,
-              [
-                "primary",
-                "css",
-                "foo-bar",
-                "styles",
-                "styleId",
-                "eventName",
-                "classExports",
-                "shared",
-                "__proto__",
-                "카드",
-                "café",
-              ].sort(),
-              label,
-            );
-            assert.equal(f.same, true, label);
-            assert.equal(f.hasShared, false, label);
-            assert.deepEqual(f.values, ["blue", "blue", "white"], label);
-            assert.deepEqual(f.classValues, f.named, label);
-            assert.ok(
-              f.checked.every((v) => typeof v === "string" && v.length),
-              label,
-            );
-            assert.ok(!result.keys.includes("brand"), label);
-          } else {
-            assert.deepEqual(
-              result.keys,
-              lang !== "css" && name !== "providedCss" ? [key, key + "-alt"] : [key],
-              label,
-            );
-          }
-          if (name === "layers") {
-            const padding = await evaluate(
-              page,
-              `(()=>{const s=getComputedStyle(document.querySelector("#target"));return [s.paddingLeft,s.paddingRight,s.paddingBottom]})()`,
-            );
-            assert.deepEqual(padding, ["17px", "21px", "29px"], label);
-          }
-          if (name === "attributes") {
-            const observed = await evaluate(page, "window.resourceViews");
-            assert.deepEqual(
-              observed,
-              {
-                sheet: true,
-                same: true,
-                distinct: true,
-                text: fs.readFileSync(entry, "utf8"),
-                bytes: Array.from(fs.readFileSync(entry)),
-                typed: true,
-                rawSelector: ".primary",
-                before: "rgb(0, 0, 0)",
-                after: "rgb(255, 0, 0)",
-                decoded: [7, 9],
-              },
-              label,
-            );
-          }
-          if (name === "values") {
-            assert.deepEqual(
-              await evaluate(page, "window.values"),
-              [["red", "red", "37px", "37px"], false],
-              label,
-            );
-            assert.equal(
-              await evaluate(
-                page,
-                'getComputedStyle(document.querySelector("#target")).paddingLeft',
-              ),
-              "37px",
-              label,
-            );
-          }
-          if (name === "scopes") {
-            assert.equal(
-              await evaluate(
-                page,
-                'getComputedStyle(document.querySelector("#target")).paddingLeft',
-              ),
-              "17px",
-              label,
-            );
-            assert.equal(
-              await evaluate(
-                page,
-                '(()=>{const el=document.createElement("p");el.className="primary";document.body.append(el);return getComputedStyle(el).color})()',
-              ),
-              "rgb(0, 0, 255)",
-              label,
-            );
-          }
-          if (stage === "serve" && ["provided", "default", "preserved"].includes(name)) {
-            const host = server.config.plugins.find((plugin) => plugin.name === "omena-css");
-            const id = await host.resolveId("virtual:omena-css/build-summary");
-            const summary = JSON.parse((await host.load(id)).slice("export default ".length, -2));
-            const observed = summary.find((row) => row.filePath === entry).decision.mapperSurface;
-            assert.equal(
-              observed.status,
-              { provided: "differentBindings", default: "sameSource", preserved: "sameBindings" }[
-                name
-              ],
-              label,
-            );
-            assert.equal(observed.coordinates, name === "default" ? "source" : "unverified", label);
-            assert.equal(observed.compatible, name !== "provided", label);
-            if (name === "provided") {
+            if (extension) {
+              const f = await evaluate(page, "window.families");
               assert.deepEqual(
-                observed.missingAtRuntime,
-                [{ kind: "class", name: "primary" }],
+                f.classNames,
+                [
+                  "primary",
+                  "css",
+                  "foo-bar",
+                  "styles",
+                  "styleId",
+                  "eventName",
+                  "classExports",
+                  "shared",
+                  "__proto__",
+                  "카드",
+                  "café",
+                ].sort(),
                 label,
               );
+              assert.equal(f.same, true, label);
+              assert.equal(f.hasShared, false, label);
+              assert.deepEqual(f.values, ["blue", "blue", "white"], label);
+              assert.deepEqual(f.classValues, f.named, label);
+              assert.ok(
+                f.checked.every((v) => typeof v === "string" && v.length),
+                label,
+              );
+              assert.ok(!result.keys.includes("brand"), label);
+            } else {
               assert.deepEqual(
-                observed.addedAtRuntime,
-                [
-                  { kind: "class", name: "action" },
-                  { kind: "value", name: "brand" },
+                result.keys,
+                lang !== "css" && name !== "providedCss" ? [key, key + "-alt"] : [key],
+                label,
+              );
+            }
+            if (name === "layers") {
+              const padding = await evaluate(
+                page,
+                `(()=>{const s=getComputedStyle(document.querySelector("#target"));return [s.paddingLeft,s.paddingRight,s.paddingBottom]})()`,
+              );
+              assert.deepEqual(padding, ["17px", "21px", "29px"], label);
+            }
+            if (name === "attributes") {
+              const observed = await evaluate(page, "window.resourceViews");
+              assert.deepEqual(
+                observed,
+                {
+                  sheet: true,
+                  same: true,
+                  distinct: true,
+                  text: fs.readFileSync(entry, "utf8"),
+                  bytes: Array.from(fs.readFileSync(entry)),
+                  typed: true,
+                  rawSelector: ".primary",
+                  before: "rgb(0, 0, 0)",
+                  after: "rgb(255, 0, 0)",
+                  decoded: [7, 9],
+                },
+                label,
+              );
+            }
+            if (name === "values") {
+              assert.deepEqual(
+                await evaluate(page, "window.values"),
+                [["red", "red", "37px", "37px"], false],
+                label,
+              );
+              assert.equal(
+                await evaluate(
+                  page,
+                  'getComputedStyle(document.querySelector("#target")).paddingLeft',
+                ),
+                "37px",
+                label,
+              );
+            }
+            if (name === "scopes") {
+              assert.equal(
+                await evaluate(
+                  page,
+                  'getComputedStyle(document.querySelector("#target")).paddingLeft',
+                ),
+                "17px",
+                label,
+              );
+              assert.equal(
+                await evaluate(
+                  page,
+                  '(()=>{const el=document.createElement("p");el.className="primary";document.body.append(el);return getComputedStyle(el).color})()',
+                ),
+                "rgb(0, 0, 255)",
+                label,
+              );
+            }
+            if (stage === "serve" && ["provided", "default", "preserved"].includes(name)) {
+              const host = server.config.plugins.find((plugin) => plugin.name === "omena-css");
+              const id = await host.resolveId("virtual:omena-css/build-summary");
+              const summary = JSON.parse((await host.load(id)).slice("export default ".length, -2));
+              const observed = summary.find((row) => row.filePath === entry).decision.mapperSurface;
+              assert.equal(
+                observed.status,
+                { provided: "differentBindings", default: "sameSource", preserved: "sameBindings" }[
+                  name
                 ],
                 label,
               );
+              assert.equal(
+                observed.coordinates,
+                name === "default" ? "source" : "unverified",
+                label,
+              );
+              assert.equal(observed.compatible, name !== "provided", label);
+              if (name === "provided") {
+                assert.deepEqual(
+                  observed.missingAtRuntime,
+                  [{ kind: "class", name: "primary" }],
+                  label,
+                );
+                assert.deepEqual(
+                  observed.addedAtRuntime,
+                  [
+                    { kind: "class", name: "action" },
+                    { kind: "value", name: "brand" },
+                  ],
+                  label,
+                );
+              }
             }
-          }
-          if (name === "provided") {
-            assert.deepEqual(
-              await evaluate(page, "window.provided"),
-              { action: result.token, brand: "lemon" },
-              label,
-            );
-            assert.deepEqual(calls, [["provided", source]], label);
-          }
-          if (withAsset) {
-            const visual = await evaluate(
-              page,
-              `(async () => {
+            if (name === "provided") {
+              assert.deepEqual(
+                await evaluate(page, "window.provided"),
+                { action: result.token, brand: "lemon" },
+                label,
+              );
+              assert.deepEqual(calls, [["provided", source]], label);
+            }
+            if (withAsset) {
+              const visual = await evaluate(
+                page,
+                `(async () => {
               const node = document.querySelector("#target");
               const style = getComputedStyle(node);
               const url = style.backgroundImage.slice(5,-2);
@@ -1849,101 +1854,103 @@ export async function runModuleConsumerGate(root) {
                 names:[...node.classList], matched:[...node.classList].map(name=>Array.from(document.styleSheets).some(sheet=>
                    Array.from(sheet.cssRules).some(rule=>rule.selectorText==="."+CSS.escape(name))))};
             })()`,
-            );
-            assert.deepEqual(visual.size, [7, 9], label);
-            assert.ok(!visual.url.includes(root) && !visual.url.startsWith("data:"), visual.url);
-            assert.equal(visual.names.length, includesBase ? 3 : 1, label);
-            assert.ok(visual.matched.every(Boolean), JSON.stringify(visual));
-            if (includesBase || name === "imports")
-              assert.equal(
-                visual.padding,
-                name === "redirect" ? "49px" : name === "dependencyInput" ? "57px" : "27px",
-                label,
               );
-            if (name === "imports" && stage === "serve") {
-              const counts = await evaluate(
-                page,
-                `(()=>{
+              assert.deepEqual(visual.size, [7, 9], label);
+              assert.ok(!visual.url.includes(root) && !visual.url.startsWith("data:"), visual.url);
+              assert.equal(visual.names.length, includesBase ? 3 : 1, label);
+              assert.ok(visual.matched.every(Boolean), JSON.stringify(visual));
+              if (includesBase || name === "imports")
+                assert.equal(
+                  visual.padding,
+                  name === "redirect" ? "49px" : name === "dependencyInput" ? "57px" : "27px",
+                  label,
+                );
+              if (name === "imports" && stage === "serve") {
+                const counts = await evaluate(
+                  page,
+                  `(()=>{
                 const rules=[];function scan(sheet){for(const rule of sheet.cssRules){rules.push(rule);if(rule.cssRules)scan(rule);}}
                 for(const sheet of document.styleSheets)scan(sheet);
                 return [rules.filter(r=>r.selectorText==="#target").length,rules.filter(r=>r instanceof CSSLayerBlockRule).map(r=>r.name),rules.filter(r=>r instanceof CSSImportRule).length];
               })()`,
-              );
-              assert.deepEqual(counts, [3, ["alpha", "control", "beta"], 0], label);
+                );
+                assert.deepEqual(counts, [3, ["alpha", "control", "beta"], 0], label);
+              }
             }
-          }
-          if (name === "queries") {
-            const query = await evaluate(page, "window.queries");
-            assert.equal(query.raw, source, label);
-            assert.equal(typeof query.inline, "string", label);
-            assert.ok(query.inline.includes("color"), label);
-            assert.equal(query.count, 1, label);
-          }
-          if (name === "normal") {
-            assert.equal(calls.length, 1, label);
-            assert.deepEqual(
-              calls[0],
-              ["normal", source.replace(".primary", "." + result.token)],
-              label,
-            );
-          }
-          if (lang !== "css") {
-            assert.equal((await evaluate(page, "window.hostStage")).same, true, label);
-            assert.deepEqual(
-              calls.map(([kind]) => kind),
-              name === "sass"
-                ? ["sass", "postcss"]
-                : name === "providedCss"
-                  ? ["css", "postcss"]
-                  : ["postcss"],
-              label + JSON.stringify(calls),
-            );
-            assert.ok(calls.at(-1)[1].includes("." + result.token), label);
-          }
-          if (transforms) {
-            assert.deepEqual(
-              calls,
-              [
-                ["before", source],
-                ["after", name === "before" ? ".action { color: blue; }" : source],
-              ],
-              label,
-            );
-            if (stage === "serve") {
-              const host = server.config.plugins.find((plugin) => plugin.name === "omena-css");
-              const id = await host.resolveId("virtual:omena-css/build-summary");
-              const summary = JSON.parse((await host.load(id)).slice("export default ".length, -2));
-              const decision = summary.find((row) => row.filePath === entry)?.decision;
-              assert.equal(decision.owner, "vite", label);
-              assert.equal(decision.surface, "hostOnly", label);
-              assert.deepEqual(decision.keys, [key], label);
-              assert.equal(
-                decision.reason,
-                name === "before" ? "observedHostKeys" : "differentHostKeys",
-                label,
-              );
+            if (name === "queries") {
+              const query = await evaluate(page, "window.queries");
+              assert.equal(query.raw, source, label);
+              assert.equal(typeof query.inline, "string", label);
+              assert.ok(query.inline.includes("color"), label);
+              assert.equal(query.count, 1, label);
+            }
+            if (name === "normal") {
+              assert.equal(calls.length, 1, label);
               assert.deepEqual(
-                decision.observation.missing,
-                name === "before" ? [] : ["primary"],
-                label,
-              );
-              assert.deepEqual(
-                decision.observation.extra,
-                name === "before" ? [] : ["tail"],
+                calls[0],
+                ["normal", source.replace(".primary", "." + result.token)],
                 label,
               );
             }
-          }
+            if (lang !== "css") {
+              assert.equal((await evaluate(page, "window.hostStage")).same, true, label);
+              assert.deepEqual(
+                calls.map(([kind]) => kind),
+                name === "sass"
+                  ? ["sass", "postcss"]
+                  : name === "providedCss"
+                    ? ["css", "postcss"]
+                    : ["postcss"],
+                label + JSON.stringify(calls),
+              );
+              assert.ok(calls.at(-1)[1].includes("." + result.token), label);
+            }
+            if (transforms) {
+              assert.deepEqual(
+                calls,
+                [
+                  ["before", source],
+                  ["after", name === "before" ? ".action { color: blue; }" : source],
+                ],
+                label,
+              );
+              if (stage === "serve") {
+                const host = server.config.plugins.find((plugin) => plugin.name === "omena-css");
+                const id = await host.resolveId("virtual:omena-css/build-summary");
+                const summary = JSON.parse(
+                  (await host.load(id)).slice("export default ".length, -2),
+                );
+                const decision = summary.find((row) => row.filePath === entry)?.decision;
+                assert.equal(decision.owner, "vite", label);
+                assert.equal(decision.surface, "hostOnly", label);
+                assert.deepEqual(decision.keys, [key], label);
+                assert.equal(
+                  decision.reason,
+                  name === "before" ? "observedHostKeys" : "differentHostKeys",
+                  label,
+                );
+                assert.deepEqual(
+                  decision.observation.missing,
+                  name === "before" ? [] : ["primary"],
+                  label,
+                );
+                assert.deepEqual(
+                  decision.observation.extra,
+                  name === "before" ? [] : ["tail"],
+                  label,
+                );
+              }
+            }
 
-          assert.equal(typeof result.token, "string", label);
-          assert.ok(
-            result.token && result.token !== "undefined" && result.token === result.className,
-            label,
-          );
-          assert.equal(result.color, color, label);
-          const removed = await evaluate(
-            page,
-            `(() => {
+            assert.equal(typeof result.token, "string", label);
+            assert.ok(
+              result.token && result.token !== "undefined" && result.token === result.className,
+              label,
+            );
+            assert.equal(result.color, color, label);
+            const removed = await evaluate(
+              page,
+              `(() => {
             const selector = "." + CSS.escape(document.querySelector("#target").classList[0]);
             for (const sheet of document.styleSheets) {
               const i = Array.from(sheet.cssRules).findIndex(rule => rule.selectorText === selector);
@@ -1953,12 +1960,12 @@ export async function runModuleConsumerGate(root) {
             }
             return null;
           })()`,
-          );
-          assert.ok(
-            removed && removed !== result.color,
-            label + " missing or ineffective CSS rule",
-          );
-          assert.deepEqual(diagnostics, [], label);
+            );
+            assert.ok(
+              removed && removed !== result.color,
+              label + " missing or ineffective CSS rule",
+            );
+          });
           process.stdout.write(`Vite consumer ${label} ok\n`);
         } finally {
           await server?.close();
@@ -1966,7 +1973,6 @@ export async function runModuleConsumerGate(root) {
       }
     }
   } finally {
-    page?.close();
     if (chrome) {
       await stopChrome(chrome.process);
       fs.rmSync(chrome.userDataDir, { recursive: true, force: true });
@@ -2985,6 +2991,26 @@ function readChromeActivePortUrl(activePortPath) {
   }
 }
 
+// Keep CDP's resource and exception streams scoped to one server. Closing
+// only the WebSocket leaves the previous Vite client and its retries alive.
+async function withConsumerPage(debugPort, label, exercise) {
+  const page = await openCdpPage(debugPort);
+  const diagnostics = collectBrowserDiagnostics(page);
+  try {
+    await exercise(page, diagnostics);
+    // Flush pending protocol events before the origin is torn down.
+    await evaluate(page, "document.readyState");
+    assert.deepEqual(diagnostics, [], label);
+  } finally {
+    try {
+      const response = await fetch(`http://127.0.0.1:${debugPort}/json/close/${page.targetId}`);
+      assert.ok(response.ok, `Failed to close Chrome target for ${label}: ${response.status}`);
+    } finally {
+      page.close();
+    }
+  }
+}
+
 async function openCdpPage(debugPort) {
   const response = await fetch(
     `http://127.0.0.1:${debugPort}/json/new?${encodeURIComponent("about:blank")}`,
@@ -2997,6 +3023,7 @@ async function openCdpPage(debugPort) {
   }
   const target = await response.json();
   const page = await CdpConnection.open(target.webSocketDebuggerUrl);
+  page.targetId = target.id;
   await page.send("Runtime.enable");
   await page.send("Page.enable");
   return page;

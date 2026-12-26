@@ -78,11 +78,11 @@ fn color(t: &Token, assumption: Assumption) -> Option<Feature> {
         {
             Some(Feature::OklchOklab)
         }
-        "color" if matches!(a,[space,x,y,z] if matches!(space.text.as_str(),"srgb"|"display-p3") && [x,y,z].iter().all(|v|matches!(v.kind,K::Number) && numeric(v))) => {
+        "color" if matches!(a,[space,x,y,z] if ["srgb","display-p3"].iter().any(|k| omena_syntax::css_keyword(&space.text).equals(k)) && [x,y,z].iter().all(|v|matches!(v.kind,K::Number) && numeric(v))) => {
             Some(Feature::ColorFunction)
         }
         "rgb"
-            if matches!(a,[from,origin,x,y,z] if from.text=="from" && plain_color(origin) && [x,y,z].iter().all(|v|matches!(v.text.as_str(),"r"|"g"|"b") || (matches!(v.kind,K::Number) && numeric(v))))
+            if matches!(a,[from,origin,x,y,z] if omena_syntax::css_keyword(&from.text).equals("from") && plain_color(origin) && [x,y,z].iter().all(|v|["r","g","b"].iter().any(|k| omena_syntax::css_keyword(&v.text).equals(k)) || (matches!(v.kind,K::Number) && numeric(v))))
                 && parse_relative_color_value(&t.text).is_some() =>
         {
             Some(Feature::RelativeColor)

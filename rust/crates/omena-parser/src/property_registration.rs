@@ -27,7 +27,10 @@ pub fn collect_custom_property_registrations_v0(
     let mut index = 0usize;
     while index < tokens.len() {
         if tokens[index].kind == SyntaxKind::AtKeyword
-            && decode_css_identifier_escapes(&tokens[index].text).eq_ignore_ascii_case("@property")
+            && crate::matches_ignore_ascii_case(
+                &decode_css_identifier_escapes(&tokens[index].text),
+                &["@property"],
+            )
             && let Some((registration, next_index)) = parse_registration(tokens, index, depth != 0)
         {
             registrations.push(registration);
@@ -92,7 +95,12 @@ fn collect_descriptors(
             break;
         };
         let property = if skip_trivia(tokens, property_index + 1, colon_index) == colon_index {
-            decode_css_identifier_escapes(&tokens[property_index].text).to_ascii_lowercase()
+            let descriptor = decode_css_identifier_escapes(&tokens[property_index].text);
+            ["syntax", "inherits", "initial-value"]
+                .into_iter()
+                .find(|key| crate::matches_ignore_ascii_case(&descriptor, &[*key]))
+                .unwrap_or_default()
+                .to_owned()
         } else {
             String::new()
         };
@@ -100,13 +108,13 @@ fn collect_descriptors(
         let value_end_index =
             find_registration_statement_end(tokens, value_start_index, block_end_index);
         if value_start_index < value_end_index {
-            let text = tokens[value_start_index..value_end_index]
-                .iter()
-                .map(|t| t.text.as_str())
-                .collect::<String>();
-            let (value, important) = strip_registration_important(text.trim());
-            if !important && !property.is_empty() {
-                declarations.insert(property, value.to_string());
+            let value_tokens = &tokens[value_start_index..value_end_index];
+            if !property.is_empty() && !registration_has_priority(value_tokens) {
+                let text = value_tokens
+                    .iter()
+                    .map(|t| t.text.as_str())
+                    .collect::<String>();
+                declarations.insert(property, text.trim().to_string());
             }
         }
         index = value_end_index.saturating_add(1);
@@ -184,19 +192,18 @@ fn registration_statement_ends(kind: SyntaxKind) -> bool {
     )
 }
 
-fn strip_registration_important(value: &str) -> (&str, bool) {
-    let compact = value
-        .chars()
-        .filter(|character| !character.is_ascii_whitespace())
-        .collect::<String>()
-        .to_ascii_lowercase();
-    if !compact.ends_with("!important") {
-        return (value, false);
-    }
-    let Some(bang_index) = value.rfind('!') else {
-        return (value, false);
+fn registration_has_priority(tokens: &[LexedToken]) -> bool {
+    let mut tail = tokens.iter().rev().filter(|t| !t.kind.is_trivia());
+    let Some(last) = tail.next() else {
+        return false;
     };
-    (value[..bang_index].trim_end(), true)
+    last.kind == SyntaxKind::Important
+        || (matches!(last.kind, SyntaxKind::Ident | SyntaxKind::KeywordImportant)
+            && crate::matches_ignore_ascii_case(
+                &decode_css_identifier_escapes(&last.text),
+                &["important"],
+            )
+            && tail.next().is_some_and(|t| t.text == "!"))
 }
 
 fn token_start(tokens: &[LexedToken], index: usize) -> usize {
@@ -205,4 +212,27 @@ fn token_start(tokens: &[LexedToken], index: usize) -> usize {
 
 fn token_end(tokens: &[LexedToken], index: usize) -> usize {
     u32::from(tokens[index].range.end()) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_terminal_priority_tokens_discard_registration_descriptors() {
+        for (value, priority) in [
+            ("red !IMPORTANT", true),
+            ("red ! /* c */ ImPorTaNt /**/", true),
+            (r"red !\69mportant", true),
+            ("red ! impor tant", false),
+            ("'!important'", false),
+            ("red /** !important */", false),
+        ] {
+            let tokens = crate::lex(value, crate::StyleDialect::Css);
+            assert_eq!(
+                registration_has_priority(tokens.tokens()),
+                priority,
+                "{value}"
+            );
+        }
+    }
 }

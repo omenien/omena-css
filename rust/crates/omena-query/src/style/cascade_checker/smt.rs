@@ -315,7 +315,7 @@ pub(super) fn query_smt_layer_inversion_obligations(
                 if pair.iter().any(|d| {
                     d.condition_context
                         .iter()
-                        .any(|c| c.to_ascii_lowercase().contains("@scope"))
+                        .any(|c| omena_parser::css_keyword(c).contains("@scope"))
                 }) {
                     continue;
                 }

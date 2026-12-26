@@ -48,7 +48,10 @@ for (const needle of [
 assert.match(source, /fn one_megabyte_style_source_skips_hover_indexing_with_a_counted_policy/);
 assert.match(source, /fn one_megabyte_vue_module_style_skips_hover_indexing_with_a_counted_policy/);
 assert.match(source, /assert!\(document\.style_candidates\.is_empty\(\)\)/);
-assert.match(source, /OVERSIZED_STYLE_HOVER_INDEX_SKIP_COUNT\.load/);
+assert.match(
+  source,
+  /OVERSIZED_STYLE_HOVER_INDEX_SKIP_COUNT\s*\.fetch_add\(1, std::sync::atomic::Ordering::Relaxed\)\s*\.saturating_add\(1\)/,
+);
 
 const measurementReceipts = runMeasurementTests();
 const measuredFixtureKinds = measurementReceipts.map((receipt) => receipt.fixtureKind).toSorted();

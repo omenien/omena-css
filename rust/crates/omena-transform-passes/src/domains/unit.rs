@@ -45,7 +45,20 @@ pub(crate) fn normalize_css_units_with_lexer(
     let mut active_property: Option<CanonicalPropertyKeyV0> = None;
     let mut awaiting_property = false;
 
+    // Property-level unit equivalences only hold in that property's slots.
+    // A function may need the dimension for arithmetic, or pass the token to
+    // an unrelated grammar (e.g. a var() fallback). Keep arguments intact.
+    let mut depth = 0usize;
     for token in lexed.tokens() {
+        match token.kind {
+            SyntaxKind::LeftParen => depth += 1,
+            SyntaxKind::RightParen => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if depth != 0 {
+            output.push_str(&token.text);
+            continue;
+        }
         if is_declaration_boundary_start(token.kind) {
             awaiting_property = true;
             property_candidate = None;
@@ -146,19 +159,24 @@ fn normalize_percentage_unit_token(
     }
 }
 
-fn is_opacity_percentage_property(property: &str) -> bool {
+pub(super) fn is_opacity_percentage_property(property: &str) -> bool {
     let property = PropertyNameV0::from_authored(property);
     let property = property.canonical_name();
     matches!(property, "opacity" | "fill-opacity" | "stroke-opacity")
 }
 
-fn normalize_opacity_percentage_token(text: &str, number: &str) -> Option<String> {
+pub(super) fn normalize_opacity_percentage_token(text: &str, number: &str) -> Option<String> {
     let value = number.parse::<f64>().ok()?;
     if !value.is_finite() || !(0.0..=100.0).contains(&value) {
         return None;
     }
 
-    let replacement = compress_number_prefix(&format_css_number(value / 100.0));
+    // Avoid rounding an observable tiny alpha to fully transparent.
+    let alpha = value / 100.0;
+    if alpha == 0.0 && value != 0.0 {
+        return None;
+    }
+    let replacement = compress_number_prefix(&alpha.to_string());
     (replacement.len() <= text.len()).then_some(replacement)
 }
 

@@ -36,8 +36,8 @@ pub use analysis_keys::{
     scss_control_flow_depth_witness_node_keys_v0,
 };
 pub use scanner_navigation::{
-    control_flow_header_span, is_trivia_token, matching_block_end_token_index,
-    matching_right_brace_token_index, matching_right_paren_token_index,
+    braced_block_end as matching_right_brace_token_index, control_flow_header_span,
+    is_trivia_token, matching_block_end_token_index, matching_right_paren_token_index,
     next_block_start_token_index, next_non_trivia_token_index,
 };
 mod transform_ir;

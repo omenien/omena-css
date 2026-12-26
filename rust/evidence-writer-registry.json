@@ -58,6 +58,7 @@
         "packages/check-orchestrator/src/manifest/workflows.ts",
         "rust/evidence-writer-nonliteral-write-census.json",
         "scripts/check-plugin-bundler-product-gate.mjs",
+        "scripts/check-release-workflow-job-classification.ts",
         "scripts/check-rust-benchmark-ci-reachability.ts",
         "scripts/check-rust-census-instrument-s0.ts",
         "scripts/check-rust-closure-fast-aggregation-complete.ts",
@@ -76,6 +77,7 @@
       ],
       "consumerGateIds": [
         "plugin/bundler-product-gate",
+        "release/check/release-workflow-job-classification",
         "rust/benchmark/ci-reachability",
         "rust/census-instrument-s0",
         "rust/closure-fast-aggregation-complete",
@@ -4506,6 +4508,7 @@
         "rust/crates/omena-query-transform-runner/src/plugins/bundle_host.rs",
         "rust/crates/omena-query-transform-runner/src/plugins/semantic_observation.rs",
         "rust/crates/omena-query/src/style/transform.rs",
+        "rust/crates/omena-query/src/style/transform/usage_evidence.rs",
         "rust/crates/omena-transform-passes/src/model.rs",
         "rust/crates/omena-transform-passes/src/runtime/executor.rs"
       ],

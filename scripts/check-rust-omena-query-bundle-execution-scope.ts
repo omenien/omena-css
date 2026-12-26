@@ -435,10 +435,20 @@ const bundleRunBody = extractFunctionBody(
   transformSource,
   "run_omena_query_bundle_with_optional_module_reachability",
 );
+const candidateRunBody = injectBundleLegacyEmpty
+  ? bundleRunBody.replace("(!compatibility)", "(true)")
+  : bundleRunBody;
 const legacyExecutionScopeAbsent =
-  /OmenaQueryBundleEmissionPathV0::ImportInlineLegacy\s*=>[\s\S]*?summary\.execution,\s*None,\s*OmenaQueryBundleEmissionPathV0::ImportInlineLegacy,\s*None,\s*None,/u.test(
-    bundleRunBody,
-  ) && !injectBundleLegacyEmpty;
+  /let compatibility\s*=\s*options\.bundle_emission_path == OmenaQueryBundleEmissionPathV0::ImportInlineLegacy;/u.test(
+    candidateRunBody,
+  ) &&
+  /let scope = \(!compatibility\)\s*\.then\(\|\| summarize_linked_bundle_execution_scope\(&run\)\)\s*\.transpose\(\)\?;/u.test(
+    candidateRunBody,
+  ) &&
+  /run\.execution,\s*Some\(run\.materialization\),\s*scope,\s*Some\(run\.module_executions\),/u.test(
+    candidateRunBody,
+  ) &&
+  /\(summary\.execution,\s*None,\s*None,\s*None,\s*None\)/u.test(candidateRunBody);
 // FALSIFIER: id=bundle-execution-legacy-absence class=placement via=--inject-bundle-legacy-empty producer=can-fail owner=bundle-execution-contract entry=legacy-scope-absent
 assert.equal(
   legacyExecutionScopeAbsent,

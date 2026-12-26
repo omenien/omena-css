@@ -75,31 +75,13 @@ pub fn is_expanded_selector_branch(selector: &str) -> bool {
     if selector.is_empty() || selector.contains('\0') || selector.trim_ascii() != selector {
         return false;
     }
-    // A single class or type can be certified by the CSS lexer, including escapes.
-    // Never accept an uncovered prefix (e.g. a BOM).
-    if !selector.contains(['(', '[', ':', ' ', ',', '/', '{', '#']) {
-        let extension = crate::BuiltinDialectExtension::new(StyleDialect::Css);
-        let (tokens, errors) = crate::tokenize(selector, &extension);
-        if errors.is_empty()
-            && tokens
-                .first()
-                .is_some_and(|t| u32::from(t.range.start()) == 0)
-            && tokens
-                .last()
-                .is_some_and(|t| usize::from(t.range.end()) == selector.len())
-            && matches!(
-                tokens.as_slice(),
-                [crate::lex::Token {
-                    kind: K::Ident | K::Star,
-                    ..
-                }] | [
-                    crate::lex::Token { kind: K::Dot, .. },
-                    crate::lex::Token { kind: K::Ident, .. }
-                ]
-            )
-        {
-            return true;
-        }
+    // A bare class or type requires only an identifier. Escapes, a BOM,
+    // pseudo-classes and combinators go through the full selector parser.
+    let name = selector.strip_prefix('.').unwrap_or(selector);
+    if selector == "*"
+        || (!name.starts_with('\u{feff}') && omena_syntax::ident::is_safe_css_identifier(name))
+    {
+        return true;
     }
     let wrapper = format!("{selector}{{}}");
     let parsed = parse_only(&wrapper, StyleDialect::Css);
@@ -209,10 +191,7 @@ fn expanded_part(node: &SyntaxNode, source: &str) -> bool {
             children().collect::<Vec<_>>().as_slice(),
             [K::String | K::Ident | K::CustomPropertyName]
         ),
-        K::AttributeModifier => {
-            text().trim_ascii().eq_ignore_ascii_case("i")
-                || text().trim_ascii().eq_ignore_ascii_case("s")
-        }
+        K::AttributeModifier => crate::matches_ignore_ascii_case(text().trim_ascii(), &["i", "s"]),
         K::PseudoClassSelector
         | K::PseudoElementSelector
         | K::CssModuleLocalBlock

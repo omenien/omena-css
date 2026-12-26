@@ -305,9 +305,10 @@ fn declaration_syntax_with_context(
         {
             let raw = source.get(token_span.start..token_span.end)?;
             if waiting_for_important {
-                if !omena_syntax::ident::decode_css_identifier_escapes(raw)
-                    .eq_ignore_ascii_case("important")
-                {
+                if !crate::matches_ignore_ascii_case(
+                    &omena_syntax::ident::decode_css_identifier_escapes(raw),
+                    &["important"],
+                ) {
                     return None;
                 }
                 waiting_for_important = false;

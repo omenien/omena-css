@@ -86,6 +86,39 @@ fn execution_runtime_normalizes_safe_zero_percent_position_values() {
 }
 
 #[test]
+fn unit_normalization_preserves_typed_arguments_until_the_whole_expression_folds() {
+    for (declaration, folded) in [
+        ("opacity:min(50%, 0%)", "opacity:0"),
+        ("opacity:max(50%, 25%)", "opacity:.5"),
+        ("opacity:clamp(0%, 50%, 100%)", "opacity:.5"),
+        ("opacity:min(1, 0%)", "opacity:min(1, 0%)"),
+        ("width:min(50%, 0%)", "width:min(50%, 0%)"),
+        ("opacity:var(--a, 50%)", "opacity:var(--a, 50%)"),
+        ("opacity:calc(0px + 50%)", "opacity:calc(0px + 50%)"),
+        ("opacity:.00000001%", "opacity:.00000001%"),
+    ] {
+        let input = format!(".a{{{declaration}}}");
+        let unit = execute_transform_passes_on_source(
+            &input,
+            &[
+                TransformPassKind::UnitNormalization,
+                TransformPassKind::PrintCss,
+            ],
+        );
+        assert_eq!(unit.output_css, input);
+        let reduced = execute_transform_passes_on_source(
+            &input,
+            &[
+                TransformPassKind::UnitNormalization,
+                TransformPassKind::CalcReduction,
+                TransformPassKind::PrintCss,
+            ],
+        );
+        assert_eq!(reduced.output_css, format!(".a{{{folded}}}"), "{input}");
+    }
+}
+
+#[test]
 fn execution_runtime_normalizes_static_opacity_percentages() {
     let source = r#".a { opacity: 50%; } .b { opacity: 100%; } .c { opacity: 5%; } .d { opacity: 150%; } .e { width: 50%; } .f { fill-opacity: 100%; stroke-opacity: 50%; flood-opacity: 0%; stop-opacity: 5%; } .g { opacity: 25%; }"#;
     let execution = execute_transform_passes_on_source(

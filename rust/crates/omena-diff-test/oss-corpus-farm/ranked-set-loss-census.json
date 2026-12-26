@@ -12,30 +12,30 @@
   ],
   "entryCount": 3,
   "captureStateRecoveryCount": 0,
-  "measurementInvocationCount": 27,
-  "rankedSetOutcomeCount": 6,
+  "measurementInvocationCount": 26,
+  "rankedSetOutcomeCount": 5,
   "recoveredDefiniteOutcomeCount": 4,
   "multiCandidateInexactRankedSetCount": 4,
   "layerSyntaxFileCount": 1,
   "importantSyntaxFileCount": 1,
   "scopeSyntaxFileCount": 1,
-  "rowCount": 10,
+  "rowCount": 9,
   "recoverableCount": 4,
-  "undecidableCount": 6,
+  "undecidableCount": 5,
   "classCounts": {
     "recoverableAxisDominant": 4,
     "axisWinnerInexact": 2,
     "noStrictAxisDominance": 2,
-    "singleInexactCandidate": 2
+    "singleInexactCandidate": 1
   },
   "functionPopulations": {
-    "cascadeProperty": 10,
+    "cascadeProperty": 9,
     "cascadePropertyOpenWorld": 0
   },
   "invocationSitePopulations": {
     "queryRuntimeStateScenarioEvaluation": 6,
     "queryCascadeMarginForEvaluation": 1,
-    "collectQueryReplicaEnsembleSiteOutcomes": 3,
+    "collectQueryReplicaEnsembleSiteOutcomes": 2,
     "computeCascadeComputedValue": 0,
     "transformWinnerEqualityFromCascadeOutcome": 0,
     "unclassified": 0
@@ -47,7 +47,7 @@
   "observedCascadeLevelCounts": {
     "userAgentNormal": 0,
     "userNormal": 0,
-    "authorNormal": 21,
+    "authorNormal": 20,
     "inlineNormal": 2,
     "animation": 0,
     "authorImportant": 3,
@@ -71,32 +71,12 @@
     {
       "id": "local-real-workspace-lint-census",
       "captureStateRecoveryCount": 0,
-      "measurementInvocationCount": 22,
-      "rankedSetOutcomeCount": 6,
+      "measurementInvocationCount": 21,
+      "rankedSetOutcomeCount": 5,
       "recoveredDefiniteOutcomeCount": 4,
       "multiCandidateInexactRankedSetCount": 4,
-      "rowCount": 10,
+      "rowCount": 9,
       "rows": [
-        {
-          "function": "cascadeProperty",
-          "invocationSite": "collectQueryReplicaEnsembleSiteOutcomes",
-          "sourcePath": "crates/omena-query/src/style/cascade_checker/replica_ensemble.rs",
-          "property": "border",
-          "declarationIds": ["1px solid #d1d5db"],
-          "candidateCount": 1,
-          "candidates": [
-            {
-              "declarationId": "1px solid #d1d5db",
-              "level": "authorNormal",
-              "layerRank": 2147483647,
-              "scopeProximity": 0,
-              "specificityExactness": "inexact"
-            }
-          ],
-          "classification": "singleInexactCandidate",
-          "finalOutcome": "rankedSet",
-          "definiteWinnerDeclarationId": null
-        },
         {
           "function": "cascadeProperty",
           "invocationSite": "collectQueryReplicaEnsembleSiteOutcomes",

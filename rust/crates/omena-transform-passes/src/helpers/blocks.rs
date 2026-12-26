@@ -66,3 +66,19 @@ pub(crate) fn rule_block_token_indexes(
         .position(|token| token_start(token) == block_end)?;
     Some((start_index, end_index))
 }
+
+/// The prelude and body are a single CST observation. A rewritten or
+/// truncated rule must be reparsed before its original offsets can be used.
+pub(crate) fn original_rule_block(
+    node: &omena_transform_cst::IrNodeV0,
+) -> Option<omena_transform_cst::IrBlockSpanV0> {
+    let span = node.block_span?;
+    (node.canonical_text.is_none()
+        && node.source_span_start <= span.prelude_start
+        && span.prelude_start <= span.open_brace_start
+        && span.open_brace_start < span.body_start
+        && span.body_start <= span.body_end
+        && span.body_end <= span.rule_end
+        && span.rule_end <= node.source_span_end)
+        .then_some(span)
+}

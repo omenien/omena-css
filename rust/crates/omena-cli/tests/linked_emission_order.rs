@@ -251,12 +251,14 @@ fn linked_emission_routes_reachability_by_owning_module() -> Result<(), String> 
             command.arg("--closed-style-world");
         }
         let result = command.output().map_err(|e| e.to_string())?;
+        // FALSIFIER: id=linked-cli-incomplete-input-accepted class=placement via=linked_emission_routes_reachability_by_owning_module producer=can-fail owner=linked-emission-instrument entry=stale-or-unsealed-input-retains-css
         assert!(
             result.status.success(),
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
         let retained = fs::read_to_string(destination).map_err(|e| e.to_string())?;
+        // FALSIFIER: id=linked-cli-incomplete-input-liveness class=shaking via=linked_emission_routes_reachability_by_owning_module producer=can-fail owner=linked-emission-instrument entry=stale-or-unsealed-input-retains-css
         assert!(
             retained.contains("tan") && retained.contains("gray"),
             "{label}: {retained}"

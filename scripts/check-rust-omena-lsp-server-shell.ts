@@ -186,6 +186,7 @@ assert.deepEqual(
   [
     {
       uri: "file:///tmp/cme-rust-lsp-shell/src/App.module.scss",
+      version: 1,
       diagnostics: [],
     },
     {
@@ -198,6 +199,7 @@ assert.deepEqual(
     },
     {
       uri: "file:///tmp/cme-rust-lsp-shell/src/App.tsx",
+      version: 2,
       diagnostics: [
         {
           range: {

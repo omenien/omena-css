@@ -200,10 +200,13 @@ async function verifyFixture(fixture: ParityCase) {
     );
     assertNamedExportFamilies(adapterOutput.namedExports, module);
     assert.deepEqual(engine.classNameRewriteCalls, [
-      Object.entries(adapterOutput.classExports).map(([originalName, rewrittenName]) => ({
-        originalName,
-        rewrittenName: rewrittenName.split(/\s+/u, 1)[0],
-      })),
+      module.classExports.map(({ name, emittedClasses }) => {
+        // The CLI owns the ordered emission list. The host must send only
+        // the local token back as the rewrite, never the composed suffix.
+        const [local] = emittedClasses;
+        assert.ok(local && !/\s/u.test(local));
+        return { originalName: name, rewrittenName: local };
+      }),
     ]);
     const declarationPath = path.join(
       declarationRoot,
@@ -379,6 +382,9 @@ function createBoundaryEngine(fixture: ParityCase) {
           "typedExportNamespaces",
           "namedExports",
           "composesEdges",
+          "moduleProjection",
+          "emitModuleCss",
+          "bundleWorkspaceRoot",
         ],
       }),
     resolveCssModuleForBundlerHostJson: (requestJson: string) => {

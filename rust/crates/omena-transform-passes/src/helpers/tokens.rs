@@ -12,45 +12,10 @@ pub(crate) fn skip_whitespace_tokens(
     index
 }
 
-pub(crate) fn matching_right_brace_index(
-    tokens: &[LexedToken],
-    left_brace_index: usize,
-) -> Option<usize> {
-    let mut depth = 0usize;
-    for (index, token) in tokens.iter().enumerate().skip(left_brace_index) {
-        match token.kind {
-            SyntaxKind::LeftBrace => depth += 1,
-            SyntaxKind::RightBrace => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(index);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-pub(crate) fn matching_right_paren_index(
-    tokens: &[LexedToken],
-    left_paren_index: usize,
-) -> Option<usize> {
-    let mut depth = 0usize;
-    for (index, token) in tokens.iter().enumerate().skip(left_paren_index) {
-        match token.kind {
-            SyntaxKind::LeftParen => depth += 1,
-            SyntaxKind::RightParen => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(index);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
+pub(crate) use omena_transform_cst::{
+    matching_right_brace_token_index as matching_right_brace_index,
+    matching_right_paren_token_index as matching_right_paren_index,
+};
 
 pub(crate) fn previous_non_comment_token_kind(
     tokens: &[LexedToken],

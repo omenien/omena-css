@@ -64,13 +64,13 @@
     "rust/crates/omena-value-lattice/"
   ],
   "baselineSiteCount": 144,
-  "currentSiteCount": 140,
+  "currentSiteCount": 118,
   "baselineNamedExemptSiteCount": 143,
-  "currentNamedExemptSiteCount": 140,
+  "currentNamedExemptSiteCount": 118,
   "sites": [
     {
       "path": "rust/crates/omena-bridge/src/source_syntax.rs",
-      "line": 1701,
+      "line": 1932,
       "idiom": "brace-contains",
       "family": "engine-support",
       "disposition": "named-exempt",
@@ -79,7 +79,7 @@
     },
     {
       "path": "rust/crates/omena-cascade/src/proofs.rs",
-      "line": 447,
+      "line": 457,
       "idiom": "brace-contains",
       "family": "cascade-analysis",
       "disposition": "named-exempt",
@@ -88,7 +88,7 @@
     },
     {
       "path": "rust/crates/omena-cascade/src/proofs.rs",
-      "line": 501,
+      "line": 523,
       "idiom": "brace-contains",
       "family": "cascade-analysis",
       "disposition": "named-exempt",
@@ -151,7 +151,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 1525,
+      "line": 1543,
       "idiom": "brace-list-search",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -160,7 +160,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4602,
+      "line": 4736,
       "idiom": "brace-find",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -169,7 +169,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4658,
+      "line": 4792,
       "idiom": "brace-find",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -178,7 +178,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4744,
+      "line": 4878,
       "idiom": "brace-contains",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -192,24 +192,6 @@
       "family": "query-surface",
       "disposition": "named-exempt",
       "evidence": ".rfind(['{', '}', ';'])",
-      "reason": "Query-layer source editing and diagnostics are outside the four authority migration families."
-    },
-    {
-      "path": "rust/crates/omena-query/src/style/cascade_position.rs",
-      "line": 490,
-      "idiom": "brace-list-search",
-      "family": "query-surface",
-      "disposition": "named-exempt",
-      "evidence": ".rfind(['{', ';'])",
-      "reason": "Query-layer source editing and diagnostics are outside the four authority migration families."
-    },
-    {
-      "path": "rust/crates/omena-query/src/style/cascade_position.rs",
-      "line": 495,
-      "idiom": "brace-list-search",
-      "family": "query-surface",
-      "disposition": "named-exempt",
-      "evidence": ".find([';', '}'])",
       "reason": "Query-layer source editing and diagnostics are outside the four authority migration families."
     },
     {
@@ -276,26 +258,8 @@
       "reason": "Dialect evaluation scanners remain tracked as evaluator primitives outside this consumer port."
     },
     {
-      "path": "rust/crates/omena-scss-eval/src/control_flow/scanner_tokens.rs",
-      "line": 40,
-      "idiom": "matching-brace-helper",
-      "family": "scss-evaluator",
-      "disposition": "named-exempt",
-      "evidence": "pub(super) fn matching_right_brace_token_index(",
-      "reason": "Dialect evaluation scanners remain tracked as evaluator primitives outside this consumer port."
-    },
-    {
-      "path": "rust/crates/omena-scss-eval/src/control_flow/scanner_tokens.rs",
-      "line": 65,
-      "idiom": "matching-brace-helper",
-      "family": "scss-evaluator",
-      "disposition": "named-exempt",
-      "evidence": "SyntaxKind::LeftBrace => matching_right_brace_token_index(tokens, block_start_index),",
-      "reason": "Dialect evaluation scanners remain tracked as evaluator primitives outside this consumer port."
-    },
-    {
       "path": "rust/crates/omena-scss-eval/src/native_css.rs",
-      "line": 667,
+      "line": 691,
       "idiom": "source-substring-gate",
       "family": "scss-evaluator",
       "disposition": "named-exempt",
@@ -357,35 +321,8 @@
       "reason": "This engine source is outside the four current migration families and remains count-frozen."
     },
     {
-      "path": "rust/crates/omena-transform-passes/src/domains/calc.rs",
-      "line": 32,
-      "idiom": "matching-brace-helper",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "&& let Some(close_index) = matching_right_brace_index(tokens, index)",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
       "path": "rust/crates/omena-transform-passes/src/domains/cascade_flatten.rs",
-      "line": 991,
-      "idiom": "brace-find",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let relative_block_start = node_source.get(leading_offset..)?.find('{')?;",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/cascade_flatten.rs",
-      "line": 992,
-      "idiom": "brace-find",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let relative_block_end = node_source.rfind('}')?;",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/cascade_flatten.rs",
-      "line": 1012,
+      "line": 923,
       "idiom": "brace-contains",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -394,7 +331,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/cascade_flatten.rs",
-      "line": 1012,
+      "line": 923,
       "idiom": "source-substring-gate",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -402,17 +339,8 @@
       "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
     },
     {
-      "path": "rust/crates/omena-transform-passes/src/domains/cascade_flatten.rs",
-      "line": 1037,
-      "idiom": "brace-find",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let open = rule_source.find('{')?;",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
       "path": "rust/crates/omena-transform-passes/src/domains/color_lowering.rs",
-      "line": 185,
+      "line": 263,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -448,7 +376,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 216,
+      "line": 227,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -457,7 +385,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 253,
+      "line": 261,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -466,7 +394,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 278,
+      "line": 286,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -475,16 +403,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 291,
-      "idiom": "brace-find",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let open = rule_source.find('{')?;",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 297,
+      "line": 303,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -493,25 +412,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 299,
-      "idiom": "brace-find",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let open = rule_source.find('{')?;",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 300,
-      "idiom": "brace-find",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let close = rule_source.rfind('}')?;",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 313,
+      "line": 311,
       "idiom": "brace-list-search",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -529,7 +430,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 725,
+      "line": 750,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -538,7 +439,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 867,
+      "line": 892,
       "idiom": "brace-contains",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -547,7 +448,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 943,
+      "line": 969,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -556,25 +457,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 945,
-      "idiom": "brace-contains",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "if body.contains('{') || body.contains('}') {",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 945,
-      "idiom": "source-substring-gate",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "if body.contains('{') || body.contains('}') {",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 1446,
+      "line": 1410,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -583,7 +466,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 117,
+      "line": 127,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -592,7 +475,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 1595,
+      "line": 1609,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -601,7 +484,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 1633,
+      "line": 1647,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -610,7 +493,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 1716,
+      "line": 1730,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -619,7 +502,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 1931,
+      "line": 1945,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -628,7 +511,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 1965,
+      "line": 1979,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -637,7 +520,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 2066,
+      "line": 2080,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -646,7 +529,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 2079,
+      "line": 2093,
       "idiom": "brace-find",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -655,47 +538,11 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 2085,
+      "line": 2099,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
       "evidence": "fn style_rule_body_bounds_from_ir(source: &str, node: &IrNodeV0) -> Option<(usize, usize)> {",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 2087,
-      "idiom": "brace-find",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let open = rule_source.find('{')?;",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 2088,
-      "idiom": "brace-find",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let close = rule_source.rfind('}')?;",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 2098,
-      "idiom": "body-bounds-helper",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "fn at_rule_body_bounds_from_ir(source: &str, node: &IrNodeV0) -> Option<(usize, usize)> {",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 2100,
-      "idiom": "brace-find",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let open = node_source.find('{')?;",
       "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
     },
     {
@@ -704,12 +551,48 @@
       "idiom": "brace-find",
       "family": "transform-domain",
       "disposition": "named-exempt",
+      "evidence": "let open = rule_source.find('{')?;",
+      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
+    },
+    {
+      "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
+      "line": 2102,
+      "idiom": "brace-find",
+      "family": "transform-domain",
+      "disposition": "named-exempt",
+      "evidence": "let close = rule_source.rfind('}')?;",
+      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
+    },
+    {
+      "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
+      "line": 2112,
+      "idiom": "body-bounds-helper",
+      "family": "transform-domain",
+      "disposition": "named-exempt",
+      "evidence": "fn at_rule_body_bounds_from_ir(source: &str, node: &IrNodeV0) -> Option<(usize, usize)> {",
+      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
+    },
+    {
+      "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
+      "line": 2114,
+      "idiom": "brace-find",
+      "family": "transform-domain",
+      "disposition": "named-exempt",
+      "evidence": "let open = node_source.find('{')?;",
+      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
+    },
+    {
+      "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
+      "line": 2115,
+      "idiom": "brace-find",
+      "family": "transform-domain",
+      "disposition": "named-exempt",
       "evidence": "let close = node_source.rfind('}')?;",
       "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 2179,
+      "line": 2193,
       "idiom": "brace-find",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -718,16 +601,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 177,
-      "idiom": "matching-brace-helper",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let close_index = matching_right_brace_index(tokens, block_start_index)?;",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 373,
+      "line": 269,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -736,7 +610,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1323,
+      "line": 1219,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -745,7 +619,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1389,
+      "line": 1285,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -754,7 +628,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1421,
+      "line": 1317,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -763,7 +637,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1562,
+      "line": 1460,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -772,7 +646,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1619,
+      "line": 1517,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -781,7 +655,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1791,
+      "line": 1689,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -790,7 +664,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1804,
+      "line": 1702,
       "idiom": "brace-find",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -799,7 +673,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1810,
+      "line": 1708,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -808,7 +682,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1812,
+      "line": 1710,
       "idiom": "brace-find",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -817,7 +691,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1813,
+      "line": 1711,
       "idiom": "brace-find",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -826,7 +700,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1823,
+      "line": 1721,
       "idiom": "body-bounds-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -835,7 +709,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1825,
+      "line": 1723,
       "idiom": "brace-find",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -844,7 +718,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1826,
+      "line": 1724,
       "idiom": "brace-find",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -853,7 +727,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1957,
+      "line": 1855,
       "idiom": "brace-find",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -862,20 +736,11 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1977,
+      "line": 1875,
       "idiom": "brace-list-search",
       "family": "transform-domain",
       "disposition": "named-exempt",
       "evidence": ".and_then(|prefix| prefix.rfind([';', '{', '}']))",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 2025,
-      "idiom": "matching-brace-helper",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": ".then(|| matching_right_brace_index(tokens, index))",
       "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
     },
     {
@@ -889,7 +754,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/import_inline.rs",
-      "line": 509,
+      "line": 520,
       "idiom": "brace-contains",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -898,7 +763,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/import_inline.rs",
-      "line": 509,
+      "line": 520,
       "idiom": "source-substring-gate",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -979,7 +844,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/logical.rs",
-      "line": 24,
+      "line": 25,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -988,7 +853,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/nesting.rs",
-      "line": 77,
+      "line": 115,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -997,61 +862,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/nesting.rs",
-      "line": 323,
-      "idiom": "body-bounds-helper",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let Some((body_start, body_end)) = rule_body_bounds_from_ir(ir, node) else {",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/nesting.rs",
-      "line": 378,
-      "idiom": "body-bounds-helper",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "fn rule_body_bounds_from_ir(ir: &TransformIrV0, node: &IrNodeV0) -> Option<(usize, usize)> {",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/nesting.rs",
-      "line": 380,
-      "idiom": "brace-find",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let block_start = node_source.find('{')?;",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/nesting.rs",
-      "line": 381,
-      "idiom": "brace-find",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let block_end = node_source.rfind('}')?;",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/nesting.rs",
-      "line": 397,
-      "idiom": "brace-find",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let block_start = source.find('{')?;",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/nesting.rs",
-      "line": 398,
-      "idiom": "brace-find",
-      "family": "transform-domain",
-      "disposition": "named-exempt",
-      "evidence": "let block_end = source.rfind('}')?;",
-      "reason": "Transform-domain raw scans remain visible for a separately adjudicated consumer port."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/domains/nesting.rs",
-      "line": 496,
+      "line": 527,
       "idiom": "brace-contains",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -1060,7 +871,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/nesting.rs",
-      "line": 652,
+      "line": 683,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -1096,7 +907,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/rule_cleanup.rs",
-      "line": 302,
+      "line": 303,
       "idiom": "brace-find",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -1105,7 +916,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/rule_cleanup.rs",
-      "line": 305,
+      "line": 306,
       "idiom": "brace-find",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -1114,7 +925,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/rule_cleanup.rs",
-      "line": 614,
+      "line": 624,
       "idiom": "brace-find",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -1123,7 +934,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/rule_cleanup.rs",
-      "line": 615,
+      "line": 625,
       "idiom": "brace-find",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -1132,7 +943,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/rule_cleanup.rs",
-      "line": 666,
+      "line": 676,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -1240,7 +1051,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/vendor_prefix.rs",
-      "line": 174,
+      "line": 179,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -1249,7 +1060,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/vendor_prefix.rs",
-      "line": 230,
+      "line": 311,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -1258,7 +1069,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/vendor_prefix.rs",
-      "line": 360,
+      "line": 457,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -1276,7 +1087,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/helpers/declarations.rs",
-      "line": 43,
+      "line": 46,
       "idiom": "matching-brace-helper",
       "family": "transform-helper",
       "disposition": "named-exempt",
@@ -1318,32 +1129,14 @@
       "disposition": "named-exempt",
       "evidence": "if let Some(close_index) = matching_right_brace_index(tokens, index)",
       "reason": "Shared transform helpers remain visible until their callers consume typed CST spans."
-    },
-    {
-      "path": "rust/crates/omena-transform-passes/src/helpers/tokens.rs",
-      "line": 15,
-      "idiom": "matching-brace-helper",
-      "family": "transform-helper",
-      "disposition": "named-exempt",
-      "evidence": "pub(crate) fn matching_right_brace_index(",
-      "reason": "Shared transform helpers remain visible until their callers consume typed CST spans."
     }
   ],
-  "siteDigest": "sha256:db7dfd324cce21071b507e5d11b541839c3a11f5821dc6e8566b11427e634328",
+  "siteDigest": "sha256:aabc98bb019ec3e629252c8701fbecab8d246b17eba057a80b2568477a73b1b9",
   "classSelectorScanner": {
     "policy": "decrease-only",
     "baselineSiteCount": 3,
-    "currentSiteCount": 3,
+    "currentSiteCount": 2,
     "sites": [
-      {
-        "path": "rust/crates/omena-cascade/src/selector.rs",
-        "line": 770,
-        "idiom": "char-identifier-reader",
-        "family": "cascade-analysis",
-        "disposition": "named-exempt",
-        "evidence": "fn read_identifier(chars: &[char], start: usize) -> Option<(String, usize)> {",
-        "reason": "Cascade value and selector scanning remains owned by the cascade analysis track."
-      },
       {
         "path": "rust/crates/omena-semantic/src/lib.rs",
         "line": 1755,
@@ -1363,7 +1156,7 @@
         "reason": "Semantic-model source scanning remains a named consumer follow-up."
       }
     ],
-    "siteDigest": "sha256:a3ae6bea697325b6e27b9aca060c9b64c71408a4a906282863a0664b473b88f2"
+    "siteDigest": "sha256:236d98def0ae887bf2ca1739f7db6b9b9213c5df22003cab8c01a45d304270f5"
   },
   "selectorAuthority": {
     "policy": "single-cst-projected-authority",
@@ -1424,7 +1217,7 @@
       },
       {
         "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-        "line": 719,
+        "line": 756,
         "function": "css_module_value_source_looks_like_style_request",
         "operation": "to_ascii_lowercase",
         "evidence": "let lower = source.to_ascii_lowercase();",

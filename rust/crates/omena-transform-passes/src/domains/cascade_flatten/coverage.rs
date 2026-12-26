@@ -45,7 +45,7 @@ impl FlattenCoverage {
             return Err("CSS parser recovery prevents a complete declaration inventory");
         }
         let declarations = ProductSyntaxIndexV0::declarations_from_parse(text, &parsed);
-        let layered = keyword == "@layer";
+        let layered = omena_parser::css_keyword(keyword).equals("@layer");
         if context.closed_style_world == Some(false) {
             return Err("open author stylesheet set");
         }
@@ -71,7 +71,7 @@ impl FlattenCoverage {
                     // of nesting selectors. Erasure must preserve both.
                     if !layered
                         && (selector.contains(['&', '\\'])
-                            || selector.to_ascii_lowercase().contains(":scope")
+                            || omena_parser::css_keyword(selector).contains(":scope")
                             || selector.trim_start().starts_with(['>', '+', '~']))
                     {
                         return Err("selector depends on the scope root");
@@ -173,7 +173,7 @@ impl FlattenCoverage {
             // A reset can read an earlier layer even without another rule
             // matching the same selector in the explicit module.
             let value = &declaration.value_text;
-            if value.contains('\\') || value.to_ascii_lowercase().contains("revert-layer") {
+            if value.contains('\\') || omena_parser::css_keyword(value).contains("revert-layer") {
                 return Err("value may observe a layer boundary");
             }
             let rank = layers

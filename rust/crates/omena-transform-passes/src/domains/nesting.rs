@@ -269,7 +269,8 @@ fn unwrap_nested_rule_body_from_ir(
     if require_nested_rule && nested_rules.is_empty() {
         return None;
     }
-    let (mut cursor, end) = rule_body_bounds_from_ir(node)?;
+    let span = crate::helpers::blocks::original_rule_block(node)?;
+    let (mut cursor, end) = (span.body_start, span.body_end);
     let mut rule_texts = Vec::new();
     let native = crate::helpers::dialect_from_ir_label(ir.dialect) == Some(StyleDialect::Css);
     for nested_rule in nested_rules {
@@ -432,18 +433,9 @@ fn rule_body_from_ir<'a>(ir: &'a TransformIrV0, node: &IrNodeV0) -> Option<&'a s
     Some(body)
 }
 
-fn rule_body_bounds_from_ir(node: &IrNodeV0) -> Option<(usize, usize)> {
-    let span = node.block_span?;
-    (node.canonical_text.is_none()
-        && node.source_span_start <= span.prelude_start
-        && span.body_start <= span.body_end
-        && span.rule_end <= node.source_span_end)
-        .then_some((span.body_start, span.body_end))
-}
-
 fn rule_prelude_and_body<'a>(ir: &'a TransformIrV0, node: &IrNodeV0) -> Option<(&'a str, &'a str)> {
-    let span = node.block_span?;
-    let (start, end) = rule_body_bounds_from_ir(node)?;
+    let span = crate::helpers::blocks::original_rule_block(node)?;
+    let (start, end) = (span.body_start, span.body_end);
     let source = ir.source_text();
     Some((
         source.get(span.prelude_start..span.open_brace_start)?,

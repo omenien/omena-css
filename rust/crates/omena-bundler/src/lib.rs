@@ -305,9 +305,7 @@ impl TransformBundleParsedModuleInputV0 {
         source: std::sync::Arc<String>,
         parsed: &omena_parser::ParseResult,
     ) -> Self {
-        if source.contains('@')
-            && let Some(importer) = self.module_instance_keys().first()
-        {
+        if let Some(importer) = self.module_instance_keys().first() {
             self.occurrences =
                 omena_parser::collect_import_occurrence_facts_from_cst(&source, parsed, importer);
         }

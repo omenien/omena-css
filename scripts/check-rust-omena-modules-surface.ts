@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const interfaceSource = read("rust/crates/omena-query/src/style/module_interface.rs");
 const queryFacadeSource = read("rust/crates/omena-query/src/style.rs");
-const parserFacadeSource = read("rust/crates/omena-query/src/style/parser_facade.rs");
+const residentSource = read("rust/crates/omena-query/src/style/resident.rs");
 const cliSource = read("rust/crates/omena-cli/src/modules.rs");
 const dispatchSource = read("rust/crates/omena-cli/src/dispatch.rs");
 const configSource = read("rust/crates/omena-cli/src/config/schema.rs");
@@ -31,23 +31,30 @@ assert.ok(
   queryFacadeSource.includes("summarize_omena_query_css_modules_interface_bundle("),
   "omena-query must expose the canonical module interface VIEW",
 );
-assert.ok(
-  queryFacadeSource.includes("collect_omena_query_style_facts_with_icss_values_raw("),
-  "the interface VIEW must collect parser facts and ICSS values from one parsed CST",
+assert.match(
+  queryFacadeSource,
+  /ResidentStyleV0::new\(style_path, style_source, dialect\)\s*\.entry\(\)/u,
 );
-for (const required of [
-  "parse(style_source, dialect)",
-  "facts_from_cst(style_source, parsed)",
-  "collect_icss_export_values_from_cst(style_source, parsed)",
-]) {
-  assert.ok(
-    parserFacadeSource.includes(required),
-    `the parser facade must share one CST across facts and ICSS values: ${required}`,
-  );
-}
-assert.ok(
-  interfaceSource.includes("OmenaQueryModuleIdV0::from_resolved_canonical("),
-  "module interfaces must re-key the existing module identity",
+const entryStart = residentSource.indexOf("pub(super) fn entry(&self)");
+assert.ok(entryStart >= 0);
+const entry = residentSource.slice(entryStart).split("\n    }")[0]!;
+assert.match(entry, /self\.entry\.get_or_init\(/u);
+assert.match(
+  entry,
+  /collect_icss_export_values_from_cst\(\s*self\.document\.text\(\),\s*self\.document\.parsed\(\),?\s*\)/u,
+);
+assert.match(
+  entry,
+  /collect_omena_query_style_fact_entry_from_raw\([\s\S]*self\.document\.facts\(\)\.clone\(\),\s*icss,/u,
+);
+assert.doesNotMatch(entry, /\b(?:parse|parse_omena_style)\s*\(/u);
+assert.match(
+  queryFacadeSource,
+  /module_id: omena_resolver::SnapshotModuleV0::from_source\(style_path, style_source\)/u,
+);
+assert.match(
+  interfaceSource,
+  /entry\.module_id\.as_ref\(\)\.and_then\(\|id\|\s*\{\s*omena_resolver::SnapshotModuleV0::from_admitted\(id\)\s*\.resolve\(&manifests\)/u,
 );
 assert.ok(
   interfaceSource.includes("summarize_omena_query_css_modules_interface_summary_view("),

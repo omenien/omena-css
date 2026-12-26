@@ -51,7 +51,7 @@ syn = { version = "3.0.10", features = ["full", "visit"] }
 toml.workspace = true
 
 [dev-dependencies]
-omena-refinement = { path = "../omena-refinement", version = "=0.5.0" }
+omena-refinement = { path = "../omena-refinement" }
 omena-lsp-server = { path = "../omena-lsp-server", features = ["test-support"] }
 oxc_allocator = "0.164.0"
 oxc_ast = "0.164.0"

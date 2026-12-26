@@ -2926,7 +2926,7 @@ impl<'text> Parser<'text> {
         // as the end of the surrounding declaration.
         if function_name
             .as_deref()
-            .is_some_and(|name| name.eq_ignore_ascii_case("if"))
+            .is_some_and(|name| crate::matches_ignore_ascii_case(name, &["if"]))
         {
             argument_recovery.retain(|kind| {
                 !matches!(

@@ -59,6 +59,8 @@ type DecisionSiteClass = "blocked" | "profileOnly" | "irRejected" | "semanticRej
 
 const expectedDecisionSiteClasses: readonly DecisionSiteClass[] = [
   "blocked",
+  "blocked", // SCSS evaluator output is a precondition of mutation.
+  "blocked", // Less must supply its own evaluated input as well.
   "profileOnly",
   "blocked",
   "profileOnly",
@@ -302,8 +304,8 @@ assert.ok(blockedCallCount > 0, "blocked decisions must be non-vacuous");
 assert.ok(profileOnlyCallCount > 0, "profile-only decisions must remain distinguishable");
 assert.ok(irRejectedCallCount > 0, "IR transaction rejections must be non-vacuous");
 assert.ok(semanticRejectedCallCount > 0, "semantic rejections must be non-vacuous");
-assert.equal(baselineBlockedCallCount, 16);
-assert.equal(classifiedCallCount, 40, "every planned-only branch must be classified");
+assert.equal(baselineBlockedCallCount, 18);
+assert.equal(classifiedCallCount, 42, "every planned-only branch must be classified");
 
 const structuralStart = productionExecutor.indexOf("fn run_import_inline_structural");
 const structuralEnd = productionExecutor.indexOf(

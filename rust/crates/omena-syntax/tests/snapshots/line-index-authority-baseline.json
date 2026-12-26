@@ -534,7 +534,7 @@
       "loopNested": false
     }
   ],
-  "migratedQueryWrapperCallSiteCount": 44,
+  "migratedQueryWrapperCallSiteCount": 46,
   "queryWrapperCallSites": [
     {
       "id": "rust/crates/omena-query/src/style.rs:end_of_source_range:parser_position_for_byte_offset:1",
@@ -597,16 +597,6 @@
       "loopNestedCallerCallSiteIds": []
     },
     {
-      "id": "rust/crates/omena-query/src/style/cascade_checker.rs:summarize_query_cascade_checker_diagnostics_with_deep_analysis:parser_range_for_byte_span:1",
-      "relativePath": "rust/crates/omena-query/src/style/cascade_checker.rs",
-      "functionName": "summarize_query_cascade_checker_diagnostics_with_deep_analysis",
-      "wrapperName": "parser_range_for_byte_span",
-      "occurrenceWithinFunction": 1,
-      "loopNested": false,
-      "callerLoopNested": false,
-      "loopNestedCallerCallSiteIds": []
-    },
-    {
       "id": "rust/crates/omena-query/src/style/cascade_checker/smt.rs:summarize_query_smt_cascade_obligation_diagnostics:parser_range_for_byte_span:1",
       "relativePath": "rust/crates/omena-query/src/style/cascade_checker/smt.rs",
       "functionName": "summarize_query_smt_cascade_obligation_diagnostics",
@@ -631,16 +621,6 @@
       "relativePath": "rust/crates/omena-query/src/style/cascade_checker/theory_hints.rs",
       "functionName": "summarize_query_multiscale_complexity_heuristic_coupling_diagnostics",
       "wrapperName": "parser_range_for_byte_span",
-      "occurrenceWithinFunction": 1,
-      "loopNested": false,
-      "callerLoopNested": false,
-      "loopNestedCallerCallSiteIds": []
-    },
-    {
-      "id": "rust/crates/omena-query/src/style/cascade_position.rs:compute_referenced_declaration_cascade_value_seed:byte_offset_for_parser_position:1",
-      "relativePath": "rust/crates/omena-query/src/style/cascade_position.rs",
-      "functionName": "compute_referenced_declaration_cascade_value_seed",
-      "wrapperName": "byte_offset_for_parser_position",
       "occurrenceWithinFunction": 1,
       "loopNested": false,
       "callerLoopNested": false,
@@ -719,6 +699,16 @@
       "loopNestedCallerCallSiteIds": []
     },
     {
+      "id": "rust/crates/omena-query/src/style.rs:hover_candidates_from_facts:omena_query_line_index:1",
+      "relativePath": "rust/crates/omena-query/src/style.rs",
+      "functionName": "hover_candidates_from_facts",
+      "wrapperName": "omena_query_line_index",
+      "occurrenceWithinFunction": 1,
+      "loopNested": false,
+      "callerLoopNested": false,
+      "loopNestedCallerCallSiteIds": []
+    },
+    {
       "id": "rust/crates/omena-query/src/style.rs:omena_query_line_index:OmenaLineIndexV0::new:1",
       "relativePath": "rust/crates/omena-query/src/style.rs",
       "functionName": "omena_query_line_index",
@@ -731,9 +721,11 @@
         "rust/crates/omena-query/src/style.rs:summarize_omena_query_custom_property_occurrence_index:omena_query_line_index:1",
         "rust/crates/omena-query/src/style/diagnostics/cascade_runtime.rs:collect_omena_query_inline_style_runtime_overrides_by_style:omena_query_line_index:1",
         "rust/crates/omena-query/src/style/salsa_memo.rs:style_cascade_narrowing_substrate:omena_query_line_index:1",
-        "rust/crates/omena-query/src/style/source_refs.rs:collect_omena_query_source_selector_references_with_resolution_inputs:omena_query_line_index:1",
+        "rust/crates/omena-query/src/style/source_refs.rs:index_style_references:omena_query_line_index:1",
+        "rust/crates/omena-query/src/style/source_refs.rs:references_on_interface:omena_query_line_index:1",
         "rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_source_diagnostics_for_file:omena_query_line_index:1",
-        "rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_source_diagnostics_from_syntax_index:omena_query_line_index:2"
+        "rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_source_diagnostics_from_syntax_index:omena_query_line_index:3",
+        "rust/crates/omena-query/src/style/source_refs.rs:workspace_graph_from_documents:omena_query_line_index:1"
       ]
     },
     {
@@ -777,23 +769,9 @@
       "loopNestedCallerCallSiteIds": []
     },
     {
-      "id": "rust/crates/omena-query/src/style.rs:summarize_omena_query_style_hover_candidates:omena_query_line_index:1",
-      "relativePath": "rust/crates/omena-query/src/style.rs",
-      "functionName": "summarize_omena_query_style_hover_candidates",
-      "wrapperName": "omena_query_line_index",
-      "occurrenceWithinFunction": 1,
-      "loopNested": false,
-      "callerLoopNested": true,
-      "loopNestedCallerCallSiteIds": [
-        "rust/crates/omena-query/src/source_provider_snapshot.rs:project_provider_targets:summarize_omena_query_style_hover_candidates:1",
-        "rust/crates/omena-query/src/style/completion.rs:collect_omena_query_completion_candidates:summarize_omena_query_style_hover_candidates:1",
-        "rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_style_selector_definitions:summarize_omena_query_style_hover_candidates:1"
-      ]
-    },
-    {
-      "id": "rust/crates/omena-query/src/style/cascade_checker.rs:summarize_query_cascade_checker_diagnostics_with_deep_analysis:omena_query_line_index:1",
+      "id": "rust/crates/omena-query/src/style/cascade_checker.rs:cascade_checker_diagnostics:omena_query_line_index:1",
       "relativePath": "rust/crates/omena-query/src/style/cascade_checker.rs",
-      "functionName": "summarize_query_cascade_checker_diagnostics_with_deep_analysis",
+      "functionName": "cascade_checker_diagnostics",
       "wrapperName": "omena_query_line_index",
       "occurrenceWithinFunction": 1,
       "loopNested": false,
@@ -814,6 +792,16 @@
       "id": "rust/crates/omena-query/src/style/cascade_position.rs:positioned_custom_property_reference_facts:omena_query_line_index:1",
       "relativePath": "rust/crates/omena-query/src/style/cascade_position.rs",
       "functionName": "positioned_custom_property_reference_facts",
+      "wrapperName": "omena_query_line_index",
+      "occurrenceWithinFunction": 1,
+      "loopNested": false,
+      "callerLoopNested": false,
+      "loopNestedCallerCallSiteIds": []
+    },
+    {
+      "id": "rust/crates/omena-query/src/style/cascade_position.rs:read_omena_query_cascade_at_position_from_graph:omena_query_line_index:1",
+      "relativePath": "rust/crates/omena-query/src/style/cascade_position.rs",
+      "functionName": "read_omena_query_cascade_at_position_from_graph",
       "wrapperName": "omena_query_line_index",
       "occurrenceWithinFunction": 1,
       "loopNested": false,
@@ -867,8 +855,10 @@
       "wrapperName": "omena_query_line_index",
       "occurrenceWithinFunction": 1,
       "loopNested": false,
-      "callerLoopNested": false,
-      "loopNestedCallerCallSiteIds": []
+      "callerLoopNested": true,
+      "loopNestedCallerCallSiteIds": [
+        "rust/crates/omena-query/src/style/diagnostics/mod.rs:retain_observed_diagnostics:summarize_omena_query_css_modules_local_composes_style_diagnostics:1"
+      ]
     },
     {
       "id": "rust/crates/omena-query/src/style/diagnostics/css_modules.rs:summarize_omena_query_css_modules_resolution_style_diagnostics_from_entries:omena_query_line_index:1",
@@ -1067,6 +1057,18 @@
       "loopNestedCallerCallSiteIds": []
     },
     {
+      "id": "rust/crates/omena-query/src/style/resident.rs:line_index:omena_query_line_index:1",
+      "relativePath": "rust/crates/omena-query/src/style/resident.rs",
+      "functionName": "line_index",
+      "wrapperName": "omena_query_line_index",
+      "occurrenceWithinFunction": 1,
+      "loopNested": false,
+      "callerLoopNested": true,
+      "loopNestedCallerCallSiteIds": [
+        "rust/crates/omena-query/src/explain.rs:explain_usage:line_index:1"
+      ]
+    },
+    {
       "id": "rust/crates/omena-query/src/style/salsa_memo.rs:style_cascade_narrowing_substrate:omena_query_line_index:1",
       "relativePath": "rust/crates/omena-query/src/style/salsa_memo.rs",
       "functionName": "style_cascade_narrowing_substrate",
@@ -1077,9 +1079,21 @@
       "loopNestedCallerCallSiteIds": []
     },
     {
-      "id": "rust/crates/omena-query/src/style/source_refs.rs:collect_omena_query_source_selector_references_with_resolution_inputs:omena_query_line_index:1",
+      "id": "rust/crates/omena-query/src/style/source_refs.rs:index_style_references:omena_query_line_index:1",
       "relativePath": "rust/crates/omena-query/src/style/source_refs.rs",
-      "functionName": "collect_omena_query_source_selector_references_with_resolution_inputs",
+      "functionName": "index_style_references",
+      "wrapperName": "omena_query_line_index",
+      "occurrenceWithinFunction": 1,
+      "loopNested": true,
+      "callerLoopNested": true,
+      "loopNestedCallerCallSiteIds": [
+        "rust/crates/omena-query/src/style/source_refs.rs:workspace_graph_from_documents:index_style_references:1"
+      ]
+    },
+    {
+      "id": "rust/crates/omena-query/src/style/source_refs.rs:references_on_interface:omena_query_line_index:1",
+      "relativePath": "rust/crates/omena-query/src/style/source_refs.rs",
+      "functionName": "references_on_interface",
       "wrapperName": "omena_query_line_index",
       "occurrenceWithinFunction": 1,
       "loopNested": true,
@@ -1132,6 +1146,16 @@
       "functionName": "summarize_omena_query_source_diagnostics_from_syntax_index",
       "wrapperName": "omena_query_line_index",
       "occurrenceWithinFunction": 2,
+      "loopNested": false,
+      "callerLoopNested": false,
+      "loopNestedCallerCallSiteIds": []
+    },
+    {
+      "id": "rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_source_diagnostics_from_syntax_index:omena_query_line_index:3",
+      "relativePath": "rust/crates/omena-query/src/style/source_refs.rs",
+      "functionName": "summarize_omena_query_source_diagnostics_from_syntax_index",
+      "wrapperName": "omena_query_line_index",
+      "occurrenceWithinFunction": 3,
       "loopNested": true,
       "callerLoopNested": false,
       "loopNestedCallerCallSiteIds": []
@@ -1143,6 +1167,26 @@
       "wrapperName": "omena_query_line_index",
       "occurrenceWithinFunction": 1,
       "loopNested": false,
+      "callerLoopNested": false,
+      "loopNestedCallerCallSiteIds": []
+    },
+    {
+      "id": "rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_unresolved_source_resources:omena_query_line_index:1",
+      "relativePath": "rust/crates/omena-query/src/style/source_refs.rs",
+      "functionName": "summarize_omena_query_unresolved_source_resources",
+      "wrapperName": "omena_query_line_index",
+      "occurrenceWithinFunction": 1,
+      "loopNested": false,
+      "callerLoopNested": false,
+      "loopNestedCallerCallSiteIds": []
+    },
+    {
+      "id": "rust/crates/omena-query/src/style/source_refs.rs:workspace_graph_from_documents:omena_query_line_index:1",
+      "relativePath": "rust/crates/omena-query/src/style/source_refs.rs",
+      "functionName": "workspace_graph_from_documents",
+      "wrapperName": "omena_query_line_index",
+      "occurrenceWithinFunction": 1,
+      "loopNested": true,
       "callerLoopNested": false,
       "loopNestedCallerCallSiteIds": []
     }

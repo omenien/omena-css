@@ -99,14 +99,14 @@ impl SelectorOutput<'_> {
         );
     }
     fn prelude(&mut self, tokens: &[Token<'_>], start: usize, end: usize, in_global: bool) {
-        if tokens[start].text.eq_ignore_ascii_case("@scope") {
+        if crate::matches_ignore_ascii_case(tokens[start].text, &["@scope"]) {
             self.header(tokens, start + 1, end, in_global, false);
-        } else if tokens[start].text.eq_ignore_ascii_case("@supports") {
+        } else if crate::matches_ignore_ascii_case(tokens[start].text, &["@supports"]) {
             let mut index = start + 1;
             while index + 1 < end {
                 let open = index + 1;
                 if tokens[index].kind == SyntaxKind::Ident
-                    && tokens[index].text.eq_ignore_ascii_case("selector")
+                    && crate::matches_ignore_ascii_case(tokens[index].text, &["selector"])
                     && tokens[open].kind == SyntaxKind::LeftParen
                     && let Some(close) =
                         matching_right_paren_from_range(tokens, tokens[open].range, end)
@@ -153,7 +153,7 @@ fn collect_selector_facts_in_range(
         if tokens[index].kind == SyntaxKind::AtKeyword {
             let block = find_selector_block_after_header(tokens, index, end);
             if let Some((open, close)) = block {
-                if tokens[index].text.eq_ignore_ascii_case("@nest") {
+                if crate::matches_ignore_ascii_case(tokens[index].text, &["@nest"]) {
                     out.header(
                         tokens,
                         index + 1,
@@ -553,8 +553,8 @@ fn selector_branch(
                 || (open >= start + 2
                     && tokens[open - 2].kind == SyntaxKind::Colon
                     && tokens[open - 1].kind == SyntaxKind::Ident
-                    && (tokens[open - 1].text.eq_ignore_ascii_case("is")
-                        || tokens[open - 1].text.eq_ignore_ascii_case("where")));
+                    && (crate::matches_ignore_ascii_case(tokens[open - 1].text, &["is"])
+                        || crate::matches_ignore_ascii_case(tokens[open - 1].text, &["where"])));
             parents.push(std::mem::replace(
                 &mut active,
                 Alternatives {

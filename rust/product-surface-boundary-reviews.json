@@ -39,6 +39,7 @@
             "omena-cascade",
             "omena-cross-file-summary",
             "omena-parser",
+            "omena-resolver",
             "omena-syntax",
             "omena-transform-cst",
             "omena-transform-passes"
@@ -50,7 +51,7 @@
             "omena-umbrella"
           ],
           "cycleCount": 0,
-          "response": "The crate points toward parser and transform substrates and does not depend on the query facade, so retaining it prevents a reverse facade edge."
+          "response": "The bundler now consumes admitted resolver identities alongside parsed facts and transform inputs. A reverse edge to the query facade is still forbidden."
         },
         "buildCost": {
           "command": "cargo check --manifest-path rust/Cargo.toml -p omena-bundler --quiet",

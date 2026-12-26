@@ -878,7 +878,7 @@ mod tests {
                 character: 11,
             },
         };
-        EngineInputV2 {
+        let mut input = EngineInputV2 {
             workspace: None,
             version: "selector-certainty-product".to_string(),
             sources: vec![SourceAnalysisInputV2 {
@@ -957,8 +957,8 @@ mod tests {
                         },
                         engine_input_producers::TypeFactControlFlowBlockV2 {
                             id: "loop".to_string(),
-                            kind: "loop".to_string(),
-                            transfer_kind: "concatFacts".to_string(),
+                            kind: "loopBody".to_string(),
+                            transfer_kind: "compoundAppendFacts".to_string(),
                             successor_block_ids: vec!["loop".to_string()],
                             symbol_ordinal: None,
                             variable_name: None,
@@ -969,7 +969,14 @@ mod tests {
                     ],
                 }),
             }],
+        };
+        // A source concat has its own RHS. A += loop consumes the incoming
+        // value and an explicit operand, so this graph must hit the flow limit.
+        let operand = input.type_facts[0].facts.clone();
+        if let Some(graph) = &mut input.type_facts[0].control_flow_graph {
+            graph.blocks[1].facts = Some(operand);
         }
+        input
     }
 
     fn selector_certainty_colon_collision_input() -> EngineInputV2 {

@@ -1358,14 +1358,15 @@ function assertWorkspaceStyleDiagnosticsSharedWalkShape(): void {
   );
   const sharedResolverBody = extractDelimitedBody(
     memoSource,
-    "fn resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode_and_precomputed_unused_selector_and_identity_index(",
+    "fn resolve_committed_target_diagnostics_for_corpus(",
   );
+  assert.match(
+    sharedResolverBody,
+    /memo_workspace_unused_selector_shared\(db, workspace, source_corpus_complete\)/u,
+  );
+  assert.match(sharedResolverBody, /source_corpus_complete,\s*precomputed_unused_selector,/u);
   assert.equal(
-    (
-      resolverBody.match(
-        /\bresolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode_and_precomputed_unused_selector_and_identity_index\(/gu,
-      ) ?? []
-    ).length,
+    (resolverBody.match(/\bresolve_committed_target_diagnostics_for_corpus\(/gu) ?? []).length,
     1,
     "the default committed path must delegate to the shared-selector resolver once",
   );

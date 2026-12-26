@@ -350,6 +350,10 @@ fn minify_build_profile(
         .filter(|entry| {
             entry.profile_class != MinifyPassProfileClassV0::Excluded
                 && entry.profile_class <= maximum_class
+                // The single-source profile can prove symbol usage but has
+                // no census of competing author sheets. Flattening remains an
+                // explicit linked-bundle operation with a cascade proof.
+                && entry.kind != TransformPassKind::LayerFlatten
         })
         .map(|entry| entry.pass_id)
         .collect();
@@ -961,6 +965,8 @@ mod tests {
         assert!(semantic_passes.is_subset(&closed_world_passes));
         assert!(safe_passes.len() < semantic_passes.len());
         assert!(semantic_passes.len() < closed_world_passes.len());
+        assert!(!closed_world_passes.contains(TransformPassKind::LayerFlatten.id()));
+        assert!(closed_world_passes.contains(TransformPassKind::TreeShakeClass.id()));
 
         for entry in default_minify_pass_classifications()
             .into_iter()

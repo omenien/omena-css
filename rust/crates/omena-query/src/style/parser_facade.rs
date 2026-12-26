@@ -555,6 +555,53 @@ pub(super) fn omena_query_sass_symbol_fact_kind_is_reference(
 
 /// Test-only per-thread counter of raw style-fact collections, so dedup contracts
 /// ("one parse per (path, content)") are assertable instead of assumed.
+pub(super) use omena_parser::canonicalize_module_id_str_v0;
+
+/// Edges must account for every original occurrence, including repeated
+/// declarations with the same target. The parser keeps unresolved syntax
+/// even when it cannot attach an edge to a local binding.
+pub(super) fn composition_occurrences_bound(facts: &omena_parser::ParsedStyleFacts) -> bool {
+    use omena_parser::ParsedCssModuleComposesFactKind as ComposesKind;
+    if facts.css_module_composes.is_empty() {
+        return true;
+    }
+    let mut coverage = BTreeMap::<_, Vec<_>>::new();
+    for edge in &facts.css_module_composes_edges {
+        if edge.owner_selector_names.is_empty() {
+            return false;
+        }
+        for name in &edge.target_names {
+            coverage
+                .entry((ComposesKind::Target, name.as_str()))
+                .or_default()
+                .push((edge.range.start(), edge.range.end()))
+        }
+        if let Some(source) = &edge.import_source {
+            coverage
+                .entry((ComposesKind::ImportSource, source.as_str()))
+                .or_default()
+                .push((edge.range.start(), edge.range.end()))
+        }
+    }
+    // Mixed global() and local lists can have nested ranges.
+    for ranges in coverage.values_mut() {
+        ranges.sort_unstable();
+        let mut furthest = Default::default();
+        for (_, end) in ranges {
+            furthest = std::cmp::max(furthest, *end);
+            *end = furthest;
+        }
+    }
+    facts.css_module_composes.iter().all(|fact| {
+        coverage
+            .get(&(fact.kind, fact.name.as_str()))
+            .is_some_and(|ranges| {
+                let end = ranges.partition_point(|r| r.0 <= fact.range.start());
+                end > 0 && ranges[end - 1].1 >= fact.range.end()
+            })
+    })
+}
+
 #[cfg(test)]
 pub(crate) mod style_facts_collect_probe {
     use std::cell::Cell;

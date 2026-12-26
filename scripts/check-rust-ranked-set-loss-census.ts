@@ -1693,7 +1693,17 @@ function validateCallerSuppliedScopeSurfaces(sources: ReadonlyMap<string, string
     sources.get("rust/crates/omena-transform-passes/src/runtime/winner_equality.rs") ?? "";
   assert.match(
     transformRuntime,
-    /if\s+let\s+Some\(environment\)\s*=\s*cascade_environment[\s\S]*?for\s+declaration\s+in\s+environment\.declarations\.iter\(\)\.filter\([\s\S]*?declaration\.scope_proximity\.unwrap_or\(0\)/u,
+    /declarations:\s*WinnerCandidates::new\(&environment\.declarations,\s*selectors,/u,
+    "the winner index must borrow the original caller declarations",
+  );
+  assert.match(
+    transformRuntime,
+    /for\s+\(ordinal,\s*declaration\)\s+in\s+declarations\.iter\(\)\.enumerate\(\)[\s\S]*?index\.rows\.push\(\(declaration,\s*plan\)\)[\s\S]*?indices\.into_iter\(\)\.map\(\|i\|\s*self\.rows\[i\]\)/u,
+    "selected ordinals must project the original declaration and prepared selector",
+  );
+  assert.match(
+    transformRuntime,
+    /if\s+let\s+Some\(environment\)\s*=\s*cascade_environment[\s\S]*?for\s+\(declaration,\s*selector\)\s+in\s+environment\.declarations\.for_pair\(pair\)[\s\S]*?declaration\.scope_proximity\.unwrap_or\(0\)/u,
     "transform winner selection must consume caller-supplied scope proximity",
   );
   const napiBoundary =
@@ -2021,12 +2031,6 @@ function cascadeAxisOrderSiteDispositionsV0(): readonly AxisOrderSiteDisposition
     {
       id: "rust/crates/omena-query/src/style/cascade_checker/confidence.rs#query_cascade_confidence_axis_weight_basis_points",
       disposition: "consumer",
-    },
-    {
-      id: "rust/crates/omena-query/src/style/cascade_checker/smt.rs#query_smt_layer_inversion_obligations",
-      disposition: "structural",
-      owner: "query SMT layer-inversion obligations",
-      reentry: "the SMT obligation starts comparing cascade-key axes",
     },
     {
       id: "scripts/check-rust-ranked-set-loss-census.ts#top-level:strictAxisPrefix",

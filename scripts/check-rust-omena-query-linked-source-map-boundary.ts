@@ -89,6 +89,7 @@ for (const entrypointBody of [
   moduleCssContextBody,
   attributedScopeBody,
 ]) {
+  assert.doesNotMatch(entrypointBody, /build_source_map_for_inputs\s*\(/u);
   assert.doesNotMatch(entrypointBody, /summarize_omena_query_linked_bundle_source_map_v3\s*\(/u);
   assert.doesNotMatch(
     entrypointBody,
@@ -104,10 +105,17 @@ for (const entrypointBody of sharedEntrypointBodies) {
 assert.match(bundleBody, /linked_materialization\.as_ref\(\)/u);
 assert.match(bundleBody, /linked_module_executions\.as_deref\(\)/u);
 assert.match(bundleBody, /summarize_omena_query_linked_bundle_source_map_v3\s*\(/u);
+assert.equal(countCalls(bundleBody, "build_source_map_for_inputs"), 1);
 assert.match(
   bundleBody,
-  /summarize_omena_query_consumer_build_source_map_v3_with_resolution_inputs\s*\(/u,
+  /else\s*\{\s*build_source_map_for_inputs\(\s*target_style_path,\s*source_map_sources,\s*&execution,\s*resolution_inputs,\s*staged_inputs\(&context\)/u,
 );
+const standalone = extractFunctionBody(
+  source,
+  "summarize_omena_query_consumer_build_source_map_v3_with_resolution_inputs",
+);
+assert.equal(countCalls(standalone, "build_source_map_for_inputs"), 1);
+assert.doesNotMatch(linkedSourceMapBody, /build_source_map_for_inputs\s*\(/u);
 assert.match(linkedSourceMapBody, /linked_bundle_source_map_segments\s*\(/u);
 assert.match(linkedSourceMapBody, /linked_bundle_source_map_pass_ids\s*\(/u);
 assert.match(linkedPassIdBody, /module\.execution\.executed_pass_ids\.iter\(\)\.copied\(\)/u);

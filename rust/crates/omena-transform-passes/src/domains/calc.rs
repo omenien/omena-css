@@ -19,7 +19,6 @@ use crate::{
     },
     helpers::{
         declarations::collect_simple_declarations_in_block, source_rewrite::replace_source_ranges,
-        tokens::matching_right_brace_index,
     },
 };
 
@@ -47,7 +46,13 @@ fn fold_call(name: &str, text: &str) -> Option<String> {
     (number.value.is_finite() && number.value.abs() <= 16_777_216.0).then_some(result)
 }
 
-fn fold_token(token: &Token) -> Option<String> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PercentageBasis {
+    ContextDependent,
+    Alpha,
+}
+
+fn fold_token(token: &Token, basis: PercentageBasis) -> Option<String> {
     let Kind::Function { name, arguments } = &token.kind else {
         return None;
     };
@@ -61,7 +66,7 @@ fn fold_token(token: &Token) -> Option<String> {
                 let start = arg.span.start - token.span.start;
                 let end = arg.span.end - token.span.start;
                 input.push_str(&token.text[at..start]);
-                input.push_str(&fold_token(arg)?);
+                input.push_str(&fold_token(arg, basis)?);
                 at = end;
             }
             Kind::Number | Kind::Dimension | Kind::Percentage => {
@@ -82,7 +87,14 @@ fn fold_token(token: &Token) -> Option<String> {
                 {
                     return None;
                 }
-                if value.unit == "%" && name != "calc" {
+                // Only a fixed, positive basis preserves the ordering used by
+                // comparison functions. An alpha has 100% = 1. Mixing numbers
+                // and percentages is still rejected by the typed subtree check.
+                if value.unit == "%"
+                    && name != "calc"
+                    && !(basis == PercentageBasis::Alpha
+                        && matches!(name.as_str(), "min" | "max" | "clamp"))
+                {
                     return None;
                 }
             }
@@ -121,6 +133,10 @@ fn fold_token(token: &Token) -> Option<String> {
 }
 
 pub(super) fn fold_static_math(value: &str) -> Option<String> {
+    fold_in_context(value, PercentageBasis::ContextDependent)
+}
+
+fn fold_in_context(value: &str, basis: PercentageBasis) -> Option<String> {
     if !value.contains('(') || value.len() > 65536 {
         return None;
     }
@@ -128,7 +144,7 @@ pub(super) fn fold_static_math(value: &str) -> Option<String> {
     let [token] = tokens.as_slice() else {
         return None;
     };
-    fold_token(token)
+    fold_token(token, basis)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -164,7 +180,7 @@ fn replace_in_container(slot: NumericSlot, value: &str, parts: &[Token]) -> Opti
             };
             return replace_in_container(argument, value, arguments);
         }
-        let replacement = fold_token(part)?;
+        let replacement = fold_token(part, PercentageBasis::ContextDependent)?;
         let n = parse_numeric_value_with_unit(&replacement)?;
         // Both shadow offsets and translate arguments require a length.
         // brightness accepts a number. A bare zero must not change slots.
@@ -202,7 +218,12 @@ fn fold_declaration(
         let tokens = css_value_component_stream(value, 0).ok()?;
         replace_in_container(slot, value, &tokens)?
     } else {
-        let result = fold_static_math(value)?;
+        let alpha = super::unit::is_opacity_percentage_property(property);
+        let result = if alpha {
+            fold_in_context(value, PercentageBasis::Alpha)?
+        } else {
+            fold_static_math(value)?
+        };
         let number = parse_numeric_value_with_unit(&result)?;
         if number.value < 0.0
             && !matches!(
@@ -247,7 +268,12 @@ fn fold_declaration(
         {
             return None;
         }
-        result
+        if alpha && number.unit == "%" {
+            super::unit::normalize_opacity_percentage_token(&result, result.strip_suffix('%')?)
+                .unwrap_or(result)
+        } else {
+            result
+        }
     };
     // Candidate validity is necessary even when the original function's type
     // is correct. Bare literals can have stricter bounds and integer grammar.
@@ -278,7 +304,7 @@ pub(crate) fn reduce_css_calc_with_lexer(
         if token.kind != SyntaxKind::LeftBrace {
             continue;
         }
-        let Some(close) = matching_right_brace_index(tokens, index) else {
+        let Some(close) = omena_transform_cst::matching_block_end_token_index(tokens, index) else {
             continue;
         };
         for decl in collect_simple_declarations_in_block(tokens, index, close) {

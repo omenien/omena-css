@@ -135,12 +135,7 @@ pub fn evaluate_static_supports_condition(
             > 64
         || !condition.is_ascii()
         || normalized_condition.matches('(').count() > 64
-        || condition
-            .as_bytes()
-            .iter()
-            .any(|ch| matches!(ch,0..=8|11|14..=31|127))
-        || normalized_condition.contains(['\\', '"', '\'', '/', '{', '}', ';'])
-        || !supports_declaration_value_has_balanced_parentheses(&normalized_condition)
+        || !supports_value_in_simple_grammar(&normalized_condition)
         || matches!(assumption,StaticSupportsAssumptionV0::Resolved {syntax,..} if !syntax.supports_rule)
     {
         (
@@ -460,17 +455,29 @@ fn parse_simple_supports_declaration(condition: &str) -> Option<(&str, &str)> {
         || value.is_empty()
         || property.contains(|ch: char| !is_supports_declaration_token_char(ch))
         || value.contains(['{', '}', ';'])
-        || !supports_declaration_value_has_balanced_parentheses(value)
+        || !supports_value_in_simple_grammar(value)
     {
         return None;
     }
     Some((property, value))
 }
 
-fn supports_declaration_value_has_balanced_parentheses(value: &str) -> bool {
+fn supports_value_in_simple_grammar(value: &str) -> bool {
     let mut depth = 0usize;
     for ch in value.chars() {
         match ch {
+            // No strings, escapes, comments or statement delimiters in this grammar.
+            '\\'
+            | '"'
+            | '\''
+            | '/'
+            | '{'
+            | '}'
+            | ';'
+            | '\0'..='\x08'
+            | '\x0b'
+            | '\x0e'..='\x1f'
+            | '\x7f' => return false,
             '(' => depth += 1,
             ')' => {
                 let Some(next_depth) = depth.checked_sub(1) else {

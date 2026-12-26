@@ -294,38 +294,15 @@ fn style_rule_selector_from_ir<'source>(
     ir: &'source TransformIrV0,
     node: &IrNodeV0,
 ) -> Option<&'source str> {
-    let source = ir.source_text();
-    let rule_source = source.get(node.source_span_start..node.source_span_end)?;
-    let open = if let Some(span) = node
-        .block_span
-        .filter(|s| s.rule_end == node.source_span_end)
-    {
-        span.open_brace_start.checked_sub(node.source_span_start)?
-    } else {
-        rule_source.find('{')?
-    };
-    source
-        .get(node.source_span_start..node.source_span_start + open)
+    let block = crate::helpers::blocks::original_rule_block(node)?;
+    ir.source_text()
+        .get(block.prelude_start..block.open_brace_start)
         .map(str::trim)
 }
 
 fn style_rule_body_bounds_from_ir(source: &str, node: &IrNodeV0) -> Option<(usize, usize)> {
-    if let Some(block) = node
-        .block_span
-        .filter(|s| s.rule_end == node.source_span_end)
-    {
-        return Some((block.body_start, block.body_end));
-    }
-    let rule_source = source.get(node.source_span_start..node.source_span_end)?;
-    let open = rule_source.find('{')?;
-    let close = rule_source.rfind('}')?;
-    if open >= close {
-        return None;
-    }
-    Some((
-        node.source_span_start.checked_add(open + 1)?,
-        node.source_span_start.checked_add(close)?,
-    ))
+    let block = crate::helpers::blocks::original_rule_block(node)?;
+    (block.rule_end <= source.len()).then_some((block.body_start, block.body_end))
 }
 
 fn rule_prelude_contains_comment_before_selector(source: &str, selector_start: usize) -> bool {

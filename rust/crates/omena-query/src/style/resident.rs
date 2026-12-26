@@ -10,6 +10,7 @@ pub(crate) struct ResidentStyleV0 {
         std::panic::AssertUnwindSafe<std::sync::Arc<omena_parser::ParsedStyleDocumentV0>>,
     plan: OnceLock<crate::OmenaBundlerHostInputPlanV0>,
     summary: OnceLock<OmenaQueryStyleDocumentSummaryV0>,
+    line_index: OnceLock<OmenaLineIndexV0>,
     hover: OnceLock<OmenaQueryStyleHoverCandidatesV0>,
     entry: OnceLock<OmenaQueryStyleFactEntry>,
     check: OnceLock<OmenaQueryConsumerCheckSummaryV0>,
@@ -28,6 +29,7 @@ impl ResidentStyleV0 {
             )),
             plan: OnceLock::new(),
             summary: OnceLock::new(),
+            line_index: OnceLock::new(),
             hover: OnceLock::new(),
             entry: OnceLock::new(),
             check: OnceLock::new(),
@@ -49,9 +51,18 @@ impl ResidentStyleV0 {
             .get_or_init(|| parser_facade::document_summary(self.document.facts()))
     }
 
+    pub(crate) fn line_index(&self) -> &OmenaLineIndexV0 {
+        self.line_index
+            .get_or_init(|| omena_query_line_index(self.document.text()))
+    }
+
     pub(crate) fn hover(&self) -> &OmenaQueryStyleHoverCandidatesV0 {
         self.hover.get_or_init(|| {
-            hover_candidates_from_facts(self.document.text(), self.document.facts())
+            hover_candidates_with_line_index(
+                self.document.text(),
+                self.document.facts(),
+                self.line_index(),
+            )
         })
     }
 

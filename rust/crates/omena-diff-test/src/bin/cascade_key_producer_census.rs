@@ -472,6 +472,9 @@ impl<'a> ProducerVisitor<'a> {
                         && !context.ambiguous_local_names.contains("declaration")
                         && context.local_binding_counts.get("environment").copied() == Some(1)
                         && !context.ambiguous_local_names.contains("environment")
+                        && context.parameter_names.contains("pair")
+                        && !context.local_binding_counts.contains_key("pair")
+                        && !context.ambiguous_local_names.contains("pair")
                         && context.parameter_names.contains("cascade_environment")
                         && context
                             .local_binding_counts
@@ -817,7 +820,9 @@ impl<'ast> Visit<'ast> for ProducerVisitor<'_> {
                 .last()
                 .is_some_and(|context| context.name == "winner_for_pair")
             && self.transform_environment_scope_depth > 0
-            && pattern_is_ident(&node.pat, "declaration")
+            && matches!(&*node.pat, syn::Pat::Tuple(p) if p.elems.len() == 2
+                && pattern_is_ident(&p.elems[0], "declaration")
+                && pattern_is_ident(&p.elems[1], "selector"))
             && is_transform_environment_declarations_iteration(&node.expr);
         if is_transform_declaration_loop {
             self.transform_declaration_loop_depth += 1;
@@ -1607,19 +1612,13 @@ fn pattern_is_ident(pattern: &syn::Pat, expected: &str) -> bool {
 }
 
 fn is_transform_environment_declarations_iteration(expression: &Expr) -> bool {
-    let Expr::MethodCall(filter) = expression else {
+    let Expr::MethodCall(iter) = expression else {
         return false;
     };
-    if normalized_ident(&filter.method) != "filter"
-        || filter.turbofish.is_some()
-        || filter.args.len() != 1
-    {
-        return false;
-    }
-    let Expr::MethodCall(iter) = &*filter.receiver else {
-        return false;
-    };
-    if normalized_ident(&iter.method) != "iter" || iter.turbofish.is_some() || !iter.args.is_empty()
+    if normalized_ident(&iter.method) != "for_pair"
+        || iter.turbofish.is_some()
+        || iter.args.len() != 1
+        || !matches!(&iter.args[0], Expr::Path(p) if p.qself.is_none() && normalized_path_segments(&p.path).as_slice() == ["pair"])
     {
         return false;
     }

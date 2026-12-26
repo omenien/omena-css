@@ -629,7 +629,7 @@ impl OmenaQueryStyleRevisionSelectorV0 {
                 self.source_corpus_complete,
             )
         });
-        wave.read(
+        wave.read_committed_style_diagnostics(
             &self.db,
             self.workspace,
             target,
@@ -1074,7 +1074,7 @@ pub fn resolve_committed_workspace_style_diagnostics_from_view_with_identity_ind
     wave_substrate: &OmenaQueryCommittedWaveSubstrateV0,
     resolver_identity_index: &OmenaResolverStyleModuleConfirmationIdentityIndexV0,
 ) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
-    wave_substrate.read(
+    wave_substrate.read_committed_style_diagnostics(
         db,
         workspace,
         target,
@@ -1085,7 +1085,7 @@ pub fn resolve_committed_workspace_style_diagnostics_from_view_with_identity_ind
 }
 
 impl OmenaQueryCommittedWaveSubstrateV0 {
-    fn read(
+    fn read_committed_style_diagnostics(
         &self,
         db: &OmenaQueryStyleMemoDatabaseV0,
         workspace: OmenaQueryStyleWorkspaceInputV0,

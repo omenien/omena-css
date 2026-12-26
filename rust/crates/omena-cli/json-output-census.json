@@ -2,7 +2,7 @@
   "schemaVersion": "0",
   "product": "omena-cli.json-output-census",
   "summary": {
-    "siteCount": 42,
+    "siteCount": 43,
     "fileCount": 22,
     "untaggedSiteCount": 0
   },
@@ -62,6 +62,13 @@
       "method": "explain_command",
       "ordinal": 1,
       "product": "omena-cli.explain"
+    },
+    {
+      "siteId": "rust/crates/omena-cli/src/facts.rs:check_target_file:1",
+      "sourcePath": "rust/crates/omena-cli/src/facts.rs",
+      "method": "check_target_file",
+      "ordinal": 1,
+      "product": "omena-cli.check-target"
     },
     {
       "siteId": "rust/crates/omena-cli/src/facts.rs:facts_file:1",

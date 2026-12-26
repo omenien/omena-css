@@ -167,9 +167,9 @@ const productPassSites: readonly ProductPassSite[] = [
   {
     id: "query-hover",
     relativePath: "rust/crates/omena-query/src/style.rs",
-    functionName: "summarize_omena_query_style_hover_candidates",
+    functionName: "hover_candidates_from_facts",
     buildPattern: /omena_query_line_index\s*\(/g,
-    conversionPattern: /collect_[a-z_]+_with_line_index|collect_[a-z_]+_from_omena_parser_facts/g,
+    conversionPattern: /hover_candidates_with_line_index\s*\(/g,
   },
   {
     id: "query-custom-property-occurrences",
@@ -463,6 +463,35 @@ assert.equal(
   INITIAL_QUERY_WRAPPER_CALL_SITE_COUNT,
   "the initial fresh-index wrapper inventory must contain all 59 measured call sites",
 );
+const hoverSource = readFileSync(
+  path.join(repoRoot, "rust/crates/omena-query/src/style.rs"),
+  "utf8",
+);
+assert.match(hoverSource, /Some\(hover_candidates_from_facts\(style_source, &facts\)\)/u);
+assert.match(hoverSource, /hover_candidates_with_line_index\(style_source, facts, &line_index\)/u);
+const sharedHover = hoverSource
+  .slice(hoverSource.indexOf("fn hover_candidates_with_line_index("))
+  .split("\n}")[0]!;
+assert.equal(
+  countMatches(
+    sharedHover,
+    /collect_[a-z_]+_from_omena_parser_facts\(\s*style_source,\s*line_index,/gu,
+  ),
+  4,
+);
+assert.doesNotMatch(sharedHover, /omena_query_line_index\s*\(/u);
+const resident = readFileSync(
+  path.join(repoRoot, "rust/crates/omena-query/src/style/resident.rs"),
+  "utf8",
+);
+assert.match(
+  resident,
+  /self\.line_index\s*\.get_or_init\(\|\| omena_query_line_index\(self\.document\.text\(\)\)\)/u,
+);
+assert.match(
+  resident,
+  /hover_candidates_with_line_index\(\s*self\.document\.text\(\),\s*self\.document\.facts\(\),\s*self\.line_index\(\)/u,
+);
 const initialQueryWrapperIds = new Set(initialQueryWrapperCallSites.map((site) => site.id));
 for (const site of queryWrapperCallSites) {
   assert.ok(
@@ -493,7 +522,7 @@ assert.match(
 );
 
 const querySource = sourceByPath.get("rust/crates/omena-query/src/style.rs") ?? "";
-const hoverBody = extractFunctionBody(querySource, "summarize_omena_query_style_hover_candidates");
+const hoverBody = extractFunctionBody(querySource, "hover_candidates_from_facts");
 assert.equal(
   countMatches(hoverBody, /omena_query_line_index\s*\(/g),
   1,

@@ -534,17 +534,31 @@ fn explain_usage(
         ClassUsageStatus::UnusedInScope => "unusedInScope",
         ClassUsageStatus::Unknown => "unknown",
     };
+    // A composed key can have several declaration sites in one document.
+    // Keep each line index paired with the exact input from this workspace.
+    let mut documents = std::collections::BTreeMap::new();
     let spans = explanation
         .origins()
         .take(8)
         .filter_map(|(source, span)| {
-            let doc = workspace
-                .resident_style_inputs()
-                .iter()
-                .find(|d| d.style_path == source)?;
+            let (text, document) = match documents.entry(source) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    let doc = workspace
+                        .resident_style_inputs()
+                        .iter()
+                        .find(|d| d.style_path == source)?;
+                    let text = doc.style_source.as_str();
+                    entry.insert((text, workspace.document_for_input(source, text, &[])))
+                }
+            };
             Some(OmenaQueryExplainSourceSpanV0::new(
                 source,
-                crate::style::parser_range_for_byte_span(&doc.style_source, span),
+                crate::style::parser_range_for_byte_span_with_line_index(
+                    text,
+                    document.line_index(),
+                    span,
+                ),
                 reference.clone(),
             ))
         })

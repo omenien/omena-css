@@ -348,10 +348,9 @@ assert.equal(
 // Product-path evidence is intentionally separate from the executor-plane cells.
 // The bundled shape arm exercises composed-selector closure through the CLI.
 // The bundled clean arm establishes that complete liveness evidence still admits.
-// The plain arm has no transitive source-set closure declaration.
-// A single-module plain bundle therefore cannot observe an inbound composed edge.
-// Its source-set-open disclosure does not prevent high-certainty selector removal.
-// That removal is recorded below instead of being presented as a closed empty scan.
+// The plain emitter has an open source set, but its verified EngineInput includes
+// the inbound composed edge. Both emitters must keep base and remove only dead.
+// A correct input without an explicit closed-world request grants no deletion.
 // The no-engine-input arm is the refusal-shape product fixture.
 // It measures the process return code and stdout instead of supplying literals.
 // Its four pass refusals preserve every source rule and perform no semantic removal.
@@ -469,12 +468,14 @@ function runProductArm(
   sourcePath: string,
   enginePath: string | null,
   bundle: boolean,
+  closed = true,
 ) {
   const outputPath = join(fixtureRoot, `${label}.css`);
   const args = ["build", targetPath];
   if (bundle) args.push("--bundle");
   args.push("--tree-shake", "--strict-verification");
   if (enginePath) args.push("--engine-input-json", enginePath);
+  if (closed) args.push("--closed-style-world");
   args.push("--source", sourcePath, "--output", outputPath, "--json");
   const run = spawnSync(binary, args, { cwd: fixtureRoot, encoding: "utf8" });
   const response =
@@ -533,34 +534,38 @@ try {
     runProductArm(fixtureRoot, "bundle-clean", basePath, entryPath, cleanEngine, true),
     runProductArm(fixtureRoot, "plain-source-open", basePath, entryPath, shapeEngine, false),
     runProductArm(fixtureRoot, "bundle-no-engine-input", basePath, entryPath, null, true),
+    runProductArm(fixtureRoot, "bundle-undeclared", basePath, entryPath, shapeEngine, true, false),
   ];
 } finally {
   rmSync(fixtureRoot, { recursive: true, force: true });
 }
-const [bundleShape, bundleClean, plainSourceOpen, bundleNoEngineInput] = productArms;
-const plainBaseRemoval = plainSourceOpen?.semanticRemovals.find(
-  (removal: any) => removal?.name === "base",
-) as Record<string, unknown> | undefined;
+const [bundleShape, bundleClean, plainSourceOpen, bundleNoEngineInput, bundleUndeclared] =
+  productArms;
 const productPathGreen =
   build.status === 0 &&
-  productArms.length === 4 &&
+  productArms.length === 5 &&
   productArms.every((arm) => arm.rc === 0 && arm.stdoutLength > 0 && arm.outputCssLength > 0) &&
   bundleShape?.bundleEdges.length === 1 &&
-  bundleShape?.refusedCount === 0 &&
-  bundleShape?.outputCss.includes("padding: 8px") === true &&
-  bundleShape?.outputCss.includes("color: green") === true &&
-  bundleShape?.outputCss.includes("color: gray") === false &&
-  bundleClean?.refusedCount === 0 &&
-  plainSourceOpen?.refusedCount === 0 &&
   plainSourceOpen?.evidenceScope === "sourceSetOpen" &&
-  plainSourceOpen.outputCss.includes("padding: 8px") === false &&
-  plainBaseRemoval?.certainty === "high" &&
-  bundleNoEngineInput?.refusedCount === 4 &&
-  bundleNoEngineInput.refusalReasons.length === 4 &&
-  bundleNoEngineInput.semanticRemovals.length === 0 &&
-  bundleNoEngineInput.outputCss.includes("padding: 8px") &&
-  bundleNoEngineInput.outputCss.includes("color: green") &&
-  bundleNoEngineInput.outputCss.includes("color: gray");
+  [bundleShape, bundleClean, plainSourceOpen].every(
+    (arm) =>
+      arm?.refusedCount === 0 &&
+      arm.outputCss.includes("padding: 8px") &&
+      arm.outputCss.includes("color: green") &&
+      !arm.outputCss.includes("color: gray") &&
+      arm.semanticRemovals.length === 1 &&
+      arm.semanticRemovals[0]?.name === "dead" &&
+      arm.semanticRemovals[0]?.certainty === "high",
+  ) &&
+  [bundleNoEngineInput, bundleUndeclared].every(
+    (arm) =>
+      arm?.refusedCount === 4 &&
+      arm.refusalReasons.length === 4 &&
+      arm.semanticRemovals.length === 0 &&
+      arm.outputCss.includes("padding: 8px") &&
+      arm.outputCss.includes("color: green") &&
+      arm.outputCss.includes("color: gray"),
+  );
 // FALSIFIER: id=closed-world-admission-composes-product-path class=liveness via=--inject-composes-product-path-loss producer=can-fail owner=closed-world-admission-tier entry=bundle-and-plain-composes-closure
 assert.equal(
   productPathGreen,

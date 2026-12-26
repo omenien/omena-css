@@ -77,10 +77,10 @@
     {
       "crate": "omena-cli",
       "file": "rust/crates/omena-cli/src/build.rs",
-      "function": "crate::build::emit_bundle_code_split_outputs",
+      "function": "crate::build::stage_bundle_code_split_outputs",
       "api": "std::fs::create_dir_all",
       "expressionCount": 1,
-      "owner": "omena-cli emit bundle code split outputs",
+      "owner": "omena-cli prepare bundle code split outputs",
       "disposition": "retained filesystem lifecycle boundary"
     },
     {

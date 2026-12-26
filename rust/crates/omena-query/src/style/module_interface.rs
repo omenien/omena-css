@@ -102,51 +102,6 @@ pub(super) struct CompositionOrder {
     failures: BTreeMap<OmenaQueryModuleIdV0, String>,
 }
 
-/// Edges must account for every original occurrence, including repeated
-/// declarations with the same target. The parser keeps unresolved syntax
-/// even when it cannot attach an edge to a local binding.
-pub(super) fn composition_occurrences_bound(facts: &omena_parser::ParsedStyleFacts) -> bool {
-    use omena_parser::ParsedCssModuleComposesFactKind as ComposesKind;
-    if facts.css_module_composes.is_empty() {
-        return true;
-    }
-    let mut coverage = BTreeMap::<_, Vec<_>>::new();
-    for edge in &facts.css_module_composes_edges {
-        if edge.owner_selector_names.is_empty() {
-            return false;
-        }
-        for name in &edge.target_names {
-            coverage
-                .entry((ComposesKind::Target, name.as_str()))
-                .or_default()
-                .push((edge.range.start(), edge.range.end()))
-        }
-        if let Some(source) = &edge.import_source {
-            coverage
-                .entry((ComposesKind::ImportSource, source.as_str()))
-                .or_default()
-                .push((edge.range.start(), edge.range.end()))
-        }
-    }
-    // Mixed global() and local lists can have nested ranges.
-    for ranges in coverage.values_mut() {
-        ranges.sort_unstable();
-        let mut furthest = Default::default();
-        for (_, end) in ranges {
-            furthest = std::cmp::max(furthest, *end);
-            *end = furthest;
-        }
-    }
-    facts.css_module_composes.iter().all(|fact| {
-        coverage
-            .get(&(fact.kind, fact.name.as_str()))
-            .is_some_and(|ranges| {
-                let end = ranges.partition_point(|r| r.0 <= fact.range.start());
-                end > 0 && ranges[end - 1].1 >= fact.range.end()
-            })
-    })
-}
-
 impl CompositionOrder {
     pub(super) fn new(
         projections: &[&OmenaQueryStyleFactEntry],
@@ -248,7 +203,7 @@ impl CompositionOrder {
                         .get(target)
                         .or_else(|| {
                             canonical
-                                .get(&omena_parser::canonicalize_module_id_str_v0(target))
+                                .get(&super::parser_facade::canonicalize_module_id_str_v0(target))
                                 .and_then(|path| module_ids.get(*path))
                         })
                         .filter(|id| !graph.uncertain_paths.contains(id.source_path()))
@@ -839,12 +794,12 @@ mod tests {
             let base = super::super::collect_style_entry_with_dialect(
                 raw,
                 ".base {}",
-                omena_parser::StyleDialect::Css,
+                omena_syntax::StyleDialect::Css,
             );
             let app = super::super::collect_style_entry_with_dialect(
                 "src/app.module.css",
                 r#".app { composes: base from "./base.module.css"; }"#,
-                omena_parser::StyleDialect::Css,
+                omena_syntax::StyleDialect::Css,
             );
             let entries = [base, app];
             let refs = entries.iter().collect::<Vec<_>>();
@@ -872,7 +827,7 @@ mod tests {
             let extra = super::super::collect_style_entry_with_dialect(
                 "src/./base.module.css",
                 ".other {}",
-                omena_parser::StyleDialect::Css,
+                omena_syntax::StyleDialect::Css,
             );
             let duplicate = CompositionOrder::new(&[refs[0], refs[1], &extra], &manifests, select);
             assert!(duplicate.uncertain_paths.contains(raw));

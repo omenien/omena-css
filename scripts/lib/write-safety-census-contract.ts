@@ -10,7 +10,7 @@ export const WRITE_SAFETY_CENSUS_CONTRACT = {
   writeSites: [
     {
       path: "rust/crates/omena-cli/src/build.rs",
-      function: "crate::build::emit_bundle_code_split_outputs",
+      function: "crate::build::stage_bundle_code_split_outputs",
       writeCount: 1,
       classification: "directory-preparation",
       owner: "bundle code-split output directory preparation",

@@ -260,14 +260,14 @@
               "contextSensitivity": "perSourceReference",
               "flowSensitivity": "sourceSelectorReference",
               "product": "omena-query.analysis-precision",
-              "providerCompleteness": "unresolved",
+              "providerCompleteness": "complete",
               "revisionAxis": "OmenaQuerySourceDiagnosticsForFileV0.input",
               "valueDomain": "classValueResolution",
-              "worldAssumption": "open"
+              "worldAssumption": "closed"
             },
             "provenance": [
               "omena-query.source-syntax-index",
-              "omena-query.style-selector-definitions",
+              "omena-query.css-module-interface",
               "omena-query-checker-orchestrator.product-diagnostic-gate",
               "omena-checker.rule-registry"
             ],
@@ -351,14 +351,14 @@
               "contextSensitivity": "perSourceReference",
               "flowSensitivity": "sourceSelectorReference",
               "product": "omena-query.analysis-precision",
-              "providerCompleteness": "unresolved",
+              "providerCompleteness": "complete",
               "revisionAxis": "OmenaQuerySourceDiagnosticsForFileV0.input",
               "valueDomain": "classValueResolution",
-              "worldAssumption": "open"
+              "worldAssumption": "closed"
             },
             "provenance": [
               "omena-query.source-syntax-index",
-              "omena-query.style-selector-definitions",
+              "omena-query.css-module-interface",
               "omena-query-checker-orchestrator.product-diagnostic-gate",
               "omena-checker.rule-registry"
             ],

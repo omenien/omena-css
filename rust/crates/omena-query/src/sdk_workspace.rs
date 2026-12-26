@@ -1537,4 +1537,4 @@ fn snapshot_revision_exhausted() -> OmenaError {
 }
 
 #[cfg(test)]
-mod resident_tests;
+mod tests;
