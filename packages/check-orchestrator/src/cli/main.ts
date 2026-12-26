@@ -44,6 +44,8 @@ import {
   planActions,
   executeActions,
   checkCoverage,
+  hostedSamples,
+  type HostedRun,
   type ActionPlan,
   type AttemptReceipt,
   type PlannedAction,
@@ -854,7 +856,7 @@ function writeSummaryArtifact(
       ? path.join(
           manifest.rootDir,
           ".omena-ci",
-          `check-summary-${sanitizeArtifactSegment(bundleId)}${shard ? `-${sanitizeArtifactSegment(shard)}` : ""}.json`,
+          `check-summary-${sanitizeArtifactSegment(bundleId)}${shard ? `-${sanitizeArtifactSegment(shard)}` : ""}-${plan.invocation}.json`,
         )
       : null);
   if (!artifactPath) {
@@ -870,6 +872,7 @@ function writeSummaryArtifact(
     generatedAt: new Date().toISOString(),
     gitSha: process.env.GITHUB_SHA ?? null,
     runId: process.env.GITHUB_RUN_ID ?? null,
+    runAttempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
     wallDurationMs,
     cumulativeGateDurationMs: results.reduce((sum, result) => sum + result.durationMs, 0),
     passedCount: results.filter((result) => result.status === "pass").length,
@@ -915,6 +918,8 @@ function summaryRunnerPartition(): {
   const count = Number.parseInt(countText, 10);
   const index = Number.parseInt(indexText, 10);
   if (
+    !/^[1-3]$/u.test(countText) ||
+    !/^[0-2]$/u.test(indexText) ||
     !Number.isSafeInteger(count) ||
     count < 1 ||
     !Number.isSafeInteger(index) ||
@@ -1340,26 +1345,39 @@ function runCostLedgerCommand(parsed: ParsedArgs): void {
       }
       return result.stdout;
     };
-    const sourceRunIds = reusedLedger
-      ? [...reusedLedger.sourceRunIds]
-      : (
-          JSON.parse(
-            gh([
-              "run",
-              "list",
-              "--workflow",
-              "CI",
-              "--branch",
-              "master",
-              "--status",
-              "success",
-              "--limit",
-              String(runLimit),
-              "--json",
-              "databaseId",
-            ]),
-          ) as readonly { databaseId: number }[]
-        ).map((run) => String(run.databaseId));
+    const sources = new Map<string, HostedRun>();
+    if (!reusedLedger) {
+      const runs = JSON.parse(
+        gh([
+          "run",
+          "list",
+          "--workflow",
+          "CI",
+          "--branch",
+          "master",
+          "--status",
+          "success",
+          "--limit",
+          String(runLimit),
+          "--json",
+          "databaseId,headSha,attempt",
+        ]),
+      ) as readonly { databaseId: number; headSha: string; attempt: number }[];
+      for (const run of runs) {
+        const id = String(run.databaseId);
+        if (
+          sources.has(id) ||
+          !Number.isSafeInteger(run.databaseId) ||
+          run.databaseId <= 0 ||
+          !/^[0-9a-f]{40}$/u.test(run.headSha) ||
+          !Number.isSafeInteger(run.attempt) ||
+          run.attempt < 1
+        )
+          fail("invalid hosted CI run identity");
+        sources.set(id, { id, sha: run.headSha, attempt: String(run.attempt) });
+      }
+    }
+    const sourceRunIds = reusedLedger ? [...reusedLedger.sourceRunIds] : [...sources.keys()];
     if (sourceRunIds.length === 0) fail("no successful CI runs found to build the ledger from");
 
     const beforeSplit: number[] = [];
@@ -1397,6 +1415,7 @@ function runCostLedgerCommand(parsed: ParsedArgs): void {
     }
 
     const gateSamples = new Map<string, number[]>();
+    const seenAttempts = new Set<string>();
     const downloadRoot = path.join(rootDir, ".omena-ci", "cost-ledger-artifacts");
     if (!reusedLedger) {
       mkdirSync(downloadRoot, { recursive: true });
@@ -1407,7 +1426,8 @@ function runCostLedgerCommand(parsed: ParsedArgs): void {
           ["run", "download", runId, "--pattern", "*summary*", "--dir", runDir],
           { cwd: rootDir, encoding: "utf8" },
         );
-        if (download.status !== 0) continue; // runs predating S0 carry no summary artifacts
+        if (download.status !== 0) fail("could not load action receipts for " + runId);
+        const before = seenAttempts.size;
         clearScanSurfaceResolverSnapshot();
         const downloadedEvidenceSurface = resolveScanSurfaceForScanner(import.meta.url);
         const stack = [runDir];
@@ -1417,21 +1437,8 @@ function runCostLedgerCommand(parsed: ParsedArgs): void {
             const full = path.join(dir, entry.name);
             if (entry.isDirectory()) stack.push(full);
             else if (/^check-summary-.*\.json$/.test(entry.name)) {
-              const summary = JSON.parse(readFileSync(full, "utf8")) as {
-                readonly results?: readonly {
-                  readonly title: string;
-                  readonly durationMs: number;
-                  readonly status?: string;
-                  readonly timedOut?: boolean;
-                }[];
-              };
-              // Only PASSING, non-timed-out rows may feed the p50/p95 samples —
-              // job rows are already success-filtered at two levels; gate rows
-              // must match (stage-5 lens: a failed-member artifact inside a
-              // green-classified run would silently bias the partition input).
-              for (const row of (summary.results ?? []).filter(
-                (candidate) => candidate.status === "pass" && !candidate.timedOut,
-              )) {
+              const summary: unknown = JSON.parse(readFileSync(full, "utf8"));
+              for (const row of hostedSamples(summary, sources.get(runId)!, seenAttempts)) {
                 (gateSamples.get(row.title) ?? gateSamples.set(row.title, []).get(row.title)!).push(
                   row.durationMs,
                 );
@@ -1439,6 +1446,7 @@ function runCostLedgerCommand(parsed: ParsedArgs): void {
             }
           }
         }
+        if (seenAttempts.size === before) fail("no hosted action summaries for " + runId);
       }
     }
 

@@ -1,3 +1,4 @@
+import { planActions } from "../../../packages/check-orchestrator/src/manifest/actions";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -84,7 +85,7 @@ function withWriterFixture(
       cwd: repoRoot,
       stdio: "ignore",
     });
-    for (const file of ["cli/main.ts", "manifest/cost-ledger.ts"]) {
+    for (const file of ["cli/main.ts", "manifest/actions.ts", "manifest/cost-ledger.ts"]) {
       cpSync(
         path.join(repoRoot, "packages/check-orchestrator/src", file),
         path.join(root, "packages/check-orchestrator/src", file),
@@ -95,6 +96,49 @@ function withWriterFixture(
       path.join(temporaryRoot, "node_modules"),
       "dir",
     );
+    const runId = "1111111111",
+      gitSha = "c".repeat(40),
+      runAttempt = "2";
+    const actionPlan = planActions(
+      results.map((r) => ({
+        member: { id: String(r.title), kind: "gate", command: "echo", executor: "direct" },
+        commands: [{ executable: "echo", args: [] }],
+      })),
+      {
+        revision: "fixture",
+        environment: "env",
+        toolchain: ["node"],
+        workflow: [gitSha, runId, runAttempt, "fixture"],
+      },
+      { bundle: "fixture", shard: null, partition: null },
+      { cpu: 1, memoryMiB: 768 },
+    );
+    const summary = {
+      schemaVersion: "2",
+      gitSha,
+      runId,
+      runAttempt,
+      actionPlan,
+      bundle: "fixture",
+      shard: null,
+      runnerPartition: null,
+      passedCount: results.filter((r) => r.status === "pass").length,
+      failedCount: results.filter((r) => r.status === "fail").length,
+      results: results.map((r, index) => ({
+        ...r,
+        attempts: [
+          {
+            execution: String(index),
+            durationMs: r.durationMs,
+            invocation: actionPlan.invocation,
+            identity: actionPlan.actions[index]!.identity,
+            commandId: actionPlan.actions[index]!.commandIds[0],
+            outcome: r.status === "pass" ? "success" : "failure",
+            code: r.status === "pass" ? 0 : 1,
+          },
+        ],
+      })),
+    };
     mkdirSync(bin);
     writeFileSync(
       path.join(bin, "gh"),
@@ -103,7 +147,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const args = process.argv.slice(2);
 if (args[0] === "run" && args[1] === "list") {
-  process.stdout.write(JSON.stringify([{ databaseId: 1111111111 }]));
+  process.stdout.write(JSON.stringify([{ databaseId: 1111111111, headSha:"c".repeat(40),attempt:2 }]));
 } else if (args[0] === "api") {
   process.stdout.write(JSON.stringify({ jobs: [] }));
 } else if (args[0] === "run" && args[1] === "download") {
@@ -111,7 +155,7 @@ if (args[0] === "run" && args[1] === "list") {
   const summary = path.join(dir, "summary", "check-summary-fixture.json");
   if (fs.existsSync(summary)) process.exit(1);
   fs.mkdirSync(path.dirname(summary), { recursive: true });
-  fs.writeFileSync(summary, JSON.stringify({ results: ${JSON.stringify(results)} }));
+  fs.writeFileSync(summary, JSON.stringify(${JSON.stringify(summary)}));
   fs.appendFileSync(${JSON.stringify(downloads)}, JSON.stringify(dir) + "\\n");
 } else {
   process.stderr.write("unexpected fixture command: " + JSON.stringify(args));

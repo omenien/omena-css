@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync, realpathSync, readdirSync } from "node:fs";
 import path from "node:path";
 import type { CheckGate } from "./types";
 
@@ -76,7 +76,7 @@ export function sourceRevision(root: string): string | null {
     });
   const tree = git(["rev-parse", "--show-toplevel", "HEAD"]);
   if (tree.status !== 0) return null;
-  const [top, head] = tree.stdout.trim().split("\n");
+  const [top, head] = tree.stdout.trim().split(/\r?\n/u);
   if (!top || !head || realpathSync.native(top) !== realpathSync.native(root)) return null;
   const status = git([
     "status",
@@ -88,21 +88,75 @@ export function sourceRevision(root: string): string | null {
   ]);
   if (status.status !== 0)
     throw new Error("cannot establish check input membership: " + status.stderr);
+  let supported = true;
   const dirty = status.stdout
     .split("\0")
     .filter(Boolean)
     .sort()
     .map((record) => {
-      const file = path.resolve(root, record.slice(3));
+      const relative = record.slice(3);
+      const file = path.resolve(root, relative);
+      // A replaced parent symlink must not turn a tracked deletion into
+      // permission to read through the replacement. A nested repository
+      // needs its own snapshot contract and only runs exclusively here.
+      let parent = root;
+      for (const part of relative.split("/").slice(0, -1)) {
+        parent = path.join(parent, part);
+        const stat = lstatSync(parent, { throwIfNoEntry: false });
+        if (!stat) return [record, null];
+        if (!stat.isDirectory()) {
+          supported = false;
+          return null;
+        }
+      }
+
       const st = lstatSync(file, { throwIfNoEntry: false });
       if (!st) return [record, null];
       if (st.isSymbolicLink()) return [record, st.mode, readlinkSync(file)];
-      if (!st.isFile()) throw new Error("unsupported check input " + record);
+      if (!st.isFile()) {
+        supported = false;
+        return null;
+      }
       return [record, st.mode, createHash("sha256").update(readFileSync(file)).digest("hex")];
     });
+  if (!supported) return null;
   const staged = git(["diff", "--cached", "--raw", "--no-abbrev", "-z", "--no-renames", "HEAD"]);
   if (staged.status !== 0) throw new Error("cannot establish staged inputs: " + staged.stderr);
   return inputDigest([realpathSync.native(root), head, staged.stdout, dirty]);
+}
+
+// Ignored binaries are inputs for artifact consumers, never build receipts.
+// Resolve only the designated release trees. A symlink, socket or other
+// opaque input disallows admission as a checked reader.
+export function distributionRevision(root: string): string | null {
+  const blobs: unknown[] = [];
+  function walk(relative: string): boolean {
+    const file = path.join(root, relative);
+    const st = lstatSync(file, { throwIfNoEntry: false });
+    if (!st) {
+      blobs.push([relative, null]);
+      return true;
+    }
+    if (st.isDirectory()) {
+      blobs.push([relative, st.mode]);
+      return readdirSync(file)
+        .sort()
+        .every((name) => walk(relative + "/" + name));
+    }
+    if (!st.isFile()) return false;
+    blobs.push([relative, st.mode, createHash("sha256").update(readFileSync(file)).digest("hex")]);
+    return true;
+  }
+  for (const relative of ["dist/bin", "rust/crates/omena-napi/pkg"]) {
+    let dir = root;
+    for (const part of relative.split("/").slice(0, -1)) {
+      dir = path.join(dir, part);
+      const st = lstatSync(dir, { throwIfNoEntry: false });
+      if (st && !st.isDirectory()) return null;
+    }
+    if (!walk(relative)) return null;
+  }
+  return inputDigest(blobs);
 }
 
 export interface InputScope {
@@ -112,7 +166,9 @@ export interface InputScope {
   readonly environment: string;
 }
 export function actionScope(root: string, env: NodeJS.ProcessEnv): InputScope {
-  const revision = sourceRevision(root);
+  const source = sourceRevision(root);
+  const distribution = source === null ? null : distributionRevision(root);
+  const revision = distribution === null ? null : source;
   // No secrets, PATH or command text go into uploaded summaries. Do not
   // authorize replays across sessions using a handpicked environment subset.
   const environment = inputDigest(
@@ -133,6 +189,7 @@ export function actionScope(root: string, env: NodeJS.ProcessEnv): InputScope {
       process.arch,
       env.npm_config_user_agent ?? null,
       env.RUSTUP_TOOLCHAIN ?? null,
+      distribution,
     ],
     workflow: [
       env.GITHUB_SHA ?? null,
@@ -153,7 +210,16 @@ export interface PlannedAction {
   readonly policy: "read" | "exclusive";
   readonly cost: { readonly cpu: number; readonly memoryMiB: number };
 }
+interface ActionSelection {
+  readonly bundle: string;
+  readonly shard: string | null;
+  readonly partition: unknown;
+}
+
 export interface ActionPlan {
+  readonly scope: InputScope;
+  readonly selection: ActionSelection;
+  readonly commandDigest: string;
   readonly invocation: string;
   readonly source: string | null;
   readonly identity: string;
@@ -164,11 +230,7 @@ export interface ActionPlan {
 export function planActions(
   members: readonly ActionMember[],
   scope: InputScope,
-  selection: {
-    readonly bundle: string;
-    readonly shard: string | null;
-    readonly partition: unknown;
-  },
+  selection: ActionSelection,
   capacity: ActionPlan["capacity"],
 ): ActionPlan {
   if (!members.length) throw new Error("empty action set");
@@ -181,16 +243,15 @@ export function planActions(
     !Object.hasOwn(selection, "partition")
   )
     throw new Error("action scope is incomplete");
-  const identity = inputDigest([
-    scope,
-    selection,
+  const commandDigest = inputDigest(
     members.map(({ member, commands }) => [
       member.id,
       member.command,
       member.timeoutMinutes,
       commands,
     ]),
-  ]);
+  );
+  const identity = inputDigest([scope, selection, commandDigest]);
   let priorWriter: number | null = null;
   let frontier: number[] = [];
   const actions = members.map(({ member, commands }, index): PlannedAction => {
@@ -219,7 +280,16 @@ export function planActions(
       cost: reader ? { cpu: 1, memoryMiB: 384 } : capacity,
     };
   });
-  return { invocation: randomUUID(), identity, source: scope.revision, capacity, actions };
+  return {
+    invocation: randomUUID(),
+    identity,
+    source: scope.revision,
+    scope,
+    selection,
+    commandDigest,
+    capacity,
+    actions,
+  };
 }
 
 export interface AttemptReceipt {
@@ -280,6 +350,14 @@ export function checkCoverage(plan: ActionPlan, results: readonly ActionResult[]
 function validateActions(plan: ActionPlan): void {
   if (!plan.actions.length || !plan.invocation || !plan.identity)
     throw new Error("empty action plan");
+  if (
+    !plan.scope ||
+    !plan.selection ||
+    !plan.commandDigest ||
+    plan.source !== plan.scope.revision ||
+    plan.identity !== inputDigest([plan.scope, plan.selection, plan.commandDigest])
+  )
+    throw new Error("stale plan scope");
   const finished = new Set<number>(),
     active = new Set<number>(),
     outputs = new Set<string>();
@@ -343,9 +421,12 @@ export async function executeActions<T>(
           !action.after.every((key) => results.has(key))
         )
           continue;
-        if (action.policy === "read" && !active.size) {
-          baseline = snapshot();
-          if (baseline === null) throw new Error("read-only batch lost source membership");
+        if (action.policy === "read") {
+          const current = snapshot();
+          if (current === null) throw new Error("read-only batch lost source membership");
+          if (current !== plan.source || (baseline !== null && current !== baseline))
+            throw new Error("check inputs changed before read");
+          baseline = current;
         }
         writer = action.policy === "exclusive";
         pending.delete(action);
@@ -365,9 +446,9 @@ export async function executeActions<T>(
       cpu += action.cost.cpu;
       memory += action.cost.memoryMiB;
       writer = false;
-      if (!active.size && baseline !== null) {
+      if (baseline !== null) {
         if (snapshot() !== baseline) throw new Error("check inputs changed during read-only batch");
-        baseline = null;
+        if (!active.size) baseline = null;
       }
     }
   } finally {
@@ -377,4 +458,72 @@ export async function executeActions<T>(
     if (!results.has(a.index)) throw new Error("missing check: " + a.member);
     return results.get(a.index)!;
   });
+}
+
+// This is an admission check for timing samples only. A successful artifact
+// cannot discharge obligations in a different run, attempt, or invocation.
+export interface HostedRun {
+  readonly id: string;
+  readonly sha: string;
+  readonly attempt: string;
+}
+interface TimedAction extends ActionResult {
+  readonly durationMs: number;
+  readonly timedOut: boolean;
+}
+interface HostedSummary {
+  readonly schemaVersion: string;
+  readonly gitSha: string;
+  readonly runId: string;
+  readonly runAttempt: string;
+  readonly bundle: string;
+  readonly shard: string | null;
+  readonly runnerPartition: unknown;
+  readonly actionPlan: ActionPlan;
+  readonly results: readonly TimedAction[];
+  readonly passedCount: number;
+  readonly failedCount: number;
+}
+export function hostedSamples(
+  payload: unknown,
+  run: HostedRun,
+  seen: Set<string>,
+): readonly TimedAction[] {
+  const summary = payload as HostedSummary;
+  const plan = summary?.actionPlan;
+  if (
+    summary?.schemaVersion !== "2" ||
+    !plan?.source ||
+    !run.id ||
+    !run.sha ||
+    !run.attempt ||
+    summary.gitSha !== run.sha ||
+    summary.runId !== run.id ||
+    summary.runAttempt !== run.attempt ||
+    !plan.scope?.workflow?.[3] ||
+    plan.scope.workflow[0] !== run.sha ||
+    plan.scope.workflow[1] !== run.id ||
+    plan.scope.workflow[2] !== run.attempt ||
+    !plan.selection ||
+    plan.selection.bundle !== summary.bundle ||
+    plan.selection.shard !== summary.shard ||
+    inputDigest(plan.selection.partition) !== inputDigest(summary.runnerPartition)
+  )
+    throw new Error("stale or incomplete hosted action summary");
+  const rows = summary.results;
+  checkCoverage(plan, rows);
+  if (
+    summary.passedCount !== rows.filter((r) => r.status === "pass").length ||
+    summary.failedCount !== rows.filter((r) => r.status === "fail").length ||
+    rows.some(
+      (r) =>
+        !Number.isSafeInteger(r.durationMs) || r.durationMs < 0 || typeof r.timedOut !== "boolean",
+    )
+  )
+    throw new Error("invalid hosted action totals");
+  const keys = [plan.invocation, ...rows.flatMap((r) => r.attempts.map((a) => a.execution))];
+  if (keys.some((k) => seen.has(k)) || new Set(keys).size !== keys.length)
+    throw new Error("duplicate hosted action execution");
+  for (const key of keys) seen.add(key);
+  return rows.filter((row) => row.status === "pass" && !row.timedOut);
 }

@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it, expect } from "vitest";
 import {
   actionScope,
+  hostedSamples,
+  distributionRevision,
   sourceRevision,
   planActions,
   checkedReader,
@@ -136,7 +138,7 @@ describe("check action planning and executed obligations", () => {
         live--;
         return action.index;
       },
-      () => "fixed",
+      () => "tree",
     );
     expect(peak).toBe(2);
     expect(results).toEqual([0, 1, 2, 3, 4, 5, 6]);
@@ -156,13 +158,86 @@ describe("check action planning and executed obligations", () => {
         executeActions(
           { ...p, actions: [{ ...p.actions[0]!, ...bad }, p.actions[1]!] },
           run,
-          () => "stable",
+          () => "tree",
         ),
       ).rejects.toThrow();
     }
     expect(calls).toBe(0);
-    await expect(executeActions(p, run, () => String(calls))).rejects.toThrow(/changed/);
+    await expect(executeActions(p, run, () => (calls ? "changed" : "tree"))).rejects.toThrow(
+      /changed/,
+    );
     expect(calls).toBe(1);
+  });
+  it("stops launching readers when one completes with changed inputs", async () => {
+    const launched: number[] = [];
+    let input = "tree";
+    await expect(
+      executeActions(
+        plan([read, read, read]),
+        async (action) => {
+          launched.push(action.index);
+          await new Promise((r) => setTimeout(r, action.index ? 15 : 1));
+          input = action.index ? "tree" : "drift";
+          return 0;
+        },
+        () => input,
+      ),
+    ).rejects.toThrow(/changed/);
+    expect(launched).toEqual([0, 1]);
+    expect(input).toBe("tree");
+    await expect(
+      executeActions(
+        plan([read]),
+        async () => {
+          throw new Error("ran");
+        },
+        () => "moved",
+      ),
+    ).rejects.toThrow(/changed/);
+  });
+  it("rejects wrong run, attempt, source, partition, partial and duplicated hosted samples", () => {
+    const run = { id: "100", attempt: "2", sha: "a".repeat(40) };
+    const actionPlan = planActions(
+      [read],
+      { ...scope, workflow: [run.sha, run.id, run.attempt, "job"] },
+      selection,
+      cap,
+    );
+    const results = receipts(actionPlan).map((r) => ({ ...r, timedOut: false, durationMs: 7 }));
+    const summary = {
+      schemaVersion: "2",
+      actionPlan,
+      gitSha: run.sha,
+      runId: run.id,
+      runAttempt: run.attempt,
+      results,
+      bundle: selection.bundle,
+      shard: selection.shard,
+      runnerPartition: null,
+      passedCount: 1,
+      failedCount: 0,
+    };
+    const seen = new Set<string>();
+    for (const change of [
+      { runId: "1" },
+      { runAttempt: "1" },
+      { gitSha: "b".repeat(40) },
+      { schemaVersion: "1" },
+      { actionPlan: null },
+      { results: [] },
+      { runnerPartition: 1 },
+      { shard: null },
+      { actionPlan: { ...actionPlan, source: "stale" } },
+      { actionPlan: { ...actionPlan, scope: { ...actionPlan.scope, environment: "rebased" } } },
+      { results: [{ ...results[0], attempts: [] }] },
+      { results: [{ ...results[0], durationMs: -1 }] },
+      { passedCount: 0 },
+    ]) {
+      expect(() => hostedSamples({ ...summary, ...change }, run, seen)).toThrow();
+    }
+    expect(seen.size).toBe(0);
+    expect(hostedSamples(summary, run, seen)).toEqual(results);
+    expect(() => hostedSamples(summary, run, seen)).toThrow(/duplicate/);
   });
   it("binds the working and staged inputs and isolates summaries from unrelated tracked roots", () => {
     const root = mkdtempSync(path.join(tmpdir(), "omena-command-input-"));
@@ -185,6 +260,14 @@ describe("check action planning and executed obligations", () => {
         "base",
       );
       const revisions = [sourceRevision(root)];
+      const absent = distributionRevision(root);
+      mkdirSync(path.join(root, "dist", "bin"), { recursive: true });
+      const bin = path.join(root, "dist", "bin", "artifact");
+      writeFileSync(bin, "A");
+      const current = distributionRevision(root);
+      writeFileSync(bin, "B");
+      expect(new Set([absent, current, distributionRevision(root)]).size).toBe(3);
+      rmSync(path.join(root, "dist"), { recursive: true });
       writeFileSync(file, "def");
       revisions.push(sourceRevision(root));
       writeFileSync(file, "ghi");
@@ -195,6 +278,12 @@ describe("check action planning and executed obligations", () => {
       revisions.push(sourceRevision(root));
       rmSync(file);
       revisions.push(sourceRevision(root));
+      const nested = path.join(root, "nested");
+      mkdirSync(nested);
+      git("init", "-q", nested);
+      writeFileSync(path.join(nested, "other"), "local");
+      expect(sourceRevision(root)).toBeNull();
+      rmSync(nested, { recursive: true, force: true });
       expect(revisions).not.toContain(null);
       expect(new Set(revisions).size).toBe(revisions.length);
       expect(actionScope(root, { CARGO_TARGET_DIR: "A" }).environment).not.toBe(
