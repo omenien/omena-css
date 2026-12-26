@@ -578,11 +578,6 @@ mod tests {
         );
         Ok(())
     }
-}
-
-#[cfg(test)]
-mod target_input_tests {
-    use super::*;
     #[test]
     fn phase_ten_contributions_participate_in_target_selection() -> Result<(), String> {
         let root = "/app/entry.css";
@@ -652,7 +647,26 @@ mod target_input_tests {
         input.style_sources[1]
             .style_source
             .push_str(".b{color:color(srgb 1 0 0)}");
-        assert!(build(&input.style_sources).is_err());
+        let rejected = build(&input.style_sources)?;
+        assert_eq!(
+            rejected.execution.output_css,
+            input.style_sources[0].style_source
+        );
+        assert!(rejected.execution.executed_pass_ids.is_empty());
+        assert_eq!(rejected.execution.mutation_count, 0);
+        assert!(!rejected.execution.decisions.is_empty());
+        assert!(
+            build_omena_query_target_from_inputs_v0(
+                root,
+                &input.style_sources,
+                "chrome 100",
+                Default::default(),
+                &["comment-strip".into()],
+                &Default::default(),
+                vec![]
+            )
+            .is_err()
+        );
         assert!(
             compute_build_snapshot_identity_with_native_facts(
                 &input,
@@ -715,6 +729,42 @@ mod target_input_tests {
         assert!(!result.execution.output_css.contains("color("));
         assert!(result.source_map_v3.is_some());
         assert!(build(&["unknown-pass".into()]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn target_planning_tracks_routed_values_and_preserves_legacy_refusals() -> Result<(), String> {
+        let mut input = fixture_input();
+        input.style_sources.truncate(1);
+        input.style_sources[0].style_source = ".btn { color:var(--brand); }".into();
+        input.target_query = Some("chrome 100".into());
+        input.pass_ids = vec!["design-token-routing".into()];
+        input.adapter_environment = serde_json::json!({"context":{"designTokenRoutes":[{"tokenName":"--brand","routedValue":"color(srgb 1 0 0)"}]}});
+        let ctx = serde_json::from_value(input.adapter_environment["context"].clone())
+            .map_err(|e| e.to_string())?;
+        let identity = compute_build_snapshot_identity_with_native_facts(&input, native_facts())?;
+        let result = build_omena_query_target_from_inputs_v0(
+            &input.target_path,
+            &input.style_sources,
+            "chrome 100",
+            input.target_options,
+            &input.pass_ids,
+            &ctx,
+            vec![],
+        )?;
+        assert_eq!(identity.ordered_pass_ids, result.execution.ordered_pass_ids);
+        assert!(
+            result.execution.output_css.contains("rgb(255 0 0)"),
+            "{}",
+            result.execution.output_css
+        );
+        let dual = ".btn{background:color-mix(in srgb,red,blue)}@supports(color:color(display-p3 1 0 0)){.btn{background:color(display-p3 1 0 0)}}";
+        input.style_sources[0].style_source = dual.into();
+        let result=crate::execute_omena_query_consumer_build_style_sources_for_target_query_with_context_and_options(&input.target_path,&input.style_sources,"chrome 100",&Default::default(),input.target_options,&[])?;
+        assert_eq!(result.execution.output_css, dual);
+        assert_eq!(result.execution.mutation_count, 0);
+        assert!(result.execution.executed_pass_ids.is_empty());
+        assert!(!result.execution.decisions.is_empty());
         Ok(())
     }
 }

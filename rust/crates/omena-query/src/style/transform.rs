@@ -285,6 +285,7 @@ fn select_combined_passes(
     bundle: &TransformBundleSourceSummaryV0,
     target: &TransformTargetPlanV0,
     egg: &omena_query_transform_runner::TransformEggPlanV0,
+    additional: &[String],
 ) -> Vec<TransformPassKind> {
     let mut passes = Vec::new();
     extend_passes_from_ids(&bundle.required_pass_ids, &mut passes);
@@ -328,6 +329,15 @@ fn select_combined_passes(
         for value in &inputs.css_module_value_resolutions {
             complete &= scan(&value.resolved_value, css);
         }
+        if passes.contains(&TransformPassKind::DesignTokenRouting)
+            || additional
+                .iter()
+                .any(|id| id == TransformPassKind::DesignTokenRouting.id())
+        {
+            for route in &inputs.design_token_routes {
+                complete &= scan(&route.routed_value, css);
+            }
+        }
         if complete {
             passes.retain(|pass| (*pass != mix || features.0) && (*pass != function || features.1));
         }
@@ -348,7 +358,7 @@ fn select_target_pass_ids(
 ) -> Vec<String> {
     let bundle = summarize_omena_transform_bundle_from_source(path, source, dialect);
     let egg = plan_egg_rewrite_passes_for_source(source);
-    let passes = select_combined_passes(source, dialect, inputs, &bundle, target, &egg);
+    let passes = select_combined_passes(source, dialect, inputs, &bundle, target, &egg, additional);
     let mut ids = passes
         .iter()
         .map(|pass| pass.id().to_owned())
@@ -370,6 +380,18 @@ pub(crate) fn snapshot_target_pass_ids(
         preprocessed_css_paths: Some(stage_paths),
         ..Default::default()
     };
+    let routing = input
+        .pass_ids
+        .iter()
+        .any(|id| id == TransformPassKind::DesignTokenRouting.id());
+    if routing
+        && let Some(routes) = input
+            .adapter_environment
+            .pointer("/context/designTokenRoutes")
+        && let Ok(parsed) = serde_json::from_value(routes.clone())
+    {
+        context.design_token_routes = parsed;
+    }
     let dialect = context_dialect(&input.target_path, &context);
     if target
         .required_pass_ids
@@ -377,9 +399,7 @@ pub(crate) fn snapshot_target_pass_ids(
         && target
             .required_pass_ids
             .contains(&TransformPassKind::ColorFunctionLowering.id())
-        && (dialect != OmenaParserStyleDialect::Css
-            || (input.style_sources.len() > 1
-                && (source.contains('@') || source.contains(":import"))))
+        && (dialect != OmenaParserStyleDialect::Css || input.style_sources.len() > 1 || routing)
     {
         let resolution = OmenaQueryStyleResolutionInputsV0 {
             package_manifests: input.package_manifests.clone(),
@@ -447,6 +467,7 @@ fn summarize_omena_query_transform_plan_from_parts(
         &parts.bundle,
         &parts.target,
         &egg,
+        &[],
     );
     let semantic_signature = format!(
         "omena-query-transform:{}:{:?}:{}",
@@ -2375,7 +2396,12 @@ fn execute_target_with_workspace(
         &prepared,
         additional_pass_ids,
     );
-    module_build::check_plan(&requested_pass_ids)?;
+    // Legacy target summaries represent an incompatible automatic plan
+    // as a refusal with the original CSS and no committed prefix. The SDK
+    // build surface must instead refuse before publishing a module pair.
+    if workspace.is_some() || !additional_pass_ids.is_empty() {
+        module_build::check_plan(&requested_pass_ids)?;
+    }
     let execution_summary = execute_resolved_build(
         target_style_path,
         target_source,

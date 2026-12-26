@@ -333,7 +333,7 @@ pub fn selector_match_witness(selector: &str, element: &ElementSignature) -> Sel
 }
 
 pub fn parse_simple_selector_signature(selector: &str) -> Option<SelectorSignature> {
-    parse_simple_selector_signature_inner(selector.trim_ascii(), 0)
+    parse_simple_selector_signature_inner(selector.trim_ascii(), 0, false)
 }
 
 pub fn selector_co_match_verdict(
@@ -529,6 +529,7 @@ fn strongest_by_verdict(
 fn parse_simple_selector_signature_inner(
     selector: &str,
     depth: usize,
+    in_has: bool,
 ) -> Option<SelectorSignature> {
     if selector.is_empty() || depth > 48 {
         return None;
@@ -607,7 +608,7 @@ fn parse_simple_selector_signature_inner(
                         ..usize::from(tokens[close].range.start())]
                         .to_string();
                     let (arg, exactness) =
-                        functional_pseudo_specificity(&name, &arguments, depth + 1)?;
+                        functional_pseudo_specificity(&name, &arguments, depth + 1, in_has)?;
                     specificity.ids += arg.ids;
                     specificity.classes += arg.classes;
                     specificity.elements += arg.elements;
@@ -705,11 +706,17 @@ fn functional_pseudo_specificity(
     name: &str,
     arguments: &str,
     depth: usize,
+    in_has: bool,
 ) -> Option<(Specificity, SpecificityExactnessV0)> {
     match name.to_ascii_lowercase().as_str() {
         "where" => Some((Specificity::ZERO, SpecificityExactnessV0::Exact)),
-        "is" | "not" | "matches" | "has" => {
-            Some(most_specific_argument_specificity(arguments, depth))
+        // A relational selector cannot contain another :has(), even
+        // through :not() or an intermediate complex selector. In a forgiving
+        // list a discarded branch must not contribute its numeric weight.
+        "has" if in_has => Some((Specificity::ZERO, SpecificityExactnessV0::Inexact)),
+        "has" => Some(most_specific_argument_specificity(arguments, depth, true)),
+        "is" | "not" | "matches" => {
+            Some(most_specific_argument_specificity(arguments, depth, in_has))
         }
         _ => None,
     }
@@ -721,6 +728,7 @@ fn functional_pseudo_specificity(
 fn most_specific_argument_specificity(
     arguments: &str,
     depth: usize,
+    in_has: bool,
 ) -> (Specificity, SpecificityExactnessV0) {
     let branches = split_selector_list(arguments);
     if branches.is_empty() {
@@ -735,7 +743,8 @@ fn most_specific_argument_specificity(
         if !omena_parser::is_expanded_selector_branch(branch.trim_ascii()) {
             exactness = SpecificityExactnessV0::Inexact;
         }
-        let (specificity, branch_exactness) = complex_selector_specificity(branch.as_str(), depth);
+        let (specificity, branch_exactness) =
+            complex_selector_specificity(branch.as_str(), depth, in_has);
         highest = highest.max(specificity);
         if branch_exactness == SpecificityExactnessV0::Inexact {
             exactness = SpecificityExactnessV0::Inexact;
@@ -752,7 +761,7 @@ pub fn exact_branch_specificity(selector: &str) -> Option<Specificity> {
     {
         return None;
     }
-    let (specificity, exactness) = complex_selector_specificity(selector, 0);
+    let (specificity, exactness) = complex_selector_specificity(selector, 0, false);
     (exactness == SpecificityExactnessV0::Exact).then_some(specificity)
 }
 
@@ -776,6 +785,7 @@ pub fn compare_unlayered_branches(
 fn complex_selector_specificity(
     selector: &str,
     depth: usize,
+    in_has: bool,
 ) -> (Specificity, SpecificityExactnessV0) {
     let components = split_complex_selector_components(selector);
     if components.is_empty() {
@@ -785,7 +795,8 @@ fn complex_selector_specificity(
     let mut total = Specificity::ZERO;
     let mut exactness = SpecificityExactnessV0::Exact;
     for component in components {
-        let Some(signature) = parse_simple_selector_signature_inner(component.as_str(), depth)
+        let Some(signature) =
+            parse_simple_selector_signature_inner(component.as_str(), depth, in_has)
         else {
             exactness = SpecificityExactnessV0::Inexact;
             continue;
@@ -825,6 +836,9 @@ mod tests {
     #[test]
     fn forgiving_list_arguments_need_complete_specificity() {
         for invalid in [
+            "#hero:has(:has(.a))",
+            "#hero:not(:has(:has(.a)))",
+            "#hero:has(:not(:has(.a)))",
             "#hero::before",
             "#hero:before",
             "#hero:unknown",

@@ -576,5 +576,26 @@
     "path": "App.css",
     "closed": true,
     "passes": ["scope-flatten"]
+  },
+  {
+    "id": "forgiving-has-0",
+    "source": "@layer low,high;@layer high{:is(#hero:has(:has(.a)), .btn){color:red}}@layer low{div.btn{color:blue}}",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "forgiving-has-1",
+    "source": "@layer low,high;@layer high{:is(#hero:not(:has(:has(.x))), .btn){color:red}}@layer low{div.btn{color:blue}}",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
+  },
+  {
+    "id": "forgiving-has-2",
+    "source": "@layer low,high;@layer high{:is(#hero:has(:not(:has(.a))), .btn){color:red}}@layer low{div.btn{color:blue}}",
+    "path": "App.css",
+    "closed": true,
+    "passes": ["layer-flatten"]
   }
 ]
