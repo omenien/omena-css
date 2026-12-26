@@ -1174,9 +1174,34 @@ pub fn summarize_omena_query_unified_cross_file_scc_report(
         .map(hypergraph_summary_edge_into_canonical_v0)
         .collect::<Vec<_>>();
     let adjacency = build_directed_projection_adjacency(&canonical_summary_edges);
-    let mut sccs = collect_directed_graph_sccs(&adjacency)
-        .into_iter()
-        .filter_map(|node_ids| summarize_cyclic_scc(&node_ids, &canonical_summary_edges))
+    // Partition the original evidence, not the deduplicated adjacency. Two
+    // parallel edges count twice even when their public evidence IDs coincide.
+    let components = collect_directed_graph_sccs(&adjacency);
+    let component_of = components
+        .iter()
+        .enumerate()
+        .flat_map(|(index, nodes)| nodes.iter().map(move |node| (node.as_str(), index)))
+        .collect::<BTreeMap<_, _>>();
+    let mut internal = vec![Vec::new(); components.len()];
+    let mut directed_edge_count = 0;
+    for edge in &canonical_summary_edges {
+        if !summary_edge_has_supported_target(edge.status) {
+            continue;
+        }
+        directed_edge_count += 1;
+        let from = canonical_scc_node_id(&edge.from_node_id);
+        let to = canonical_scc_node_id(&edge.to_node_id);
+        let index = component_of[from.as_str()];
+        if index == component_of[to.as_str()] {
+            internal[index].push(edge);
+        }
+    }
+    // A singleton with an internal edge necessarily has a self-loop.
+    let mut sccs = components
+        .iter()
+        .zip(internal)
+        .filter(|(_, edges)| !edges.is_empty())
+        .map(|(nodes, edges)| summarize_cyclic_scc(nodes, &edges))
         .collect::<Vec<_>>();
     sccs.sort_by(|left, right| {
         left.node_ids
@@ -1196,10 +1221,7 @@ pub fn summarize_omena_query_unified_cross_file_scc_report(
         connectivity_backend: "exactTarjanScc",
         polylog_bound_scope: "notClaimedExactTraversal",
         node_count: adjacency.len(),
-        directed_edge_count: canonical_summary_edges
-            .iter()
-            .filter(|edge| summary_edge_has_supported_target(edge.status))
-            .count(),
+        directed_edge_count,
         cyclic_scc_count: sccs.len(),
         sccs,
         gate_predicates: vec![
@@ -1698,26 +1720,8 @@ impl TarjanState {
 
 fn summarize_cyclic_scc(
     node_ids: &[String],
-    summary_edges: &[HypergraphMonotoneFactPropagationSummaryEdgeV0],
-) -> Option<OmenaQueryCrossFileSccEvidenceV0> {
-    let node_set = node_ids.iter().map(String::as_str).collect::<BTreeSet<_>>();
-    let internal_edges = summary_edges
-        .iter()
-        .filter(|edge| summary_edge_has_supported_target(edge.status))
-        .filter(|edge| {
-            let from_node_id = canonical_scc_node_id(edge.from_node_id.as_str());
-            let to_node_id = canonical_scc_node_id(edge.to_node_id.as_str());
-            node_set.contains(from_node_id.as_str()) && node_set.contains(to_node_id.as_str())
-        })
-        .collect::<Vec<_>>();
-    let has_self_loop = internal_edges.iter().any(|edge| {
-        canonical_scc_node_id(edge.from_node_id.as_str())
-            == canonical_scc_node_id(edge.to_node_id.as_str())
-    });
-    if node_ids.len() < 2 && !has_self_loop {
-        return None;
-    }
-
+    internal_edges: &[&HypergraphMonotoneFactPropagationSummaryEdgeV0],
+) -> OmenaQueryCrossFileSccEvidenceV0 {
     let style_paths = node_ids
         .iter()
         .filter_map(|node_id| style_path_from_node_id(node_id))
@@ -1737,7 +1741,7 @@ fn summarize_cyclic_scc(
         .into_iter()
         .collect::<Vec<_>>();
 
-    Some(OmenaQueryCrossFileSccEvidenceV0 {
+    OmenaQueryCrossFileSccEvidenceV0 {
         schema_version: "0",
         product: "omena-query.cross-file-scc-evidence",
         feature_gate: "cross-file-scc-v0",
@@ -1753,7 +1757,7 @@ fn summarize_cyclic_scc(
         style_paths,
         edge_kinds,
         summary_edge_ids,
-    })
+    }
 }
 
 fn style_path_from_node_id(node_id: &str) -> Option<String> {
@@ -1822,6 +1826,59 @@ mod tests {
     use sha2::{Digest, Sha256};
 
     use super::*;
+
+    #[test]
+    #[allow(deprecated)]
+    fn scc_partition_preserves_self_loops_parallel_edges_and_aliases() {
+        let seed = summary_from_edges(vec![fixture_edge_with_kind(
+            "sassUse", "style", "/a.scss", "style", "/b.scss",
+        )]);
+        let mut graph = summarize_omena_query_unified_cross_file_hypergraph(&seed);
+        let mut edge = graph.summary_edges.remove(0);
+        for (id, from, to, status) in [
+            ("same", "styleModule|a|x", "styleSymbol|b|y", "resolved"),
+            ("same", "styleSymbol|a|x", "styleModule|b|y", "resolved"),
+            ("back", "styleSymbol|b|y", "styleSymbol|a|x", "reachable"),
+            ("outside", "styleSymbol|b|y", "styleSymbol|c|z", "resolved"),
+            (
+                "loop",
+                "styleSymbol|c|z",
+                "styleModule|c|z",
+                "localResolved",
+            ),
+            ("invalid", "styleSymbol|c|z", "styleModule|a|x", "missing"),
+            ("leaf", "styleModule|c|z", "styleModule|d|-", "external"),
+        ] {
+            edge.projection_edge_id = id.to_string();
+            edge.from_node_id = from.to_string();
+            edge.to_node_id = to.to_string();
+            edge.status = status;
+            graph.summary_edges.push(edge.clone());
+        }
+        let report = summarize_omena_query_unified_cross_file_scc_report(&graph);
+        assert_eq!((report.node_count, report.directed_edge_count), (4, 6));
+        assert_eq!(report.cyclic_scc_count, 2);
+        let pair = report.sccs.iter().find(|s| s.cross_file);
+        assert_eq!(
+            pair.map(|s| (s.node_count, s.directed_edge_count)),
+            Some((2, 3))
+        );
+        assert_eq!(
+            pair.map(|s| s.summary_edge_ids.clone()),
+            Some(vec!["back".to_string(), "same".to_string()])
+        );
+        assert!(
+            report
+                .sccs
+                .iter()
+                .any(|s| s.node_count == 1 && s.summary_edge_ids == ["loop"])
+        );
+        graph.summary_edges.reverse();
+        assert_eq!(
+            summarize_omena_query_unified_cross_file_scc_report(&graph),
+            report
+        );
+    }
 
     #[test]
     #[allow(deprecated)]

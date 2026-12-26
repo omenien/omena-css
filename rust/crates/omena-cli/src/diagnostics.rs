@@ -33,7 +33,13 @@ use omena_query::{
     OmenaQueryStyleSourceInputV0,
     summarize_omena_query_workspace_cross_file_summary_with_resolution_inputs,
 };
-use omena_streaming_ifds::summarize_demand_sliced_monotone_fact_propagation_cross_file_reachability_v0;
+use omena_streaming_ifds::{
+    DemandSlicedMonotoneFactPropagationCrossFileReachabilityReportV0,
+    DemandSlicedMonotoneFactPropagationReachabilityCondensationV0,
+    demand_sliced_monotone_fact_propagation_reachability_condensation_v0,
+    summarize_demand_sliced_monotone_fact_propagation_cross_file_reachability_v0,
+    summarize_demand_sliced_monotone_fact_propagation_cross_file_reachability_with_condensation_v0,
+};
 use std::{
     collections::BTreeSet,
     fs,
@@ -272,7 +278,7 @@ fn workspace_style_diagnostics_summaries_with_identity_index_mode(
         )
     }
     .ok_or_else(|| "failed to commit workspace lint diagnostics".to_string())?;
-    let cross_file_summary = selector.workspace_cross_file_summary();
+    let reachability = workspace_reachability(selector.workspace_cross_file_summary());
     let mut summaries = Vec::with_capacity(style_paths.len());
     for style_path in style_paths {
         let style_path = path_string(style_path);
@@ -282,12 +288,12 @@ fn workspace_style_diagnostics_summaries_with_identity_index_mode(
                 OmenaQueryExternalModuleModeV0::Sif,
             )
             .ok_or_else(|| format!("failed to read committed lint diagnostics for {style_path}"))?;
-        summary.diagnostics.extend(
-            summarize_cross_file_streaming_reachability_diagnostics_from_summary(
+        summary
+            .diagnostics
+            .extend(workspace_reachability_diagnostics(
                 style_path.as_str(),
-                cross_file_summary,
-            ),
-        );
+                &reachability,
+            ));
         summary.diagnostic_count = summary.diagnostics.len();
         summaries.push(summary);
     }
@@ -316,7 +322,7 @@ pub(crate) fn workspace_style_diagnostics_summaries_from_resident_sources(
             resolution_inputs,
         )
         .ok_or_else(|| "failed to commit resident workspace lint diagnostics".to_string())?;
-    let cross_file_summary = selector.workspace_cross_file_summary();
+    let reachability = workspace_reachability(selector.workspace_cross_file_summary());
     let mut summaries = Vec::with_capacity(style_sources.len());
     for source in style_sources {
         if is_cancelled() {
@@ -341,12 +347,10 @@ pub(crate) fn workspace_style_diagnostics_summaries_from_resident_sources(
             suppression_summary,
             ready_surfaces,
         } = summary;
-        diagnostics.extend(
-            summarize_cross_file_streaming_reachability_diagnostics_from_summary(
-                style_path,
-                cross_file_summary,
-            ),
-        );
+        diagnostics.extend(workspace_reachability_diagnostics(
+            style_path,
+            &reachability,
+        ));
         let diagnostic_count = diagnostics.len();
         summaries.push(OmenaQueryStyleDiagnosticsForFileV0 {
             schema_version,
@@ -403,6 +407,30 @@ pub(crate) fn summarize_cross_file_streaming_reachability_diagnostics_from_summa
         target_style_path,
         hypergraph.hyperedges.as_slice(),
     );
+    reachability_diagnostics(report)
+}
+
+fn workspace_reachability(
+    summary: &omena_query::OmenaQueryCrossFileSummaryV0,
+) -> DemandSlicedMonotoneFactPropagationReachabilityCondensationV0 {
+    let hypergraph = summarize_omena_query_unified_cross_file_hypergraph(summary);
+    demand_sliced_monotone_fact_propagation_reachability_condensation_v0(&hypergraph.hyperedges)
+}
+
+fn workspace_reachability_diagnostics(
+    target_style_path: &str,
+    condensation: &DemandSlicedMonotoneFactPropagationReachabilityCondensationV0,
+) -> Vec<OmenaQueryStyleDiagnosticV0> {
+    reachability_diagnostics(
+        summarize_demand_sliced_monotone_fact_propagation_cross_file_reachability_with_condensation_v0(
+            target_style_path, condensation,
+        )
+    )
+}
+
+fn reachability_diagnostics(
+    report: DemandSlicedMonotoneFactPropagationCrossFileReachabilityReportV0,
+) -> Vec<OmenaQueryStyleDiagnosticV0> {
     if report.reachable_foreign_paths.is_empty() {
         return Vec::new();
     }

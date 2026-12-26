@@ -563,8 +563,7 @@ pub struct OmenaQueryStyleRevisionSelectorV0 {
     committed_graph: OmenaQueryCommittedStyleSemanticGraphV0,
     resolver_identity_index: Option<OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     source_corpus_complete: bool,
-    unused_selector_shared: std::sync::OnceLock<Option<OmenaQueryUnusedSelectorSharedV0>>,
-    diagnostics: std::sync::OnceLock<CommittedDiagnosticsInputs>,
+    diagnostics: std::sync::OnceLock<OmenaQueryCommittedWaveSubstrateV0>,
 }
 
 impl std::fmt::Debug for OmenaQueryStyleRevisionSelectorV0 {
@@ -619,33 +618,24 @@ impl OmenaQueryStyleRevisionSelectorV0 {
         suppression_mode: OmenaQueryDiagnosticSuppressionModeV0,
     ) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
         let target = self.files_by_path.get(target_style_path).copied()?;
-        let unused_selector_shared = self.unused_selector_shared.get_or_init(|| {
-            let resolution_inputs = style_resolution_inputs_for_workspace(&self.db, self.workspace);
-            let package_manifests = package_manifests_for_workspace(&self.db, self.workspace);
-            crate::style::diagnostics::collect_omena_query_unused_selector_shared(
-                self.committed_graph.style_fact_entries.as_slice(),
-                self.workspace.source_documents(&self.db).as_slice(),
-                package_manifests.as_slice(),
-                None,
-                resolution_inputs.bundler_path_mappings.as_slice(),
-                resolution_inputs.tsconfig_path_mappings.as_slice(),
-                resolution_inputs.disk_style_path_identities.as_slice(),
+        // This selector pins the corpus, identity index, and source coverage.
+        // Only target, external mode, and suppression can vary between reads.
+        let wave = self.diagnostics.get_or_init(|| {
+            prepare_committed_diagnostics_for_corpus(
+                &self.db,
+                self.workspace,
+                &self.committed_graph,
                 self.resolver_identity_index.as_ref(),
                 self.source_corpus_complete,
             )
         });
-        resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode_and_precomputed_unused_selector_and_identity_index(
+        wave.read(
             &self.db,
             self.workspace,
             target,
-            &self.committed_graph,
+            self.resolver_identity_index.as_ref(),
             external_mode,
             suppression_mode,
-            None,
-            self.resolver_identity_index.as_ref(),
-            Some(unused_selector_shared),
-            self.source_corpus_complete,
-            Some(&self.diagnostics),
         )
     }
 
@@ -970,6 +960,7 @@ pub fn resolve_committed_workspace_style_diagnostics_from_view_with_identity_ind
 /// target through the `_and_wave_substrate` variant below. Byte-identical
 /// to the per-target build by construction (same collector, same inputs).
 pub struct OmenaQueryCommittedWaveSubstrateV0 {
+    source_corpus_complete: bool,
     corpus: Vec<OmenaQueryStyleSourceInputV0>,
     substrate: OmenaQueryWorkspaceDiagnosticsSubstrateV0,
     shared_passes: crate::style::diagnostics::OmenaQueryWorkspaceSharedPassProductsV0,
@@ -1010,6 +1001,22 @@ pub fn prepare_committed_workspace_wave_substrate(
     committed_graph: &OmenaQueryCommittedStyleSemanticGraphV0,
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
 ) -> OmenaQueryCommittedWaveSubstrateV0 {
+    prepare_committed_diagnostics_for_corpus(
+        db,
+        workspace,
+        committed_graph,
+        resolver_identity_index,
+        false,
+    )
+}
+
+fn prepare_committed_diagnostics_for_corpus(
+    db: &OmenaQueryStyleMemoDatabaseV0,
+    workspace: OmenaQueryStyleWorkspaceInputV0,
+    committed_graph: &OmenaQueryCommittedStyleSemanticGraphV0,
+    resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+    source_corpus_complete: bool,
+) -> OmenaQueryCommittedWaveSubstrateV0 {
     let CommittedDiagnosticsInputs { corpus, substrate } =
         committed_diagnostics_inputs(db, workspace, committed_graph);
     // Compute target-independent pass cores once per wave. Arguments mirror
@@ -1030,7 +1037,7 @@ pub fn prepare_committed_workspace_wave_substrate(
             resolution_inputs.tsconfig_path_mappings.as_slice(),
             resolution_inputs.disk_style_path_identities.as_slice(),
             resolver_identity_index,
-            false,
+            source_corpus_complete,
         ),
         inline_style_overrides_by_style: Some(
             crate::style::diagnostics::collect_omena_query_inline_style_runtime_overrides_by_style(
@@ -1053,6 +1060,7 @@ pub fn prepare_committed_workspace_wave_substrate(
         ),
     };
     OmenaQueryCommittedWaveSubstrateV0 {
+        source_corpus_complete,
         corpus,
         substrate,
         shared_passes,
@@ -1066,26 +1074,47 @@ pub fn resolve_committed_workspace_style_diagnostics_from_view_with_identity_ind
     wave_substrate: &OmenaQueryCommittedWaveSubstrateV0,
     resolver_identity_index: &OmenaResolverStyleModuleConfirmationIdentityIndexV0,
 ) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
-    let target_style_path = target.style_path(db);
-    let source_documents = workspace.source_documents(db);
-    let package_manifests = package_manifests_for_workspace(db, workspace);
-    let external_sifs = workspace.external_sifs(db);
-    let resolution_inputs = style_resolution_inputs_for_workspace(db, workspace);
-    summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared(
+    wave_substrate.read(
+        db,
+        workspace,
+        target,
+        Some(resolver_identity_index),
+        OmenaQueryExternalModuleModeV0::Auto,
+        OmenaQueryDiagnosticSuppressionModeV0::Apply,
+    )
+}
+
+impl OmenaQueryCommittedWaveSubstrateV0 {
+    fn read(
+        &self,
+        db: &OmenaQueryStyleMemoDatabaseV0,
+        workspace: OmenaQueryStyleWorkspaceInputV0,
+        target: OmenaQueryStyleFileInputV0,
+        resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+        external_mode: OmenaQueryExternalModuleModeV0,
+        suppression_mode: OmenaQueryDiagnosticSuppressionModeV0,
+    ) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
+        let target_style_path = target.style_path(db);
+        let source_documents = workspace.source_documents(db);
+        let package_manifests = package_manifests_for_workspace(db, workspace);
+        let external_sifs = workspace.external_sifs(db);
+        let resolution_inputs = style_resolution_inputs_for_workspace(db, workspace);
+        summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared(
         target_style_path.as_str(),
-        wave_substrate.corpus.as_slice(),
+        self.corpus.as_slice(),
         source_documents.as_slice(),
         package_manifests.as_slice(),
         None,
-        OmenaQueryExternalModuleModeV0::Auto,
+        external_mode,
         external_sifs.as_slice(),
         &resolution_inputs,
-        OmenaQueryDiagnosticSuppressionModeV0::Apply,
-        &wave_substrate.substrate,
-        Some(resolver_identity_index),
-        false,
-        Some(&wave_substrate.shared_passes),
+        suppression_mode,
+        &self.substrate,
+        resolver_identity_index,
+        self.source_corpus_complete,
+        Some(&self.shared_passes),
     )
+    }
 }
 
 pub fn resolve_committed_workspace_style_diagnostics_from_view_with_external_mode(
@@ -1136,7 +1165,7 @@ fn resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_an
     classname_transform: Option<&str>,
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
 ) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
-    resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode_and_precomputed_unused_selector_and_identity_index(
+    resolve_committed_target_diagnostics_for_corpus(
         db,
         workspace,
         target,
@@ -1145,14 +1174,12 @@ fn resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_an
         suppression_mode,
         classname_transform,
         resolver_identity_index,
-        None,
         false,
-        None,
     )
 }
 
 #[allow(clippy::too_many_arguments)]
-fn resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode_and_precomputed_unused_selector_and_identity_index(
+fn resolve_committed_target_diagnostics_for_corpus(
     db: &OmenaQueryStyleMemoDatabaseV0,
     workspace: OmenaQueryStyleWorkspaceInputV0,
     target: OmenaQueryStyleFileInputV0,
@@ -1161,15 +1188,11 @@ fn resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_an
     suppression_mode: OmenaQueryDiagnosticSuppressionModeV0,
     classname_transform: Option<&str>,
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
-    precomputed_unused_selector: Option<&Option<OmenaQueryUnusedSelectorSharedV0>>,
     source_corpus_complete: bool,
-    shared: Option<&std::sync::OnceLock<CommittedDiagnosticsInputs>>,
 ) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
     let target_style_path = target.style_path(db);
-    let local = std::sync::OnceLock::new();
-    let CommittedDiagnosticsInputs { corpus, substrate } = shared
-        .unwrap_or(&local)
-        .get_or_init(|| committed_diagnostics_inputs(db, workspace, committed_graph));
+    let CommittedDiagnosticsInputs { corpus, substrate } =
+        committed_diagnostics_inputs(db, workspace, committed_graph);
     let source_documents = workspace.source_documents(db);
     let package_manifests = package_manifests_for_workspace(db, workspace);
     let external_sifs = workspace.external_sifs(db);
@@ -1177,10 +1200,9 @@ fn resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_an
     // The default committed path freezes source-selector attribution with the
     // workspace revision. Non-default naming or identity semantics retain the
     // direct collector because either axis changes the shared result.
-    let precomputed_unused_selector = precomputed_unused_selector.or_else(|| {
-        (classname_transform.is_none() && resolver_identity_index.is_none())
-            .then(|| memo_workspace_unused_selector_shared(db, workspace, source_corpus_complete))
-    });
+    let precomputed_unused_selector = (classname_transform.is_none()
+        && resolver_identity_index.is_none())
+    .then(|| memo_workspace_unused_selector_shared(db, workspace, source_corpus_complete));
     summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared(
         target_style_path.as_str(),
         corpus.as_slice(),
@@ -1191,7 +1213,7 @@ fn resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_an
         external_sifs.as_slice(),
         &resolution_inputs,
         suppression_mode,
-        substrate,
+        &substrate,
         resolver_identity_index,
         source_corpus_complete,
         precomputed_unused_selector,
@@ -3334,7 +3356,6 @@ fn build_revision_selector(
         committed_graph: input.committed_graph,
         resolver_identity_index: input.resolver_identity_index.clone(),
         source_corpus_complete: input.source_corpus_complete,
-        unused_selector_shared: std::sync::OnceLock::new(),
         diagnostics: std::sync::OnceLock::new(),
     }
 }
@@ -5683,20 +5704,17 @@ const cls = styles.root;"#
             .get(corpus[0].style_path.as_str())
             .copied()
             .ok_or("target style must exist")?;
-        let actual =
-            resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode_and_precomputed_unused_selector_and_identity_index(
-                &selector.db,
-                selector.workspace,
-                target,
-                &selector.committed_graph,
-                OmenaQueryExternalModuleModeV0::Auto,
-                OmenaQueryDiagnosticSuppressionModeV0::Apply,
-                None,
-                None,
-                None,
-                true,
-                None,
-            );
+        let actual = resolve_committed_target_diagnostics_for_corpus(
+            &selector.db,
+            selector.workspace,
+            target,
+            &selector.committed_graph,
+            OmenaQueryExternalModuleModeV0::Auto,
+            OmenaQueryDiagnosticSuppressionModeV0::Apply,
+            None,
+            None,
+            true,
+        );
 
         assert_eq!(
             serde_json::to_string(&actual).ok(),
