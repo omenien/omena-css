@@ -1,0 +1,17 @@
+[package]
+name = "omena-identifier-flow"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Same evaluator as omena-diff-test without linking the product it scans.
+[dependencies]
+proc-macro2 = { version = "=1.0.108", features = ["span-locations"] }
+quote = "=1.0.47"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sha2 = "=0.11.3"
+syn = { version = "=3.0.10", features = ["full", "visit"] }
+
+[profile.dev]
+debug = false

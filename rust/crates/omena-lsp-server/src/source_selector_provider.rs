@@ -160,6 +160,14 @@ pub(crate) fn style_selector_definitions_from_open_documents(
 ) -> Vec<(String, LspStyleHoverCandidate)> {
     let selector_key =
         (!selector_name.is_empty()).then(|| ClassNameV0::new(selector_name).canonical_key());
+    definitions_for_key(state, selector_key.as_ref(), workspace_folder_uri)
+}
+
+fn definitions_for_key(
+    state: &dyn LspQueryReadView,
+    selector_key: Option<&omena_syntax::ident::CanonicalClassKeyV0>,
+    workspace_folder_uri: Option<&str>,
+) -> Vec<(String, LspStyleHoverCandidate)> {
     let mut definitions = Vec::new();
     for document in state.query_documents().values() {
         if !document_has_style_index(document)
@@ -175,7 +183,7 @@ pub(crate) fn style_selector_definitions_from_open_documents(
                 .into_iter()
                 .filter(|candidate| {
                     candidate.kind == "selector"
-                        && selector_key.as_ref().is_none_or(|selector_key| {
+                        && selector_key.is_none_or(|selector_key| {
                             candidate.selector_key.as_ref() == Some(selector_key)
                         })
                 })
@@ -212,12 +220,12 @@ fn style_selector_definitions_for_source_candidate(
     candidate: &LspStyleHoverCandidate,
     workspace_folder_uri: Option<&str>,
 ) -> Vec<(String, LspStyleHoverCandidate)> {
-    let lookup_name = source_candidate_definition_lookup_name(candidate);
-    let mut definitions = style_selector_definitions_from_open_documents(
-        state,
-        lookup_name.as_str(),
-        workspace_folder_uri,
-    );
+    let lookup = if candidate.kind == "sourceSelectorPrefixReference" {
+        None
+    } else {
+        candidate.selector_key.as_ref()
+    };
+    let mut definitions = definitions_for_key(state, lookup, workspace_folder_uri);
     if let Some(target_uri) = candidate.target_style_uri.as_deref()
         && !definitions
             .iter()
@@ -243,17 +251,19 @@ fn style_selector_definitions_for_source_candidate(
     })
     .collect::<BTreeSet<_>>();
 
+    // Project the exact same raw spelling and range back from the query.
+    // Re-rendering a typed LSP field here would create a second identity.
     definitions
         .into_iter()
-        .filter(|(uri, definition)| {
-            let mut definition_name = String::new();
-            let _ = omena_syntax::ident::render_authored(&definition.name, &mut definition_name);
+        .zip(query_definitions)
+        .filter(|(_, projected)| {
             matched_identities.contains(&query_definition_identity(
-                uri.as_str(),
-                definition_name.as_str(),
-                definition.range,
+                projected.uri.as_str(),
+                projected.name.as_str(),
+                projected.range,
             ))
         })
+        .map(|(definition, _)| definition)
         .collect()
 }
 
@@ -282,16 +292,6 @@ pub(crate) fn style_selector_definitions_for_source_candidates(
             && left.1.range == right.1.range
     });
     definitions
-}
-
-fn source_candidate_definition_lookup_name(candidate: &LspStyleHoverCandidate) -> String {
-    if candidate.kind == "sourceSelectorPrefixReference" {
-        String::new()
-    } else {
-        let mut name = String::new();
-        let _ = omena_syntax::ident::render_authored(&candidate.name, &mut name);
-        name
-    }
 }
 
 pub(crate) fn first_style_document_for_workspace<'a>(

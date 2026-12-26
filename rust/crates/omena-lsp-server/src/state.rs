@@ -244,6 +244,15 @@ impl LspStyleHoverCandidate {
                 .unwrap_or_default()
                 .to_string()
         } else {
+            // Only these non-property languages use the authored spelling.
+            // Future property kinds must opt into a typed identity above.
+            if !matches!(
+                self.identity(),
+                LspStyleHoverCandidateIdentityRefV0::Selector(_)
+            ) && !omena_query::is_omena_query_sass_symbol_candidate_kind(self.kind)
+            {
+                return String::new();
+            }
             let mut name = String::new();
             let _ = omena_syntax::ident::render_authored(&self.name, &mut name);
             name

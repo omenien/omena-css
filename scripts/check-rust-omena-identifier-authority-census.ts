@@ -1,3 +1,4 @@
+import { loadIdentifierFlow } from "./lib/rust-identifier-flow";
 import { resolveScanSurfaceForScanner } from "../packages/check-orchestrator/src/evidence/scan-surface-manifest";
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
@@ -13,6 +14,14 @@ const deleteInventoryBuildCfgMask =
   process.env.OMENA_IDENTIFIER_AUTHORITY_TEST_DELETE_INVENTORY_BUILD_CFG_MASK === "1";
 
 assertRustCfgTestMaskContract();
+
+// All tables are local to this scan. Keys include exact source text so
+// mutations and restores cannot reuse offsets from a different file body.
+const lineStartsBySource = new Map<string, number[]>();
+const structuralBySource = new Map<string, string>();
+const errorReturnSourcesBySummary = new WeakMap<ReadonlySet<number>, ReadonlySet<number>>();
+const callsByRecord = new WeakMap<EscapeFunctionRecord, readonly ResolvedEscapeCall[]>();
+const statementsByBody = new Map<string, readonly RustStatementSlice[]>();
 
 const cfgTestMaskProbe = maskRustCfgTestItems(
   `#[cfg(any(test, feature = "test-support"))]\nfn compound_test_item() { let _ = ("}", b'{'); }\nfn production_after_cfg() {}`,
@@ -73,6 +82,7 @@ interface CensusSite {
   readonly function: string;
   readonly operation: string;
   readonly evidence: string;
+  readonly column?: number;
   readonly disposition: Exclude<Disposition, "unclassified">;
   readonly reason?: string;
   readonly provenance?: ResidualPropertyProvenance;
@@ -94,12 +104,22 @@ interface CountedCannotSeeBoundary {
   readonly direction: "decrease-only";
   readonly operations: readonly string[];
   readonly siteCount: number;
+  readonly modeled?: readonly {
+    readonly key: string;
+    readonly kind: string;
+    readonly line: number;
+    readonly column: number;
+  }[];
   readonly sites: readonly CensusSite[];
   readonly siteDigest: string;
   readonly reason: string;
 }
 
 interface CarrierComparatorProductTestPin {
+  readonly owner: string;
+  readonly fixtureName: string;
+  readonly delegationSha256: string;
+  readonly testSha256: string;
   readonly comparatorPath: string;
   readonly functionName: string;
   readonly testPath: string;
@@ -110,12 +130,20 @@ const carrierComparatorProductTestPins: readonly CarrierComparatorProductTestPin
   {
     comparatorPath: "rust/crates/omena-query/src/types.rs",
     functionName: "workspace_occurrence_name_cmp",
+    owner: "OmenaWorkspaceOccurrenceV0",
+    fixtureName: "custom_property_workspace_occurrence",
+    delegationSha256: "76f96d92abd2b7b7f1a5acf39aaa477769ff6f36a64f91a5cd1487344b6a0d01",
+    testSha256: "041555b39808bc5f6f6910ae6dad81e0c4d2f7a42199a903fb9244cbd807d18a",
     testPath: "rust/crates/omena-query/src/types.rs",
     testName: "workspace_occurrence_identity_uses_custom_property_keys_without_changing_wire_name",
   },
   {
     comparatorPath: "rust/crates/omena-lsp-server/src/state.rs",
     functionName: "style_symbol_occurrence_name_cmp",
+    owner: "LspStyleSymbolOccurrenceV0",
+    fixtureName: "custom_property_style_occurrence",
+    delegationSha256: "c305f4ce81b86d612c390b374705fb1ff8435e4b0f50fafc543f7cbe705f4bc4",
+    testSha256: "99aa4239666c5c5613440339a5995c211e6354fa8e13aece0bed4a367921a1ed",
     testPath: "rust/crates/omena-lsp-server/src/occurrence_mapping.rs",
     testName:
       "style_symbol_occurrence_identity_uses_custom_property_keys_without_changing_wire_name",
@@ -157,7 +185,12 @@ type AuthoredEscapeDisposition =
   | "egress"
   | "sanctioned-identity"
   | "identity-violation";
-type WriteIntoSinkClass = "emitter-output" | "formatter" | "returned-to-emitter" | "unresolved";
+type WriteIntoSinkClass =
+  | "guarded-non-property-identity"
+  | "emitter-output"
+  | "formatter"
+  | "returned-to-emitter"
+  | "unresolved";
 
 interface AuthoredEscapeSite {
   readonly path: string;
@@ -321,7 +354,9 @@ interface IdentifierAuthorityCensus {
   readonly idiom: {
     readonly granularity: "line";
     readonly meaningRevisionReviews: readonly {
-      readonly disposition: "reviewed-sealed-selector-key-migration";
+      readonly disposition:
+        | "reviewed-sealed-selector-key-migration"
+        | "reviewed-public-binding-identity";
       readonly reason: string;
     }[];
     readonly lexemeGlobs: readonly string[];
@@ -349,6 +384,7 @@ interface IdentifierAuthorityCensus {
       readonly previousSiteCount: number;
       readonly currentSiteCount: number;
       readonly disposition:
+        | "reviewed-retired-shadow-runner"
         | "reviewed-structural-refactor"
         | "reviewed-indexed-custom-property-resolution"
         | "reviewed-cfg-test-inventory-mask";
@@ -460,6 +496,7 @@ interface IdentifierAuthorityCensus {
       readonly carrierAudit: readonly AuthoredIdentityCarrierAudit[];
       readonly carrierAuditDigest: string;
       readonly identityDeriveViolationCount: 0;
+      readonly nativeFlow?: ReturnType<typeof loadIdentifierFlow>["summary"];
       readonly countedCannotSee: readonly CountedCannotSeeBoundary[];
       readonly cannotSee: readonly string[];
     };
@@ -921,6 +958,11 @@ const egressMeaningRevisionReviews = [
 ] as const;
 const idiomMeaningRevisionReviews = [
   {
+    disposition: "reviewed-public-binding-identity",
+    reason:
+      "Span and module path indexes keep names as payload. Overrides and usage admission refer to exact public keys and are named exceptions. The executor compares a numeric mutation count and checks that no rewrites are pending.",
+  },
+  {
     disposition: "reviewed-sealed-selector-key-migration",
     reason:
       "The matcher signature and element join changed from authored String storage to sealed decoded selector keys; the witness-only String insertion remains presentation data, and the CST authority now verifies its compound key before issuing the semantic projection key.",
@@ -1071,6 +1113,61 @@ const idiomExemptions: readonly ExemptionRule[] = [
     reason:
       "A failed sealed-key match is converted to authored-facing witness text only after the identity decision.",
     disposition: "named-exempt",
+  },
+  {
+    path: "rust/crates/omena-bridge/src/source_syntax.rs",
+    function: "collect_source_syntax_ast_facts_from_program",
+    operation: "insert",
+    evidence: "collector.style_property_access_selector_names.insert(",
+    reason:
+      "The index key is the source byte span and target URI. The public property spelling is payload only.",
+    disposition: "sanctioned",
+  },
+  {
+    path: "rust/crates/omena-query/src/style.rs",
+    function: "propagate",
+    operation: "insert",
+    evidence: ".insert(name.to_owned());",
+    reason:
+      "The public diagnostic result retains the declaration spelling selected by a resolved semantic class handle. Canonical class lookup happens in the graph.",
+    disposition: "named-exempt",
+  },
+  {
+    path: "rust/crates/omena-query/src/style/transform/context.rs",
+    function: "derive_omena_query_transform_context_from_engine_input",
+    operation: "map-get",
+    evidence:
+      "if let Some(used) = targeted_class_names_by_style_path.get(&canonical_target_style_path) {",
+    reason:
+      "The usage table is projected by the confirmed module path. The set of public class spellings is its payload.",
+    disposition: "sanctioned",
+  },
+  {
+    path: "rust/crates/omena-query/src/style/transform/module_build.rs",
+    function: "select_tokens",
+    operation: "map-get",
+    evidence: "&& let Some(name) = selected.get(&token.class_name)",
+    reason:
+      "A user override addresses the exact public export on its issuing module. The token owner proof checks canonical and global collisions separately.",
+    disposition: "named-exempt",
+  },
+  {
+    path: "rust/crates/omena-query/src/style/transform/usage_evidence.rs",
+    function: "admit",
+    operation: "contains",
+    evidence: "|| (classes.contains(v) && !projection.selector_names.contains(v))",
+    reason:
+      "Reject a precision reduction that lost an exact observed public binding. The check compares wire spellings before canonical class reachability.",
+    disposition: "named-exempt",
+  },
+  {
+    path: "rust/crates/omena-transform-passes/src/runtime/executor.rs",
+    function: "run_hash_css_module_class_names_structural",
+    operation: "str-eq",
+    evidence: "if !emit_module_css && mutation_count == 0 && class_name_rewrites.is_empty() {",
+    reason:
+      "The equality tests a numeric mutation count. The rewrite collection is checked for emptiness only.",
+    disposition: "sanctioned",
   },
   {
     path: "rust/crates/omena-cascade/src/selector.rs",
@@ -1406,6 +1503,17 @@ const residualRawPropertyCarrierSites = classifyResidualRawPropertyCarrierSites(
   existing?.propertyIdentity.residualRawCarrierSites,
 );
 const rawPropertyIdentitySites = discoverRawPropertyIdentitySites();
+const injectedAuthorityMutationActive =
+  !deleteInventoryBuildCfgMask &&
+  !injectCountedBoundaryGrowth &&
+  !injectCarrierComparatorBoundaryGrowth &&
+  Object.entries(process.env).some(
+    ([name, value]) => name.startsWith("OMENA_IDENTIFIER_AUTHORITY_TEST_") && value === "1",
+  );
+const nativeCoverage =
+  injectedAuthorityMutationActive || deleteInventoryBuildCfgMask
+    ? undefined
+    : loadIdentifierFlow(repoRoot, authoredEscapeProductionSources);
 const authoredEscapeClosureAudit = discoverAuthoredEscapeClosureAudit();
 const authoredEscapeIdentityViolations = authoredEscapeClosureAudit.identityFlows.filter(
   (flow) => !flow.sanctioned,
@@ -1505,18 +1613,14 @@ for (const row of residualCarrierConsumerRows.filter(
   );
 }
 const residualCarrierConsumerSites = residualCarrierConsumerRows.flatMap((row) => row.consumers);
-const injectedAuthorityMutationActive =
-  !deleteInventoryBuildCfgMask &&
-  !injectCountedBoundaryGrowth &&
-  !injectCarrierComparatorBoundaryGrowth &&
-  Object.entries(process.env).some(
-    ([name, value]) => name.startsWith("OMENA_IDENTIFIER_AUTHORITY_TEST_") && value === "1",
-  );
 const existingCountedCannotSeeBoundaries =
   existing?.propertyIdentity.authoredEscapeClosure.countedCannotSee ?? [];
-const countedCannotSeeBoundaries = injectedAuthorityMutationActive
+const syntaxBoundaries = injectedAuthorityMutationActive
   ? existingCountedCannotSeeBoundaries
   : discoverCountedCannotSeeBoundaries(authoredEscapeProductionSources);
+const countedCannotSeeBoundaries = nativeCoverage
+  ? projectUnresolvedSites(syntaxBoundaries, nativeCoverage)
+  : syntaxBoundaries;
 process.stderr.write(`residualCarrierConsumerSiteCount=${residualCarrierConsumerSites.length}\n`);
 for (const boundary of countedCannotSeeBoundaries) {
   process.stderr.write(`countedCannotSee.${boundary.id}=${boundary.siteCount}\n`);
@@ -1659,44 +1763,14 @@ if (existing && writeMode) {
     (site) => !previousIdiomKeys.has(stableSiteKey(site)),
   );
   if (idiomAdditions.length > 0) {
-    const reviewedIdiomAdditionKeys = [
-      ["rust/crates/omena-bundler/src/lib.rs", "eq", "str-eq"],
-      ["rust/crates/omena-lsp-server/src/state.rs", "eq", "str-eq"],
-      ["rust/crates/omena-parser/src/closed_world/contract.rs", "eq", "str-eq"],
-      ["rust/crates/omena-parser/src/summaries.rs", "eq", "str-eq"],
-      ["rust/crates/omena-query/src/types.rs", "eq", "str-eq"],
-      ["rust/crates/omena-semantic/src/lib.rs", "eq", "str-eq"],
-      ["rust/crates/omena-transform-passes/src/model.rs", "eq", "str-eq"],
-      ["rust/crates/omena-cascade/src/selector.rs", "selector_match_branch_witness", "insert"],
-      [
-        "rust/crates/omena-cascade/src/selector.rs",
-        "parse_simple_selector_signature_inner",
-        "insert",
-      ],
-      [
-        "rust/crates/omena-syntax/src/selector.rs",
-        "canonical_class_key_for_source_span",
-        "contains",
-      ],
-      [
-        "rust/crates/omena-engine-input-producers/src/selector_usage.rs",
-        "build_incoming_style_dependencies",
-        "contains",
-      ],
-      [
-        "rust/crates/omena-query/src/source_provider_snapshot.rs",
-        "take_type_fact_prefix_references",
-        "str-eq",
-      ],
-    ].map((key) => key.join("\0"));
-    const reviewedIdiomAdditionKeySet = new Set(reviewedIdiomAdditionKeys);
-    const actualIdiomAdditionKeys = idiomAdditions.map((site) =>
-      [site.path, site.function, site.operation].join("\0"),
-    );
+    // The complete reviewed occurrence includes evidence and disposition.
+    // A repeated operation in the same function is not an authorization.
+    const remaining = new Set(idiomExemptions.map(stableSiteKey));
+    for (const item of previousIdiomSites) remaining.delete(stableSiteKey(item));
     assert.deepEqual(
-      actualIdiomAdditionKeys.filter((key) => !reviewedIdiomAdditionKeySet.has(key)),
+      idiomAdditions.filter((site) => !remaining.delete(stableSiteKey(site))),
       [],
-      "the reviewed selector-key meaning revision permits only matcher storage, witness, CST authority issuance, and the non-property hover variant tag rows",
+      "new identifier idiom without an exact reviewed source occurrence",
     );
   } else {
     assertNoAddedSites(existing.idiom.sites, classifiedIdiomSites, "identifier idiom");
@@ -1713,7 +1787,8 @@ if (existing && writeMode) {
     "non-property",
   ] as const;
   for (const residualClass of residualClassInventoryTerms) {
-    const previousCount = existing.propertyIdentity.residualClassCounts?.[residualClass] ?? 0;
+    const previousCount: number =
+      existing.propertyIdentity.residualClassCounts?.[residualClass] ?? 0;
     const currentCount = classifiedResidualRawPropertyCarrierSites.filter(
       (site) => site.residualClass === residualClass,
     ).length;
@@ -1830,6 +1905,7 @@ const escapeInventoryMultiplicityProbe = {
   operandDerivation: "property=>non-property",
   disposition: "presentation",
   resultBindings: [],
+  reachingIdentitySinks: [],
 } as const satisfies AuthoredEscapeSite;
 assert.equal(
   addedAuthoredEscapeSites(
@@ -2032,6 +2108,8 @@ const census: IdentifierAuthorityCensus = {
       carrierAudit: authoredEscapeClosureAudit.carrierAudit,
       carrierAuditDigest: digest(authoredEscapeClosureAudit.carrierAudit),
       identityDeriveViolationCount: 0,
+      nativeFlow:
+        nativeCoverage?.summary ?? existing?.propertyIdentity.authoredEscapeClosure.nativeFlow,
       countedCannotSee: countedCannotSeeBoundaries,
       cannotSee: authoredEscapeCannotSee(
         authoredEscapeClosureAudit.unresolvedCallEdges.length,
@@ -2041,6 +2119,30 @@ const census: IdentifierAuthorityCensus = {
   },
 };
 
+// Moving a site is benign. Substitution, changing an enclosing body, losing
+// a modeled witness or changing a delegation needs an explicit review even
+// when the cardinalities on both sides happen to match.
+function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosure) {
+  const native = input.nativeFlow;
+  assert(native, "missing native flow baseline");
+  const withoutLocations = (rows: readonly object[]) =>
+    rows.map((row) => JSON.stringify(row, (key, v) => (key === "line" ? undefined : v))).sort();
+  return digest({
+    solver: native.solverDigest,
+    membership: native.membershipDigest,
+    dispatch: withoutLocations(native.dispatch),
+    pins: native.pins,
+    candidates: native.candidates,
+    calls: native.calls,
+    binding: native.binding,
+    observed: input.countedCannotSee.map((b) => [b.id, withoutLocations(b.modeled ?? [])]),
+    unresolved: input.countedCannotSee.map((b) => [b.id, withoutLocations(b.sites)]),
+    sanctions: withoutLocations(input.identityFlows),
+    unresolvedCalls: withoutLocations(input.unresolvedCallEdges),
+    unresolvedBindings: withoutLocations(input.unresolvedBindingEdges),
+  });
+}
+const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [];
 const expected = `${JSON.stringify(census, null, 2)}\n`;
 if (writeMode) {
   assert.ok(
@@ -2089,10 +2191,22 @@ if (writeMode) {
       !injectCarrierFieldFlowIdentities &&
       !injectUnqualifiedCarrierEscapeIdentity &&
       !deleteInventoryBuildCfgMask &&
+      !injectCountedBoundaryGrowth &&
       !injectCarrierComparatorBoundaryGrowth &&
       !deleteSourceNeedleSelfReferenceFilter &&
       !generatedFixtureManifest,
     "test injection cannot be combined with --write",
+  );
+  assert.ok(nativeCoverage, "test injection cannot be combined with --write");
+  assert(existing, "authority baseline is required before writing");
+  const from = flowReviewKey(existing.propertyIdentity.authoredEscapeClosure);
+  const to = flowReviewKey(census.propertyIdentity.authoredEscapeClosure);
+  assert(
+    from === to ||
+      reviewedFlowTransitions.some(
+        (r) => r.from === from && r.to === to && r.reason.trim().length > 0,
+      ),
+    `unreviewed flow change: ${from} -> ${to}`,
   );
   writeFileSync(censusPath, expected);
   const formatResult = spawnSync("pnpm", ["exec", "oxfmt", path.relative(repoRoot, censusPath)], {
@@ -2500,31 +2614,6 @@ function discoverPropertyIdentitySites(): PropertyIdentitySite[] {
     }
   }
   return uniqueSites(sites);
-}
-
-function coalesceCountedCannotSeeSitesByScopeOperation(sites: readonly CensusSite[]): CensusSite[] {
-  const byScopeOperation = new Map<string, CensusSite[]>();
-  for (const site of sites) {
-    const key = countedCannotSeeScopeOperationKey(site);
-    const group = byScopeOperation.get(key) ?? [];
-    group.push(site);
-    byScopeOperation.set(key, group);
-  }
-  return [...byScopeOperation.values()]
-    .map((group) => {
-      const first = group.toSorted((left, right) => left.line - right.line)[0];
-      assert.ok(first, "counted cannotSee coalescing group must be non-empty");
-      return {
-        ...first,
-        evidence: [...new Set(group.map((site) => site.evidence))].join(" || "),
-      };
-    })
-    .toSorted(
-      (left, right) =>
-        left.path.localeCompare(right.path) ||
-        left.line - right.line ||
-        left.operation.localeCompare(right.operation),
-    );
 }
 
 function countedCannotSeeScopeOperationKey(
@@ -5071,7 +5160,8 @@ interface AuthoredEscapeClosureAuditResult {
   readonly identityDeriveViolations: readonly string[];
 }
 
-interface AuthoredTaintSourceDraft {
+type AuthoredTaintSourceDraft = EscapeOccurrenceDraft | CarrierFieldReadSourceDraft;
+interface AuthoredTaintSourceBase {
   readonly siteIndex: number;
   readonly bodyOffset: number;
   readonly path: string;
@@ -5086,13 +5176,13 @@ interface AuthoredTaintSourceDraft {
   readonly sourceKind: "escape" | "carrier-field-read";
 }
 
-interface EscapeOccurrenceDraft extends AuthoredTaintSourceDraft {
+interface EscapeOccurrenceDraft extends AuthoredTaintSourceBase {
   readonly sourceKind: "escape";
   readonly escapeId: AuthoredEscapeId;
   readonly sinkBinding?: string;
 }
 
-interface CarrierFieldReadSourceDraft extends AuthoredTaintSourceDraft {
+interface CarrierFieldReadSourceDraft extends AuthoredTaintSourceBase {
   readonly sourceKind: "carrier-field-read";
   readonly carrierType: string;
   readonly fieldName: "name";
@@ -5116,6 +5206,7 @@ interface FunctionTaintResult {
   readonly bindingSources: ReadonlyMap<string, ReadonlySet<number>>;
   readonly containerSources: ReadonlyMap<string, ReadonlySet<number>>;
   readonly returnSources: ReadonlySet<number>;
+  readonly errorsOnly: ReadonlySet<number>;
   readonly mutatedParameterSources: ReadonlyMap<number, ReadonlySet<number>>;
   readonly unresolvedEdges: readonly CensusSite[];
   readonly shadowedBindings: ReadonlySet<string>;
@@ -5129,6 +5220,8 @@ interface EscapeFunctionParameter {
 
 interface ResolvedEscapeCall {
   readonly key: string;
+  readonly start: number;
+  readonly end: number;
   readonly arguments: readonly string[];
 }
 
@@ -5225,6 +5318,17 @@ function discoverAuthoredEscapeClosureAudit(): AuthoredEscapeClosureAuditResult 
     const nextTaint = new Map<EscapeFunctionRecord, FunctionTaintResult>();
     for (const record of records) {
       const key = escapeCallableKey(record.crateName, record.functionName, record.implType);
+      // Least fixed point: a record with no local source, no tainted
+      // inputs and no tainted return or mutation cannot add an edge.
+      // Revisit it on every round as new callees acquire summaries.
+      if (
+        record.occurrences.length === 0 &&
+        !parameterInputSummaries.has(key) &&
+        !resolvedEscapeCalls(record.body, record, definitionCounts).some(
+          (call) => returnSummaries.has(call.key) || mutatedParameterSummaries.has(call.key),
+        )
+      )
+        continue;
       const taint = computeFunctionTaint(
         record,
         returnSummaries,
@@ -5233,14 +5337,32 @@ function discoverAuthoredEscapeClosureAudit(): AuthoredEscapeClosureAuditResult 
         mutatedParameterSummaries,
       );
       nextTaint.set(record, taint);
+      // Caller inputs are needed to find sinks *inside* a callee. Do not
+      // export them as unconditional constants to every unrelated caller.
+      // Actual arguments flow at the call site in taintedSourcesForText.
+      const intrinsic = parameterInputSummaries.has(key)
+        ? computeFunctionTaint(
+            record,
+            returnSummaries,
+            definitionCounts,
+            undefined,
+            mutatedParameterSummaries,
+          )
+        : taint;
       const prior = returnSummaries.get(key) ?? new Set<number>();
       const returnedType = escapeFunctionReturnType(record.signature);
       const returnedSources =
         returnedType && /\b(?:String|str|Value)\b/u.test(returnedType)
-          ? taint.returnSources
+          ? intrinsic.returnSources
           : new Set<number>();
       const merged = new Set([...prior, ...returnedSources]);
-      if (merged.size !== prior.size) {
+      const priorErrors = errorReturnSourcesBySummary.get(prior);
+      if (
+        merged.size !== prior.size ||
+        (priorErrors && [...priorErrors].some((index) => !intrinsic.errorsOnly.has(index)))
+      ) {
+        if (definitionCounts.get(key) === 1)
+          errorReturnSourcesBySummary.set(merged, intrinsic.errorsOnly);
         returnSummaries.set(key, merged);
         changed = true;
       }
@@ -5295,6 +5417,7 @@ function discoverAuthoredEscapeClosureAudit(): AuthoredEscapeClosureAuditResult 
   }
   const flows: AuthoredEscapeIdentityFlow[] = [];
   const flowSourceIndexes = new Set<number>();
+  const sourceIndexesByFlow = new Map<AuthoredEscapeIdentityFlow, ReadonlySet<number>>();
   const unresolvedBindingEdges: CensusSite[] = [];
   for (const record of records) {
     const taint = taintByFunction.get(record);
@@ -5380,6 +5503,8 @@ function discoverAuthoredEscapeClosureAudit(): AuthoredEscapeClosureAuditResult 
         resolvedTaintedCallTexts(statement.text, record, definitionCounts, returnSummaries),
       );
       if (!comparisonId) continue;
+      if (comparisonId === "sort-by-key" && sortsOnlyByNumericSlot(statement.text, record, records))
+        continue;
       const carrierFieldSources = sourceSites.filter(
         (site): site is CarrierFieldReadSourceDraft => site.sourceKind === "carrier-field-read",
       );
@@ -5419,15 +5544,12 @@ function discoverAuthoredEscapeClosureAudit(): AuthoredEscapeClosureAuditResult 
         sanctioned,
         ...(sanctionReason ? { sanctionReason } : {}),
       });
+      sourceIndexesByFlow.set(flows[flows.length - 1], sourceIndexes);
     }
   }
 
   const escapeSites: AuthoredEscapeSite[] = escapeOccurrenceDrafts.map((site) => {
-    const flowsForSite = flows.filter(
-      (flow) =>
-        flow.escapeIds.includes(site.escapeId) &&
-        flow.operandDerivation.includes(site.operandDerivation),
-    );
+    const flowsForSite = flows.filter((flow) => sourceIndexesByFlow.get(flow)?.has(site.siteIndex));
     const reachesIdentity = flowSourceIndexes.has(site.siteIndex);
     const sanctioned =
       reachesIdentity && flowsForSite.length > 0 && flowsForSite.every((flow) => flow.sanctioned);
@@ -5455,7 +5577,12 @@ function discoverAuthoredEscapeClosureAudit(): AuthoredEscapeClosureAuditResult 
   });
   const writeIntoSites = escapeOccurrenceDrafts
     .filter(
-      (site): site is EscapeOccurrenceDraft & { sinkBinding: string } =>
+      (
+        site,
+      ): site is EscapeOccurrenceDraft & {
+        sinkBinding: string;
+        escapeId: WriteIntoSinkSite["escapeId"];
+      } =>
         site.sinkBinding !== undefined &&
         (site.escapeId === "write-into-call" ||
           site.escapeId === "write-into-ufcs" ||
@@ -5463,9 +5590,7 @@ function discoverAuthoredEscapeClosureAudit(): AuthoredEscapeClosureAuditResult 
           site.escapeId === "render-authored-helper"),
     )
     .map((site) => {
-      const record = records.find(
-        (candidate) => candidate.path === site.path && candidate.functionName === site.functionName,
-      );
+      const record = records.find((candidate) => candidate.occurrences.includes(site));
       assert.ok(record, `write_into record missing for ${site.path}:${site.functionName}`);
       const taint = taintByFunction.get(record);
       assert.ok(taint, `write_into taint summary missing for ${site.path}:${site.functionName}`);
@@ -5629,10 +5754,14 @@ function assertSanctionedEscapeReasons(flows: readonly AuthoredEscapeIdentityFlo
     [],
     "every sanctioned escape identity flow must carry a mechanical or scope-bound reason",
   );
+  const indefinite = flows.filter(
+    (flow) => flow.sanctionReason === indefiniteCrossFunctionSanctionReason(),
+  );
   assert.equal(
-    flows.filter((flow) => flow.sanctionReason === indefiniteCrossFunctionSanctionReason()).length,
+    indefinite.length,
     4,
-    "the indefinite cross-function sanction boundary must remain exactly four explicit rows",
+    "the indefinite cross-function sanction boundary must remain exactly four explicit rows\n" +
+      JSON.stringify(indefinite, null, 2),
   );
 }
 
@@ -5903,6 +6032,31 @@ function assertPinnedCarrierComparatorProductTests(sources: readonly MutableRust
       pin,
       `carrier comparator boundary lacks a pinned product test: ${site.path}:${site.function}`,
     );
+    if (nativeCoverage) {
+      const audits = nativeCoverage.summary.pins.filter(
+        (p) => p.file === pin.testPath && p.testName === pin.testName,
+      );
+      assert.equal(audits.length, 1, "expected a unique pinned comparator body");
+      assert.ok(audits[0].passed, "a pinned assertion must consume a product comparator fixture");
+      assert.equal(audits[0].bodySha256, pin.testSha256, "comparator test body changed");
+      const comparator = readFileSync(path.join(repoRoot, pin.comparatorPath), "utf8");
+      const test = readFileSync(path.join(repoRoot, pin.testPath), "utf8");
+      const start = comparator.indexOf(`impl PartialEq for ${pin.owner} {`);
+      const fn = comparator.indexOf(`fn ${pin.functionName}(`, start);
+      const end = comparator.indexOf("\n}", fn);
+      const helper = test.indexOf(`fn ${pin.fixtureName}(`);
+      const stop = test.indexOf("\n    }", helper);
+      assert(
+        start >= 0 && fn > start && end > fn && helper >= 0 && stop > helper,
+        "missing comparator delegation",
+      );
+      const delegation = createHash("sha256")
+        .update(comparator.slice(start, end + 2))
+        .update("\0")
+        .update(test.slice(helper, stop + 6))
+        .digest("hex");
+      assert.equal(delegation, pin.delegationSha256, "comparator or fixture delegation changed");
+    }
     const testSource = readFileSync(path.join(repoRoot, pin.testPath), "utf8");
     assert.match(
       testSource,
@@ -6314,7 +6468,25 @@ function escapeCandidatesInBody(
     ],
   ];
   for (const [id, pattern, operandIndex] of simpleCallPatterns) {
-    addMatches(id, pattern, (match) => [match[operandIndex]]);
+    addMatches(id, pattern, (match) => {
+      // Serializer regex locates the call, not the end of a tuple operand.
+      const open = body.indexOf("(", match.index);
+      if (open < 0 || !match[operandIndex].trimStart().startsWith("("))
+        return [match[operandIndex]];
+      const close = matchingDelimiter(maskCommentsStringsAndTestItems(body, false), open, "(", ")");
+      if (close === undefined) return [match[operandIndex]];
+      const inner = body
+        .slice(open + 1, close)
+        .trim()
+        .replace(/^&\s*/u, "");
+      if (!inner.startsWith("(") || !inner.endsWith(")")) return [match[operandIndex]];
+      const members = topLevelSegments(inner.slice(1, -1), ",")
+        .map((s) => s.text.trim())
+        .filter(Boolean);
+      return members.length > 0 && members.every((m) => /^&?\s*\w+(?:\.\w+)+$/u.test(m))
+        ? members
+        : [match[operandIndex]];
+    });
   }
   const writerPatterns: readonly (readonly [AuthoredEscapeId, RegExp])[] = [
     [
@@ -6782,10 +6954,21 @@ function resultBindingsForEscape(
 ): readonly string[] {
   const bindings = new Set<string>();
   const occurrenceOffset = statement.indexOf(matchedText);
+  if (
+    !sinkBinding &&
+    (occurrenceOffset >= initializerValue(statement).length ||
+      escapeInsideNonValueClosure(statement, matchedText))
+  )
+    return [];
   for (const assigned of statement.matchAll(
     /\blet\s+([^=;{}]+?)\s*=|\b(?:if|while)\s+let\s+([^=;{}]+?)\s*=/gu,
   )) {
-    if (occurrenceOffset < assigned.index + assigned[0].length) continue;
+    const start = assigned.index + assigned[0].length;
+    if (
+      occurrenceOffset < start ||
+      occurrenceOffset >= start + initializerValue(statement.slice(start)).length
+    )
+      continue;
     for (const binding of rustPatternBindings(assigned[1] ?? assigned[2])) bindings.add(binding);
   }
   const matchExpression = statement.match(/\bmatch\s+[\s\S]*?\{/u);
@@ -6818,7 +7001,7 @@ interface RustContainerTaintMutation {
   readonly supported: boolean;
 }
 
-type StdTaintReceiverClass = "Vec" | "VecDeque" | "String" | "BTreeMap" | "BTreeSet";
+type StdTaintReceiverClass = "HashMap" | "Vec" | "VecDeque" | "String" | "BTreeMap" | "BTreeSet";
 
 function stdReceiverMutationTable(): Record<
   StdTaintReceiverClass,
@@ -6861,6 +7044,7 @@ function stdReceiverMutationTable(): Record<
       write_char: [0],
       write_fmt: [0],
     },
+    HashMap: { insert: [0], extend: [0], clone_from: [0] },
     BTreeMap: {
       insert: [0],
       append: [0],
@@ -6972,7 +7156,18 @@ function rustContainerTaintMutations(
     const closeParenthesis = matchingDelimiter(scannable, openParenthesis, "(", ")");
     if (closeParenthesis === undefined) continue;
     const receiver = mutableBindingRoot(call[1], aliases);
-    const receiverClass = receiverClasses.get(call[1]) ?? receiverClasses.get(receiver);
+    const at = record.bodyStart + call.index;
+    const nativeClass = nativeCoverage?.receiver(
+      record.path,
+      record.source,
+      lineNumberAt(record.source, at),
+      Array.from(record.source.slice(record.source.lastIndexOf("\n", at - 1) + 1, at)).length,
+      call[2],
+    );
+    const receiverClass =
+      nativeClass && Object.hasOwn(stdReceiverMutationTable(), nativeClass)
+        ? (nativeClass as StdTaintReceiverClass)
+        : (receiverClasses.get(call[1]) ?? receiverClasses.get(receiver));
     const methodTable = receiverClass ? stdReceiverMutationTable()[receiverClass] : undefined;
     const argumentIndexes = methodTable
       ? (methodTable as Readonly<Record<string, readonly number[]>>)[call[2]]
@@ -7039,9 +7234,29 @@ function rustContainerTaintMutations(
   return mutations;
 }
 
+function initializerValue(raw: string): string {
+  if (!raw.includes("else")) return raw;
+  const structural = maskCommentsStringsAndTestItems(raw, false);
+  let depth = 0;
+  for (const m of structural.matchAll(/[()\[\]{}]|\b(?:if|else)\b/gu)) {
+    const token = m[0];
+    if (depth === 0 && token === "if") return raw;
+    if (depth === 0 && token === "else" && /^\s*\{/u.test(structural.slice(m.index + 4)))
+      return raw.slice(0, m.index);
+    if ("([{".includes(token)) depth += 1;
+    else if (")]}".includes(token)) depth -= 1;
+  }
+  return raw;
+}
+assert.equal(initializerValue('lookup() else {return Err(format!("bad"))').trim(), "lookup()");
+assert.equal(initializerValue("if ok { 1 } else { 2 }"), "if ok { 1 } else { 2 }");
+
 function rustTaintBindingAssignments(body: string): readonly RustTaintBindingAssignment[] {
   const assignments: RustTaintBindingAssignment[] = [];
-  const add = (pattern: string, expression: string): void => {
+  const add = (pattern: string, raw: string): void => {
+    // A diverging let-else arm is not the initializer of the pattern.
+    // split only a top-level else block and leave conditional RHSs intact.
+    const expression = initializerValue(raw);
     const bindings = rustPatternBindings(pattern);
     if (bindings.length > 0) assignments.push({ bindings, expression });
   };
@@ -7229,27 +7444,37 @@ function computeFunctionTaint(
     );
   }
   const returnSources = new Set<number>();
-  for (const returned of record.body.matchAll(/\breturn\s+([^;]+);/gu)) {
+  const errorSources = new Set<number>();
+  const successOrUnknown = new Set<number>();
+  const resultReturn = /^(?:[\w:]+::)?Result\s*</u.test(
+    escapeFunctionReturnType(record.signature) ?? "",
+  );
+  const recordReturn = (returned: string): void => {
+    const errors = resultReturn && /^(?:Result::)?Err\s*\(/u.test(returned.trim());
     for (const source of taintedSourcesForText(
-      returned[1],
+      returned,
       bindings,
       record,
       returnSummaries,
       definitionCounts,
       record.occurrences,
-    ))
+    )) {
       returnSources.add(source);
+      (errors ? errorSources : successOrUnknown).add(source);
+    }
+  };
+  const exits = nativeCoverage?.exits(record.path, record.source, record.bodyStart);
+  if (exits) {
+    for (const expression of exits) recordReturn(expression);
+  } else {
+    for (const returned of record.body.matchAll(/\breturn\s+([^;]+);/gu)) recordReturn(returned[1]);
+    const tail = rustFunctionTailExpression(record.body);
+    // No verified exit table exists for an injected source. Do not suppress
+    // successful values when the final Rust expression spans multiple lines.
+    recordReturn(tail.trim().split(/\n/u).at(-1) ?? "");
+    if (resultReturn && errorSources.size && /\b(?:Ok|match|if)\b/u.test(tail)) recordReturn(tail);
   }
-  const tail = record.body.trim().replace(/;+$/u, "").split(/\n/u).at(-1) ?? "";
-  for (const source of taintedSourcesForText(
-    tail,
-    bindings,
-    record,
-    returnSummaries,
-    definitionCounts,
-    record.occurrences,
-  ))
-    returnSources.add(source);
+  const errorsOnly = new Set([...errorSources].filter((index) => !successOrUnknown.has(index)));
   const mutatedParameterSources = new Map<number, ReadonlySet<number>>();
   for (const [parameterIndex, parameter] of parameters.entries()) {
     if (!parameter.mutableReference) continue;
@@ -7281,6 +7506,7 @@ function computeFunctionTaint(
     bindingSources: bindings,
     containerSources,
     returnSources,
+    errorsOnly,
     mutatedParameterSources,
     unresolvedEdges,
     shadowedBindings,
@@ -7460,11 +7686,62 @@ function taintedSourcesForText(
       for (const source of bindingTaint) sources.add(source);
     }
   }
-  for (const key of resolvedEscapeCallKeys(text, record, definitionCounts)) {
-    if (definitionCounts.get(key) !== 1) continue;
-    for (const source of returnSummaries.get(key) ?? []) sources.add(source);
+  for (const call of resolvedEscapeCalls(text, record, definitionCounts)) {
+    if (definitionCounts.get(call.key) !== 1) continue;
+    const summary = returnSummaries.get(call.key);
+    if (!summary) continue;
+    const errors = errorReturnSourcesBySummary.get(summary);
+    const successful = errors?.size && projectsSuccessfulResult(text, call);
+    for (const source of summary) if (!successful || !errors?.has(source)) sources.add(source);
   }
   return sources;
+}
+
+// The Err payload returned to the caller of a fallible operation remains
+// observable via err()/match, but cannot become the binding projected by ?.
+function projectsSuccessfulResult(
+  text: string,
+  call: Pick<ResolvedEscapeCall, "start" | "end">,
+): boolean {
+  const suffix = text.slice(call.end);
+  if (/^\s*\?/u.test(suffix)) return true;
+  // A branch yielding the result of map_or_else is also consumed by the
+  // trailing ?. Refuse method chains that observe or replace the error.
+  if (!/^\s*,?\s*\)\s*\?/u.test(suffix)) return false;
+  const structural = maskCommentsStringsAndTestItems(text, false);
+  const close = structural.indexOf(")", call.end);
+  for (const m of structural.slice(0, call.start).matchAll(/\.map_or_else\s*\(/gu)) {
+    const open = m.index + m[0].length - 1;
+    if (matchingDelimiter(structural, open, "(", ")") !== close) continue;
+    const args = topLevelSegments(structural.slice(open + 1, close), ",").filter((arg) =>
+      arg.text.trim(),
+    );
+    if (args.length !== 2) continue;
+    const branch = args[1];
+    if (
+      /^\s*(?:move\s+)?\|[^|]*\|\s*(?:\w+::)*$/u.test(
+        structural.slice(open + 1 + branch.offset, call.start),
+      )
+    )
+      return true;
+  }
+  return false;
+}
+for (const [expr, expected] of [
+  ["f()?", true],
+  ["f().err()", false],
+  ["f().or_else(g)?", false],
+  ["f()", false],
+] as const)
+  assert.equal(projectsSuccessfulResult(expr, { start: 0, end: 3 }), expected);
+
+for (const [expr, expected] of [
+  ["opt.map_or_else(||g(),|item|f())?", true],
+  ["opt.map_or_else(||g(), |item| convert(f()))?", false],
+  ["opt.map_or_else(||g(), |item|ok()); observer(|x|f())?", false],
+] as const) {
+  const start = expr.indexOf("f()");
+  assert.equal(projectsSuccessfulResult(expr, { start, end: start + 3 }), expected);
 }
 
 function escapeInsideNonValueClosure(text: string, matchedText: string): boolean {
@@ -7483,7 +7760,8 @@ function escapeInsideNonValueClosure(text: string, matchedText: string): boolean
     if (
       closeParenthesis !== undefined &&
       occurrenceOffset > openParenthesis &&
-      occurrenceOffset < closeParenthesis
+      occurrenceOffset < closeParenthesis &&
+      /^\s*\?/u.test(scannable.slice(closeParenthesis + 1))
     )
       return true;
   }
@@ -7530,6 +7808,11 @@ function resolvedEscapeCalls(
   record: EscapeFunctionRecord,
   definitionCounts: ReadonlyMap<string, number>,
 ): readonly ResolvedEscapeCall[] {
+  if (!text.includes("(")) return [];
+  if (text === record.body) {
+    const cached = callsByRecord.get(record);
+    if (cached) return cached;
+  }
   const calls = new Map<string, ResolvedEscapeCall>();
   const structural = maskCommentsStringsAndTestItems(text, false);
   const reserved = new Set(["if", "while", "for", "match", "Some", "None", "Ok", "Err"]);
@@ -7555,6 +7838,8 @@ function resolvedEscapeCalls(
         : escapeCallableKey(record.crateName, call[2]);
     calls.set(`${call.index}\0${key}`, {
       key,
+      start: call.index,
+      end: closeParenthesis + 1,
       arguments: rustCallArguments(text, structural, openParenthesis, closeParenthesis),
     });
   }
@@ -7570,13 +7855,17 @@ function resolvedEscapeCalls(
     const key = escapeCallableKey(record.crateName, method[2], receiverType);
     calls.set(`${method.index}\0${key}`, {
       key,
+      start: method.index,
+      end: closeParenthesis + 1,
       arguments: [
         text.slice(method.index, method.index + method[1].length),
         ...rustCallArguments(text, structural, openParenthesis, closeParenthesis),
       ],
     });
   }
-  return [...calls.values()];
+  const result = [...calls.values()];
+  if (text === record.body) callsByRecord.set(record, result);
+  return result;
 }
 
 function rustCallArguments(
@@ -7637,6 +7926,8 @@ interface RustStatementSlice {
 }
 
 function rustStatementSlices(body: string): readonly RustStatementSlice[] {
+  const prior = statementsByBody.get(body);
+  if (prior) return prior;
   const statements: RustStatementSlice[] = [];
   const scannable = maskCommentsStringsAndTestItems(body, false);
   let start = 0;
@@ -7677,6 +7968,7 @@ function rustStatementSlices(body: string): readonly RustStatementSlice[] {
       start: start + rawTail.length - rawTail.trimStart().length,
       end: body.length,
     });
+  statementsByBody.set(body, statements);
   return statements;
 }
 
@@ -7691,6 +7983,75 @@ function rustStatementAt(body: string, offset: number): RustStatementSlice {
   const afterSemicolon = body.indexOf(";", offset);
   const end = afterSemicolon < 0 ? body.length : afterSemicolon + 1;
   return { text: body.slice(start, end), start, end };
+}
+
+// A qualified record variant with all payload fields ignored observes the
+// discriminant only. Keep literals, constants, guards, multiple patterns,
+// malformed calls and comparisons in the scrutinee in the normal census.
+function onlyChecksVariantTags(source: string): boolean {
+  const structural = maskCommentsStringsAndTestItems(source, true);
+  let outside = "";
+  let cursor = 0;
+  let found = false;
+  for (const call of structural.matchAll(/\bmatches\s*!\s*\(\s*value\b/gu)) {
+    const open = structural.indexOf("(", call.index);
+    const close = matchingDelimiter(structural, open, "(", ")");
+    if (close === undefined) return false;
+    const args = rustCallArguments(source, structural, open, close).map((arg) => arg.trim());
+    if (
+      !/^value(?:\s*\.\s*\w+)*$/u.test(args[0] ?? "") ||
+      !/^(?:\w+\s*::\s*)+\w+\s*\{\s*\.\.\s*\}$/u.test(args[1] ?? "") ||
+      args.slice(2).some(Boolean)
+    )
+      return false;
+    outside += structural.slice(cursor, call.index);
+    cursor = close + 1;
+    found = true;
+  }
+  return found && !/\bvalue\b/u.test(outside + structural.slice(cursor));
+}
+
+assert.equal(onlyChecksVariantTags('matches!(value, T::A {..}) && value == "a"'), false);
+assert.equal(onlyChecksVariantTags("matches!(value.status, Result::Ready { .. })"), true);
+for (const pattern of [
+  'Result::Ready { name: "button" }',
+  "Result::Ready { .. } if flag",
+  "Result::KEY",
+  '"button"',
+]) {
+  assert.equal(onlyChecksVariantTags(`matches!(value.status, ${pattern})`), false);
+}
+
+// Only project a numeric key when both the concrete tuple constructor's
+// result and the closure bind the same slot. Projecting the sibling payload,
+// changing the result type or shadowing the binding invalidates this proof.
+function sortsOnlyByNumericSlot(
+  text: string,
+  record: EscapeFunctionRecord,
+  definitions: readonly EscapeFunctionRecord[],
+): boolean {
+  const projection =
+    /^\s*(\w+)\s*\.sort_by_key\s*\(\s*\|\s*\(\s*(\w+)\s*,\s*_\s*\)\s*\|\s*\*\2\s*\)\s*;?\s*$/u.exec(
+      text,
+    );
+  if (!projection) return false;
+  const variable = escapeRegExp(projection[1]);
+  const assignments = [
+    ...record.scannable.matchAll(
+      new RegExp(`\\blet\\s+mut\\s+${variable}\\s*=\\s*(\\w+)\\s*\\(`, "gu"),
+    ),
+  ];
+  if (assignments.length !== 1 || shadowedRustBindings(record.body).has(projection[1]))
+    return false;
+  const targets = definitions.filter(
+    (f) => f.crateName === record.crateName && f.functionName === assignments[0][1],
+  );
+  return (
+    targets.length === 1 &&
+    /^Vec\s*<\s*\(\s*(?:usize|[ui](?:8|16|32|64|128))\s*,\s*String\s*\)\s*>$/u.test(
+      escapeFunctionReturnType(targets[0].signature) ?? "",
+    )
+  );
 }
 
 function productionComparisonId(
@@ -7727,6 +8088,7 @@ function productionComparisonId(
     normalized = normalized.replaceAll(escape.matchedText, "value");
   for (const call of taintedCalls) normalized = normalized.replaceAll(call, "value");
   const generated = detectGeneratedComparison(normalized);
+  if (generated === "matches-literal" && onlyChecksVariantTags(normalized)) return undefined;
   if (
     generated &&
     [
@@ -7829,7 +8191,23 @@ function classifyWriteIntoSink(
 ): WriteIntoSinkClass {
   const binding = site.sinkBinding;
   if (/^(?:f|fmt|formatter)$/u.test(binding)) return "formatter";
-  if (identitySources.has(site.siteIndex)) return "unresolved";
+  if (identitySources.has(site.siteIndex)) {
+    const start = record.bodyStart + site.bodyOffset;
+    const column = Array.from(
+      record.source.slice(record.source.lastIndexOf("\n", start - 1) + 1, start),
+    ).length;
+    // The write projects a value from a separate branch in which the
+    // property cases were already returned as sealed keys. Verify its AST.
+    if (
+      site.escapeId === "render-authored-helper" &&
+      site.operandClasses.length === 1 &&
+      site.operandClasses[0] === "non-property" &&
+      nativeCoverage?.verifiedGuard(record.path, record.source, site.line, column)
+    ) {
+      return "guarded-non-property-identity";
+    }
+    return "unresolved";
+  }
   const callableParameters = new Set<string>();
   for (const parameter of record.signature.matchAll(
     /\b([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(?:impl\s+)?Fn(?:Once|Mut)?\b/gu,
@@ -9257,7 +9635,13 @@ function siteAt(
 
 function uniqueSites<T extends DiscoveredSite>(sites: readonly T[]): T[] {
   const byKey = new Map<string, T>();
-  for (const site of sites) byKey.set(stableSiteKey(site), site);
+  for (const site of sites)
+    byKey.set(
+      "column" in site
+        ? JSON.stringify([stableSiteKey(site), site.line, site.column])
+        : stableSiteKey(site),
+      site,
+    );
   return [...byKey.values()].toSorted(
     (left, right) =>
       left.path.localeCompare(right.path) ||
@@ -9286,7 +9670,11 @@ function trackedProductionSources(): string[] {
     for (const module of source.matchAll(
       /#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;/gu,
     )) {
-      const directory = path.posix.dirname(sourcePath);
+      const parent = path.posix.dirname(sourcePath);
+      const file = path.posix.basename(sourcePath, ".rs");
+      const directory = ["lib", "mod", "main"].includes(file)
+        ? parent
+        : path.posix.join(parent, file);
       cfgTestModuleFiles.add(path.posix.join(directory, `${module[1]}.rs`));
       cfgTestModuleFiles.add(path.posix.join(directory, module[1], "mod.rs"));
     }
@@ -9307,7 +9695,13 @@ function maskCommentsStringsAndTestItems(
   preserveStringContents: boolean,
   preserveCharacterContents = false,
 ): string {
-  const chars = [...source];
+  const cacheable = !preserveStringContents && !preserveCharacterContents && source.length >= 512;
+  if (cacheable) {
+    const previous = structuralBySource.get(source);
+    if (previous !== undefined) return previous;
+  }
+  // RegExp offsets and source.slice both count UTF-16 code units.
+  const chars = source.split("");
   let blockDepth = 0;
   let lineComment = false;
   let stringQuote = "";
@@ -9371,9 +9765,11 @@ function maskCommentsStringsAndTestItems(
     }
   }
   const commentsAndStringsMasked = chars.join("");
-  return deleteInventoryBuildCfgMask
+  const masked = deleteInventoryBuildCfgMask
     ? commentsAndStringsMasked
     : maskRustCfgTestItems(commentsAndStringsMasked);
+  if (cacheable) structuralBySource.set(source, masked);
+  return masked;
 }
 
 function rustCharacterLiteralEnd(chars: readonly string[], quoteIndex: number): number | undefined {
@@ -9704,15 +10100,19 @@ function discoverCollectionCallbackComparisonGrammarSites(
         const callback = source.slice(openParenthesis + 1, closeParenthesis);
         if (!/\.\s*(?:name|property|property_name|key|identity)\b/u.test(callback)) continue;
         if (!/(?:==|!=|\.\s*(?:cmp|partial_cmp|eq|ne|contains)\s*\()/u.test(callback)) continue;
+        const method = operation === "iter().any" ? "any" : operation;
+        const location = match.index + match[0].lastIndexOf(method);
         const site = siteAt(
           relativePath,
           source,
           scannable,
-          match.index,
+          location,
           `collection-callback-comparison:${operation}`,
         );
         sites.push({
           ...site,
+          column: Array.from(source.slice(source.lastIndexOf("\n", location - 1) + 1, location))
+            .length,
           evidence: source
             .slice(match.index, closeParenthesis + 1)
             .trim()
@@ -9725,7 +10125,7 @@ function discoverCollectionCallbackComparisonGrammarSites(
       }
     }
   }
-  return coalesceCountedCannotSeeSitesByScopeOperation(sites);
+  return sites;
 }
 
 function discoverCarrierFieldReadSpellingGrammarSites(
@@ -9770,7 +10170,7 @@ function discoverCarrierFieldReadSpellingGrammarSites(
         ),
       );
     }
-    for (const closure of scannable.matchAll(/\|([^|\n]+)\|/gu)) {
+    for (const closure of scannable.matchAll(/(?<!\|)\|(?!\|)([^|\n]+)\|(?!\|)/gu)) {
       const binders = rustPatternBindings(closure[1]);
       if (binders.length === 0) continue;
       const tail = scannable.slice(closure.index + closure[0].length, closure.index + 600);
@@ -10023,9 +10423,42 @@ function countedCannotSeeSite(
 ): CensusSite {
   return {
     ...siteAt(relativePath, source, scannable, offset, operation),
+    column: Array.from(source.slice(source.lastIndexOf("\n", offset - 1) + 1, offset)).length,
     disposition: "named-exempt",
     reason,
   };
+}
+
+function projectUnresolvedSites(
+  rows: readonly CountedCannotSeeBoundary[],
+  native: ReturnType<typeof loadIdentifierFlow>,
+): CountedCannotSeeBoundary[] {
+  return rows.map((row) => {
+    const sites: CensusSite[] = [];
+    const modeled = [];
+    for (const site of row.sites) {
+      const witness =
+        site.column === undefined
+          ? undefined
+          : native.witness(site.path, site.line, site.column, site.operation);
+      if (!witness) sites.push(site);
+      else
+        modeled.push({
+          key: stableSiteKey(site),
+          kind: witness.kind,
+          line: site.line,
+          column: witness.column,
+        });
+    }
+    assert.equal(sites.length + modeled.length, row.siteCount, "missing flow evidence");
+    return {
+      ...row,
+      ...(modeled.length > 0 ? { modeled } : {}),
+      sites,
+      siteCount: sites.length,
+      siteDigest: digest(sites),
+    };
+  });
 }
 
 function assertCountedCannotSeeBoundariesDecreaseOnly(
@@ -10033,6 +10466,19 @@ function assertCountedCannotSeeBoundariesDecreaseOnly(
   previous: readonly CountedCannotSeeBoundary[],
 ): void {
   const currentById = new Map(current.map((boundary) => [boundary.id, boundary]));
+  for (const boundary of current) {
+    const prior = new Map(
+      countedCannotSeeSiteMultiplicity(previous.find((b) => b.id === boundary.id)?.sites ?? []),
+    );
+    for (const site of boundary.sites) {
+      const key = countedCannotSeeScopeOperationKey(site);
+      if (!prior.get(key))
+        process.stderr.write(
+          `new unmodeled site ${site.path}:${site.line}:${site.column} ${site.operation}\n`,
+        );
+      else prior.set(key, (prior.get(key) ?? 0) - 1);
+    }
+  }
   for (const boundary of current) {
     assert.equal(boundary.siteCount, boundary.sites.length, `${boundary.id} site count`);
     assert.equal(boundary.siteDigest, digest(boundary.sites), `${boundary.id} site digest`);
@@ -10133,7 +10579,20 @@ function authoredEscapeCannotSee(
 }
 
 function lineNumberAt(source: string, offset: number): number {
-  return source.slice(0, offset).split("\n").length;
+  let starts = lineStartsBySource.get(source);
+  if (!starts) {
+    starts = [0];
+    for (let i = source.indexOf("\n"); i >= 0; i = source.indexOf("\n", i + 1)) starts.push(i + 1);
+    lineStartsBySource.set(source, starts);
+  }
+  let lo = 0,
+    hi = starts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (starts[mid] <= offset) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
 function digest(value: unknown): string {

@@ -487,11 +487,7 @@ pub(crate) fn build_resident_module(
         )?;
         let result = run.bundle_result;
         let evidence = summarize_omena_query_bundle_evidence(&result);
-        if !result.closed_world_decision_parity.equivalent
-            || !matches!(
-                result.closed_world_outcome,
-                OmenaQueryClosedWorldOutcomeV0::Closed { .. }
-            )
+        if !result.closed_world_decision_parity.equivalent || result.closed_world_outcome.is_open()
         {
             return Err(format!(
                 "Linked emission was not admitted: {:?}",
