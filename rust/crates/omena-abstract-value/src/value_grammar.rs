@@ -3817,20 +3817,24 @@ mod tests {
             ("stroke", "context-stroke"),
             ("zoom", "normal"),
             ("zoom", "reset"),
+            ("text-spacing-trim", "normal"),
+            ("text-spacing-trim", "space-all"),
+            ("text-spacing-trim", "space-first"),
+            ("text-spacing-trim", "trim-start"),
             ("baseline-shift", "baseline"),
             ("-webkit-mask", "border"),
             ("-webkit-mask", "content"),
             ("-webkit-mask", "padding"),
             ("-webkit-mask", "text"),
         ];
-        assert_eq!(regressions.len(), 11);
+        assert_eq!(regressions.len(), 15);
         assert_eq!(
             regressions
                 .iter()
                 .map(|(_, value)| *value)
                 .collect::<BTreeSet<_>>()
                 .len(),
-            9
+            12
         );
         for (property, value) in regressions {
             let validation = validate_standard_property_value_v0(property, value);
@@ -3860,7 +3864,12 @@ mod tests {
         let Some(authority) = authority else {
             return;
         };
-        assert_eq!(authority.certified_properties.len(), 387);
+        assert_eq!(authority.certified_properties.len(), 388);
+        assert!(
+            authority
+                .certified_properties
+                .contains(&PropertyNameV0::canonical_standard_key("text-spacing-trim"))
+        );
         assert_eq!(authority.accepted_keywords_by_property.len(), 704);
         assert_eq!(
             authority

@@ -10,8 +10,8 @@
   "propertyCount": 704,
   "candidatePairCount": 23178,
   "acceptedPairCount": 16445,
-  "matchedPairCount": 10064,
-  "matcherGapCount": 6381,
+  "matchedPairCount": 10065,
+  "matcherGapCount": 6380,
   "acceptedPairDigest": "46dbff9beab3c89e2d84fe2cdea2356479221588c0cdf5b080152fe63e3b86cc",
   "certifiedProperties": [
     "-webkit-line-clamp",
@@ -353,6 +353,7 @@
     "text-rendering",
     "text-shadow",
     "text-size-adjust",
+    "text-spacing-trim",
     "text-transform",
     "text-underline-offset",
     "text-underline-position",
@@ -20816,8 +20817,8 @@
       "candidatePairCount": 4,
       "acceptedKeywords": ["normal", "space-all", "space-first", "trim-start"],
       "testedPairCount": 4,
-      "matchedPairCount": 3,
-      "matcherGapCount": 1
+      "matchedPairCount": 4,
+      "matcherGapCount": 0
     },
     {
       "property": "text-transform",

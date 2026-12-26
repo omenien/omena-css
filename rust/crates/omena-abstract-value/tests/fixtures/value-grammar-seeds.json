@@ -173,13 +173,9 @@
       "specUrl": "https://drafts.csswg.org/css-values-4/#round-func"
     },
     {
-      "id": "width-leading-negative-calc-known-divergence",
+      "id": "width-leading-negative-calc",
       "property": "width",
-      "value": "calc(-8px + 100%)",
-      "adjudication": "omenaMatcherDefect",
-      "reason": "the bounded math parser does not yet split a leading negative dimension from the first calc term, so the externally valid value remains non-definite",
-      "owner": "value-grammar-math-expression-parsing",
-      "specUrl": "https://drafts.csswg.org/css-values-4/#calc-internal"
+      "value": "calc(-8px + 100%)"
     },
     {
       "id": "custom-property-not-comparable",

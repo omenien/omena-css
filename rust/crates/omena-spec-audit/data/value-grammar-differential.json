@@ -6,7 +6,7 @@
     "name": "css-tree",
     "version": "3.2.1"
   },
-  "inputDigest": "2a7f71446d6e3d130f5679218eed0557e20a39aa1a1a57ce1d0a0ecd74ba9618",
+  "inputDigest": "1d8d8973ee3616dd676f66b9e29aeeeff6a360d6c9cee74aca6e6898d40f2cde",
   "caseCount": 142,
   "sources": {
     "seedManifest": {
@@ -47,9 +47,9 @@
     }
   },
   "counts": {
-    "agreeValid": 123,
+    "agreeValid": 124,
     "agreeInvalid": 14,
-    "disagree": 4,
+    "disagree": 3,
     "notComparable": 1
   },
   "unadjudicatedDisagreementCount": 0,
@@ -61,17 +61,17 @@
     "propertyCount": 704,
     "candidatePairCount": 23178,
     "acceptedPairCount": 16445,
-    "matchedPairCount": 10064,
-    "matcherGapCount": 6381,
+    "matchedPairCount": 10065,
+    "matcherGapCount": 6380,
     "definiteRejectionCount": 0,
     "acceptedPairDigest": "46dbff9beab3c89e2d84fe2cdea2356479221588c0cdf5b080152fe63e3b86cc",
-    "certifiedPropertyCount": 387,
+    "certifiedPropertyCount": 388,
     "zeroTestedPairPropertyCount": 104
   },
   "witness": {
     "key": {
       "queryIdentity": "omena-abstract-value.value-grammar-differential",
-      "inputIdentity": "2a7f71446d6e3d130f5679218eed0557e20a39aa1a1a57ce1d0a0ecd74ba9618"
+      "inputIdentity": "1d8d8973ee3616dd676f66b9e29aeeeff6a360d6c9cee74aca6e6898d40f2cde"
     },
     "provenance": ["externalTool:css-tree", "toolVersion:3.2.1", "exitStatus:0"],
     "guarantee": "floor",
@@ -384,19 +384,15 @@
       "validationReason": "unvalidatedStandardFunction"
     },
     {
-      "id": "width-leading-negative-calc-known-divergence",
+      "id": "width-leading-negative-calc",
       "property": "width",
       "value": "calc(-8px + 100%)",
-      "omenaVerdict": "unmatched",
-      "omenaValid": false,
+      "omenaVerdict": "matched",
+      "omenaValid": true,
       "cssTreeValid": true,
-      "outcome": "disagree",
-      "adjudication": "omenaMatcherDefect",
-      "reason": "the bounded math parser does not yet split a leading negative dimension from the first calc term, so the externally valid value remains non-definite",
-      "owner": "value-grammar-math-expression-parsing",
-      "specUrl": "https://drafts.csswg.org/css-values-4/#calc-internal",
-      "validationClass": "notValidatable",
-      "validationReason": "unvalidatedStandardFunction"
+      "outcome": "agreeValid",
+      "validationClass": "valid",
+      "validationReason": "grammarMatched"
     },
     {
       "id": "custom-property-not-comparable",
