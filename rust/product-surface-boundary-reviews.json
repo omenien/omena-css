@@ -29,9 +29,9 @@
       "measurements": {
         "apiSurfaceStability": {
           "command": "git rev-list --count 4098be1fc..HEAD -- rust/crates/omena-bundler",
-          "value": 71,
+          "value": 78,
           "unit": "commits",
-          "response": "The measured interval contains seventy-one bundler boundary changes; public API changes remain guarded by rust/omena-bundler/public-surface and require explicit snapshot review."
+          "response": "The measured interval contains seventy-eight bundler boundary changes; public API changes remain guarded by rust/omena-bundler/public-surface and require explicit snapshot review."
         },
         "dependencyDirection": {
           "command": "cargo metadata --manifest-path rust/Cargo.toml --no-deps --format-version 1",
@@ -55,15 +55,15 @@
         },
         "buildCost": {
           "command": "cargo check --manifest-path rust/Cargo.toml -p omena-bundler --quiet",
-          "warmSeconds": [0.12, 0.11, 0.11],
-          "medianWarmSeconds": 0.11,
+          "warmSeconds": [0.299, 0.124, 0.124],
+          "medianWarmSeconds": 0.124,
           "response": "Warm checks are small; the shared CI envelope remains the portable cost signal. Re-review if the crate becomes a top-three contributor in Rust workspace timings."
         },
         "consumerCount": {
           "command": "cargo metadata --manifest-path rust/Cargo.toml --no-deps --format-version 1",
           "value": 4,
           "unit": "directWorkspaceConsumers",
-          "sourceLines": 9171,
+          "sourceLines": 10235,
           "response": "Four transform, differential, and distribution consumers share the boundary; folding it would duplicate or invert ownership."
         }
       }
@@ -86,9 +86,9 @@
       "measurements": {
         "apiSurfaceStability": {
           "command": "git rev-list --count 4098be1fc..HEAD -- rust/crates/omena-scss-eval",
-          "value": 16,
+          "value": 21,
           "unit": "commits",
-          "response": "The measured interval contains sixteen evaluator boundary changes, all covered by Rust workspace API and conformance gates; future changes must preserve that review path."
+          "response": "The measured interval contains twenty-one evaluator boundary changes, all covered by Rust workspace API and conformance gates; future changes must preserve that review path."
         },
         "dependencyDirection": {
           "command": "cargo metadata --manifest-path rust/Cargo.toml --no-deps --format-version 1",
@@ -111,15 +111,15 @@
         },
         "buildCost": {
           "command": "cargo check --manifest-path rust/Cargo.toml -p omena-scss-eval --quiet",
-          "warmSeconds": [0.12, 0.11, 0.11],
-          "medianWarmSeconds": 0.11,
+          "warmSeconds": [0.132, 0.119, 0.122],
+          "medianWarmSeconds": 0.122,
           "response": "The warm sample is small but not a clean-build claim. Re-review when CI timing attributes this crate as a material workspace bottleneck."
         },
         "consumerCount": {
           "command": "cargo metadata --manifest-path rust/Cargo.toml --no-deps --format-version 1",
           "value": 4,
           "unit": "directWorkspaceConsumers",
-          "sourceLines": 45978,
+          "sourceLines": 46788,
           "response": "Four consumers and substantial language-specific implementation make the physical boundary preferable to embedding the evaluator in the facade."
         }
       }
