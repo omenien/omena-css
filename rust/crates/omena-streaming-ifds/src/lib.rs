@@ -884,39 +884,24 @@ where
     };
 
     let previous_facts_by_key = previous_facts_by_key(previous_cache);
-    let previous_fact_keys = previous_facts_by_key
-        .keys()
-        .cloned()
-        .collect::<BTreeSet<_>>();
     let transfer_table = demand_sliced_monotone_fact_propagation_transfer_table_v0(hyperedges);
-
     let batch_facts = propagate_monotone_facts_with_table(&transfer_table, events);
-    let batch_fact_keys = fact_keys(&batch_facts);
-    let (incremental_facts, incremental_fact_keys, fact_precision_parity_with_batch) =
-        if previous_fact_keys.is_empty() {
-            (batch_facts.clone(), batch_fact_keys.clone(), true)
-        } else {
-            // Warm runs compare two distinct computations over the current graph:
-            //   * the incremental/streaming path only re-derives the dirty
-            //     sub-graph reachable from changed event nodes and reuses prior
-            //     facts outside that region, and
-            //   * the batch oracle recomputes every fact from scratch over all
-            //     hyperedges and events.
-            // A divergence means a reused prior fact survived even though the
-            // current graph no longer produces it.
-            let incremental_facts = incremental_propagate_monotone_facts(
-                &transfer_table,
-                events,
-                &previous_facts_by_key,
-            );
-            let output_fact_keys =
-                incremental_fact_keys(&transfer_table, events, &previous_fact_keys);
-            (
-                incremental_facts,
-                output_fact_keys.clone(),
-                output_fact_keys == batch_fact_keys,
-            )
-        };
+    let incremental_facts = if previous_facts_by_key.is_empty() {
+        batch_facts.clone()
+    } else {
+        // The oracle always gets a separate run. A reachability delta can
+        // invalidate a *lost* fact, but only from observed edit evidence.
+        // An unreported edge deletion remains detectable by the oracle.
+        incremental_propagate_monotone_facts(
+            &transfer_table,
+            events,
+            &previous_facts_by_key,
+            reachability_delta.as_ref(),
+        )
+    };
+    // Wire keys are descriptions, not a proof of equality. They need not
+    // distinguish a '|' in a node from a '|' in a class or a provenance.
+    let fact_precision_parity_with_batch = incremental_facts == batch_facts;
     let precision_parity_with_batch =
         fact_precision_parity_with_batch && reachability_parity_with_batch;
 
@@ -933,13 +918,17 @@ where
     } else {
         batch_facts
     };
-    let reused_fact_count = incremental_fact_keys
+    // V0 reports retained values, not a CPU work counter. Never count a
+    // speculative fact rejected by the final guard as a retained value.
+    let reused_fact_count = output_facts
         .iter()
-        .filter(|key| previous_fact_keys.contains(*key))
+        .filter(|fact| {
+            previous_facts_by_key
+                .get(&fact_key(&fact.node_id, &fact.value))
+                .is_some_and(|prior| prior.node_id == fact.node_id && prior.value == fact.value)
+        })
         .count();
-    let dirty_fact_count = incremental_fact_keys
-        .len()
-        .saturating_sub(reused_fact_count);
+    let dirty_fact_count = output_facts.len().saturating_sub(reused_fact_count);
     let summary_cache = vec![
         demand_sliced_monotone_fact_propagation_summary_cache_entry_with_facts_v0(
             start_node_id,
@@ -2593,79 +2582,32 @@ fn propagate_monotone_facts_with_table_and_stats(
     (output, stats)
 }
 
-/// Nodes that the changed event nodes can still reach over the *current* graph.
-/// This is the incremental dirty sub-graph: facts at these nodes are re-derived
-/// from scratch, everything else may be reused from the prior fact set.
-fn incremental_dirty_nodes(
-    transfer_table: &DemandSlicedMonotoneFactPropagationTransferTableV0,
-    events: &[DemandSlicedMonotoneFactPropagationEventInputV0],
-) -> BTreeSet<String> {
-    propagate_monotone_facts_with_table(transfer_table, events)
-        .into_iter()
-        .map(|fact| fact.node_id)
-        .collect()
-}
-
-/// Incremental/demand-sliced monotone fact propagation fact-key set.
-///
-/// Distinct from [`propagate_monotone_facts`] (the batch oracle that recomputes
-/// every fact from scratch): this path re-derives only the dirty sub-graph
-/// reachable from the changed event nodes and reuses prior fact keys that fall
-/// entirely outside it. A prior fact key is reused (not recomputed) iff its node
-/// is not in the dirty region. That reuse is what makes parity with the batch
-/// oracle a real check: if a reused prior fact is stale — i.e. the current graph
-/// no longer produces it because a supporting edge was removed — the incremental
-/// key set retains it while the batch key set drops it, so the two diverge.
-fn incremental_fact_keys(
-    transfer_table: &DemandSlicedMonotoneFactPropagationTransferTableV0,
-    events: &[DemandSlicedMonotoneFactPropagationEventInputV0],
-    previous_fact_keys: &BTreeSet<String>,
-) -> Vec<String> {
-    // Cold start (no prior facts): the dirty region is the whole reachable graph,
-    // so the incremental path coincides with a full recompute.
-    if previous_fact_keys.is_empty() {
-        return fact_keys(&propagate_monotone_facts_with_table(transfer_table, events));
-    }
-
-    let dirty_nodes = incremental_dirty_nodes(transfer_table, events);
-    let mut keys = fact_keys(&propagate_monotone_facts_with_table(transfer_table, events))
-        .into_iter()
-        .collect::<BTreeSet<_>>();
-    for key in previous_fact_keys {
-        let node_id = key.split_once('|').map(|(node, _)| node).unwrap_or(key);
-        if !dirty_nodes.contains(node_id) {
-            keys.insert(key.clone());
-        }
-    }
-    keys.into_iter().collect()
-}
-
-/// Incremental/demand-sliced monotone fact propagation facts whose key set equals [`incremental_fact_keys`].
-/// Dirty-region facts are re-derived with full provenance; reused prior facts
-/// outside the dirty region are carried forward verbatim from their key.
+/// Derive the dirty facts once. The new forward closure alone cannot
+/// describe a cut. Include the region retracted by this edit, even when
+/// the last support of an entire cycle was removed. Never decode ownership
+/// by splitting a wire key (real module node ids contain delimiters).
 fn incremental_propagate_monotone_facts(
     transfer_table: &DemandSlicedMonotoneFactPropagationTransferTableV0,
     events: &[DemandSlicedMonotoneFactPropagationEventInputV0],
     previous_facts_by_key: &BTreeMap<String, DemandSlicedMonotoneFactPropagationFactV0>,
+    delta: Option<&ReachabilityDeltaComputationV0>,
 ) -> Vec<DemandSlicedMonotoneFactPropagationFactV0> {
     let mut output = propagate_monotone_facts_with_table(transfer_table, events);
-    if !previous_facts_by_key.is_empty() {
-        let dirty_nodes = incremental_dirty_nodes(transfer_table, events);
-        let mut seen = output
-            .iter()
-            .map(|fact| fact_key(&fact.node_id, &fact.value))
-            .collect::<BTreeSet<_>>();
-        for (key, fact) in previous_facts_by_key {
-            let node_id = key.split_once('|').map(|(node, _)| node).unwrap_or(key);
-            if dirty_nodes.contains(node_id) {
-                continue;
-            }
-            if seen.insert(key.clone()) {
-                output.push(fact.clone());
-            }
-        }
-    }
-
+    let dirty_nodes = output
+        .iter()
+        .map(|fact| fact.node_id.as_str())
+        .chain(
+            delta
+                .into_iter()
+                .flat_map(|d| d.dirty_node_ids.iter().map(String::as_str)),
+        )
+        .collect::<BTreeSet<_>>();
+    let retained = previous_facts_by_key
+        .values()
+        .filter(|fact| !dirty_nodes.contains(fact.node_id.as_str()))
+        .cloned()
+        .collect::<Vec<_>>();
+    output.extend(retained);
     output.sort_by(|left, right| {
         left.node_id
             .cmp(&right.node_id)
@@ -3109,60 +3051,101 @@ fn incremental_reachable_node_ids_with_wire_v0(
 ) -> ReachabilityDeltaComputationV0 {
     let start_node_id = start_node_id.into();
     let adjacency = demand_sliced_monotone_fact_propagation_node_adjacency(hyperedges);
-    let reverse = demand_sliced_monotone_fact_propagation_reverse_adjacency(hyperedges);
     let mut reachable = previous_reachable.into_iter().collect::<BTreeSet<_>>();
     let mut dirty_nodes = BTreeSet::<String>::new();
     let mut node_visit_count = 0usize;
-
+    let mut removed_heads = BTreeSet::new();
+    let mut inserted = BTreeSet::new();
+    let mut needs_walk = false;
+    // Events describe a transition to the supplied graph. They are not
+    // successive graph snapshots. Never use a partially updated reachable
+    // set as proof that a later event in this batch can be ignored.
     for event in events {
         dirty_nodes.insert(event.node_id.clone());
+        use DemandSlicedMonotoneFactPropagationEventKindV0 as Kind;
         match &event.event_kind {
-            DemandSlicedMonotoneFactPropagationEventKindV0::EdgeInsert { from, to, .. } => {
-                dirty_nodes.insert(from.clone());
-                dirty_nodes.insert(to.clone());
-                if from == &start_node_id || reachable.contains(from) {
-                    add_reachable_closure(
-                        to,
-                        &adjacency,
-                        &mut reachable,
-                        &mut dirty_nodes,
-                        &mut node_visit_count,
-                    );
-                }
+            Kind::EdgeInsert { from, to, .. } => {
+                dirty_nodes.extend([from.clone(), to.clone()]);
+                inserted.insert((from, to));
             }
-            DemandSlicedMonotoneFactPropagationEventKindV0::EdgeDelete { from, to, .. } => {
-                dirty_nodes.insert(from.clone());
-                dirty_nodes.insert(to.clone());
-                if from == &start_node_id || reachable.contains(from) {
-                    remove_unreachable_closure(
-                        to,
-                        &adjacency,
-                        &reverse,
-                        start_node_id.as_str(),
-                        &mut reachable,
-                        &mut dirty_nodes,
-                        &mut node_visit_count,
-                    );
-                }
+            Kind::EdgeDelete { from, to, .. } => {
+                dirty_nodes.extend([from.clone(), to.clone()]);
+                removed_heads.insert(to.clone());
             }
-            DemandSlicedMonotoneFactPropagationEventKindV0::NodeDelete { id } => {
+            Kind::NodeDelete { id } | Kind::NodeInsert { id } => {
                 dirty_nodes.insert(id.clone());
-                remove_unreachable_closure(
-                    id,
+                // Incident edges of a removed node cannot be recovered
+                // from final adjacency. A node event alone is insufficient.
+                needs_walk = true;
+            }
+            Kind::BatchSynthesised { .. } => needs_walk = true,
+            Kind::DigestChange { id } => {
+                dirty_nodes.insert(id.clone());
+            }
+            Kind::RefinementContextChange { .. } => {}
+        }
+    }
+    if needs_walk {
+        dirty_nodes.append(&mut reachable);
+        node_visit_count = 1;
+        for head in adjacency.get(&start_node_id).into_iter().flatten() {
+            add_reachable_closure(
+                head,
+                &adjacency,
+                &mut reachable,
+                &mut dirty_nodes,
+                &mut node_visit_count,
+            );
+        }
+    } else {
+        if !removed_heads.is_empty() {
+            let reverse = demand_sliced_monotone_fact_propagation_reverse_adjacency(hyperedges);
+            let mut affected = BTreeSet::new();
+            let mut queue = VecDeque::from_iter(removed_heads);
+            while let Some(id) = queue.pop_front() {
+                node_visit_count = node_visit_count.saturating_add(1);
+                if !reachable.remove(&id) {
+                    continue;
+                }
+                dirty_nodes.insert(id.clone());
+                queue.extend(adjacency.get(&id).into_iter().flatten().cloned());
+                affected.insert(id);
+            }
+            // Restore only from outside the over-deleted region. Internal
+            // back edges alone are never evidence of a path from the root.
+            // The root itself is a result only for a nonempty return path.
+            let frontier = affected
+                .into_iter()
+                .filter(|id| {
+                    reverse
+                        .get(id)
+                        .into_iter()
+                        .flatten()
+                        .any(|from| from == &start_node_id || reachable.contains(from))
+                })
+                .collect::<Vec<_>>();
+            for id in frontier {
+                add_reachable_closure(
+                    &id,
                     &adjacency,
-                    &reverse,
-                    start_node_id.as_str(),
                     &mut reachable,
                     &mut dirty_nodes,
                     &mut node_visit_count,
                 );
             }
-            DemandSlicedMonotoneFactPropagationEventKindV0::NodeInsert { id }
-            | DemandSlicedMonotoneFactPropagationEventKindV0::DigestChange { id } => {
-                dirty_nodes.insert(id.clone());
+        }
+        for (from, to) in inserted {
+            if (from == &start_node_id || reachable.contains(from))
+                && adjacency.get(from).is_some_and(|edges| edges.contains(to))
+            {
+                add_reachable_closure(
+                    to,
+                    &adjacency,
+                    &mut reachable,
+                    &mut dirty_nodes,
+                    &mut node_visit_count,
+                );
             }
-            DemandSlicedMonotoneFactPropagationEventKindV0::BatchSynthesised { .. }
-            | DemandSlicedMonotoneFactPropagationEventKindV0::RefinementContextChange { .. } => {}
         }
     }
 
@@ -3196,44 +3179,6 @@ fn add_reachable_closure(
             pending.push_back(target.clone());
         }
     }
-}
-
-fn remove_unreachable_closure(
-    root: &str,
-    adjacency: &BTreeMap<String, BTreeSet<String>>,
-    reverse: &BTreeMap<String, BTreeSet<String>>,
-    start_node_id: &str,
-    reachable: &mut BTreeSet<String>,
-    dirty_nodes: &mut BTreeSet<String>,
-    node_visit_count: &mut usize,
-) {
-    let mut pending = VecDeque::from([root.to_string()]);
-    while let Some(current) = pending.pop_front() {
-        *node_visit_count = (*node_visit_count).saturating_add(1);
-        dirty_nodes.insert(current.clone());
-        if has_current_reachable_predecessor(current.as_str(), reverse, start_node_id, reachable) {
-            continue;
-        }
-        if !reachable.remove(current.as_str()) {
-            continue;
-        }
-        for target in adjacency.get(current.as_str()).into_iter().flatten() {
-            pending.push_back(target.clone());
-        }
-    }
-}
-
-fn has_current_reachable_predecessor(
-    node_id: &str,
-    reverse: &BTreeMap<String, BTreeSet<String>>,
-    start_node_id: &str,
-    reachable: &BTreeSet<String>,
-) -> bool {
-    reverse
-        .get(node_id)
-        .into_iter()
-        .flatten()
-        .any(|predecessor| predecessor == start_node_id || reachable.contains(predecessor))
 }
 
 macro_rules! build_shallow_compatibility_wire_v0 {
@@ -6346,6 +6291,87 @@ mod tests {
     }
 
     #[test]
+    fn reachability_delta_retracts_a_detached_cycle_but_keeps_live_joins() {
+        // entry -> x -> y -> x; y -> end <- entry. Drop entry -> x.
+        let edges = vec![
+            hyperedge("xy", "x", "y"),
+            hyperedge("yx", "y", "x"),
+            hyperedge("ye", "y", "end"),
+            hyperedge("ae", "entry", "end"),
+        ];
+        let edit = edge_delete_event("cut", 2, "entry", "x");
+        let prior = ["x", "y", "end"].map(str::to_string);
+        let delta = demand_sliced_monotone_fact_propagation_reachability_delta_v0(
+            "entry",
+            &edges,
+            &[edit],
+            prior,
+        );
+        assert_eq!(delta.reachable_node_ids, ["end"]);
+        assert!(delta.dirty_node_ids.iter().any(|id| id == "y"));
+    }
+
+    #[test]
+    fn reachability_delta_agrees_with_walk_for_all_three_node_edit_pairs() {
+        // A path has at least one edge. In particular the origin is returned
+        // only when a loop leads back to it. Use a matrix, not the production BFS.
+        const NAMES: [&str; 3] = ["a", "b", "c"];
+        let walk = |bits: u16| {
+            let mut reachable = 0u16;
+            for _ in 0..3 {
+                for i in 0..3 {
+                    if i == 0 || reachable & (1 << i) != 0 {
+                        reachable |= bits >> (3 * i) & 7;
+                    }
+                }
+            }
+            NAMES
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| reachable & (1 << i) != 0)
+                .map(|(_, name)| name.to_string())
+                .collect::<Vec<_>>()
+        };
+        let candidates = (0..9)
+            .map(|i| hyperedge(&format!("e{i}"), NAMES[i / 3], NAMES[i % 3]))
+            .collect::<Vec<_>>();
+        for after in 0u16..512 {
+            let graph = candidates
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| after & (1 << i) != 0)
+                .map(|(_, e)| e.clone())
+                .collect::<Vec<_>>();
+            let expected = walk(after);
+            let edit = |i: usize| {
+                let (from, to) = (NAMES[i / 3], NAMES[i % 3]);
+                if after & (1 << i) != 0 {
+                    edge_insert_event("add", 2, from, to)
+                } else {
+                    edge_delete_event("drop", 2, from, to)
+                }
+            };
+            for first in 0..9 {
+                for second in 0..9 {
+                    let before = after ^ ((1 << first) | (1 << second));
+                    let edits = [edit(first), edit(second)];
+                    let events = if first == second { &edits[..1] } else { &edits };
+                    let delta = demand_sliced_monotone_fact_propagation_reachability_delta_v0(
+                        "a",
+                        &graph,
+                        events,
+                        walk(before),
+                    );
+                    assert_eq!(
+                        delta.reachable_node_ids, expected,
+                        "{before:09b}->{after:09b} [{first},{second}]"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn reachability_delta_retracts_deleted_edge_without_stale_node() {
         let current = vec![hyperedge("edge-a-b", "a", "b")];
         let events = vec![edge_delete_event("event-b-c-delete", 2, "b", "c")];
@@ -6465,6 +6491,62 @@ mod tests {
         assert!(report.incremental_facts_for_diagnosis.iter().any(|fact| {
             fact.node_id == "c" && abstract_class_value_key(&fact.value) == "finiteSet:b,button,c"
         }));
+    }
+
+    #[test]
+    fn explicit_cut_invalidates_typed_fact_support_including_delimited_ids() {
+        let root = "styleModule|/workspace/a|root";
+        let b = "styleSymbol|/workspace/b|theme";
+        let c = "styleSymbol|/workspace/c|theme";
+        let mut graph = vec![hyperedge("b-c", b, c), hyperedge("c-b", c, b)];
+        graph.push(hyperedge("entry", root, b));
+        let oracle = DemandSlicedMonotoneFactPropagationExactConnectivityOracleV0::default();
+        let event = |revision: u64| {
+            demand_sliced_monotone_fact_propagation_event_input_v0(
+                "use",
+                revision,
+                root,
+                omena_abstract_value::exact_class_value("token"),
+                None,
+            )
+        };
+        let prior = run_demand_sliced_monotone_fact_propagation_exact_v0(
+            "1",
+            root,
+            &graph,
+            &[event(1)],
+            &oracle,
+            None,
+        );
+        graph.pop();
+        let events = [event(2), edge_delete_event("cut", 2, root, b)];
+        let observed = run_demand_sliced_monotone_fact_propagation_exact_v0(
+            "2",
+            root,
+            &graph,
+            &events,
+            &oracle,
+            Some(&prior.summary_cache),
+        );
+        let expected = run_demand_sliced_monotone_fact_propagation_exact_v0(
+            "2", root, &graph, &events, &oracle, None,
+        );
+        assert_eq!(observed.output_facts, expected.output_facts);
+        assert_eq!(
+            observed.incremental_facts_for_diagnosis,
+            expected.output_facts
+        );
+        assert!(observed.fallback_causes.is_empty());
+        assert_eq!(
+            observed.reused_fact_count + observed.dirty_fact_count,
+            observed.output_fact_count
+        );
+        assert!(
+            observed
+                .output_facts
+                .iter()
+                .all(|fact| fact.node_id == root)
+        );
     }
 
     #[test]
