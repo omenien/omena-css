@@ -2172,6 +2172,12 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
   {
+    from: "sha256:aaa7c43d626ed0f329f1517f5035cc51a8ccf7b5ef780add10dc190477862a2a",
+    to: "sha256:716d06ad49302c7cce5ca500ea070d8264ed4c94c8ff2a5378d13c0574b2b677",
+    reason:
+      "Replaced the formatted declaration occurrence key with a typed canonical property, selector, value, priority and occurrence. One debug identity operation is gone. The three moved sanctions still use canonical pair keys, element signatures and absence reasons. Reviewed the reused selector index, projected declaration ordinals, witness selection, composition facade move and guarded map. No added unresolved edges or unmodeled sites.",
+  },
+  {
     from: "sha256:703d0e5db436555528c6e31f0701f96a96a9fc57dc88634438b1fbdbb6b1996d",
     to: "sha256:aaa7c43d626ed0f329f1517f5035cc51a8ccf7b5ef780add10dc190477862a2a",
     reason:
@@ -5953,8 +5959,8 @@ function applyAuthoredEscapeProbeMutations(sources: MutableRustSource[]): void {
     replaceTrackedSourceMutation(
       sources,
       "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-      "let candidate_property_key = candidate.property.to_property_name().canonical_key();\n        let scenario_witness_id = format!(",
-      "let candidate_property_key = &candidate.property;\n        let scenario_witness_id = format!(",
+      "let base_identity = SourceWinnerIdentity::new(candidate);\n        let scenario_witness_id = base_identity.witness_id();",
+      'let candidate_property_key = &candidate.property;\n        let base_identity = format!(\n            "{}|{candidate_property_key:?}|{}|{}",\n            candidate.selector, candidate.value, candidate.important\n        );\n        let scenario_witness_id = base_identity.clone();',
       "multiline debug escape identity mutation target",
     );
   }

@@ -53,9 +53,54 @@ struct WinnerForPairV0 {
     conditional_context_open: bool,
 }
 
+// Evidence IDs are exported strings. Occurrence counts and the union of
+// before/after terminals must instead use the components of the declaration.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct SourceWinnerIdentity {
+    selector: String,
+    property: CanonicalPropertyKeyV0,
+    value: String,
+    important: bool,
+}
+
+impl SourceWinnerIdentity {
+    fn new(candidate: &SemanticCascadeCandidateV0) -> Self {
+        Self {
+            selector: candidate.selector.clone(),
+            property: candidate.property.to_property_name().canonical_key(),
+            value: candidate.value.clone(),
+            important: candidate.important,
+        }
+    }
+
+    fn witness_id(&self) -> String {
+        // An authored selector or value can itself contain delimiters.
+        let (kind, name) = match &self.property {
+            CanonicalPropertyKeyV0::Standard(key) => ('s', key.as_str()),
+            CanonicalPropertyKeyV0::Custom(key) => ('c', key.as_str()),
+        };
+        format!(
+            "source:{}:{}{kind}{}:{}{}:{}:{}",
+            self.selector.len(),
+            self.selector,
+            name.len(),
+            name,
+            self.value.len(),
+            self.value,
+            self.important
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum GuardedWinnerIdentity {
+    Environment(String),
+    Source(SourceWinnerIdentity, usize),
+}
+
 #[derive(Debug, Clone)]
 struct GuardedCandidateSeedV0 {
-    stable_identity: String,
+    stable_identity: GuardedWinnerIdentity,
     scenario_witness_id: String,
     element_signature: String,
     property: AuthoredPropertyTextV0,
@@ -637,12 +682,8 @@ fn winner_for_pair(
         let source_order = stylesheet_source_order_base
             .saturating_add(u32::try_from(matched_ordinal).unwrap_or(u32::MAX));
         matched_ordinal = matched_ordinal.saturating_add(1);
-        let candidate_property_key = candidate.property.to_property_name().canonical_key();
         declarations.push(CascadeDeclaration {
-            id: format!(
-                "{}|{candidate_property_key:?}|{}|{}",
-                candidate.selector, candidate.value, candidate.important
-            ),
+            id: SourceWinnerIdentity::new(candidate).witness_id(),
             property: candidate.property.clone(),
             property_key: pair_property.canonical_key(),
             value: CascadeValue::Literal(candidate.value.clone()),
@@ -862,22 +903,19 @@ fn guarded_winner_function_equality_for_pair(
 
 fn guarded_scenario_declaration_ids(
     seeds: &[GuardedCandidateSeedV0],
-    declaration_ids: &BTreeMap<String, u32>,
+    declaration_ids: &BTreeMap<GuardedWinnerIdentity, u32>,
 ) -> Option<BTreeMap<(String, omena_cascade::CascadeKey), u32>> {
-    seeds
-        .iter()
-        .map(|seed| {
-            declaration_ids
-                .get(seed.stable_identity.as_str())
-                .copied()
-                .map(|declaration_id| {
-                    (
-                        (seed.scenario_witness_id.clone(), seed.cascade_key),
-                        declaration_id,
-                    )
-                })
-        })
-        .collect()
+    let mut result = BTreeMap::new();
+    for seed in seeds {
+        let declaration = *declaration_ids.get(&seed.stable_identity)?;
+        let key = (seed.scenario_witness_id.clone(), seed.cascade_key);
+        // A caller could choose an ID equal to a local witness. An ambiguous
+        // projection cannot certify equivalence of the two evaluation planes.
+        if result.insert(key, declaration).is_some() {
+            return None;
+        }
+    }
+    Some(result)
 }
 
 fn guarded_plane_answer(winner: Option<u32>) -> GuardedCascadeWinnerPlaneAnswerV0 {
@@ -941,20 +979,16 @@ fn guarded_candidate_seeds_for_pair(
         .collect::<Vec<_>>();
     let paths = at_rule_nesting_dfs_paths_v0(contexts.as_slice()).ok()?;
     let mut seeds = Vec::new();
-    let mut occurrence_by_identity = BTreeMap::<String, usize>::new();
+    let mut occurrence_by_identity = BTreeMap::<SourceWinnerIdentity, usize>::new();
     for ((candidate, specificity, layer_rank, source_order, context), paths) in
         prepared.into_iter().zip(paths)
     {
-        let candidate_property_key = candidate.property.to_property_name().canonical_key();
-        let scenario_witness_id = format!(
-            "{}|{candidate_property_key:?}|{}|{}",
-            candidate.selector, candidate.value, candidate.important
-        );
-        let base_identity = format!("source|{scenario_witness_id}");
+        let base_identity = SourceWinnerIdentity::new(candidate);
+        let scenario_witness_id = base_identity.witness_id();
         let occurrence = occurrence_by_identity
             .entry(base_identity.clone())
             .or_default();
-        let stable_identity = format!("{base_identity}|{occurrence}");
+        let stable_identity = GuardedWinnerIdentity::Source(base_identity, *occurrence);
         *occurrence += 1;
         seeds.push(GuardedCandidateSeedV0 {
             stable_identity,
@@ -1001,7 +1035,7 @@ fn guarded_environment_candidate_seeds_for_pair(
             None => None,
         };
         seeds.push(GuardedCandidateSeedV0 {
-            stable_identity: format!("environment|{}", declaration.declaration_id),
+            stable_identity: GuardedWinnerIdentity::Environment(declaration.declaration_id.clone()),
             scenario_witness_id: declaration.declaration_id.clone(),
             element_signature: element_signature.to_string(),
             property: declaration.property.clone(),
@@ -1066,13 +1100,13 @@ fn guarded_condition_alphabet(seeds: &[GuardedCandidateSeedV0]) -> BTreeSet<Stri
 fn guarded_fragment_from_seeds(
     alphabet: impl IntoIterator<Item = String>,
     seeds: Vec<GuardedCandidateSeedV0>,
-    declaration_ids: &BTreeMap<String, u32>,
+    declaration_ids: &BTreeMap<GuardedWinnerIdentity, u32>,
 ) -> Option<GuardedCascadeFragmentV0<omena_cascade::CascadeKey>> {
     let candidates = seeds
         .into_iter()
         .map(|seed| {
             Some(GuardedCascadeCandidateV0::new(
-                *declaration_ids.get(seed.stable_identity.as_str())?,
+                *declaration_ids.get(&seed.stable_identity)?,
                 seed.element_signature,
                 seed.property,
                 seed.cascade_key,
@@ -1311,6 +1345,49 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn guarded_declarations_keep_duplicates_and_owner_distinct() -> Result<(), String> {
+        let pair = TransformWinnerEqualityAffectedPairV0 {
+            element_signature: ElementSignature::concrete(None::<String>, None::<String>, ["a"]),
+            property: AuthoredPropertyTextV0::new("color"),
+        };
+        let candidate = |property| SemanticCascadeCandidateV0 {
+            selector: ".a".to_string(),
+            property: AuthoredPropertyTextV0::new(property),
+            value: "red".to_string(),
+            important: false,
+            source_span_start: 0,
+            source_span_end: 2,
+            context_key: String::new(),
+        };
+        let candidates = [candidate("color"), candidate("COLOR")];
+        let selectors = prepare_selectors(candidates.iter().map(|c| c.selector.as_str()));
+        let mut seeds = guarded_candidate_seeds_for_pair(
+            &pair,
+            &WinnerCandidates::new(&candidates, &selectors, |c| (&c.property, &c.selector)),
+            &summarize_style_layer_order_from_source("", StyleDialect::Css),
+            "same-selector",
+            0,
+        )
+        .ok_or("two definite matches required")?;
+        assert_eq!(seeds.len(), 2);
+        assert_eq!(seeds[0].scenario_witness_id, seeds[1].scenario_witness_id);
+        assert_ne!(seeds[0].stable_identity, seeds[1].stable_identity);
+        let mut external = seeds[0].clone();
+        external.stable_identity =
+            GuardedWinnerIdentity::Environment(external.scenario_witness_id.clone());
+        seeds.push(external);
+        let ids = seeds
+            .iter()
+            .zip(0_u32..)
+            .map(|(seed, i)| (seed.stable_identity.clone(), i))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(ids.len(), 3);
+        assert!(guarded_scenario_declaration_ids(&seeds[..2], &ids).is_some());
+        assert!(guarded_scenario_declaration_ids(&seeds, &ids).is_none());
+        Ok(())
     }
 
     #[test]
