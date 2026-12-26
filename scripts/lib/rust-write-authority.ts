@@ -112,7 +112,15 @@ export function readCargoMetadata(repoRoot: string): CargoMetadata {
   return JSON.parse(
     execFileSync(
       "cargo",
-      ["metadata", "--no-deps", "--format-version", "1", "--manifest-path", "rust/Cargo.toml"],
+      [
+        "metadata",
+        "--locked",
+        "--no-deps",
+        "--format-version",
+        "1",
+        "--manifest-path",
+        "rust/Cargo.toml",
+      ],
       { cwd: repoRoot, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
     ),
   ) as CargoMetadata;
@@ -179,6 +187,7 @@ export function deriveWriteScope(repoRoot: string): WriteScope {
 function baseCargoArgs(scope: WriteScope): string[] {
   return [
     "clippy",
+    "--locked",
     "--manifest-path",
     "rust/Cargo.toml",
     "--workspace",

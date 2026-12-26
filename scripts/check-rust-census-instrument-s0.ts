@@ -471,15 +471,37 @@ function git(root: string, args: readonly string[]): string {
 }
 
 function changedPaths(root: string): string[] {
-  return git(root, ["status", "--porcelain", "--untracked-files=all"])
-    .split("\n")
+  return git(root, [
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--no-renames",
+    "--untracked-files=all",
+    "--ignore-submodules=none",
+  ])
+    .split("\0")
     .filter(Boolean)
-    .map((line) => line.slice(3).split(" -> ").at(-1)!)
+    .map((line) => line.slice(3))
     .filter(
       (relative) =>
-        relative !== "node_modules" || !lstatSync(path.join(root, relative)).isSymbolicLink(),
+        root === repoRoot ||
+        relative !== "node_modules" ||
+        !lstatSync(path.join(root, relative)).isSymbolicLink(),
     )
     .toSorted(compareCodePoint);
+}
+
+// Executions start from a detached HEAD. Do not certify the digest of a
+// different working tree. --authority-only deliberately inspects an injected
+// worktree and cannot publish a replay receipt.
+function assertReplaySource(expectedHead: string): void {
+  assert.equal(git(repoRoot, ["rev-parse", "HEAD"]).trim(), expectedHead, "S0 source HEAD changed");
+  const changed = changedPaths(repoRoot);
+  assert.equal(
+    changed.length,
+    0,
+    "S0 replay needs a clean committed source; changed: " + changed.slice(0, 5).join(", "),
+  );
 }
 
 function inputFiles(
@@ -498,6 +520,7 @@ function commandFor(root: string, row: S0Row): CommandSpec {
       assert.ok(row.gate.package);
       const args = [
         "check",
+        "--locked",
         "--manifest-path",
         "rust/Cargo.toml",
         "-p",
@@ -614,7 +637,7 @@ async function executeCommand(root: string, spec: CommandSpec): Promise<CommandR
   let info = "";
   const result = await run().finally(() => {
     try {
-      if (meter) info = readFileSync(stats, "utf8");
+      if (meter && existsSync(stats)) info = readFileSync(stats, "utf8");
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -623,6 +646,11 @@ async function executeCommand(root: string, spec: CommandSpec): Promise<CommandR
   const rss = info.match(/^\s*(\d+)\s+maximum resident set size/mu);
   const stdout = normalizedOutput(result.stdout, root);
   const stderr = normalizedOutput(result.stderr, root);
+  // GNU time returns 128 + signal. BSD time reports signal termination in
+  // the measurements. Never credit a killed checker as an expected refusal.
+  const interrupted = info.match(
+    /(?:Command terminated by signal |terminated abnormally with signal )([0-9]+)/iu,
+  );
   const exitCode = result.status;
   const receipt: CommandReceipt = {
     executionId,
@@ -659,10 +687,22 @@ async function executeCommand(root: string, spec: CommandSpec): Promise<CommandR
     exitCode,
     stdout,
     stderr,
-    signal: result.signal,
+    signal: result.signal ?? interrupted?.[1] ?? null,
     spawnError: result.error ? normalizedOutput(String(result.error), root) : null,
   };
   executionJournal.push({ attempt: context?.attempt ?? currentAttempt, command: receipt });
+  assert.ok(
+    !receipt.signal && !receipt.spawnError && exitCode < 126,
+    "S0 child did not complete normally " +
+      JSON.stringify({
+        argv: receipt.argv,
+        signal: receipt.signal,
+        error: receipt.spawnError,
+        exitCode,
+      }) +
+      "\n" +
+      stderr,
+  );
   return receipt;
 }
 
@@ -1195,7 +1235,16 @@ async function withScratchMutation<T>(
   let ready = started;
   const root = path.join(scratchParent, `${String(replay).padStart(2, "0")}-${label}`);
   assert.ok(prepared, "scratch requires preflight");
-  git(repoRoot, ["worktree", "add", "--detach", "--quiet", root, prepared.head]);
+  git(repoRoot, [
+    "-c",
+    "core.autocrlf=false",
+    "worktree",
+    "add",
+    "--detach",
+    "--quiet",
+    root,
+    prepared.head,
+  ]);
   try {
     assert.deepEqual(changedPaths(root), [], `scratch baseline is dirty ${label}`);
     const nodeModules = path.join(repoRoot, "node_modules");
@@ -1246,7 +1295,7 @@ async function runRow(
       const files = inputFiles(root, touched);
       const spec = commandFor(root, row);
       const inputTreeDigest = treeDigest(files, spec.argv);
-      context.attempt = { ...context.attempt, inputFiles: files, inputTreeDigest };
+      Object.assign(context.attempt, { inputFiles: files, inputTreeDigest });
       const familyPopulation = await familyPopulationReceipt(root, row, authority);
       const command = await executeCommand(root, spec);
       const observedSignature = validateExpected(command, row.expected, row.gate);
@@ -1293,7 +1342,15 @@ function proofControls(authority: Authority): ProofControl[] {
     packageName: string,
     ...options: string[]
   ): CommandSpec => {
-    const args = [operation, "--manifest-path", "rust/Cargo.toml", "-p", packageName, ...options];
+    const args = [
+      operation,
+      "--locked",
+      "--manifest-path",
+      "rust/Cargo.toml",
+      "-p",
+      packageName,
+      ...options,
+    ];
     return { executable: "cargo", args, argv: ["cargo", ...args] };
   };
   const authorityCommand = nodeCommand(
@@ -1625,6 +1682,8 @@ function runProofControl(control: ProofControl, scratchParent: string) {
     control.mutations,
     async (root, touched) => {
       const files = inputFiles(root, touched);
+      const inputTreeDigest = treeDigest(files, control.command.argv);
+      Object.assign(attempts.getStore()!.attempt, { inputFiles: files, inputTreeDigest });
       const compilation = control.mustCompile
         ? await executeCommand(root, control.mustCompile)
         : null;
@@ -1652,7 +1711,7 @@ function runProofControl(control: ProofControl, scratchParent: string) {
       return {
         id: control.id,
         inputFiles: files,
-        inputTreeDigest: treeDigest(files, control.command.argv),
+        inputTreeDigest,
         compilation,
         command,
         expectedExit: control.expectedExit,
@@ -1678,6 +1737,7 @@ let prepared: ReturnType<typeof preflight> | undefined;
 const receipts: RowExecutionReceipt[] = [];
 const controlReceipts: Awaited<ReturnType<typeof runProofControl>>[] = [];
 let currentAttempt: Record<string, unknown> = { kind: "authority-validation" };
+const failedAttempts: { attempt: Record<string, unknown>; message: string }[] = [];
 const executionJournal: { attempt: Record<string, unknown>; command: CommandReceipt }[] = [];
 
 function writeReceipt(receipt: unknown, failure = false): void {
@@ -1692,14 +1752,17 @@ function writeReceipt(receipt: unknown, failure = false): void {
 }
 
 async function main(): Promise<void> {
+  const only = process.argv.includes("--authority-only");
+  const head = only ? undefined : git(repoRoot, ["rev-parse", "HEAD"]).trim();
+  if (head) assertReplaySource(head);
   assertNoPerRowControlFlow();
   const authorityBytes = readFileSync(authorityPath);
   const authority = JSON.parse(authorityBytes.toString("utf8")) as Authority;
   validateAuthority(authority);
-  const only = process.argv.includes("--authority-only");
   const controls = only ? [] : proofControls(authority);
   if (!only) {
     prepared = preflight(authority, controls);
+    assert.equal(prepared.head, head, "S0 head changed during preflight");
     if (process.argv.includes("--preflight-only")) {
       process.stdout.write(
         JSON.stringify({
@@ -1735,12 +1798,21 @@ async function main(): Promise<void> {
     ? []
     : authority.s0Rows.filter(({ id }) => requested.size === 0 || requested.has(id));
   assert.ok(controlsOnly || selectedRows.length >= 1, "no S0 rows selected");
-  const scratchParent = mkdtempSync(path.join(os.tmpdir(), "omena-census-s0-"));
-  const jobs = Number(argumentValues("--jobs")[0] ?? 1);
+  const explicit = argumentValues("--jobs");
   assert.ok(
-    Number.isInteger(jobs) && jobs >= 1 && jobs <= 4,
-    "--jobs must be an integer from 1 to 4",
+    explicit.length <= 1 && (!explicit.length || /^[1-4]$/u.test(explicit[0]!)),
+    "--jobs must be one integer from 1 to 4",
   );
+  // All compiler-backed commands share one writer. Admit one additional
+  // metadata reader only on the measured, resource-bounded CI path.
+  const jobs = explicit.length
+    ? Number(explicit[0])
+    : process.env.OMENA_CENSUS_READ_LANE === "1" &&
+        os.availableParallelism() >= 4 &&
+        process.availableMemory() >= 4 * 1024 ** 3
+      ? 2
+      : 1;
+  const scratchParent = mkdtempSync(path.join(os.tmpdir(), "omena-census-s0-"));
   const tasks: Array<{
     kind: string;
     id: string;
@@ -1822,6 +1894,10 @@ async function main(): Promise<void> {
       } catch (error) {
         if (!stopped) currentAttempt = attempt;
         stopped = true;
+        failedAttempts.push({
+          attempt,
+          message: error instanceof Error ? error.message : String(error),
+        });
         failures.push(error);
       }
     }
@@ -1947,6 +2023,7 @@ async function main(): Promise<void> {
     "row execution evidence is not unique",
   );
 
+  assertReplaySource(prepared!.head);
   const fullReceipt = {
     schemaVersion: "0",
     product: "rust.census-instrument-s0-receipt",
@@ -2020,6 +2097,7 @@ main().catch((error: unknown) => {
           ? { name: error.name, message: error.message, stack: error.stack }
           : { message: String(error) },
       currentAttempt,
+      failedAttempts,
       executionReceiptCount: receipts.length,
       rows: receipts,
       controls: controlReceipts,

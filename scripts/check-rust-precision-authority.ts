@@ -204,7 +204,15 @@ function readMetadata(): CargoMetadata {
   return JSON.parse(
     execFileSync(
       "cargo",
-      ["metadata", "--all-features", "--format-version", "1", "--manifest-path", "rust/Cargo.toml"],
+      [
+        "metadata",
+        "--locked",
+        "--all-features",
+        "--format-version",
+        "1",
+        "--manifest-path",
+        "rust/Cargo.toml",
+      ],
       { cwd: repoRoot, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
     ),
   ) as CargoMetadata;

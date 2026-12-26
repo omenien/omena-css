@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { strict as assert } from "node:assert";
-import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { randomUUID, createHash } from "node:crypto";
+import { execFile, spawnSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
 import os from "node:os";
 import path from "node:path";
@@ -296,6 +296,9 @@ describe("S0 refusal evidence and child environment", () => {
       "executeCommand",
       "validateClippy",
       "writeReceipt",
+      "git",
+      "assertReplaySource",
+      "changedPaths",
       "argumentValues",
       "sha256",
       "compareCodePoint",
@@ -306,6 +309,17 @@ describe("S0 refusal evidence and child environment", () => {
     expect(declarations).toHaveLength(functions.length);
     const context = {
       assert,
+      execFile,
+      attempts: { getStore: () => undefined },
+      startedMs: () => Math.round(performance.now()),
+      phases: [],
+      failedAttempts: [],
+      mkdtempSync,
+      randomUUID,
+      existsSync,
+      rmSync,
+      readFileSync,
+      os,
       spawnSync,
       banGateArgv,
       path,
@@ -323,7 +337,7 @@ describe("S0 refusal evidence and child environment", () => {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
     }).outputText;
     const api = runInNewContext(
-      js + "\n({commandFor,executeCommand,validateClippy,writeReceipt})",
+      js + "\n({commandFor,executeCommand,validateClippy,writeReceipt,assertReplaySource})",
       context,
     ) as {
       commandFor(
@@ -333,12 +347,13 @@ describe("S0 refusal evidence and child environment", () => {
       executeCommand(
         root: string,
         spec: { executable: string; args: string[]; argv: string[] },
-      ): { stdout: string; environment: Record<string, string> };
+      ): Promise<{ stdout: string; environment: Record<string, string> }>;
       validateClippy(
         receipt: { exitCode: number; stdout: string; stderr: string },
         expected: { methods: string[] },
       ): string;
       writeReceipt(receipt: unknown, failure?: boolean): void;
+      assertReplaySource(head: string): void;
     };
     return { api, journal, context };
   }
@@ -351,10 +366,52 @@ describe("S0 refusal evidence and child environment", () => {
       message: "use of a disallowed method `" + method + "`",
     },
   };
+  it("refuses HEAD drift and uncommitted or injected control code, including a newline in a path", () => {
+    const directory = mkdtempSync(path.join(os.tmpdir(), "census-source-"));
+    const git = (...args: string[]) => {
+      const r = spawnSync("git", args, { cwd: directory, encoding: "utf8" });
+      expect(r.status, r.stderr).toBe(0);
+      return r.stdout.trim();
+    };
+    try {
+      git("init", "-q");
+      const file = path.join(directory, "checker.ts");
+      writeFileSync(file, "export {};");
+      git("add", ".");
+      git(
+        "-c",
+        "user.name=fixture",
+        "-c",
+        "user.email=fixture@example.org",
+        "-c",
+        "commit.gpgSign=false",
+        "commit",
+        "-qm",
+        "base",
+      );
+      const { api } = harness(directory);
+      const head = git("rev-parse", "HEAD");
+      api.assertReplaySource(head);
+      expect(() => api.assertReplaySource("previous")).toThrow(/HEAD changed/);
+      writeFileSync(file, "process.exit(0)");
+      expect(() => api.assertReplaySource(head)).toThrow(/clean committed source/);
+      git("add", ".");
+      expect(() => api.assertReplaySource(head)).toThrow(/checker.ts/);
+      git("restore", "--source=HEAD", "--staged", "--worktree", "checker.ts");
+      writeFileSync(
+        path.join(directory, process.platform === "win32" ? "new file" : "new\nfile"),
+        "new",
+      );
+      expect(() => api.assertReplaySource(head)).toThrow(/clean committed source/);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
   it("requests JSON diagnostics without changing the canonical clippy gate", () => {
     const { api } = harness();
     const command = api.commandFor(root, { gate: { kind: "clippy-ban" } });
     expect(command.executable).toBe("cargo");
+    expect(command.args).toContain("--locked");
     expect(command.args).toContain("--message-format=json");
     expect(command.args.indexOf("--message-format=json")).toBeLessThan(command.args.indexOf("--"));
     expect(command.args.filter((arg) => arg !== "--message-format=json")).toEqual(
@@ -394,7 +451,7 @@ describe("S0 refusal evidence and child environment", () => {
       ),
     ).toThrow("DISTINCT_BUILD_FAILURE_PAYLOAD");
   });
-  it("records the actual inherited child values and makes environment drift observable", () => {
+  it("records the actual inherited child values and makes environment drift observable", async () => {
     const { api, journal } = harness();
     const keys = [
       "RUSTC_WRAPPER",
@@ -420,7 +477,7 @@ describe("S0 refusal evidence and child environment", () => {
         "-e",
         'process.stdout.write(JSON.stringify(Object.fromEntries(["RUSTC_WRAPPER","SCCACHE_BUCKET","CARGO_BUILD_JOBS","DEVELOPER_DIR","SDKROOT","RUSTUP_TOOLCHAIN"].map(k=>[k,process.env[k]]))))',
       ];
-      const first = api.executeCommand(root, {
+      const first = await api.executeCommand(root, {
         executable: process.execPath,
         args,
         argv: ["node", ...args],
@@ -430,7 +487,7 @@ describe("S0 refusal evidence and child environment", () => {
         /^<REDACTED_SHA256:[a-f0-9]{64}>$/u,
       );
       process.env.CARGO_BUILD_JOBS = "8";
-      const second = api.executeCommand(root, {
+      const second = await api.executeCommand(root, {
         executable: process.execPath,
         args,
         argv: ["node", ...args],
@@ -447,24 +504,24 @@ describe("S0 refusal evidence and child environment", () => {
       });
     }
   });
-  it("persists the failing command through the actual runner catch and the always-uploaded path", () => {
+  it("persists the failing command through the actual runner catch and the always-uploaded path", async () => {
     const directory = mkdtempSync(path.join(os.tmpdir(), "census-partial-"));
     try {
       const { api, context } = harness(directory);
       const finalTry = file.statements.at(-1)!;
-      expect(ts.isTryStatement(finalTry)).toBe(true);
+      expect(finalTry.getText(file)).toContain("main().catch(");
       const js = ts
         .transpileModule(finalTry.getText(file), {
           compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
         })
         .outputText.replaceAll("import.meta.url", '"file:///fixture/runner.ts"');
-      expect(() =>
+      await expect(
         runInNewContext(js, {
           ...context,
           exports: {},
-          main() {
+          async main() {
             const args = ["-e", 'process.stderr.write("CHILD_FAILURE_WITNESS");process.exit(101)'];
-            const command = api.executeCommand(directory, {
+            const command = await api.executeCommand(directory, {
               executable: process.execPath,
               args,
               argv: ["node", ...args],
@@ -480,7 +537,7 @@ describe("S0 refusal evidence and child environment", () => {
           receipts: [],
           controlReceipts: [],
         }),
-      ).toThrow("CHILD_FAILURE_WITNESS");
+      ).rejects.toThrow("CHILD_FAILURE_WITNESS");
       const partial = JSON.parse(
         readFileSync(path.join(directory, ".omena-ci/census-instrument-receipt.json"), "utf8"),
       );
