@@ -17,19 +17,24 @@ pub(super) fn collect_static_scss_mixin_evaluation_edits(
     tokens: &[LexedToken],
     context: StaticScssFunctionResolutionContext<'_>,
     excluded_ranges: &[(usize, usize)],
-) -> Option<StaticScssMixinEvaluationEdits> {
-    let calls = collect_static_scss_mixin_include_calls(
+) -> Result<
+    Option<StaticScssMixinEvaluationEdits>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
+    let Some(calls) = collect_static_scss_mixin_include_calls(
         source,
         context.dialect,
         tokens,
         context.mixin_declarations,
-    )?;
+    ) else {
+        return Ok(None);
+    };
     if calls.is_empty() {
-        return Some(StaticScssMixinEvaluationEdits {
+        return Ok(Some(StaticScssMixinEvaluationEdits {
             edits: Vec::new(),
             preserved_raw_include_count: 0,
             prune_evidence_counts: StaticScssControlFlowPruneEvidenceCounts::default(),
-        });
+        }));
     }
 
     let mut edits = Vec::new();
@@ -59,7 +64,8 @@ pub(super) fn collect_static_scss_mixin_evaluation_edits(
             call,
             call.start,
             context,
-        ) else {
+        )?
+        else {
             preserved_raw_include_count += 1;
             preserved_declaration_names.insert(canonical_static_scss_function_name(
                 declaration.name.as_str(),
@@ -103,9 +109,9 @@ pub(super) fn collect_static_scss_mixin_evaluation_edits(
         });
     }
 
-    Some(StaticScssMixinEvaluationEdits {
+    Ok(Some(StaticScssMixinEvaluationEdits {
         edits,
         preserved_raw_include_count,
         prune_evidence_counts,
-    })
+    }))
 }

@@ -10,8 +10,8 @@ use omena_incremental::IncrementalRevisionV0;
 use omena_parser::{
     ClosedWorldBundleV0, ClosedWorldComposesScanStateV0, ClosedWorldLinkedModuleV0,
     ClosedWorldModuleMetadataV0, ClosedWorldModuleReachabilityEvidenceV0,
-    ClosedWorldSourcePrecisionSummaryV0, ConfigurationHashV0, ModuleIdV0, ModuleInstanceKeyV0,
-    StyleDialect, parse, summarize_omena_parser_parity_lite, summarize_omena_parser_style_facts,
+    ClosedWorldSourcePrecisionSummaryV0, ConfigurationHashV0, StyleDialect, parse,
+    summarize_omena_parser_parity_lite, summarize_omena_parser_style_facts,
 };
 use omena_syntax::{SyntaxKind, ident::AuthoredPropertyTextV0};
 use omena_transform_cst::{
@@ -137,8 +137,10 @@ struct TypedPayloadProjectionV0 {
     style_rule_count: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct TypedPayloadProjectionKeyV0 {
+    source: String,
+    dialect: StyleDialect,
     node_id: IrNodeIdV0,
     revision: IncrementalRevisionV0,
     content_signature: u64,
@@ -249,10 +251,55 @@ pub fn summarize_structural_ir_pipeline_shadow_equivalence_for_fixtures_v0(
     }
 }
 
+// A failed oracle is a failed observation, never an empty successful fixture.
+fn structural_shadow_key_failure_report(
+    fixture: &str,
+    pass_id: &'static str,
+    dialect: StyleDialect,
+    error: omena_transform_cst::StableNodeKeyCollisionErrorV0,
+) -> TransformStructuralIrShadowFixtureReportV0 {
+    let fields = COMPARED_FIELDS
+        .iter()
+        .map(|field| {
+            shadow_field_report(
+                field,
+                [format!("stringPathKeyError:{error}")],
+                ["observationUnavailable".to_owned()],
+            )
+        })
+        .collect();
+    TransformStructuralIrShadowFixtureReportV0 {
+        schema_version: "0",
+        product: "omena-transform-passes.structural-ir-shadow-fixture",
+        fixture: fixture.to_owned(),
+        pass_id,
+        dialect: dialect_label(dialect),
+        string_path_mutation_count: None,
+        ir_path_mutation_count: None,
+        typed_path_mutation_count: None,
+        ir_path_transaction_commit_count: None,
+        typed_payload_projections_consumed: 0,
+        typed_payload_memo_hits: 0,
+        fields,
+        all_fields_match: false,
+        all_typed_path_fields_match: false,
+    }
+}
+
 fn structural_shadow_report_for_fixture(
     fixture: TransformStructuralIrShadowFixtureInputV0<'_>,
 ) -> TransformStructuralIrShadowFixtureReportV0 {
-    let string_snapshot = string_path_snapshot(fixture);
+    let string_snapshot = match string_path_snapshot(fixture) {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            return structural_shadow_key_failure_report(
+                fixture.fixture,
+                fixture.pass.id(),
+                fixture.dialect,
+                error,
+            );
+        }
+    };
     let ir_snapshot = ir_path_snapshot(fixture);
     let typed_snapshot = typed_path_snapshot(fixture);
     let expected_commit_flag = expected_ir_transaction_commit_flag(string_snapshot.mutation_count);
@@ -559,7 +606,17 @@ fn structural_shadow_report_for_fixture(
 fn structural_pipeline_shadow_report_for_fixture(
     fixture: TransformStructuralIrPipelineShadowFixtureInputV0<'_>,
 ) -> TransformStructuralIrShadowFixtureReportV0 {
-    let string_snapshot = string_pipeline_snapshot(fixture);
+    let string_snapshot = match string_pipeline_snapshot(fixture) {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            return structural_shadow_key_failure_report(
+                fixture.fixture,
+                "structural-pipeline",
+                fixture.dialect,
+                error,
+            );
+        }
+    };
     let expected_commit_flag = expected_ir_transaction_commit_flag(string_snapshot.mutation_count);
     let (ir_path_mutation_count, ir_path_transaction_commit_count, fields) =
         match ir_pipeline_snapshot(fixture) {
@@ -745,7 +802,7 @@ fn expected_ir_transaction_commit_flag(mutation_count: usize) -> String {
 
 fn string_path_snapshot(
     fixture: TransformStructuralIrShadowFixtureInputV0<'_>,
-) -> StructuralShadowPathSnapshotV0 {
+) -> Result<StructuralShadowPathSnapshotV0, omena_transform_cst::StableNodeKeyCollisionErrorV0> {
     let reachability = reachability_for_fixture(fixture);
     let module_context = module_context_for_fixture(fixture);
     let (output_css, mutation_count, semantic_removal_values) = match fixture.pass {
@@ -828,7 +885,7 @@ fn string_path_snapshot(
         }
         TransformPassKind::NativeCssStaticEval => {
             let (output_css, mutation_count) =
-                evaluate_native_css_static_values_with_plan(fixture.source, fixture.dialect);
+                evaluate_native_css_static_values_with_plan(fixture.source, fixture.dialect)?;
             (output_css, mutation_count, Vec::new())
         }
         TransformPassKind::TreeShakeClass => {
@@ -940,14 +997,14 @@ fn string_path_snapshot(
             (fixture.source.to_string(), 0, Vec::new())
         };
 
-    path_snapshot_from_output(
+    Ok(path_snapshot_from_output(
         fixture,
         output_css,
         mutation_count,
         semantic_removal_values,
         module_egress_values_for_fixture(fixture, &module_context),
         TransformStructuralIrTransactionTelemetryV0::default(),
-    )
+    ))
 }
 
 fn string_path_semantic_preservation_allows(
@@ -1072,7 +1129,7 @@ fn string_path_flatten_precondition_allows(
 
 fn string_pipeline_snapshot(
     fixture: TransformStructuralIrPipelineShadowFixtureInputV0<'_>,
-) -> StructuralShadowPathSnapshotV0 {
+) -> Result<StructuralShadowPathSnapshotV0, omena_transform_cst::StableNodeKeyCollisionErrorV0> {
     let mut current_source = fixture.source.to_string();
     let mut mutation_count = 0;
     let mut semantic_removal_values = Vec::new();
@@ -1098,7 +1155,7 @@ fn string_pipeline_snapshot(
             source: current_source.as_str(),
             closed_bundle: fixture.closed_bundle,
         };
-        let snapshot = string_path_snapshot(pass_fixture);
+        let snapshot = string_path_snapshot(pass_fixture)?;
         mutation_count += snapshot.mutation_count;
         semantic_removal_values.extend(snapshot.semantic_removal_values);
         css_import_inline_values.extend(snapshot.css_import_inline_values);
@@ -1108,7 +1165,7 @@ fn string_pipeline_snapshot(
         current_source = snapshot.output_css;
     }
 
-    path_snapshot_from_output(
+    Ok(path_snapshot_from_output(
         TransformStructuralIrShadowFixtureInputV0 {
             fixture: fixture.fixture,
             pass: TransformPassKind::NestingUnwrap,
@@ -1126,7 +1183,7 @@ fn string_pipeline_snapshot(
             design_token_route_values,
         },
         TransformStructuralIrTransactionTelemetryV0::default(),
-    )
+    ))
 }
 
 fn product_pipeline_execution_summary(
@@ -1218,15 +1275,15 @@ fn typed_path_snapshot(
     let revision = IncrementalRevisionV0 { value: 1 };
     let mut typed_payload_ready = false;
     for node_id in top_level_style_rule_node_ids(&ir) {
-        let Some(node_source) = node_source_for_typed_payload(&ir, node_id) else {
+        let Some(node_source) = node_source_for_typed_payload(&ir, &node_id) else {
             continue;
         };
         if let Some(projection) =
-            memo.project_style_rule_payload(node_id, node_source, fixture.dialect, revision)
+            memo.project_style_rule_payload(&node_id, node_source, fixture.dialect, revision)
         {
-            typed_payload_ready |= projection_supports_nesting_unwrap(&projection, node_id);
+            typed_payload_ready |= projection_supports_nesting_unwrap(&projection, &node_id);
             let _ =
-                memo.project_style_rule_payload(node_id, node_source, fixture.dialect, revision);
+                memo.project_style_rule_payload(&node_id, node_source, fixture.dialect, revision);
         }
     }
 
@@ -1255,13 +1312,15 @@ fn typed_path_snapshot(
 impl TypedPayloadProjectionMemoV0 {
     fn project_style_rule_payload(
         &mut self,
-        node_id: IrNodeIdV0,
+        node_id: &IrNodeIdV0,
         source: &str,
         dialect: StyleDialect,
         revision: IncrementalRevisionV0,
     ) -> Option<TypedPayloadProjectionV0> {
         let key = TypedPayloadProjectionKeyV0 {
-            node_id,
+            source: source.to_owned(),
+            dialect,
+            node_id: node_id.clone(),
             revision,
             content_signature: typed_payload_content_signature(source),
         };
@@ -1292,7 +1351,7 @@ impl TypedPayloadProjectionMemoV0 {
         }
 
         let projection = TypedPayloadProjectionV0 {
-            node_id,
+            node_id: node_id.clone(),
             revision,
             content_signature: key.content_signature,
             typed_node_count,
@@ -1305,9 +1364,9 @@ impl TypedPayloadProjectionMemoV0 {
 
 fn projection_supports_nesting_unwrap(
     projection: &TypedPayloadProjectionV0,
-    node_id: IrNodeIdV0,
+    node_id: &IrNodeIdV0,
 ) -> bool {
-    projection.node_id == node_id
+    &projection.node_id == node_id
         && projection.revision.value > 0
         && projection.content_signature != 0
         && projection.typed_node_count > 0
@@ -1315,22 +1374,26 @@ fn projection_supports_nesting_unwrap(
 }
 
 fn top_level_style_rule_node_ids(ir: &TransformIrV0) -> Vec<IrNodeIdV0> {
-    ir.nodes
+    ir.nodes()
         .iter()
         .filter(|node| {
             !node.deleted
                 && node.kind == IrNodeKindV0::StyleRule
                 && node
                     .parent
-                    .and_then(|parent_id| ir.nodes.get(parent_id.index()))
+                    .clone()
+                    .and_then(|parent_id| ir.nodes().get(parent_id.index()))
                     .is_none_or(|parent| parent.deleted || parent.kind != IrNodeKindV0::StyleRule)
         })
-        .map(|node| node.node_id)
+        .map(|node| node.node_id.clone())
         .collect()
 }
 
-fn node_source_for_typed_payload(ir: &TransformIrV0, node_id: IrNodeIdV0) -> Option<&str> {
-    let node = ir.nodes.get(node_id.index())?;
+fn node_source_for_typed_payload<'a>(
+    ir: &'a TransformIrV0,
+    node_id: &IrNodeIdV0,
+) -> Option<&'a str> {
+    let node = ir.node(node_id).ok()?;
     ir.source_text()
         .get(node.source_span_start..node.source_span_end)
 }
@@ -1406,8 +1469,9 @@ fn closed_world_bundle_for_shadow_fixture(
     fixture_name: &str,
     reachability: &StructuralShadowReachabilityV0,
 ) -> Result<ClosedWorldBundleV0, String> {
-    let instance = ModuleInstanceKeyV0::new(
-        ModuleIdV0::new(format!("omena-transform-passes.shadow.{fixture_name}")),
+    let fixture_path = format!("omena-transform-passes.shadow.{fixture_name}");
+    let instance = omena_parser::ModuleInstanceKeyV0::new(
+        omena_parser::ModuleIdV0::try_new(fixture_path).map_err(|e| e.to_string())?,
         ConfigurationHashV0::none(),
     );
     let mut module = ClosedWorldLinkedModuleV0::new(instance.clone());
@@ -2167,28 +2231,28 @@ mod tests {
     #[test]
     fn typed_payload_projection_memo_distinguishes_same_node_after_source_change() {
         let mut memo = TypedPayloadProjectionMemoV0::default();
-        let ir = omena_transform_cst::lower_transform_ir_from_source(
-            ".card { &__icon { color: red; } }",
-            StyleDialect::Scss,
-            "typed-payload-memo",
+        let owner = omena_transform_cst::lower_transform_ir_from_source(
+            ".memo { color: red; }",
+            StyleDialect::Css,
+            "memo.css",
         );
-        let node_id = ir.nodes[0].node_id;
+        let node_id = owner.nodes()[0].node_id.clone();
         let revision = IncrementalRevisionV0 { value: 1 };
 
         let first = memo.project_style_rule_payload(
-            node_id,
+            &node_id,
             ".card { &__icon { color: red; } }",
             StyleDialect::Scss,
             revision,
         );
         let second = memo.project_style_rule_payload(
-            node_id,
+            &node_id,
             ".card { &__icon { color: red; } }",
             StyleDialect::Scss,
             revision,
         );
         let changed = memo.project_style_rule_payload(
-            node_id,
+            &node_id,
             ".card { &__icon { color: blue; } }",
             StyleDialect::Scss,
             revision,
@@ -2198,6 +2262,42 @@ mod tests {
         assert!(second.is_some());
         assert!(changed.is_some());
         assert_eq!(memo.entries.len(), 2);
+        assert_eq!(memo.telemetry.projections_consumed, 3);
+        assert_eq!(memo.telemetry.memo_hits, 1);
+    }
+
+    #[test]
+    fn graph_owner_typed_payload_memo_separates_equal_slots_from_independent_graphs() {
+        let source = ".card { color: red; }";
+        let first = omena_transform_cst::lower_transform_ir_from_source(
+            source,
+            StyleDialect::Css,
+            "same.css",
+        );
+        let other = first.clone();
+        let first_id = &first.nodes()[0].node_id;
+        let other_id = &other.nodes()[0].node_id;
+        assert_eq!(first_id.index(), other_id.index());
+        assert_ne!(first_id, other_id);
+        let mut memo = TypedPayloadProjectionMemoV0::default();
+        let revision = IncrementalRevisionV0 { value: 1 };
+        assert!(
+            memo.project_style_rule_payload(first_id, source, StyleDialect::Css, revision)
+                .is_some()
+        );
+        assert!(
+            memo.project_style_rule_payload(other_id, source, StyleDialect::Css, revision)
+                .is_some()
+        );
+        assert!(
+            memo.project_style_rule_payload(first_id, source, StyleDialect::Css, revision)
+                .is_some()
+        );
+        assert_eq!(
+            memo.entries.len(),
+            2,
+            "memo must retain graph ownership at equal numeric slots"
+        );
         assert_eq!(memo.telemetry.projections_consumed, 3);
         assert_eq!(memo.telemetry.memo_hits, 1);
     }

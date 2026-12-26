@@ -4384,23 +4384,24 @@ mod tests {
     }
 
     #[test]
-    fn only_the_guarded_else_arm_is_non_property() {
+    fn only_the_guarded_else_arm_is_non_property() -> syn::Result<()> {
         let src = r#"if matches!(self.kind, "customPropertyDeclaration" | "customPropertyReference") {
             self.property_key.as_ref().map(CanonicalCustomPropertyNameV0::as_str).unwrap_or_default().to_string()
         } else {if !matches!(self.identity(),LspStyleHoverCandidateIdentityRefV0::Selector(_)) && !omena_query::is_omena_query_sass_symbol_candidate_kind(self.kind) { return String::new(); } let mut key=String::new();let _=omena_syntax::ident::render_authored(&self.name,&mut key);key}"#;
-        let check = |src: &str| {
-            guarded_non_property_write(&syn::parse_str::<ExprIf>(src).unwrap()).is_some()
+        let check = |src: &str| -> syn::Result<bool> {
+            Ok(guarded_non_property_write(&syn::parse_str::<ExprIf>(src)?).is_some())
         };
-        assert!(check(src));
-        assert!(!check(&src.replace("self.kind", "other.kind")));
-        assert!(!check(&src.replace("&self.name", "&other.name")));
-        assert!(!check(&src.replace("customPropertyReference", "selector")));
+        assert!(check(src)?);
+        assert!(!check(&src.replace("self.kind", "other.kind"))?);
+        assert!(!check(&src.replace("&self.name", "&other.name"))?);
+        assert!(!check(&src.replace("customPropertyReference", "selector"))?);
         assert!(!check(
             &src.replace("self.property_key", "other.property_key")
-        ));
+        )?);
         assert!(!check(
             &src.replace("let mut key", "side_effect();let mut key")
-        ));
+        )?);
+        Ok(())
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use omena_abstract_value::{
     AbstractCssValueV0, BoundedJoinFixpointNodeV0, MAX_FLOW_ANALYSIS_ITERATIONS,
-    analyze_bounded_join_fixpoint, join_abstract_css_values,
+    analyze_bounded_join_fixpoint_with_keys, join_abstract_css_values,
 };
 
 use crate::{abstract_css_value_kind, value_eval::static_scss_literal_truthiness};
@@ -115,20 +115,16 @@ pub(super) fn run_scss_control_flow_fixpoint(
     let flow_nodes = nodes
         .iter()
         .map(|node| BoundedJoinFixpointNodeV0 {
-            id: node.block.node_key.as_u64().to_string(),
+            id: node.block.node_key.clone(),
             predecessor_ids: node
                 .predecessor_indices
                 .iter()
-                .filter_map(|index| {
-                    nodes
-                        .get(*index)
-                        .map(|node| node.block.node_key.as_u64().to_string())
-                })
+                .filter_map(|index| nodes.get(*index).map(|node| node.block.node_key.clone()))
                 .collect(),
             transfer: node.transfer.clone(),
         })
         .collect::<Vec<_>>();
-    let fixpoint = analyze_bounded_join_fixpoint(
+    let fixpoint = analyze_bounded_join_fixpoint_with_keys(
         &flow_nodes,
         MAX_FLOW_ANALYSIS_ITERATIONS,
         AbstractCssValueV0::Bottom,

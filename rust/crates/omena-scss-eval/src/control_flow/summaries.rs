@@ -1,8 +1,8 @@
 use omena_abstract_value::AbstractCssValueV0;
+use omena_parser::StyleDialect;
 #[cfg(feature = "scanner-oracle")]
-use omena_parser::lex;
-use omena_parser::{StyleDialect, collect_style_facts, parse};
-use omena_transform_cst::STABLE_NODE_KEY_TYPE_LABEL_V0;
+use omena_transform_cst::LexedNodeKeyCatalogV0;
+use omena_transform_cst::{ParsedNodeKeyCatalogV0, STABLE_NODE_KEY_TYPE_LABEL_V0};
 
 use super::{
     SCSS_CALL_RETURN_RECURSION_LIMIT,
@@ -26,7 +26,7 @@ use super::{
 };
 #[cfg(feature = "scanner-oracle")]
 use super::{
-    blocks_scanner::control_flow_block_from_token_scanner_oracle,
+    blocks_scanner::control_flow_blocks_from_token_scanner_oracle,
     call_return_nodes_scanner::stamp_containing_declarations_scanner_oracle,
     return_candidates_scanner::collect_scss_return_candidates_scanner_oracle,
     symbol_candidates_scanner::call_return_candidate_from_sass_symbol_scanner_oracle,
@@ -35,17 +35,19 @@ use super::{
 pub fn summarize_scss_control_flow_ir(
     source: &str,
     dialect: StyleDialect,
-) -> Option<OmenaScssEvalControlFlowIrSummaryV0> {
+) -> Result<
+    Option<OmenaScssEvalControlFlowIrSummaryV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     if !matches!(
         dialect,
         StyleDialect::Css | StyleDialect::Scss | StyleDialect::Sass
     ) {
-        return None;
+        return Ok(None);
     }
-    let parsed = parse(source, dialect);
-    let syntax = parsed.syntax();
-    let blocks = control_flow_blocks_from_cst(source, &syntax, dialect);
-    summarize_scss_control_flow_ir_from_blocks(dialect, blocks)
+    let catalog = ParsedNodeKeyCatalogV0::parse(source, dialect);
+    let blocks = control_flow_blocks_from_cst(&catalog)?;
+    Ok(summarize_scss_control_flow_ir_from_blocks(dialect, blocks))
 }
 
 #[doc(hidden)]
@@ -53,23 +55,19 @@ pub fn summarize_scss_control_flow_ir(
 pub fn summarize_scss_control_flow_ir_scanner_oracle(
     source: &str,
     dialect: StyleDialect,
-) -> Option<OmenaScssEvalControlFlowIrSummaryV0> {
+) -> Result<
+    Option<OmenaScssEvalControlFlowIrSummaryV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     if !matches!(
         dialect,
         StyleDialect::Css | StyleDialect::Scss | StyleDialect::Sass
     ) {
-        return None;
+        return Ok(None);
     }
-    let lexed = lex(source, dialect);
-    let tokens = lexed.tokens();
-    let blocks = tokens
-        .iter()
-        .enumerate()
-        .filter_map(|(index, token)| {
-            control_flow_block_from_token_scanner_oracle(source, tokens, index, token, dialect)
-        })
-        .collect::<Vec<_>>();
-    summarize_scss_control_flow_ir_from_blocks(dialect, blocks)
+    let catalog = LexedNodeKeyCatalogV0::lex(source, dialect);
+    let blocks = control_flow_blocks_from_token_scanner_oracle(&catalog)?;
+    Ok(summarize_scss_control_flow_ir_from_blocks(dialect, blocks))
 }
 
 fn summarize_scss_control_flow_ir_from_blocks(
@@ -87,7 +85,7 @@ fn summarize_scss_control_flow_ir_from_blocks(
     let back_edge_count = blocks.iter().filter(|block| block.has_back_edge).count();
     let edge_count = blocks.iter().map(|block| block.successor_count).sum();
     Some(OmenaScssEvalControlFlowIrSummaryV0 {
-        schema_version: "1",
+        schema_version: "0",
         product: "omena-scss-eval.control-flow-ir",
         mode: "oracleOnly",
         dialect: dialect_label(dialect),
@@ -106,22 +104,22 @@ fn summarize_scss_control_flow_ir_from_blocks(
 pub fn summarize_scss_call_return_ir(
     source: &str,
     dialect: StyleDialect,
-) -> Option<OmenaScssEvalCallReturnIrSummaryV0> {
+) -> Result<
+    Option<OmenaScssEvalCallReturnIrSummaryV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     if !matches!(dialect, StyleDialect::Scss | StyleDialect::Sass) {
-        return None;
+        return Ok(None);
     }
 
-    let facts = collect_style_facts(source, dialect);
-    let parsed = parse(source, dialect);
-    let syntax = parsed.syntax();
-    let mut candidates = facts
-        .sass_symbols
+    let catalog = ParsedNodeKeyCatalogV0::parse(source, dialect);
+    let syntax = catalog.parsed().syntax();
+    let mut candidates = catalog
+        .sass_symbol_sites()
         .iter()
-        .filter_map(|symbol| call_return_candidate_from_sass_symbol_cst(source, symbol, &syntax))
-        .chain(collect_scss_return_candidates_from_cst(
-            source, &syntax, dialect,
-        ))
-        .collect::<Vec<_>>();
+        .map(call_return_candidate_from_sass_symbol_cst)
+        .collect::<Result<Vec<_>, _>>()?;
+    candidates.extend(collect_scss_return_candidates_from_cst(&catalog)?);
     candidates.sort_by(|left, right| {
         left.source_span_start
             .cmp(&right.source_span_start)
@@ -135,7 +133,9 @@ pub fn summarize_scss_call_return_ir(
         .map(call_return_node_from_candidate)
         .collect::<Vec<_>>();
     stamp_containing_declarations_from_cst(&mut nodes, &syntax);
-    summarize_scss_call_return_ir_from_nodes(source, dialect, nodes)
+    Ok(summarize_scss_call_return_ir_from_nodes(
+        source, dialect, nodes,
+    ))
 }
 
 #[doc(hidden)]
@@ -143,24 +143,25 @@ pub fn summarize_scss_call_return_ir(
 pub fn summarize_scss_call_return_ir_scanner_oracle(
     source: &str,
     dialect: StyleDialect,
-) -> Option<OmenaScssEvalCallReturnIrSummaryV0> {
+) -> Result<
+    Option<OmenaScssEvalCallReturnIrSummaryV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     if !matches!(dialect, StyleDialect::Scss | StyleDialect::Sass) {
-        return None;
+        return Ok(None);
     }
 
-    let facts = collect_style_facts(source, dialect);
-    let lexed = lex(source, dialect);
-    let tokens = lexed.tokens();
-    let mut candidates = facts
-        .sass_symbols
+    let catalog = ParsedNodeKeyCatalogV0::parse(source, dialect);
+    let lexed_catalog = LexedNodeKeyCatalogV0::lex(catalog.source(), catalog.dialect());
+    let tokens = lexed_catalog.lexed().tokens();
+    let mut candidates = catalog
+        .sass_symbol_sites()
         .iter()
-        .filter_map(|symbol| {
-            call_return_candidate_from_sass_symbol_scanner_oracle(source, tokens, symbol)
-        })
-        .chain(collect_scss_return_candidates_scanner_oracle(
-            source, tokens,
-        ))
-        .collect::<Vec<_>>();
+        .map(|site| call_return_candidate_from_sass_symbol_scanner_oracle(site, tokens))
+        .collect::<Result<Vec<_>, _>>()?;
+    candidates.extend(collect_scss_return_candidates_scanner_oracle(
+        &lexed_catalog,
+    )?);
     candidates.sort_by(|left, right| {
         left.source_span_start
             .cmp(&right.source_span_start)
@@ -174,7 +175,9 @@ pub fn summarize_scss_call_return_ir_scanner_oracle(
         .map(call_return_node_from_candidate)
         .collect::<Vec<_>>();
     stamp_containing_declarations_scanner_oracle(&mut nodes, tokens);
-    summarize_scss_call_return_ir_from_nodes(source, dialect, nodes)
+    Ok(summarize_scss_call_return_ir_from_nodes(
+        source, dialect, nodes,
+    ))
 }
 
 fn summarize_scss_call_return_ir_from_nodes(
@@ -287,7 +290,7 @@ fn summarize_scss_call_return_ir_from_nodes(
     let max_stack_depth_observed = max_call_stack_depth_observed(&nodes, &edges);
 
     Some(OmenaScssEvalCallReturnIrSummaryV0 {
-        schema_version: "1",
+        schema_version: "0",
         product: "omena-scss-eval.call-return-ir",
         mode: "oracleOnly",
         dialect: dialect_label(dialect),

@@ -6,8 +6,9 @@ use omena_parser::StyleDialect;
 use omena_scss_eval::{
     OmenaScssEvalControlFlowBlockIdV0, OmenaScssEvalControlFlowGraphBlockV0,
     OmenaScssEvalControlFlowGraphV0, OmenaScssEvalNativeCssStaticEditPlanV0,
-    OmenaScssEvalNativeCssStaticEditV0, build_scss_control_flow_graph,
-    summarize_native_css_static_edit_plan, summarize_scss_control_flow_prune_reachability,
+    OmenaScssEvalNativeCssStaticEditV0, StableNodeKeyCollisionErrorV0,
+    build_scss_control_flow_graph, summarize_native_css_static_edit_plan,
+    summarize_scss_control_flow_prune_reachability,
 };
 use serde::{Deserialize, Serialize};
 
@@ -296,13 +297,13 @@ struct FoldPruneEditedCssBaselineFixtureV0 {
     edited_css: String,
 }
 
-pub fn summarize_native_css_fold_prune_branch_agreement_v0() -> OmenaDiffNativeCssFoldPruneReportV0
-{
+pub fn summarize_native_css_fold_prune_branch_agreement_v0()
+-> Result<OmenaDiffNativeCssFoldPruneReportV0, StableNodeKeyCollisionErrorV0> {
     let baseline = fold_prune_baseline();
     let fixtures = all_fold_prune_fixtures()
         .iter()
         .map(|fixture| fold_prune_fixture_report(fixture, &baseline))
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, _>>()?;
     let artifact_records = artifact_records(&fixtures);
     let compared_slot_count = fixtures
         .iter()
@@ -396,7 +397,7 @@ pub fn summarize_native_css_fold_prune_branch_agreement_v0() -> OmenaDiffNativeC
                     && (!site.then_compared || site.probe_terminal_precondition)
             });
 
-    OmenaDiffNativeCssFoldPruneReportV0 {
+    Ok(OmenaDiffNativeCssFoldPruneReportV0 {
         schema_version: "0",
         product: "omena-diff-test.native-css-fold-prune-branch-agreement",
         fixture_count: fixtures.len(),
@@ -418,7 +419,7 @@ pub fn summarize_native_css_fold_prune_branch_agreement_v0() -> OmenaDiffNativeC
         floors_hold,
         fixtures,
         artifact_records,
-    }
+    })
 }
 
 fn all_fold_prune_fixtures() -> Vec<FoldPruneFixtureV0> {
@@ -432,11 +433,11 @@ fn all_fold_prune_fixtures() -> Vec<FoldPruneFixtureV0> {
 fn fold_prune_fixture_report(
     fixture: &FoldPruneFixtureV0,
     baseline: &FoldPruneEditedCssBaselineV0,
-) -> OmenaDiffNativeCssFoldPruneFixtureReportV0 {
-    let plan = summarize_native_css_static_edit_plan(fixture.source, StyleDialect::Css);
-    let graph = build_scss_control_flow_graph(fixture.source, StyleDialect::Css);
+) -> Result<OmenaDiffNativeCssFoldPruneFixtureReportV0, StableNodeKeyCollisionErrorV0> {
+    let plan = summarize_native_css_static_edit_plan(fixture.source, StyleDialect::Css)?;
+    let graph = build_scss_control_flow_graph(fixture.source, StyleDialect::Css)?;
     let fixpoint =
-        summarize_scss_control_flow_prune_reachability(fixture.source, StyleDialect::Css);
+        summarize_scss_control_flow_prune_reachability(fixture.source, StyleDialect::Css)?;
     let branch_sites = match (&plan, &graph, &fixpoint) {
         (Some(plan), Some(graph), Some(fixpoint)) => {
             fold_prune_branch_site_reports(fixture.source, plan, graph, fixpoint)
@@ -486,7 +487,7 @@ fn fold_prune_fixture_report(
         .find(|entry| entry.id == fixture.id)
         .is_some_and(|entry| entry.edited_css == edited_css);
 
-    OmenaDiffNativeCssFoldPruneFixtureReportV0 {
+    Ok(OmenaDiffNativeCssFoldPruneFixtureReportV0 {
         id: fixture.id,
         fixture_kind: match fixture.fixture_kind {
             FoldPruneFixtureKindV0::Agreement => "agreement",
@@ -508,7 +509,7 @@ fn fold_prune_fixture_report(
         plan_shape_matches_expectation,
         conservative_keep_slots_have_no_branch_edit,
         frozen_fold_matches_baseline,
-    }
+    })
 }
 
 fn fold_prune_branch_site_reports(
@@ -1021,8 +1022,9 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    fn fold_prune_agreement_corpus_hits_branch_arms_and_excludes_value_folds() {
-        let report = summarize_native_css_fold_prune_branch_agreement_v0();
+    fn fold_prune_agreement_corpus_hits_branch_arms_and_excludes_value_folds()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let report = summarize_native_css_fold_prune_branch_agreement_v0()?;
 
         assert!(
             report
@@ -1041,11 +1043,13 @@ mod tests {
                 .is_some_and(|fixture| fixture.actual_when_rule_edit_count == 2),
             "{report:#?}"
         );
+        Ok(())
     }
 
     #[test]
-    fn when_branch_fold_classifier_assigns_expected_verdicts_per_arm() {
-        let report = summarize_native_css_fold_prune_branch_agreement_v0();
+    fn when_branch_fold_classifier_assigns_expected_verdicts_per_arm()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let report = summarize_native_css_fold_prune_branch_agreement_v0()?;
         let fixture_by_id = report
             .fixtures
             .iter()
@@ -1095,11 +1099,13 @@ mod tests {
             Some(FoldPruneBranchVerdictV0::Undecided),
         );
         assert_eq!(report.ambiguous_slot_count, 0, "{report:#?}");
+        Ok(())
     }
 
     #[test]
-    fn fixpoint_branch_slot_verdicts_are_extracted_through_graph_pairing() {
-        let report = summarize_native_css_fold_prune_branch_agreement_v0();
+    fn fixpoint_branch_slot_verdicts_are_extracted_through_graph_pairing()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let report = summarize_native_css_fold_prune_branch_agreement_v0()?;
         let fixture_by_id = report
             .fixtures
             .iter()
@@ -1143,38 +1149,44 @@ mod tests {
             }),
             "{report:#?}"
         );
+        Ok(())
     }
 
     #[test]
-    fn native_css_fold_and_fixpoint_branch_verdicts_agree_on_faithful_slots() {
-        let report = summarize_native_css_fold_prune_branch_agreement_v0();
+    fn native_css_fold_and_fixpoint_branch_verdicts_agree_on_faithful_slots()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let report = summarize_native_css_fold_prune_branch_agreement_v0()?;
 
         assert!(report.all_compared_slots_match, "{report:#?}");
         assert!(report.compared_slot_count >= 4, "{report:#?}");
+        Ok(())
     }
 
     #[test]
-    fn fold_undecided_slots_carry_no_branch_fold_edit() {
-        let report = summarize_native_css_fold_prune_branch_agreement_v0();
+    fn fold_undecided_slots_carry_no_branch_fold_edit() -> Result<(), Box<dyn std::error::Error>> {
+        let report = summarize_native_css_fold_prune_branch_agreement_v0()?;
 
         assert!(
             report.all_conservative_keep_slots_have_no_branch_edit,
             "{report:#?}"
         );
         assert!(report.undecided_fixture_count >= 2, "{report:#?}");
+        Ok(())
     }
 
     #[test]
-    fn fold_fixpoint_artifact_ledger_matches_pinned_divergences() {
-        let report = summarize_native_css_fold_prune_branch_agreement_v0();
+    fn fold_fixpoint_artifact_ledger_matches_pinned_divergences()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let report = summarize_native_css_fold_prune_branch_agreement_v0()?;
 
         assert!(report.artifact_ledger_matches, "{report:#?}");
         assert_eq!(report.artifact_records, expected_artifact_records());
+        Ok(())
     }
 
     #[test]
-    fn agreement_corpus_meets_slot_level_floors() {
-        let report = summarize_native_css_fold_prune_branch_agreement_v0();
+    fn agreement_corpus_meets_slot_level_floors() -> Result<(), Box<dyn std::error::Error>> {
+        let report = summarize_native_css_fold_prune_branch_agreement_v0()?;
 
         assert!(report.floors_hold, "{report:#?}");
         assert!(report.prune_dead_slot_count >= 1, "{report:#?}");
@@ -1185,13 +1197,15 @@ mod tests {
             report.value_fold_in_agreement_fixture_count, 0,
             "{report:#?}"
         );
+        Ok(())
     }
 
     #[test]
-    fn fold_output_bytes_match_committed_baseline() {
-        let report = summarize_native_css_fold_prune_branch_agreement_v0();
+    fn fold_output_bytes_match_committed_baseline() -> Result<(), Box<dyn std::error::Error>> {
+        let report = summarize_native_css_fold_prune_branch_agreement_v0()?;
 
         assert!(report.frozen_fold_matches_baseline, "{report:#?}");
+        Ok(())
     }
 
     fn assert_site(

@@ -36,6 +36,7 @@ fn exposes_scss_control_flow_through_engine_input_boundary() -> Result<(), Strin
         &input,
         "/tmp/Button.module.scss",
     )
+    .map_err(|error| error.to_string())?
     .ok_or_else(|| "target style source should be available from EngineInputV2".to_string())?;
 
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -142,6 +143,7 @@ fn exposes_static_stylesheet_evaluator_through_engine_input_boundary() -> Result
         &input,
         "/tmp/Button.module.less",
     )
+    .map_err(|error| error.to_string())?
     .ok_or_else(|| "target style source should be available from EngineInputV2".to_string())?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
@@ -194,8 +196,9 @@ $brand: #fff !default;
 }
 
 #[test]
-fn exposes_static_stylesheet_oracle_corpus_through_query_boundary() {
-    let summary = summarize_omena_query_static_stylesheet_evaluator_oracle_corpus();
+fn exposes_static_stylesheet_oracle_corpus_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
+    let summary = summarize_omena_query_static_stylesheet_evaluator_oracle_corpus()?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(
@@ -909,11 +912,13 @@ fn exposes_static_stylesheet_oracle_corpus_through_query_boundary() {
             .iter()
             .any(|fixture| fixture.id == "less.format-string")
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_scss_control_flow_oracle_corpus_through_query_boundary() {
-    let summary = summarize_omena_query_scss_evaluator_control_flow_oracle_corpus();
+fn exposes_scss_control_flow_oracle_corpus_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
+    let summary = summarize_omena_query_scss_evaluator_control_flow_oracle_corpus()?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(
@@ -1290,14 +1295,16 @@ fn exposes_scss_control_flow_oracle_corpus_through_query_boundary() {
                 && !fixture.value_analysis_available
                 && !fixture.call_return_available)
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_static_stylesheet_evaluator_oracle_through_query_boundary() {
+fn exposes_static_stylesheet_evaluator_oracle_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$gap: 1px; .card { margin: $gap; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
@@ -1351,14 +1358,16 @@ fn exposes_static_stylesheet_evaluator_oracle_through_query_boundary() {
                 && edit.abstract_value_kind == Some("exact")
         })
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_sass_static_stylesheet_evaluator_through_query_boundary() {
+fn exposes_sass_static_stylesheet_evaluator_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$gap: 1px\n.card\n  margin: $gap",
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
@@ -1399,15 +1408,17 @@ fn exposes_sass_static_stylesheet_evaluator_through_query_boundary() {
                 && edit.abstract_value_kind == Some("exact")
         })
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_unresolved_forward_scss_composite_as_preserved_oracle_output() {
+fn exposes_unresolved_forward_scss_composite_as_preserved_oracle_output()
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "$border: 1px solid $brand; $brand: red; .button { border: $border; }";
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1423,7 +1434,7 @@ fn exposes_unresolved_forward_scss_composite_as_preserved_oracle_output() {
     assert_eq!(summary.native_unsupported_dynamic_value_count, 0);
 
     let Some(resolution) = summary.value_resolution.as_ref() else {
-        return;
+        return Ok(());
     };
     assert_eq!(resolution.reference_count, 1);
     assert_eq!(resolution.unresolved_reference_count, 1);
@@ -1435,15 +1446,17 @@ fn exposes_unresolved_forward_scss_composite_as_preserved_oracle_output() {
             && evaluation.replacement_count == 0
             && evaluation.oracle.all_legacy_declaration_values_preserved
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_dynamic_scss_function_calls_as_preserved_oracle_output() {
+fn exposes_dynamic_scss_function_calls_as_preserved_oracle_output()
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "@function tone($enabled) { @if $enabled { @return red; } @else { @return blue; } } .button { color: tone(var(--enabled)); }";
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1459,7 +1472,7 @@ fn exposes_dynamic_scss_function_calls_as_preserved_oracle_output() {
     assert_eq!(summary.native_unsupported_dynamic_value_count, 1);
 
     let Some(resolution) = summary.value_resolution.as_ref() else {
-        return;
+        return Ok(());
     };
     assert_eq!(resolution.reference_count, 1);
     assert_eq!(resolution.unsupported_dynamic_count, 1);
@@ -1471,14 +1484,16 @@ fn exposes_dynamic_scss_function_calls_as_preserved_oracle_output() {
             && evaluation.replacement_count == 0
             && evaluation.oracle.all_legacy_declaration_values_preserved
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_legacy_rounding_aliases_through_query_boundary() {
+fn exposes_static_scss_legacy_rounding_aliases_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$ceil: ceil(1.2px); $floor: floor(1.8px); $round: round(1.5px); .card { top: $ceil; bottom: $floor; left: $round; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1506,14 +1521,16 @@ fn exposes_static_scss_legacy_rounding_aliases_through_query_boundary() {
             .as_ref()
             .is_some_and(|evaluation| evaluation.evaluated_css.contains("left: 2px"))
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_math_percentage_through_query_boundary() {
+fn exposes_static_scss_math_percentage_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$ratio: math.percentage(.25); .card { width: $ratio; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1530,14 +1547,16 @@ fn exposes_static_scss_math_percentage_through_query_boundary() {
             .as_ref()
             .is_some_and(|evaluation| evaluation.evaluated_css.contains("width: 25%"))
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_math_trig_through_query_boundary() {
+fn exposes_static_scss_math_trig_through_query_boundary() -> Result<(), Box<dyn std::error::Error>>
+{
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$sin: math.sin(30deg); $atan2: math.atan2(1px, 1px); .card { opacity: $sin; rotate: $atan2; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1560,14 +1579,16 @@ fn exposes_static_scss_math_trig_through_query_boundary() {
             .as_ref()
             .is_some_and(|evaluation| evaluation.evaluated_css.contains("rotate: 45deg"))
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_math_constants_through_query_boundary() {
+fn exposes_static_scss_math_constants_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$pi: math.$pi; $e: math.$e; .card { --pi: $pi; --e: $e; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1590,14 +1611,16 @@ fn exposes_static_scss_math_constants_through_query_boundary() {
             .as_ref()
             .is_some_and(|evaluation| evaluation.evaluated_css.contains("--e: 2.7182818285"))
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_math_constant_arguments_through_query_boundary() {
+fn exposes_static_scss_math_constant_arguments_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$sin: math.sin(math.$pi); $unitless: if(math.is-unitless(math.$pi), 1px, 2px); .card { opacity: $sin; margin: $unitless; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1620,14 +1643,16 @@ fn exposes_static_scss_math_constant_arguments_through_query_boundary() {
             .as_ref()
             .is_some_and(|evaluation| evaluation.evaluated_css.contains("margin: 1px"))
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_legacy_list_metadata_aliases_through_query_boundary() {
+fn exposes_static_scss_legacy_list_metadata_aliases_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$separator: list-separator((1px, 2px)); $bracketed: if(is-bracketed([1px]), 1px, 2px); .card { content: $separator; margin: $bracketed; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1650,14 +1675,16 @@ fn exposes_static_scss_legacy_list_metadata_aliases_through_query_boundary() {
             .as_ref()
             .is_some_and(|evaluation| evaluation.evaluated_css.contains("margin: 1px"))
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_slash_lists_through_query_boundary() {
+fn exposes_static_scss_slash_lists_through_query_boundary() -> Result<(), Box<dyn std::error::Error>>
+{
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$stroke: list.slash(1px, solid, red); $separator: list.separator($stroke); .card { font: $stroke; content: $separator; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1680,14 +1707,16 @@ fn exposes_static_scss_slash_lists_through_query_boundary() {
             .as_ref()
             .is_some_and(|evaluation| evaluation.evaluated_css.contains("content: \"slash\""))
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_function_comparison_operands_through_query_boundary() {
+fn exposes_static_scss_function_comparison_operands_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$stroke: list.slash(1px, solid, red); $kind: if(meta.type-of($stroke) == list and list.separator($stroke) == \"slash\" and hue(#808000) == 60deg, 1px, 2px); .card { font: $stroke; margin: $kind; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1710,14 +1739,16 @@ fn exposes_static_scss_function_comparison_operands_through_query_boundary() {
             .as_ref()
             .is_some_and(|evaluation| evaluation.evaluated_css.contains("margin: 1px"))
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_hsl_color_constructors_through_query_boundary() {
+fn exposes_static_scss_hsl_color_constructors_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$tone: hsl(180, 100%, 50%); $overlay: hsla(120, 100%, 50%, .5); .card { color: $tone; background: $overlay; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1739,14 +1770,16 @@ fn exposes_static_scss_hsl_color_constructors_through_query_boundary() {
             .evaluated_css
             .contains("background: rgba(0, 255, 0, 0.5)")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_ie_hex_str_through_query_boundary() {
+fn exposes_static_scss_ie_hex_str_through_query_boundary() -> Result<(), Box<dyn std::error::Error>>
+{
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$legacy: ie-hex-str(rgba(red, .5)); .card { color: $legacy; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1763,14 +1796,16 @@ fn exposes_static_scss_ie_hex_str_through_query_boundary() {
             .as_ref()
             .is_some_and(|evaluation| evaluation.evaluated_css.contains("color: #80FF0000"))
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_inspect_values_through_query_boundary() {
+fn exposes_static_scss_inspect_values_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$tone: meta.inspect(red); $gap: inspect(2px); .card { color: $tone; margin: $gap; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1793,14 +1828,16 @@ fn exposes_static_scss_inspect_values_through_query_boundary() {
             .as_ref()
             .is_some_and(|evaluation| evaluation.evaluated_css.contains("margin: 2px"))
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_dynamic_mixin_locals_as_preserved_oracle_output_through_query_boundary() {
+fn exposes_static_scss_dynamic_mixin_locals_as_preserved_oracle_output_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@mixin tone { $space: meta.inspect((a: b)); margin: $space; } .button { @include tone; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1816,14 +1853,16 @@ fn exposes_static_scss_dynamic_mixin_locals_as_preserved_oracle_output_through_q
             && evaluation.evaluated_css.contains("@include tone")
             && !evaluation.evaluated_css.contains("margin: (a: b)")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_mixin_if_blocks_through_query_boundary() {
+fn exposes_static_scss_mixin_if_blocks_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@mixin tone($enabled) { @if $enabled { color: red; } @else { color: blue; } } .button { @include tone(false); }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1841,14 +1880,16 @@ fn exposes_static_scss_mixin_if_blocks_through_query_boundary() {
             && !evaluation.evaluated_css.contains("color: red")
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_sass_mixin_if_expansion_through_query_boundary() {
+fn exposes_static_sass_mixin_if_expansion_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@mixin tone($enabled)\n  @if $enabled\n    color: red\n  @else\n    color: blue\n.button\n  @include tone(false)",
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1869,14 +1910,16 @@ fn exposes_static_sass_mixin_if_expansion_through_query_boundary() {
             && !evaluation.evaluated_css.contains("color: red")
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_mixin_for_expansion_through_query_boundary() {
+fn exposes_static_scss_mixin_for_expansion_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@mixin items($count) { @for $i from 1 through $count { order: $i; } } .button { @include items(3); }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1897,14 +1940,16 @@ fn exposes_static_scss_mixin_for_expansion_through_query_boundary() {
             && evaluation.evaluated_css.contains("order: 3")
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_sass_mixin_for_expansion_through_query_boundary() {
+fn exposes_static_sass_mixin_for_expansion_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@mixin items($count)\n  @for $i from 1 through $count\n    order: $i\n.button\n  @include items(3)",
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1925,14 +1970,16 @@ fn exposes_static_sass_mixin_for_expansion_through_query_boundary() {
             && evaluation.evaluated_css.contains("order: 3")
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_sass_mixin_each_expansion_through_query_boundary() {
+fn exposes_static_sass_mixin_each_expansion_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@mixin tones()\n  @each $tone in red, blue\n    color: $tone\n.button\n  @include tones()",
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1952,14 +1999,16 @@ fn exposes_static_sass_mixin_each_expansion_through_query_boundary() {
             && evaluation.evaluated_css.contains("color: blue")
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_sass_mixin_while_expansion_through_query_boundary() {
+fn exposes_static_sass_mixin_while_expansion_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@mixin items()\n  $i: 0\n  @while $i < 3\n    $i: $i + 1\n    order: $i\n.button\n  @include items()",
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -1980,14 +2029,16 @@ fn exposes_static_sass_mixin_while_expansion_through_query_boundary() {
             && evaluation.evaluated_css.contains("order: 3")
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_top_level_if_blocks_through_query_boundary() {
+fn exposes_static_scss_top_level_if_blocks_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$enabled: false; @if $enabled { .on { color: green; } } @else { .off { color: red; } }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2004,15 +2055,17 @@ fn exposes_static_scss_top_level_if_blocks_through_query_boundary() {
             && !evaluation.evaluated_css.contains(".on { color: green; }")
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_dynamic_scss_top_level_if_blocks_as_preserved_oracle_through_query_boundary() {
+fn exposes_dynamic_scss_top_level_if_blocks_as_preserved_oracle_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "$enabled: var(--enabled); @if $enabled { .on { color: green; } } @else { .off { color: red; } }";
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2027,14 +2080,16 @@ fn exposes_dynamic_scss_top_level_if_blocks_as_preserved_oracle_through_query_bo
             && evaluation.native_edit_count == 0
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_top_level_if_value_replacements_through_query_boundary() {
+fn exposes_static_scss_top_level_if_value_replacements_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$enabled: true; $brand: red; @if $enabled { .on { color: $brand; } } @else { .off { color: blue; } }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2057,14 +2112,16 @@ fn exposes_static_scss_top_level_if_value_replacements_through_query_boundary() 
             })
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_top_level_if_function_replacements_through_query_boundary() {
+fn exposes_static_scss_top_level_if_function_replacements_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@function tone($color) { @return $color; } $enabled: true; @if $enabled { .on { color: tone(red); } } @else { .off { color: blue; } }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2087,14 +2144,16 @@ fn exposes_static_scss_top_level_if_function_replacements_through_query_boundary
             })
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_top_level_for_expansion_through_query_boundary() {
+fn exposes_static_scss_top_level_for_expansion_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@for $i from 1 through 3 { .n { order: $i; } }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2117,14 +2176,16 @@ fn exposes_static_scss_top_level_for_expansion_through_query_boundary() {
             })
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_top_level_each_expansion_through_query_boundary() {
+fn exposes_static_scss_top_level_each_expansion_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@each $tone in red, blue { .n { color: $tone; } }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2146,14 +2207,16 @@ fn exposes_static_scss_top_level_each_expansion_through_query_boundary() {
             })
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_top_level_while_expansion_through_query_boundary() {
+fn exposes_static_scss_top_level_while_expansion_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$i: 0; @while $i < 3 { $i: $i + 1; .n { order: $i; } }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2176,14 +2239,16 @@ fn exposes_static_scss_top_level_while_expansion_through_query_boundary() {
             })
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_sass_top_level_loop_expansion_through_query_boundary() {
+fn exposes_static_sass_top_level_loop_expansion_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$i: 0\n@while $i < 3\n  $i: $i + 1\n  .n\n    order: $i",
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2201,14 +2266,16 @@ fn exposes_static_sass_top_level_loop_expansion_through_query_boundary() {
             && evaluation.evaluated_css.contains("order: 3")
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_sass_top_level_if_expansion_through_query_boundary() {
+fn exposes_static_sass_top_level_if_expansion_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$enabled: true\n@if $enabled\n  .on\n    color: green\n@else\n  .off\n    color: gray",
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2226,14 +2293,16 @@ fn exposes_static_sass_top_level_if_expansion_through_query_boundary() {
             && !evaluation.evaluated_css.contains("color: gray")
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_sass_top_level_if_value_expansion_through_query_boundary() {
+fn exposes_static_sass_top_level_if_value_expansion_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$enabled: true\n$brand: green\n@if $enabled\n  .on\n    color: $brand\n@else\n  .off\n    color: gray",
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2251,14 +2320,16 @@ fn exposes_static_sass_top_level_if_value_expansion_through_query_boundary() {
             && !evaluation.evaluated_css.contains("color: gray")
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_sass_top_level_if_function_expansion_through_query_boundary() {
+fn exposes_static_sass_top_level_if_function_expansion_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@function tone($color)\n  @return $color\n$enabled: true\n@if $enabled\n  .on\n    color: tone(green)\n@else\n  .off\n    color: gray",
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2277,15 +2348,16 @@ fn exposes_static_sass_top_level_if_function_expansion_through_query_boundary() 
             && !evaluation.evaluated_css.contains("color: gray")
             && evaluation.native_edit_output_matches_evaluated_css
     }));
+    Ok(())
 }
 
 #[test]
 fn exposes_static_scss_recursive_nested_mixin_includes_as_preserved_oracle_output_through_query_boundary()
- {
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@mixin a { @include b; } @mixin b { @include a; } .button { @include a; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2301,14 +2373,16 @@ fn exposes_static_scss_recursive_nested_mixin_includes_as_preserved_oracle_outpu
             && evaluation.evaluated_css.contains("@include a")
             && evaluation.evaluated_css.contains("@include b")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_nested_static_scss_color_helpers_through_query_boundary() {
+fn exposes_nested_static_scss_color_helpers_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$tone: list.nth(list.append(1px, transparentize(red, .25)), 2); $scaled: list.nth(list.append(1px, color.scale(#808000, $lightness: 50%)), 2); $opacity: list.nth(list.append(1px, color.opacity(rgba(red, .5))), 2); .card { color: $tone; background: $scaled; opacity: $opacity; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2336,14 +2410,16 @@ fn exposes_nested_static_scss_color_helpers_through_query_boundary() {
             .as_ref()
             .is_some_and(|evaluation| evaluation.evaluated_css.contains("opacity: 0.5"))
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_alpha_aware_scss_color_mix_through_query_boundary() {
+fn exposes_alpha_aware_scss_color_mix_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "$tone: color.mix(rgba(red, .5), blue); $nested: color.mix(transparentize(red, .25), blue); .card { color: $tone; border-color: $nested; }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2364,14 +2440,16 @@ fn exposes_alpha_aware_scss_color_mix_through_query_boundary() {
             .evaluated_css
             .contains("border-color: rgba(95.625, 0, 159.375, 0.875)")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_static_stylesheet_evaluator_oracle_through_query_boundary() {
+fn exposes_less_static_stylesheet_evaluator_oracle_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@gap: 2px; .card { margin: @gap; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2392,14 +2470,16 @@ fn exposes_less_static_stylesheet_evaluator_oracle_through_query_boundary() {
             .as_ref()
             .is_some_and(|evaluation| evaluation.evaluated_css.contains("margin: 2px"))
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_less_property_name_interpolation_through_query_boundary() {
+fn exposes_less_property_name_interpolation_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@prop: color; .card { @{prop}: red; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2416,14 +2496,16 @@ fn exposes_less_property_name_interpolation_through_query_boundary() {
             && !evaluation.evaluated_css.contains("@{prop}")
             && !evaluation.evaluated_css.contains("@prop:")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_simple_selector_interpolation_through_query_boundary() {
+fn exposes_less_simple_selector_interpolation_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@name: card; .@{name} { color: red; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2440,14 +2522,16 @@ fn exposes_less_simple_selector_interpolation_through_query_boundary() {
             && !evaluation.evaluated_css.contains("@{name}")
             && !evaluation.evaluated_css.contains("@name:")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_chained_class_selector_interpolation_through_query_boundary() {
+fn exposes_less_chained_class_selector_interpolation_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@prefix: card; @suffix: primary; .@{prefix}-@{suffix} { color: red; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2466,14 +2550,16 @@ fn exposes_less_chained_class_selector_interpolation_through_query_boundary() {
             && !evaluation.evaluated_css.contains("@prefix:")
             && !evaluation.evaluated_css.contains("@suffix:")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_chained_id_selector_interpolation_through_query_boundary() {
+fn exposes_less_chained_id_selector_interpolation_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@prefix: card; @suffix: primary; #@{prefix}-@{suffix} { color: red; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2492,14 +2578,16 @@ fn exposes_less_chained_id_selector_interpolation_through_query_boundary() {
             && !evaluation.evaluated_css.contains("@prefix:")
             && !evaluation.evaluated_css.contains("@suffix:")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_chained_type_selector_interpolation_through_query_boundary() {
+fn exposes_less_chained_type_selector_interpolation_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@prefix: button; @suffix: primary; @{prefix}-@{suffix} { color: red; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2518,14 +2606,16 @@ fn exposes_less_chained_type_selector_interpolation_through_query_boundary() {
             && !evaluation.evaluated_css.contains("@prefix:")
             && !evaluation.evaluated_css.contains("@suffix:")
     }));
+    Ok(())
 }
 
 #[test]
-fn rejects_less_value_interpolation_without_query_partial_mutation() {
+fn rejects_less_value_interpolation_without_query_partial_mutation()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@color: red; .button { color: @{color}; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2535,14 +2625,16 @@ fn rejects_less_value_interpolation_without_query_partial_mutation() {
     assert_eq!(summary.product_output_source, "none");
     assert_eq!(summary.native_replacement_count, 0);
     assert_eq!(summary.native_edit_count, 0);
+    Ok(())
 }
 
 #[test]
-fn exposes_less_quoted_value_interpolation_through_query_boundary() {
+fn exposes_less_quoted_value_interpolation_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         r#"@path: "../img"; @theme: light; .card { color: "@{theme}"; background: url("@{path}/icon.png"); }"#,
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2564,14 +2656,16 @@ fn exposes_less_quoted_value_interpolation_through_query_boundary() {
             && !evaluation.evaluated_css.contains("@theme:")
             && !evaluation.evaluated_css.contains("@path:")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_escaped_quoted_value_interpolation_through_query_boundary() {
+fn exposes_less_escaped_quoted_value_interpolation_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         r#"@theme: light; .card { color: ~"@{theme}"; }"#,
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2587,14 +2681,16 @@ fn exposes_less_escaped_quoted_value_interpolation_through_query_boundary() {
             && !evaluation.evaluated_css.contains("~\"light\"")
             && !evaluation.evaluated_css.contains("@theme:")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_variable_indirection_through_query_boundary() {
+fn exposes_less_variable_indirection_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@name: color; @color: red; .card { color: @@name; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2610,14 +2706,16 @@ fn exposes_less_variable_indirection_through_query_boundary() {
             && !evaluation.evaluated_css.contains("@name:")
             && !evaluation.evaluated_css.contains("@color:")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_variable_indirection_aliases_through_query_boundary() {
+fn exposes_less_variable_indirection_aliases_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@name: color; @color: red; @alias: @@name; .card { color: @alias; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2634,14 +2732,16 @@ fn exposes_less_variable_indirection_aliases_through_query_boundary() {
             && !evaluation.evaluated_css.contains("@name:")
             && !evaluation.evaluated_css.contains("@color:")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_dynamic_escaped_strings_as_preserved_raw_oracle_output_through_query_boundary() {
+fn exposes_less_dynamic_escaped_strings_as_preserved_raw_oracle_output_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@filter: ~\"@{name}\"; .card { filter: @filter; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2663,10 +2763,12 @@ fn exposes_less_dynamic_escaped_strings_as_preserved_raw_oracle_output_through_q
         evaluation.evaluated_css.contains("filter: ~\"@{name}\"")
             && !evaluation.evaluated_css.contains("@filter:")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_fuel_exhaustion_reason_through_query_boundary() {
+fn exposes_less_fuel_exhaustion_reason_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut source = String::new();
     for index in 0..130 {
         let _ = write!(source, "@v{index}: @v{}; ", index + 1);
@@ -2676,7 +2778,7 @@ fn exposes_less_fuel_exhaustion_reason_through_query_boundary() {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         source.as_str(),
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2691,21 +2793,23 @@ fn exposes_less_fuel_exhaustion_reason_through_query_boundary() {
     assert_eq!(summary.native_unsupported_dynamic_value_count, 0);
 
     let Some(resolution) = summary.value_resolution.as_ref() else {
-        return;
+        return Ok(());
     };
     assert_eq!(resolution.reference_count, 1);
     assert_eq!(resolution.fuel_exhausted_count, 1);
     assert_eq!(resolution.values[0].outcome, "top");
     assert_eq!(resolution.values[0].reason, "fuelExhausted");
+    Ok(())
 }
 
 #[test]
-fn exposes_less_recursive_nested_mixin_calls_as_preserved_oracle_output_through_query_boundary() {
+fn exposes_less_recursive_nested_mixin_calls_as_preserved_oracle_output_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let source = ".again() { .again(); } .button { .again(); }";
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         source,
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2724,14 +2828,16 @@ fn exposes_less_recursive_nested_mixin_calls_as_preserved_oracle_output_through_
             && evaluation.replacement_count == 0
             && evaluation.oracle.all_legacy_declaration_values_preserved
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_unit_builtin_evaluator_oracle_through_query_boundary() {
+fn exposes_less_unit_builtin_evaluator_oracle_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@gap: unit(5, px); @plain: unit(5px); @unit-name: get-unit(1.5rem); .button { margin: @gap; padding: @plain; --unit: @unit-name; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2753,14 +2859,15 @@ fn exposes_less_unit_builtin_evaluator_oracle_through_query_boundary() {
             && evaluation.evaluated_css.contains("padding: 5")
             && evaluation.evaluated_css.contains("--unit: rem")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_convert_builtin_through_query_boundary() {
+fn exposes_less_convert_builtin_through_query_boundary() -> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@cm: convert(1in, cm); @inch: convert(2.54cm, in); @px: convert(96px, in); @ms: convert(1s, ms); @sec: convert(250ms, s); @deg: convert(1rad, deg); @turn: convert(.5turn, deg); @same: convert(1in, s); .button { cm: @cm; inch: @inch; px: @px; ms: @ms; sec: @sec; deg: @deg; turn: @turn; same: @same; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2787,14 +2894,15 @@ fn exposes_less_convert_builtin_through_query_boundary() {
             && evaluation.evaluated_css.contains("turn: 180deg")
             && evaluation.evaluated_css.contains("same: 1in")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_trig_builtins_through_query_boundary() {
+fn exposes_less_trig_builtins_through_query_boundary() -> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@pi: pi(); @sin: sin(30deg); @sinRad: sin(1rad); @sinUnitless: sin(1); @cos: cos(60deg); @tan: tan(45deg); @asin: asin(.5); @acos: acos(.5); @atan: atan(1); .button { pi: @pi; sin: @sin; sin-rad: @sinRad; sin-unitless: @sinUnitless; cos: @cos; tan: @tan; asin: @asin; acos: @acos; atan: @atan; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2824,14 +2932,16 @@ fn exposes_less_trig_builtins_through_query_boundary() {
             && evaluation.evaluated_css.contains("acos: 1.04719755rad")
             && evaluation.evaluated_css.contains("atan: 0.78539816rad")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_percentage_and_rounding_builtins_through_query_boundary() {
+fn exposes_less_percentage_and_rounding_builtins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@ratio: percentage(.5); @ceil: ceil(1.2px); @floor: floor(1.8px); .button { width: @ratio; top: @ceil; bottom: @floor; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2853,14 +2963,16 @@ fn exposes_less_percentage_and_rounding_builtins_through_query_boundary() {
             && evaluation.evaluated_css.contains("top: 2px")
             && evaluation.evaluated_css.contains("bottom: 1px")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_numeric_builtins_through_query_boundary() {
+fn exposes_less_numeric_builtins_through_query_boundary() -> Result<(), Box<dyn std::error::Error>>
+{
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@sqrt: sqrt(4); @pow: pow(2, 3); @mod: mod(11px, 4px); @min: min(1px, 2px, 3px); @max: max(1px, 2px, 3px); @abs: abs(-2.4px); @round1: round(1.6px); @round2: round(1.234px, 2); .button { sqrt: @sqrt; pow: @pow; mod: @mod; min: @min; max: @max; abs: @abs; round1: @round1; round2: @round2; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2887,14 +2999,16 @@ fn exposes_less_numeric_builtins_through_query_boundary() {
             && evaluation.evaluated_css.contains("round1: 2px")
             && evaluation.evaluated_css.contains("round2: 1.23px")
     }));
+    Ok(())
 }
 
 #[test]
-fn preserves_less_unsupported_css_math_builtins_through_query_boundary() {
+fn preserves_less_unsupported_css_math_builtins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@sign: sign(-2px); @clamp: clamp(1px, 3px, 2px); @rem: rem(11px, 4px); @hypot: hypot(3px, 4px); @exp: exp(1); @log: log(8, 2); @calc: calc(1px + 2px); .button { sign: @sign; clamp: @clamp; rem: @rem; hypot: @hypot; exp: @exp; log: @log; calc: @calc; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2921,14 +3035,16 @@ fn preserves_less_unsupported_css_math_builtins_through_query_boundary() {
             && evaluation.evaluated_css.contains("log: log(8, 2)")
             && evaluation.evaluated_css.contains("calc: calc(1px + 2px)")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_escape_builtin_without_reentry_through_query_boundary() {
+fn exposes_less_escape_builtin_without_reentry_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@name: e(\"hello\"); @calc: e(\"calc(1px + 2px)\"); @min: e(\"min(1px, 2px)\"); @sign: e(\"sign(-2px)\"); .button { a: @name; b: @calc; c: @min; d: @sign; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2951,14 +3067,16 @@ fn exposes_less_escape_builtin_without_reentry_through_query_boundary() {
             && evaluation.evaluated_css.contains("c: min(1px, 2px)")
             && evaluation.evaluated_css.contains("d: sign(-2px)")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_url_escape_builtin_through_query_boundary() {
+fn exposes_less_url_escape_builtin_through_query_boundary() -> Result<(), Box<dyn std::error::Error>>
+{
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@query: escape(\"a=1\"); @space: escape(\"hello world\"); @hash: escape(\"#fff\"); @unicode: escape(\"ä\"); @fn: escape(\"min(1px, 2px)\"); .button { a: @query; b: @space; c: @hash; d: @unicode; e: @fn; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -2982,14 +3100,16 @@ fn exposes_less_url_escape_builtin_through_query_boundary() {
             && evaluation.evaluated_css.contains("d: %C3%A4")
             && evaluation.evaluated_css.contains("e: min%281px,%202px%29")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_type_predicate_builtins_through_query_boundary() {
+fn exposes_less_type_predicate_builtins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@number: isnumber(2px); @color: iscolor(red); @string: isstring(\"Roboto\"); @keyword: iskeyword(block); @url: isurl(url(\"a.png\")); @defined: isdefined(@color); @missing: isdefined(@absent); @literal: isdefined(red); @future-defined: isdefined(@future); @future: blue; @px: ispixel(2px); @pct: ispercentage(50%); @em: isem(1em); @unit-ok: isunit(1rem, rem); @unit-bad: isunit(1rem, px); .button { --number: @number; --color: @color; --string: @string; --keyword: @keyword; --url: @url; --defined: @defined; --missing: @missing; --literal: @literal; --future-defined: @future-defined; --px: @px; --pct: @pct; --em: @em; --unit-ok: @unit-ok; --unit-bad: @unit-bad; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3015,14 +3135,16 @@ fn exposes_less_type_predicate_builtins_through_query_boundary() {
             && evaluation.evaluated_css.contains("--unit-ok: true")
             && evaluation.evaluated_css.contains("--unit-bad: false")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_property_isdefined_builtins_through_query_boundary() {
+fn exposes_less_property_isdefined_builtins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".button { color: red; @has-color: isdefined($color); @missing-prop: isdefined($missing); has: @has-color; missing: @missing-prop; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3044,14 +3166,16 @@ fn exposes_less_property_isdefined_builtins_through_query_boundary() {
             && evaluation.evaluated_css.contains("has: true")
             && evaluation.evaluated_css.contains("missing: false")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_property_variable_aliases_through_query_boundary() {
+fn exposes_less_property_variable_aliases_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".button { margin: (1px + 2px); color: red; @gap: $margin; @outline: 1px solid $color; padding: @gap; border: @outline; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3082,14 +3206,16 @@ fn exposes_less_property_variable_aliases_through_query_boundary() {
                     && replacement.abstract_value_kind == "exact"
             })
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_mixin_body_property_variables_through_query_boundary() {
+fn exposes_less_mixin_body_property_variables_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".space(@gap) { margin: @gap; padding: $margin; gap: $padding; } .button { .space(3px); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3113,14 +3239,16 @@ fn exposes_less_mixin_body_property_variables_through_query_boundary() {
             && evaluation.evaluated_css.contains("padding: 3px")
             && evaluation.evaluated_css.contains("gap: 3px")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_conditional_builtins_through_query_boundary() {
+fn exposes_less_conditional_builtins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@gap: 1; @a: if(@gap > 0, red, blue); @b: if(false, red, blue); @c: if(isnumber(2px), yes, no); @d: boolean(@gap > 0); @e: if(default(), red, blue); .button { a: @a; b: @b; c: @c; d: @d; e: @e; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3144,14 +3272,16 @@ fn exposes_less_conditional_builtins_through_query_boundary() {
             && evaluation.evaluated_css.contains("d: true")
             && evaluation.evaluated_css.contains("e: blue")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_color_channel_builtins_through_query_boundary() {
+fn exposes_less_color_channel_builtins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@color: #123456; @r: red(@color); @g: green(@color); @b: blue(@color); @a: alpha(rgba(10, 20, 30, .5)); .button { r: @r; g: @g; b: @b; a: @a; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3174,14 +3304,16 @@ fn exposes_less_color_channel_builtins_through_query_boundary() {
             && evaluation.evaluated_css.contains("b: 86")
             && evaluation.evaluated_css.contains("a: 0.5")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_rgb_color_constructors_through_query_boundary() {
+fn exposes_less_rgb_color_constructors_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@rgb: rgb(18, 52, 86); @rgba: rgba(18, 52, 86, .5); @pct: rgba(100%, 0%, 0%, 50%); @slash: rgb(18 52 86 / .5); .button { color: @rgb; background: @rgba; border-color: @pct; outline-color: @slash; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3210,14 +3342,16 @@ fn exposes_less_rgb_color_constructors_through_query_boundary() {
                 .evaluated_css
                 .contains("outline-color: rgba(18, 52, 86, 0.5)")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_color_metadata_builtins_through_query_boundary() {
+fn exposes_less_color_metadata_builtins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@color: #123456; @h: hue(@color); @s: saturation(@color); @l: lightness(@color); @legacy: argb(rgba(18, 52, 86, .5)); .button { h: @h; s: @s; l: @l; legacy: @legacy; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3240,14 +3374,16 @@ fn exposes_less_color_metadata_builtins_through_query_boundary() {
             && evaluation.evaluated_css.contains("l: 20.39215686%")
             && evaluation.evaluated_css.contains("legacy: #80123456")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_hsv_color_metadata_builtins_through_query_boundary() {
+fn exposes_less_hsv_color_metadata_builtins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@hsv: hsv(210, 60%, 40%); @hsvUnitless: hsv(60, .6, .4); @hsva: hsva(210, 60%, 40%, 50%); @color: #123456; @h: hsvhue(@color); @s: hsvsaturation(@color); @v: hsvvalue(@color); @luma: luma(rgba(18, 52, 86, .5)); @lum: luminance(rgba(18, 52, 86, .5)); .button { hsv: @hsv; hsv-unitless: @hsvUnitless; hsva: @hsva; h: @h; s: @s; v: @v; luma: @luma; luminance: @lum; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3276,14 +3412,16 @@ fn exposes_less_hsv_color_metadata_builtins_through_query_boundary() {
             && evaluation.evaluated_css.contains("luma: 1.62823344%")
             && evaluation.evaluated_css.contains("luminance: 9.26007843%")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_contrast_and_color_builtins_through_query_boundary() {
+fn exposes_less_contrast_and_color_builtins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@dark: contrast(#123456); @light: contrast(#eeeeee); @custom: contrast(#123456, #111111, #eeeeee); @threshold: contrast(#888888, #111111, #eeeeee, 60%); @hex: color(\"#123456\"); @short: color(\"#abc\"); @alpha: color(\"#12345680\"); @kw: color(red); .button { dark: @dark; light: @light; custom: @custom; threshold: @threshold; hex: @hex; short: @short; alpha: @alpha; kw: @kw; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3310,14 +3448,16 @@ fn exposes_less_contrast_and_color_builtins_through_query_boundary() {
             && evaluation.evaluated_css.contains("alpha: #12345680")
             && evaluation.evaluated_css.contains("kw: #ff0000")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_alpha_transform_builtins_through_query_boundary() {
+fn exposes_less_alpha_transform_builtins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@faded: fade(#123456, 50%); @raised: fadein(rgba(18, 52, 86, .5), 10%); @lowered: fadeout(rgba(18, 52, 86, .5), 10%); @raisedRel: fadein(rgba(18, 52, 86, .5), 10%, relative); @loweredRel: fadeout(rgba(18, 52, 86, .5), 10%, relative); @opaque: fadein(red, 10%); .button { a: @faded; b: @raised; c: @lowered; d: @opaque; e: @raisedRel; f: @loweredRel; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3352,14 +3492,16 @@ fn exposes_less_alpha_transform_builtins_through_query_boundary() {
                 .evaluated_css
                 .contains("f: rgba(18, 52, 86, 0.45)")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_hsl_color_transform_builtins_through_query_boundary() {
+fn exposes_less_hsl_color_transform_builtins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@light: lighten(#123456, 10%); @dark: darken(#123456, 10%); @sat: saturate(#123456, 10%); @desat: desaturate(#123456, 10%); @lightRel: lighten(#123456, 10%, relative); @darkRel: darken(#123456, 10%, relative); @satRel: saturate(#123456, 10%, relative); @desatRel: desaturate(#123456, 10%, relative); @spin: spin(#123456, 10); @gray: greyscale(#123456); @alpha: lighten(rgba(18, 52, 86, .5), 10%); .button { light: @light; dark: @dark; sat: @sat; desat: @desat; light-rel: @lightRel; dark-rel: @darkRel; sat-rel: @satRel; desat-rel: @desatRel; spin: @spin; gray: @gray; alpha: @alpha; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3391,14 +3533,16 @@ fn exposes_less_hsl_color_transform_builtins_through_query_boundary() {
                 .evaluated_css
                 .contains("alpha: rgba(27, 77, 128, 0.5)")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_color_mix_builtins_through_query_boundary() {
+fn exposes_less_color_mix_builtins_through_query_boundary() -> Result<(), Box<dyn std::error::Error>>
+{
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@default: mix(red, blue); @weighted: mix(red, blue, 25%); @tinted: tint(#123456, 10%); @shaded: shade(#123456, 10%); @alpha: mix(rgba(255, 0, 0, .5), blue, 50%); @transparent: mix(transparent, red, 50%); .button { default: @default; weighted: @weighted; tinted: @tinted; shaded: @shaded; alpha: @alpha; transparent: @transparent; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3427,14 +3571,16 @@ fn exposes_less_color_mix_builtins_through_query_boundary() {
                 .evaluated_css
                 .contains("transparent: rgba(255, 0, 0, 0.5)")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_color_blend_builtins_through_query_boundary() {
+fn exposes_less_color_blend_builtins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@multiply: multiply(red, blue); @screen: screen(red, blue); @overlay: overlay(#123456, #abcdef); @softlight: softlight(#123456, #abcdef); @hardlight: hardlight(#123456, #abcdef); @difference: difference(#123456, #abcdef); @exclusion: exclusion(#123456, #abcdef); @average: average(#123456, #abcdef); @negation: negation(#123456, #abcdef); .button { multiply: @multiply; screen: @screen; overlay: @overlay; softlight: @softlight; hardlight: @hardlight; difference: @difference; exclusion: @exclusion; average: @average; negation: @negation; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3462,14 +3608,16 @@ fn exposes_less_color_blend_builtins_through_query_boundary() {
             && evaluation.evaluated_css.contains("average: #5f81a3")
             && evaluation.evaluated_css.contains("negation: #bdfdb9")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_alpha_color_blend_builtins_through_query_boundary() {
+fn exposes_less_alpha_color_blend_builtins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@multiply: multiply(rgba(255, 102, 0, .5), #0000ff); @screen: screen(rgba(255, 102, 0, .5), rgba(0, 0, 255, .25)); @overlay: overlay(rgba(255, 102, 0, .5), rgba(0, 0, 255, .25)); @softlight: softlight(rgba(255, 102, 0, .5), rgba(0, 0, 255, .25)); @hardlight: hardlight(rgba(255, 102, 0, .5), rgba(0, 0, 255, .25)); @difference: difference(rgba(255, 102, 0, .5), rgba(0, 0, 255, .25)); @exclusion: exclusion(rgba(255, 102, 0, .5), rgba(0, 0, 255, .25)); @average: average(rgba(255, 102, 0, .5), rgba(0, 0, 255, .25)); @negation: negation(rgba(255, 102, 0, .5), rgba(0, 0, 255, .25)); @both: multiply(transparent, transparent); @transparent: multiply(transparent, #0000ff); @sourceTransparent: screen(#ff6600, transparent); @transparentAverage: average(transparent, #ff6600); .button { multiply: @multiply; screen: @screen; overlay: @overlay; softlight: @softlight; hardlight: @hardlight; difference: @difference; exclusion: @exclusion; average: @average; negation: @negation; both: @both; transparent: @transparent; source-transparent: @sourceTransparent; transparent-average: @transparentAverage; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3521,14 +3669,15 @@ fn exposes_less_alpha_color_blend_builtins_through_query_boundary() {
                 .evaluated_css
                 .contains("transparent-average: #ff6600")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_list_builtins_through_query_boundary() {
+fn exposes_less_list_builtins_through_query_boundary() -> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@items: a b c; @comma: a, b, c; @len1: length(@items); @len2: length(@comma); @x1: extract(@items, 2); @x2: extract(@comma, 3); .button { len1: @len1; len2: @len2; x1: @x1; x2: @x2; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3551,14 +3700,15 @@ fn exposes_less_list_builtins_through_query_boundary() {
             && evaluation.evaluated_css.contains("x1: b")
             && evaluation.evaluated_css.contains("x2: c")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_range_builtin_through_query_boundary() {
+fn exposes_less_range_builtin_through_query_boundary() -> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@items: range(4); @gaps: range(1px, 5px, 2); @half: range(1, 2, .5); @empty: range(3, 1); .button { a: @items; b: @gaps; c: @half; d: @empty; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3580,14 +3730,15 @@ fn exposes_less_range_builtin_through_query_boundary() {
             && evaluation.evaluated_css.contains("c: 1 1.5 2")
             && evaluation.evaluated_css.contains("d: ;")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_replace_builtin_through_query_boundary() {
+fn exposes_less_replace_builtin_through_query_boundary() -> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@name: replace(\"hello world\", \"world\", \"less\"); @first: replace(\"hello\", \"l\", \"L\"); @all: replace(\"hello\", \"l\", \"L\", \"g\"); @fold: replace(\"ABCabc\", \"abc\", \"x\", \"gi\"); @bare: replace(hello, l, X); .button { name: @name; first: @first; all: @all; fold: @fold; bare: @bare; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3610,14 +3761,15 @@ fn exposes_less_replace_builtin_through_query_boundary() {
             && evaluation.evaluated_css.contains("fold: \"xx\"")
             && evaluation.evaluated_css.contains("bare: heXlo")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_format_builtin_through_query_boundary() {
+fn exposes_less_format_builtin_through_query_boundary() -> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@name: %(\"hello %s\", \"less\"); @num: %(\"%dpx\", 12); @encoded: %(\"%S\", \"x y\"); @literal: %(\"%% done\"); @missing: %(\"%s %s\", alpha); @extra: %(\"%s\", beta, ignored); @escaped: %(~\"hello-%s\", less); .button { name: @name; num: @num; encoded: @encoded; literal: @literal; missing: @missing; extra: @extra; escaped: @escaped; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3642,14 +3794,16 @@ fn exposes_less_format_builtin_through_query_boundary() {
             && evaluation.evaluated_css.contains("extra: \"beta\"")
             && evaluation.evaluated_css.contains("escaped: hello-less")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_isruleset_builtin_through_query_boundary() {
+fn exposes_less_isruleset_builtin_through_query_boundary() -> Result<(), Box<dyn std::error::Error>>
+{
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@rules: { color: red; }; @ok: isruleset(@rules); @bad: isruleset(red); .button { ok: @ok; bad: @bad; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3669,14 +3823,16 @@ fn exposes_less_isruleset_builtin_through_query_boundary() {
         evaluation.evaluated_css.contains("ok: true")
             && evaluation.evaluated_css.contains("bad: false")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_static_mixin_evaluator_oracle_through_query_boundary() {
+fn exposes_less_static_mixin_evaluator_oracle_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@brand: red; .tone(@color, @gap: 1px) { color: @color; margin: @gap; padding: @brand; } .button { .tone(blue, 2px); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3696,14 +3852,16 @@ fn exposes_less_static_mixin_evaluator_oracle_through_query_boundary() {
             && evaluation.evaluated_css.contains("margin: 2px")
             && evaluation.evaluated_css.contains("padding: red")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_named_mixin_arguments_through_query_boundary() {
+fn exposes_less_named_mixin_arguments_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".tone(@color, @gap: 1px) { color: @color; margin: @gap; } .button { .tone(@gap: 2px, @color: blue); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3719,14 +3877,16 @@ fn exposes_less_named_mixin_arguments_through_query_boundary() {
             && evaluation.evaluated_css.contains("color: blue")
             && evaluation.evaluated_css.contains("margin: 2px")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_semicolon_named_mixin_arguments_through_query_boundary() {
+fn exposes_less_semicolon_named_mixin_arguments_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".tone(@color; @gap: 1px) { color: @color; margin: @gap; } .button { .tone(@gap: 2px; @color: blue); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3742,14 +3902,16 @@ fn exposes_less_semicolon_named_mixin_arguments_through_query_boundary() {
             && evaluation.evaluated_css.contains("color: blue")
             && evaluation.evaluated_css.contains("margin: 2px")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_variadic_mixin_arguments_through_query_boundary() {
+fn exposes_less_variadic_mixin_arguments_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".shadow(@color; @rest...) { color: @color; box-shadow: @rest; trace: @arguments; } .button { .shadow(red; 1px, 2px, 3px); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3770,14 +3932,15 @@ fn exposes_less_variadic_mixin_arguments_through_query_boundary() {
                 .evaluated_css
                 .contains("trace: red, 1px, 2px, 3px")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_mixin_accessors_through_query_boundary() {
+fn exposes_less_mixin_accessors_through_query_boundary() -> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".tokens(@color, @gap: 1px) { @result: @color; width: @gap; } .button { color: .tokens(red)[@result]; margin: .tokens(red, 2px)[width]; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3796,14 +3959,16 @@ fn exposes_less_mixin_accessors_through_query_boundary() {
             && evaluation.evaluated_css.contains("color: red")
             && evaluation.evaluated_css.contains("margin: 2px")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_unknown_mixin_accessor_members_as_preserved_oracle_output_through_query_boundary() {
+fn exposes_less_unknown_mixin_accessor_members_as_preserved_oracle_output_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".tokens(@color) { @result: @color; } .button { color: .tokens(red)[@missing]; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3817,15 +3982,16 @@ fn exposes_less_unknown_mixin_accessor_members_as_preserved_oracle_output_throug
         evaluation.evaluated_css.contains(".tokens(red)[@missing]")
             && evaluation.evaluated_css.contains("@result: @color")
     }));
+    Ok(())
 }
 
 #[test]
 fn exposes_less_unknown_mixin_accessor_property_members_as_preserved_oracle_output_through_query_boundary()
- {
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".tokens(@color) { result: @color; } .button { color: .tokens(red)[missing]; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3839,15 +4005,16 @@ fn exposes_less_unknown_mixin_accessor_property_members_as_preserved_oracle_outp
         evaluation.evaluated_css.contains(".tokens(red)[missing]")
             && evaluation.evaluated_css.contains("result: @color")
     }));
+    Ok(())
 }
 
 #[test]
 fn exposes_less_unknown_detached_ruleset_accessor_members_as_preserved_oracle_output_through_query_boundary()
- {
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@tokens: { primary: red; }; .button { color: @tokens[missing]; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3863,14 +4030,16 @@ fn exposes_less_unknown_detached_ruleset_accessor_members_as_preserved_oracle_ou
                 .evaluated_css
                 .contains("@tokens: { primary: red; };")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_detached_ruleset_accessor_property_scope_through_query_boundary() {
+fn exposes_less_detached_ruleset_accessor_property_scope_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@tokens: { @gap: 2px; padding: @gap; gap: $padding; }; .button { padding: 4px; inset: @tokens[gap]; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3887,14 +4056,16 @@ fn exposes_less_detached_ruleset_accessor_property_scope_through_query_boundary(
             && evaluation.evaluated_css.contains("inset: 4px")
             && !evaluation.evaluated_css.contains("inset: 2px")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_detached_ruleset_accessor_missing_property_scope_as_preserved_oracle_output() {
+fn exposes_less_detached_ruleset_accessor_missing_property_scope_as_preserved_oracle_output()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@tokens: { margin: 2px; padding: $margin; }; .button { gap: @tokens[padding]; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3913,15 +4084,16 @@ fn exposes_less_detached_ruleset_accessor_missing_property_scope_as_preserved_or
             && evaluation.evaluated_css.contains("@tokens[padding]")
             && !evaluation.evaluated_css.contains("gap: 2px")
     }));
+    Ok(())
 }
 
 #[test]
 fn exposes_less_unknown_detached_ruleset_mixin_calls_as_preserved_oracle_output_through_query_boundary()
- {
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@rules: { .unknown(); }; .button { @rules(); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3937,14 +4109,16 @@ fn exposes_less_unknown_detached_ruleset_mixin_calls_as_preserved_oracle_output_
             .contains("@rules: { .unknown(); };")
             && evaluation.evaluated_css.contains("@rules();")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_namespace_mixins_through_query_boundary() {
+fn exposes_less_namespace_mixins_through_query_boundary() -> Result<(), Box<dyn std::error::Error>>
+{
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "#bundle() { .rounded(@radius) { border-radius: @radius; } } .button { #bundle > .rounded(2px); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3959,14 +4133,16 @@ fn exposes_less_namespace_mixins_through_query_boundary() {
             && !evaluation.evaluated_css.contains("#bundle > .rounded")
             && evaluation.evaluated_css.contains("border-radius: 2px")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_parameterized_namespace_mixins_through_query_boundary() {
+fn exposes_less_parameterized_namespace_mixins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "#bundle(@color) { .tone() { color: @color; } } .button { #bundle(red) > .tone(); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -3981,15 +4157,16 @@ fn exposes_less_parameterized_namespace_mixins_through_query_boundary() {
             && !evaluation.evaluated_css.contains("#bundle(red) > .tone")
             && evaluation.evaluated_css.contains("color: red")
     }));
+    Ok(())
 }
 
 #[test]
 fn exposes_less_unbound_parameterized_namespace_mixins_as_preserved_oracle_output_through_query_boundary()
- {
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "#bundle(@color) { .tone() { color: @color; } } .button { #bundle > .tone(); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4005,14 +4182,16 @@ fn exposes_less_unbound_parameterized_namespace_mixins_as_preserved_oracle_outpu
             && evaluation.evaluated_css.contains("#bundle(@color)")
             && !evaluation.evaluated_css.contains(".button { color:")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_namespace_local_detached_rulesets_as_preserved_oracle_output() {
+fn exposes_less_namespace_local_detached_rulesets_as_preserved_oracle_output()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "#bundle() { @tokens: { color: red; }; .tone() { color: @tokens[color]; } } .button { #bundle > .tone(); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4031,14 +4210,16 @@ fn exposes_less_namespace_local_detached_rulesets_as_preserved_oracle_output() {
             && evaluation.evaluated_css.contains("@tokens[color]")
             && !evaluation.evaluated_css.contains(".button { color: red")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_literal_pattern_mixins_through_query_boundary() {
+fn exposes_less_literal_pattern_mixins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".tone(dark, @color) { color: @color; background: black; } .tone(light, @color) { color: @color; background: white; } .button { .tone(dark, red); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4055,15 +4236,16 @@ fn exposes_less_literal_pattern_mixins_through_query_boundary() {
             && evaluation.evaluated_css.contains("background: black")
             && !evaluation.evaluated_css.contains("background: white")
     }));
+    Ok(())
 }
 
 #[test]
 fn exposes_less_unmatched_literal_pattern_mixins_as_preserved_oracle_output_through_query_boundary()
-{
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".tone(dark, @color) { color: @color; background: black; } .button { .tone(light, red); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4079,14 +4261,16 @@ fn exposes_less_unmatched_literal_pattern_mixins_as_preserved_oracle_output_thro
             && evaluation.evaluated_css.contains(".tone(dark, @color)")
             && !evaluation.evaluated_css.contains(".button { color: red")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_important_mixins_through_query_boundary() {
+fn exposes_less_important_mixins_through_query_boundary() -> Result<(), Box<dyn std::error::Error>>
+{
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".tone(@color, @gap: 1px) { color: @color; margin: @gap; } .button { .tone(red, 2px) !important; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4102,14 +4286,16 @@ fn exposes_less_important_mixins_through_query_boundary() {
             && evaluation.evaluated_css.contains("color: red !important")
             && evaluation.evaluated_css.contains("margin: 2px !important")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_unknown_mixin_call_suffixes_as_preserved_oracle_output_through_query_boundary() {
+fn exposes_less_unknown_mixin_call_suffixes_as_preserved_oracle_output_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".tone(@color) { color: @color; } .button { .tone(red) !default; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4125,14 +4311,16 @@ fn exposes_less_unknown_mixin_call_suffixes_as_preserved_oracle_output_through_q
             && evaluation.evaluated_css.contains(".tone(@color)")
             && !evaluation.evaluated_css.contains(".button { color: red")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_default_guarded_mixins_through_query_boundary() {
+fn exposes_less_default_guarded_mixins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".tone(@color) when (@color = red) { color: @color; } .tone(@color) when (default()) and (iscolor(@color)) { color: gray; } .button { .tone(blue); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4148,14 +4336,16 @@ fn exposes_less_default_guarded_mixins_through_query_boundary() {
             && evaluation.evaluated_css.contains("color: gray")
             && !evaluation.evaluated_css.contains("color: blue")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_ambiguous_default_guarded_mixins_as_preserved_output_through_query_boundary() {
+fn exposes_less_ambiguous_default_guarded_mixins_as_preserved_output_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@gap: 1px; .tone() when (default()) { color: red; } .tone() when not(default()) { color: blue; } .button { margin: @gap; .tone(); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4182,14 +4372,16 @@ fn exposes_less_ambiguous_default_guarded_mixins_as_preserved_output_through_que
                 .evaluated_css
                 .contains(".button { margin: 1px;  color: blue; }")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_decidable_negated_default_guarded_mixins_through_query_boundary() {
+fn exposes_less_decidable_negated_default_guarded_mixins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".tone() when (default()) and (iscolor(red)) { color: red; } .tone() when not(default()) and (iscolor(1px)) { color: blue; } .button { .tone(); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4205,14 +4397,16 @@ fn exposes_less_decidable_negated_default_guarded_mixins_through_query_boundary(
             && !evaluation.evaluated_css.contains(".tone()")
             && !evaluation.evaluated_css.contains("not(default())")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_ruleset_guarded_mixin_oracle_through_query_boundary() {
+fn exposes_less_ruleset_guarded_mixin_oracle_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".apply(@block) when (isruleset(@block)) { @block(); } @rules: { color: red; margin: 1px; }; .button { .apply(@rules); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4229,14 +4423,16 @@ fn exposes_less_ruleset_guarded_mixin_oracle_through_query_boundary() {
             && evaluation.evaluated_css.contains("color: red")
             && evaluation.evaluated_css.contains("margin: 1px")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_isdefined_guarded_mixin_oracle_through_query_boundary() {
+fn exposes_less_isdefined_guarded_mixin_oracle_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@brand: red; .present() when (isdefined(@brand)) { color: @brand; } .with-param(@tone) when (isdefined(@tone)) { border-color: @tone; } .button { .present(); .with-param(green); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4252,14 +4448,16 @@ fn exposes_less_isdefined_guarded_mixin_oracle_through_query_boundary() {
             && evaluation.evaluated_css.contains("color: red")
             && evaluation.evaluated_css.contains("border-color: green")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_property_isdefined_guarded_mixin_through_query_boundary() {
+fn exposes_less_property_isdefined_guarded_mixin_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".present() when (isdefined($color)) { border-color: $color; } .button { color: red; .present(); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4274,14 +4472,16 @@ fn exposes_less_property_isdefined_guarded_mixin_through_query_boundary() {
             && evaluation.evaluated_css.contains("color: red")
             && evaluation.evaluated_css.contains("border-color: red")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_while_argument_returns_through_query_boundary() {
+fn exposes_static_scss_while_argument_returns_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@function pick($target) { $i: 0; @while $i < 3 { @if $i == $target { @return $i + 1; } $i: $i + 1; } @return 0; } .button { z-index: pick(2); }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4301,14 +4501,16 @@ fn exposes_static_scss_while_argument_returns_through_query_boundary() {
                     && replacement.abstract_value_kind == "exact"
             })
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_property_guarded_mixins_through_query_boundary() {
+fn exposes_less_property_guarded_mixins_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".space() when (isnumber($margin)) { padding: $margin; } .tone() when (iscolor($color)) { border-color: $color; } .unit() when (isunit($gap, px)) { inset: $gap; } .button { margin: (1px + 2px); color: red; gap: 4px; .space(); .tone(); .unit(); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4326,14 +4528,16 @@ fn exposes_less_property_guarded_mixins_through_query_boundary() {
             && evaluation.evaluated_css.contains("border-color: red")
             && evaluation.evaluated_css.contains("inset: 4px")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_future_property_guarded_mixins_as_native_output_through_query_boundary() {
+fn exposes_less_future_property_guarded_mixins_as_native_output_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".space() when (isnumber($margin)) { padding: $margin; } .button { .space(); margin: 2px; }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4352,14 +4556,16 @@ fn exposes_less_future_property_guarded_mixins_as_native_output_through_query_bo
             && evaluation.evaluated_css.contains("padding: 2px")
             && evaluation.evaluated_css.contains("margin: 2px")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_false_guarded_mixins_as_removed_output_through_query_boundary() {
+fn exposes_less_false_guarded_mixins_as_removed_output_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         ".tone() when (iscolor(1px)) { color: red; } .button { .tone(); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4376,10 +4582,12 @@ fn exposes_less_false_guarded_mixins_as_removed_output_through_query_boundary() 
             && !evaluation.evaluated_css.contains("when (iscolor(1px))")
             && !evaluation.evaluated_css.contains("color: 1px")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_false_type_predicate_guarded_mixins_as_removed_output_through_query_boundary() {
+fn exposes_less_false_type_predicate_guarded_mixins_as_removed_output_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         r#".number(@value) when (isnumber(@value)) { margin: @value; }
 .ratio(@value) when (ispercentage(@value)) { width: @value; }
@@ -4389,7 +4597,7 @@ fn exposes_less_false_type_predicate_guarded_mixins_as_removed_output_through_qu
 .em(@value) when (isem(@value)) { letter-spacing: @value; }
 .button { .number(red); .ratio(2px); .font(block); .display("Roboto"); .asset(red); .em(1rem); }"#,
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4425,14 +4633,16 @@ fn exposes_less_false_type_predicate_guarded_mixins_as_removed_output_through_qu
         .into_iter()
         .all(|snippet| !evaluation.evaluated_css.contains(snippet))
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_less_false_guarded_namespace_mixins_as_removed_output_through_query_boundary() {
+fn exposes_less_false_guarded_namespace_mixins_as_removed_output_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "#bundle() when (iscolor(1px)) { .tone() { color: red; } } .button { #bundle > .tone(); }",
         OmenaParserStyleDialect::Less,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4449,14 +4659,16 @@ fn exposes_less_false_guarded_namespace_mixins_as_removed_output_through_query_b
             && !evaluation.evaluated_css.contains("when (iscolor(1px))")
             && !evaluation.evaluated_css.contains(".button { color: red")
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_for_loop_returns_through_query_boundary() {
+fn exposes_static_scss_for_loop_returns_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@function pick($target) { @for $i from 1 through 3 { @if $i == $target { @return $i; } } @return 0; } .button { z-index: pick(2); }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4476,14 +4688,16 @@ fn exposes_static_scss_for_loop_returns_through_query_boundary() {
                     && replacement.abstract_value_kind == "exact"
             })
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_each_loop_returns_through_query_boundary() {
+fn exposes_static_scss_each_loop_returns_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@function tone($target) { @each $name, $color in (primary: red, secondary: blue) { @if $name == $target { @return $color; } } @return black; } .button { color: tone(secondary); }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4505,14 +4719,16 @@ fn exposes_static_scss_each_loop_returns_through_query_boundary() {
                     && replacement.abstract_value_kind == "exact"
             })
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_each_function_source_returns_through_query_boundary() {
+fn exposes_static_scss_each_function_source_returns_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@function pick($target) { @each $item in list.append(1px 2px, 3px) { @if $item == $target { @return $item; } } @return 0px; } .button { margin: pick(3px); }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4534,14 +4750,16 @@ fn exposes_static_scss_each_function_source_returns_through_query_boundary() {
                     && replacement.abstract_value_kind == "exact"
             })
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_static_scss_each_tuple_function_source_returns_through_query_boundary() {
+fn exposes_static_scss_each_tuple_function_source_returns_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_static_stylesheet_evaluator_from_source(
         "@function width-for($target) { @each $width, $style in list.zip(1px 2px, solid dashed) { @if $style == $target { @return $width; } } @return 0px; } .button { margin: width-for(dashed); }",
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.static-stylesheet-evaluator");
     assert_eq!(summary.mode, "oracleOnly");
@@ -4563,10 +4781,12 @@ fn exposes_static_scss_each_tuple_function_source_returns_through_query_boundary
                     && replacement.abstract_value_kind == "exact"
             })
     }));
+    Ok(())
 }
 
 #[test]
-fn exposes_scss_evaluator_control_flow_oracle_through_query_boundary() {
+fn exposes_scss_evaluator_control_flow_oracle_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let source = r#"
 $enabled: true;
 @if $enabled {
@@ -4585,7 +4805,7 @@ $enabled: true;
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -4648,10 +4868,12 @@ $enabled: true;
         assert!(!call_return.flat_css_cfg_built);
         assert!(!call_return.merged_cross_file_graph);
     }
+    Ok(())
 }
 
 #[test]
-fn exposes_sass_while_control_flow_through_query_boundary() {
+fn exposes_sass_while_control_flow_through_query_boundary() -> Result<(), Box<dyn std::error::Error>>
+{
     let source = r#"
 $i: 0
 @while $i < 3
@@ -4663,7 +4885,7 @@ $i: 0
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -4678,10 +4900,12 @@ $i: 0
     assert_eq!(summary.control_flow_loop_block_count, 1);
     assert_eq!(summary.control_flow_back_edge_count, 1);
     assert!(summary.value_analysis_converged);
+    Ok(())
 }
 
 #[test]
-fn exposes_sass_function_return_control_flow_through_query_boundary() {
+fn exposes_sass_function_return_control_flow_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let source = r#"
 @function pick($target)
   @for $i from 1 through 3
@@ -4695,7 +4919,7 @@ fn exposes_sass_function_return_control_flow_through_query_boundary() {
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -4713,10 +4937,12 @@ fn exposes_sass_function_return_control_flow_through_query_boundary() {
     assert_eq!(summary.call_resolved_return_value_count, 1);
     assert_eq!(summary.exact_call_resolved_return_value_count, 1);
     assert!(summary.value_analysis_converged);
+    Ok(())
 }
 
 #[test]
-fn exposes_mixin_body_control_flow_through_query_boundary() -> Result<(), serde_json::Error> {
+fn exposes_mixin_body_control_flow_through_query_boundary() -> Result<(), Box<dyn std::error::Error>>
+{
     let scss_branch_source = r#"
 @mixin tone($enabled) {
   @if $enabled { color: red; }
@@ -4728,7 +4954,7 @@ fn exposes_mixin_body_control_flow_through_query_boundary() -> Result<(), serde_
     let scss_branch = summarize_omena_query_scss_evaluator_control_flow_from_source(
         scss_branch_source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(scss_branch.schema_version, "0");
     assert_eq!(
@@ -4769,7 +4995,7 @@ fn exposes_mixin_body_control_flow_through_query_boundary() -> Result<(), serde_
     let sass_loop = summarize_omena_query_scss_evaluator_control_flow_from_source(
         sass_loop_source,
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(sass_loop.schema_version, "0");
     assert_eq!(sass_loop.product, "omena-query.scss-evaluator-control-flow");
@@ -4822,7 +5048,7 @@ fn exposes_mixin_body_control_flow_through_query_boundary() -> Result<(), serde_
 
 #[test]
 fn exposes_sass_static_while_finite_set_bound_bindings_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source = r#"
 @each $limit in 2, 4
   $i: 0
@@ -4835,7 +5061,7 @@ fn exposes_sass_static_while_finite_set_bound_bindings_through_query_boundary()
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -4871,7 +5097,7 @@ fn exposes_sass_static_while_finite_set_bound_bindings_through_query_boundary()
 
 #[test]
 fn exposes_sass_static_for_finite_set_bound_bindings_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source = r#"
 @each $end in 2, 4
   @for $i from 1 through $end
@@ -4882,7 +5108,7 @@ fn exposes_sass_static_for_finite_set_bound_bindings_through_query_boundary()
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Sass,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -4917,13 +5143,14 @@ fn exposes_sass_static_for_finite_set_bound_bindings_through_query_boundary()
 }
 
 #[test]
-fn exposes_static_while_bindings_through_query_boundary() -> Result<(), serde_json::Error> {
+fn exposes_static_while_bindings_through_query_boundary() -> Result<(), Box<dyn std::error::Error>>
+{
     let source = "$i: 0; @while $i < 3 { $i: $i + 1; .n { order: $i; } }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -4951,13 +5178,13 @@ fn exposes_static_while_bindings_through_query_boundary() -> Result<(), serde_js
 
 #[test]
 fn exposes_static_while_bound_variable_bindings_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "$end: 3; $i: 0; @while $i < $end { $i: $i + 1; .n { order: $i; } }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -4985,14 +5212,14 @@ fn exposes_static_while_bound_variable_bindings_through_query_boundary()
 
 #[test]
 fn exposes_static_while_finite_set_bound_bindings_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source =
         "@each $limit in 2, 4 { $i: 0; @while $i < $limit { $i: $i + 1; .n { order: $i; } } }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -5027,13 +5254,13 @@ fn exposes_static_while_finite_set_bound_bindings_through_query_boundary()
 
 #[test]
 fn exposes_static_for_finite_set_bound_bindings_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "@each $end in 2, 4 { @for $i from 1 through $end { .n { order: $i; } } }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -5067,14 +5294,14 @@ fn exposes_static_for_finite_set_bound_bindings_through_query_boundary()
 }
 
 #[test]
-fn exposes_static_while_call_return_values_through_query_boundary() -> Result<(), serde_json::Error>
-{
+fn exposes_static_while_call_return_values_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "@function collect() { $i: 0; @while $i < 3 { @return $i; $i: $i + 1; } } .a { width: collect(); }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -5114,13 +5341,13 @@ fn exposes_static_while_call_return_values_through_query_boundary() -> Result<()
 
 #[test]
 fn exposes_static_while_conditional_call_return_values_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "@function collect() { $i: 0; @while $i < 3 { @if $i == 2 { @return $i; } $i: $i + 1; } @return 0; } .a { width: collect(); }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -5157,13 +5384,13 @@ fn exposes_static_while_conditional_call_return_values_through_query_boundary()
 
 #[test]
 fn exposes_static_while_expression_step_call_return_values_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "@function collect() { $step: 1 + 1; $i: 0; @while $i < 6 { @if $i == 4 { @return $i; } $i: $i + $step; } @return 9; } .a { width: collect(); }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -5200,13 +5427,13 @@ fn exposes_static_while_expression_step_call_return_values_through_query_boundar
 
 #[test]
 fn exposes_static_for_conditional_call_return_values_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "@function collect($target) { @for $i from 1 through 3 { @if $i == $target { @return $i; } } @return 0; } .a { width: collect(2); }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -5243,13 +5470,13 @@ fn exposes_static_for_conditional_call_return_values_through_query_boundary()
 
 #[test]
 fn exposes_descending_static_for_conditional_call_return_values_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "@function collect($target) { @for $i from 3 through 1 { @if $i == $target { @return $i; } } @return 0; } .a { width: collect(2); }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -5286,13 +5513,13 @@ fn exposes_descending_static_for_conditional_call_return_values_through_query_bo
 
 #[test]
 fn exposes_static_for_expression_bound_call_return_values_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "@function collect($target) { @for $i from 1 + 1 through 1 + 2 { @if $i == $target { @return $i; } } @return 0; } .a { width: collect(1); }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -5329,13 +5556,13 @@ fn exposes_static_for_expression_bound_call_return_values_through_query_boundary
 
 #[test]
 fn exposes_static_each_conditional_call_return_values_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "@function tone($target) { @each $name, $tone in (primary: red, secondary: blue) { @if $name == $target { @return $tone; } } @return black; } .a { color: tone(secondary); }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -5372,13 +5599,13 @@ fn exposes_static_each_conditional_call_return_values_through_query_boundary()
 
 #[test]
 fn exposes_static_each_function_source_call_return_values_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "@function pick($target) { @each $item in list.append(1px 2px, 3px) { @if $item == $target { @return $item; } } @return 0px; } .a { margin: pick(3px); }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -5415,13 +5642,13 @@ fn exposes_static_each_function_source_call_return_values_through_query_boundary
 
 #[test]
 fn exposes_static_each_tuple_function_source_call_return_values_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "@function width-for($target) { @each $width, $style in list.zip(1px 2px, solid dashed) { @if $style == $target { @return $width; } } @return 0px; } .a { margin: width-for(dashed); }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -5458,13 +5685,13 @@ fn exposes_static_each_tuple_function_source_call_return_values_through_query_bo
 
 #[test]
 fn keeps_dynamic_loop_call_return_values_top_through_query_boundary()
--> Result<(), serde_json::Error> {
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "@function collect($count) { @for $i from 1 through $count { @return $i; } } .a { width: collect(var(--count)); }";
 
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
@@ -5500,11 +5727,12 @@ fn keeps_dynamic_loop_call_return_values_top_through_query_boundary()
 }
 
 #[test]
-fn keeps_plain_css_out_of_scss_evaluator_control_flow_oracle() {
+fn keeps_plain_css_out_of_scss_evaluator_control_flow_oracle()
+-> Result<(), Box<dyn std::error::Error>> {
     let summary = summarize_omena_query_scss_evaluator_control_flow_from_source(
         ".card { color: red; }",
         OmenaParserStyleDialect::Css,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.scss-evaluator-control-flow");
     assert_eq!(summary.dialect, "css");
@@ -5515,10 +5743,12 @@ fn keeps_plain_css_out_of_scss_evaluator_control_flow_oracle() {
     assert!(summary.control_flow_ir.is_none());
     assert!(summary.value_analysis.is_none());
     assert!(summary.call_return_ir.is_none());
+    Ok(())
 }
 
 #[test]
-fn exposes_native_css_evaluator_surfaces_through_query_boundary() {
+fn exposes_native_css_evaluator_surfaces_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let source = r#"
 @function --gap(--size <length>: 1rem) returns <length> {
   result: var(--size);
@@ -5533,7 +5763,7 @@ fn exposes_native_css_evaluator_surfaces_through_query_boundary() {
     let summary = summarize_omena_query_native_css_evaluator_from_source(
         source,
         OmenaParserStyleDialect::Css,
-    );
+    )?;
 
     assert_eq!(summary.schema_version, "0");
     assert_eq!(summary.product, "omena-query.native-css-evaluator");
@@ -5624,10 +5854,12 @@ fn exposes_native_css_evaluator_surfaces_through_query_boundary() {
                     .any(|function| function.decision == "preserveVerbatim")
             })
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_native_css_function_type_mismatch_through_query_boundary() {
+fn exposes_native_css_function_type_mismatch_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let source = r#"
 @function --tone(--size <length>) returns <color> {
   result: var(--size);
@@ -5640,7 +5872,7 @@ fn exposes_native_css_function_type_mismatch_through_query_boundary() {
     let summary = summarize_omena_query_native_css_evaluator_from_source(
         source,
         OmenaParserStyleDialect::Css,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.native-css-evaluator");
     assert_eq!(summary.native_function_call_count, 1);
@@ -5657,17 +5889,19 @@ fn exposes_native_css_function_type_mismatch_through_query_boundary() {
                     && surface.calls[0].reason == "result value does not match return syntax"
             })
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_native_css_function_cycle_through_query_boundary() {
+fn exposes_native_css_function_cycle_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let source =
         "@function --loop() returns <length> { result: --loop(); } .card { width: --loop(); }";
 
     let summary = summarize_omena_query_native_css_evaluator_from_source(
         source,
         OmenaParserStyleDialect::Css,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.native-css-evaluator");
     assert!(summary.native_function_call_count >= 1);
@@ -5685,16 +5919,18 @@ fn exposes_native_css_function_cycle_through_query_boundary() {
                         == "function result call graph contains a guaranteed cycle"
             })
     );
+    Ok(())
 }
 
 #[test]
-fn exposes_native_css_function_body_call_preservation_through_query_boundary() {
+fn exposes_native_css_function_body_call_preservation_through_query_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let source = "@function --inner() returns <length> { result: 1px; } @function --outer() returns <length> { result: --inner(); } .card { width: --inner(); }";
 
     let summary = summarize_omena_query_native_css_evaluator_from_source(
         source,
         OmenaParserStyleDialect::Css,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.native-css-evaluator");
     assert_eq!(summary.native_function_call_foldable_count, 2);
@@ -5709,6 +5945,7 @@ fn exposes_native_css_function_body_call_preservation_through_query_boundary() {
                     && plan.edited_css.contains("width: 1px")
             })
     );
+    Ok(())
 }
 
 #[test]
@@ -5733,6 +5970,7 @@ fn exposes_native_css_evaluator_surfaces_through_engine_input_boundary() -> Resu
         &input,
         "/tmp/Card.module.css",
     )
+    .map_err(|error| error.to_string())?
     .ok_or_else(|| "missing native CSS evaluator summary".to_string())?;
 
     assert_eq!(summary.product, "omena-query.native-css-evaluator");
@@ -5743,12 +5981,12 @@ fn exposes_native_css_evaluator_surfaces_through_engine_input_boundary() -> Resu
 }
 
 #[test]
-fn keeps_scss_out_of_native_css_evaluator_surface() {
+fn keeps_scss_out_of_native_css_evaluator_surface() -> Result<(), Box<dyn std::error::Error>> {
     let source = ".card { width: if(true, 1px, 2px); }";
     let summary = summarize_omena_query_native_css_evaluator_from_source(
         source,
         OmenaParserStyleDialect::Scss,
-    );
+    )?;
 
     assert_eq!(summary.product, "omena-query.native-css-evaluator");
     assert_eq!(summary.dialect, "scss");
@@ -5759,4 +5997,5 @@ fn keeps_scss_out_of_native_css_evaluator_surface() {
     assert_eq!(summary.if_function_count, 0);
     assert!(summary.native_function_surface.is_none());
     assert!(summary.if_function_decisions.is_none());
+    Ok(())
 }

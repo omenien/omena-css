@@ -1150,7 +1150,7 @@ fn execute_command(
             let summary = summarize_omena_query_scss_evaluator_control_flow_from_engine_input(
                 &input.engine_input,
                 &input.target_style_path,
-            )
+            )?
             .ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -1167,7 +1167,7 @@ fn execute_command(
             let summary = summarize_omena_query_native_css_evaluator_from_engine_input(
                 &input.engine_input,
                 &input.target_style_path,
-            )
+            )?
             .ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,

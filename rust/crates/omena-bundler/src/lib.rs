@@ -1136,10 +1136,10 @@ fn summarize_bundle_input(
         facts,
         &bundle_edges,
         dialect != StyleDialect::Css
-            && ir.nodes.iter().any(|node| {
+            && ir.nodes().iter().any(|node| {
                 node.kind == IrNodeKindV0::StyleRule
-                    && node.parent.is_some_and(|parent| {
-                        ir.nodes[parent.index()].kind == IrNodeKindV0::StyleRule
+                    && node.parent.as_ref().is_some_and(|parent| {
+                        ir.nodes()[parent.index()].kind == IrNodeKindV0::StyleRule
                     })
             }),
     );
@@ -3224,7 +3224,7 @@ fn asset_urls_from_ir(
     source: &str,
     ir: &omena_transform_cst::TransformIrV0,
 ) -> Vec<TransformBundleAssetUrlV0> {
-    ir.nodes
+    ir.nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::UrlValue)
         .filter_map(|url_value| {

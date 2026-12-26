@@ -6,7 +6,7 @@ use omena_bridge::{
 use omena_incremental::OmenaWorkspaceSnapshotIdV0;
 use omena_transform_cst::{
     IrEditRegionV0, IrNodeIdV0, IrNodeKindV0, IrTransactionErrorV0, IrTransactionV0,
-    TransformIrPrintErrorV0, TransformIrV0, print_transform_ir_css,
+    TransformIrEditSessionV0, TransformIrPrintErrorV0, TransformIrV0, print_transform_ir_css,
 };
 use omena_transform_passes::{
     TransformDecision, TransformPassExecutionOutcomeV0, TransformPassRuntimeStatus,
@@ -126,8 +126,93 @@ pub struct PluginIrNodeV0 {
     pub source_span_end: usize,
 }
 
+// Only the concrete graph and its opaque session implement this private backend.
+// Both expose immutable observations and normal per-edit transactions.
+trait PluginIrStorage: Send + Sync + std::panic::RefUnwindSafe {
+    fn view(&self) -> &TransformIrV0;
+    fn transaction(&mut self, pass_id: &'static str, region: IrEditRegionV0)
+    -> IrTransactionV0<'_>;
+    fn validated_transform(
+        &mut self,
+        plugin: &dyn OmenaPlugin,
+        context: PluginTransformContextV0,
+        plugin_id: &'static str,
+        mutation_count: usize,
+    ) -> Result<(PluginOutcomeV0, usize), PluginOutcomeValidationErrorV0>;
+}
+
+fn transform_in_edit_session(
+    session: &mut TransformIrEditSessionV0<'_>,
+    plugin: &dyn OmenaPlugin,
+    context: PluginTransformContextV0,
+    plugin_id: &'static str,
+    mutation_count: usize,
+) -> Result<(PluginOutcomeV0, usize), PluginOutcomeValidationErrorV0> {
+    let mut scoped = PluginTransformIrV0 {
+        ir: session,
+        plugin_id,
+        mutation_count,
+    };
+    let outcome = plugin.transform(&mut scoped, context);
+    validate_plugin_outcome(
+        plugin.metadata(),
+        context,
+        scoped.mutation_count(),
+        &outcome,
+    )?;
+    Ok((outcome, scoped.mutation_count()))
+}
+
+impl PluginIrStorage for TransformIrV0 {
+    fn view(&self) -> &TransformIrV0 {
+        self
+    }
+    fn transaction(
+        &mut self,
+        pass_id: &'static str,
+        region: IrEditRegionV0,
+    ) -> IrTransactionV0<'_> {
+        IrTransactionV0::new(self, pass_id, region)
+    }
+    fn validated_transform(
+        &mut self,
+        plugin: &dyn OmenaPlugin,
+        context: PluginTransformContextV0,
+        plugin_id: &'static str,
+        mutation_count: usize,
+    ) -> Result<(PluginOutcomeV0, usize), PluginOutcomeValidationErrorV0> {
+        self.with_edit_session(|session| {
+            transform_in_edit_session(session, plugin, context, plugin_id, mutation_count)
+        })
+    }
+}
+
+impl PluginIrStorage for TransformIrEditSessionV0<'_> {
+    fn view(&self) -> &TransformIrV0 {
+        self.view()
+    }
+    fn transaction(
+        &mut self,
+        pass_id: &'static str,
+        region: IrEditRegionV0,
+    ) -> IrTransactionV0<'_> {
+        self.transaction(pass_id, region)
+    }
+    fn validated_transform(
+        &mut self,
+        plugin: &dyn OmenaPlugin,
+        context: PluginTransformContextV0,
+        plugin_id: &'static str,
+        mutation_count: usize,
+    ) -> Result<(PluginOutcomeV0, usize), PluginOutcomeValidationErrorV0> {
+        self.with_edit_session(|session| {
+            transform_in_edit_session(session, plugin, context, plugin_id, mutation_count)
+        })
+    }
+}
+
 pub struct PluginTransformIrV0<'ir> {
-    ir: &'ir mut TransformIrV0,
+    ir: &'ir mut dyn PluginIrStorage,
     plugin_id: &'static str,
     mutation_count: usize,
 }
@@ -142,19 +227,20 @@ impl<'ir> PluginTransformIrV0<'ir> {
     }
 
     pub fn source_id(&self) -> &str {
-        self.ir.source_id.as_str()
+        self.ir.view().source_id.as_str()
     }
 
     pub fn source_byte_len(&self) -> usize {
-        self.ir.source_byte_len
+        self.ir.view().source_byte_len
     }
 
     pub fn nodes(&self) -> Vec<PluginIrNodeV0> {
         self.ir
-            .nodes
+            .view()
+            .nodes()
             .iter()
             .map(|node| PluginIrNodeV0 {
-                node_id: node.node_id,
+                node_id: node.node_id.clone(),
                 kind: node.kind,
                 source_span_start: node.source_span_start,
                 source_span_end: node.source_span_end,
@@ -163,16 +249,16 @@ impl<'ir> PluginTransformIrV0<'ir> {
     }
 
     pub fn printed_css(&self) -> Result<String, TransformIrPrintErrorV0> {
-        print_transform_ir_css(self.ir)
+        print_transform_ir_css(self.ir.view())
     }
 
     pub fn replace_node(
         &mut self,
-        node_id: IrNodeIdV0,
+        node_id: &IrNodeIdV0,
         canonical_text: impl Into<String>,
     ) -> Result<(), IrTransactionErrorV0> {
-        let region = IrEditRegionV0::full(self.ir.source_byte_len);
-        let mut transaction = IrTransactionV0::new(self.ir, self.plugin_id, region);
+        let region = IrEditRegionV0::full(self.ir.view().source_byte_len);
+        let mut transaction = self.ir.transaction(self.plugin_id, region);
         transaction.replace_node(node_id, canonical_text)?;
         transaction.commit()?;
         self.mutation_count += 1;
@@ -252,12 +338,15 @@ pub(crate) fn execute_validated_plugin(
     context: PluginTransformContextV0,
 ) -> Result<(PluginAnalysisV0, PluginOutcomeV0), PluginOutcomeValidationErrorV0> {
     let analysis = plugin.analyze(snapshot);
-    let checkpoint = ir.ir.clone();
-    let outcome = plugin.transform(ir, context);
-    match validate_plugin_outcome(plugin.metadata(), context, ir.mutation_count(), &outcome) {
-        Ok(()) => Ok((analysis, outcome)),
+    match ir
+        .ir
+        .validated_transform(plugin, context, ir.plugin_id, ir.mutation_count)
+    {
+        Ok((outcome, mutation_count)) => {
+            ir.mutation_count = mutation_count;
+            Ok((analysis, outcome))
+        }
         Err(error) => {
-            *ir.ir = checkpoint;
             ir.mutation_count = 0;
             Err(error)
         }
@@ -336,7 +425,10 @@ mod tests {
                 .into_iter()
                 .find(|node| node.kind == IrNodeKindV0::Declaration)
             {
-                assert!(ir.replace_node(declaration.node_id, "color: blue;").is_ok());
+                assert!(
+                    ir.replace_node(&declaration.node_id, "color: blue;")
+                        .is_ok()
+                );
             }
             no_change_plugin_outcome(
                 INVALID_MUTATION_PLUGIN_METADATA.plugin_id,
@@ -503,5 +595,167 @@ const value = button({ intent: "primary" });"#;
         assert_eq!(plugin_ir.mutation_count(), 0);
         assert_eq!(transform_ir, original_ir);
         Ok(())
+    }
+
+    struct ScopedMutationPlugin {
+        reject: bool,
+        panic: bool,
+    }
+
+    #[expect(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        reason = "exercise plugin unwinding after real edits"
+    )]
+    impl OmenaPlugin for ScopedMutationPlugin {
+        fn metadata(&self) -> &'static PluginMetadataV0 {
+            &INVALID_MUTATION_PLUGIN_METADATA
+        }
+
+        fn analyze(&self, snapshot: &PluginWorkspaceSnapshotV0<'_>) -> PluginAnalysisV0 {
+            InvalidMutationPlugin.analyze(snapshot)
+        }
+
+        fn transform(
+            &self,
+            ir: &mut PluginTransformIrV0<'_>,
+            context: PluginTransformContextV0,
+        ) -> PluginOutcomeV0 {
+            let source_index = summarize_omena_bridge_source_syntax_index("", Vec::new());
+            let snapshot = PluginWorkspaceSnapshotV0::new(
+                context.snapshot_id,
+                StyleIntelligenceSnapshotV0::new(&source_index),
+            );
+            let nested =
+                execute_built_in_omena_plugin("semantic-observation", &snapshot, ir, context)
+                    .expect("nested built-in registration")
+                    .expect("nested scoped execution");
+            assert_eq!(nested.1.change_summary.mutation_count, 0);
+            let node = ir
+                .nodes()
+                .into_iter()
+                .find(|node| node.kind == IrNodeKindV0::Value)
+                .unwrap();
+            ir.replace_node(&node.node_id, " blue").unwrap();
+            assert_eq!(
+                ir.ir.view().ir_epoch(),
+                1,
+                "each plugin edit still commits separately"
+            );
+            assert_eq!(ir.printed_css().unwrap(), ".button { color: blue; }");
+            ir.replace_node(&node.node_id, " red").unwrap();
+            assert_eq!(ir.ir.view().ir_epoch(), 2);
+            assert_eq!(ir.mutation_count(), 2);
+            assert_eq!(ir.printed_css().unwrap(), ".button { color: red; }");
+            if self.panic {
+                panic!("plugin after two committed edits");
+            }
+            let mut result = no_change_plugin_outcome(
+                self.metadata().plugin_id,
+                ir.nodes().len(),
+                FactPrecision::Exact,
+            );
+            if !self.reject {
+                result.change_summary.mutation_count = 2;
+                let TransformDecision::NoChange { outcome, .. } = &mut result.decision else {
+                    unreachable!()
+                };
+                outcome.mutation_count = 2;
+            }
+            result
+        }
+    }
+
+    #[expect(
+        clippy::unwrap_used,
+        reason = "fixture errors outside the intentional panic must fail the test"
+    )]
+    fn exercise_scoped_plugin(reject: bool, panic: bool) {
+        let source_index = summarize_omena_bridge_source_syntax_index("", Vec::new());
+        let snapshot = PluginWorkspaceSnapshotV0::new(
+            OmenaWorkspaceSnapshotIdV0::from_revision(IncrementalRevisionV0 { value: 3 }),
+            StyleIntelligenceSnapshotV0::new(&source_index),
+        );
+        let mut ir = lower_transform_ir_from_source(
+            ".button { color: red; }",
+            StyleDialect::Css,
+            "plugin.css",
+        );
+        let original = ir.clone();
+        let id = ir.nodes()[0].node_id.clone();
+        let target = ir.observe_node(&id).unwrap();
+        let mut view =
+            PluginTransformIrV0::new(&mut ir, INVALID_MUTATION_PLUGIN_METADATA.plugin_id);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            execute_validated_plugin(
+                &ScopedMutationPlugin { reject, panic },
+                &snapshot,
+                &mut view,
+                PluginTransformContextV0 {
+                    snapshot_id: snapshot.snapshot_id(),
+                    required_precision: FactPrecision::Exact,
+                },
+            )
+        }));
+        assert_eq!(view.printed_css().unwrap(), ".button { color: red; }");
+        if panic {
+            assert!(result.is_err());
+            assert_eq!(view.mutation_count(), 0);
+        } else if reject {
+            assert_eq!(
+                result.unwrap(),
+                Err(PluginOutcomeValidationErrorV0::ChangeSummaryMismatch)
+            );
+            assert_eq!(view.mutation_count(), 0);
+        } else {
+            assert!(result.unwrap().is_ok());
+            assert_eq!(view.mutation_count(), 2);
+        }
+        if reject || panic {
+            assert_eq!(ir, original);
+            assert!(
+                ir.resolve_target(&target).is_ok(),
+                "plugin rollback must preserve original target identity"
+            );
+        } else {
+            assert_eq!(ir.ir_epoch(), 2);
+            assert!(matches!(
+                ir.resolve_target(&target),
+                Err(IrTransactionErrorV0::StaleTarget { .. })
+            ));
+            assert!(ir.node(&id).is_ok());
+        }
+    }
+
+    #[test]
+    fn graph_owner_plugin_acceptance_preserves_nested_execution_and_per_edit_epochs() {
+        exercise_scoped_plugin(false, false);
+    }
+
+    #[test]
+    fn graph_owner_plugin_rejection_preserves_original_ids_after_multiple_edits() {
+        exercise_scoped_plugin(true, false);
+    }
+
+    #[test]
+    fn graph_owner_plugin_panic_restores_original_ids_after_multiple_edits() {
+        exercise_scoped_plugin(false, true);
+    }
+
+    #[test]
+    fn graph_owner_plugin_wrapper_retains_send_sync_capability() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<TransformIrV0>();
+        assert_send_sync::<TransformIrEditSessionV0<'static>>();
+        assert_send_sync::<PluginTransformIrV0<'static>>();
+        fn assert_ref_unwind_safe<T: std::panic::RefUnwindSafe>() {}
+        fn assert_unpin<T: Unpin>() {}
+        assert_ref_unwind_safe::<TransformIrV0>();
+        assert_ref_unwind_safe::<TransformIrEditSessionV0<'static>>();
+        assert_ref_unwind_safe::<PluginTransformIrV0<'static>>();
+        assert_unpin::<TransformIrV0>();
+        assert_unpin::<TransformIrEditSessionV0<'static>>();
+        assert_unpin::<PluginTransformIrV0<'static>>();
     }
 }

@@ -748,3 +748,57 @@ fn execution_runtime_keeps_native_css_static_eval_css_dialect_only() {
         vec!["native-css-static-eval", "print-css"]
     );
 }
+
+#[test]
+fn checked_node_key_refusal_blocks_applicable_mutations_before_dispatch()
+-> Result<(), serde_json::Error> {
+    let source = "@when true { .a { color: red; } } @else { .b { color: blue; } }";
+    let passes = [
+        TransformPassKind::NativeCssStaticEval,
+        TransformPassKind::WhitespaceStrip,
+        TransformPassKind::PrintCss,
+    ];
+    let normal = execute_transform_passes_on_source_with_dialect_and_context(
+        source,
+        StyleDialect::Css,
+        &passes,
+        &TransformExecutionContextV0::default(),
+    );
+    assert_ne!(
+        normal.output_css, source,
+        "control must perform a real mutation"
+    );
+    let error = omena_transform_cst::StableNodeKeyCollisionErrorV0::Collision {
+        numeric: 7,
+        existing_semantic_key: "first".to_owned(),
+        existing_ordinal: 0,
+        requested_semantic_key: "second".to_owned(),
+        requested_ordinal: 0,
+    };
+    let context = TransformExecutionContextV0 {
+        node_key_issuance_error: Some(error.clone()),
+        ..Default::default()
+    };
+    let refused = execute_transform_passes_on_source_with_dialect_and_context(
+        source,
+        StyleDialect::Css,
+        &passes,
+        &context,
+    );
+    assert_eq!(refused.output_css, source);
+    assert_eq!(refused.mutation_count, 0);
+    assert_eq!(refused.decisions.len(), passes.len());
+    assert!(refused.decisions.iter().all(|decision| matches!(decision,
+        crate::TransformDecision::Blocked { reason: crate::TransformBlockedReasonV0::NodeKeyIssuance { error: observed }, .. } if observed == &error
+    )));
+    assert!(refused.css_module_evaluation.is_none());
+    assert!(refused.css_import_inlines.is_empty());
+    let normal_wire = serde_json::to_value(TransformExecutionContextV0::default())?;
+    assert!(normal_wire.get("nodeKeyIssuanceError").is_none());
+    let refusal_wire = serde_json::to_value(&context)?;
+    assert_eq!(
+        serde_json::from_value::<TransformExecutionContextV0>(refusal_wire)?,
+        context
+    );
+    Ok(())
+}

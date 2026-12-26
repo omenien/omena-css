@@ -216,7 +216,7 @@ fn collect_inline_css_import_replacements_from_ir(
     mut inline_literal_placeholders: Option<&mut Vec<TransformLessInlineLiteralPlaceholderV0>>,
 ) -> Vec<TransformIrSourceReplacementV0> {
     let mut import_rules = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.parent.is_none() && node.kind == IrNodeKindV0::AtRule)
         .filter_map(|node| import_rule_from_ir(ir, node))
@@ -325,7 +325,7 @@ fn import_inline_deletion_node_id(
     ir: &TransformIrV0,
     replacement: &TransformIrSourceReplacementV0,
 ) -> Result<IrNodeIdV0, TransformIrSourceReplacementErrorV0> {
-    ir.nodes
+    ir.nodes()
         .iter()
         .find(|node| {
             !node.deleted
@@ -333,13 +333,13 @@ fn import_inline_deletion_node_id(
                 && node.source_span_start == replacement.source_span_start
                 && node.source_span_end == replacement.source_span_end
         })
-        .map(|node| node.node_id)
+        .map(|node| node.node_id.clone())
         .ok_or_else(|| TransformIrSourceReplacementErrorV0::MissingNode {
             source_span_start: replacement.source_span_start,
             source_span_end: replacement.source_span_end,
             kind: TransformIrReplacementKindV0::AtRule,
             candidate_spans: ir
-                .nodes
+                .nodes()
                 .iter()
                 .filter(|node| !node.deleted && node.kind == IrNodeKindV0::AtRule)
                 .map(|node| (node.source_span_start, node.source_span_end))

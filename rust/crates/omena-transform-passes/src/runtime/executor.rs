@@ -485,10 +485,10 @@ impl<'a> TransformTextLocalIrWindowV0<'a> {
 
     fn root_rule_windows(ir: &'a TransformIrV0) -> Option<Vec<Self>> {
         let mut windows = ir
-            .root_nodes
+            .root_nodes()
             .iter()
             .filter_map(|node_id| {
-                let node = ir.nodes.get(node_id.index())?;
+                let node = ir.node(node_id).ok()?;
                 matches!(node.kind, IrNodeKindV0::StyleRule | IrNodeKindV0::AtRule).then(|| Self {
                     source: ir.source_text(),
                     source_span_start: node.source_span_start,
@@ -2205,12 +2205,17 @@ fn run_native_css_static_eval_structural(
 ) -> TransformPassDispatchResultV0 {
     if input.dialect == StyleDialect::Css {
         let dialect = input.dialect;
-        let Ok(mutation_count) =
-            evaluate_native_css_static_values_in_ir(input.current_ir_mut(), dialect)
-        else {
-            return input.ir_rejected(
-                "typed IR transaction rejected the native CSS static structural rewrite",
-            );
+        let mutation_count = match evaluate_native_css_static_values_in_ir(input.current_ir_mut(), dialect) {
+            Ok(count) => count,
+            Err(crate::helpers::ir_transaction::TransformIrSourceReplacementErrorV0::NodeKeyIssuance(error)) => {
+                return TransformPassDispatchResultV0::rejected(
+                    input.pass_id,
+                    input.input_byte_len,
+                    TransformRejectionReasonV0::NodeKeyIssuance { error },
+                    "checked node key issuance rejected native CSS evaluation before mutation",
+                );
+            }
+            Err(_) => return input.ir_rejected("typed IR transaction rejected the native CSS static structural rewrite"),
         };
         input.ir_mutation_result(
             mutation_count,
@@ -2496,20 +2501,27 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
     runtime_policy: TransformExecutionRuntimePolicyV0<'_>,
 ) -> TransformExecutionSummaryV0 {
     reset_structural_ir_transaction_telemetry();
+    let refuse = |failure| {
+        // All passes form one publication. Never retain effects or receipts
+        // from a prefix when the evidence for a later mutation cannot be issued.
+        reset_structural_ir_transaction_telemetry();
+        refused_transform_execution_summary(
+            source,
+            requested,
+            failure,
+            runtime_policy
+                .verification
+                .strict_policy
+                .as_ref()
+                .map(|policy| policy.profile_id),
+        )
+    };
+    if let Some(error) = &context.node_key_issuance_error {
+        return refuse(ExecutionRefusal::NodeKey(error.clone()));
+    }
     let pass_plan = match plan_transform_passes_checked(requested) {
         Ok(plan) => plan,
-        Err(planning_error) => {
-            return refused_transform_execution_summary(
-                source,
-                requested,
-                planning_error,
-                runtime_policy
-                    .verification
-                    .strict_policy
-                    .as_ref()
-                    .map(|policy| policy.profile_id),
-            );
-        }
+        Err(error) => return refuse(ExecutionRefusal::Planning(error)),
     };
     let pass_registry = default_transform_pass_registry();
     let stable_ir =
@@ -2771,6 +2783,13 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
             })
         };
 
+        if let TransformDecisionDraftV0::Rejected {
+            reason: TransformRejectionReasonV0::NodeKeyIssuance { error },
+            ..
+        } = &dispatch_result.decision
+        {
+            return refuse(ExecutionRefusal::NodeKey(error.clone()));
+        }
         let semantic_mutation_spans = dispatch_result.semantic_mutation_spans();
         let mut winner_equality_tier = None;
         let blocked_before_semantic_observation = matches!(
@@ -2885,6 +2904,22 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
                 }
             }
         }
+        // Issue only the keys of actual mutation spans. A collision must reject
+        // this candidate before output, coordinates or module egress are committed.
+        let provenance_input = textual_bridge
+            .css
+            .as_deref()
+            .unwrap_or_else(|| document.current_css());
+        if let Err(error) = checked_dispatch_provenance_mutation_spans(
+            &mut dispatch_result,
+            provenance_input,
+            input_byte_len,
+            document.current_byte_len(),
+            &coordinate_map,
+            stable_ir_nodes.as_slice(),
+        ) {
+            return refuse(ExecutionRefusal::NodeKey(error));
+        }
         let preserved_output_signature = transform_content_signature(document.current_css());
 
         let TransformPassDispatchResultV0 {
@@ -2920,7 +2955,7 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
         semantic_removals.extend(dispatched_semantic_removals);
         if document_ir_updated {
             let output_byte_len = document.current_byte_len();
-            let mut mutation_spans = match provenance_mutation_spans {
+            let mutation_spans = match provenance_mutation_spans {
                 Some(mutation_spans) => mutation_spans,
                 None => {
                     vec![TransformProvenanceMutationSpanV0 {
@@ -2932,11 +2967,7 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
                     }]
                 }
             };
-            stamp_mutation_span_node_keys(
-                mutation_spans.as_mut_slice(),
-                &coordinate_map,
-                stable_ir_nodes.as_slice(),
-            );
+
             if should_maintain_document_lex_cache {
                 let next_css = document.current_css().to_string();
                 let pass_input_css = textual_bridge.materialize_current_css(&document);
@@ -2952,18 +2983,14 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
         } else {
             match next_textual_css {
                 Some(next_css) => {
-                    let mut mutation_spans = match provenance_mutation_spans {
+                    let mutation_spans = match provenance_mutation_spans {
                         Some(mutation_spans) => mutation_spans,
                         _ => {
                             let pass_input_css = textual_bridge.materialize_current_css(&document);
                             derive_transform_mutation_spans(pass_input_css, &next_css)
                         }
                     };
-                    stamp_mutation_span_node_keys(
-                        mutation_spans.as_mut_slice(),
-                        &coordinate_map,
-                        stable_ir_nodes.as_slice(),
-                    );
+
                     if should_maintain_document_lex_cache {
                         let pass_input_css = textual_bridge.materialize_current_css(&document);
                         super::lex_cache::update_cached_lex_from_splice(
@@ -3058,20 +3085,34 @@ fn execute_transform_passes_on_source_with_active_lex_cache(
     }
 }
 
+enum ExecutionRefusal {
+    Planning(crate::TransformPassPlanningErrorV0),
+    NodeKey(omena_transform_cst::StableNodeKeyCollisionErrorV0),
+}
+
 fn refused_transform_execution_summary(
     source: &str,
     requested: &[TransformPassKind],
-    planning_error: crate::TransformPassPlanningErrorV0,
+    failure: ExecutionRefusal,
     strict_policy_profile_id: Option<&str>,
 ) -> TransformExecutionSummaryV0 {
     let requested_pass_ids = requested.iter().map(|pass| pass.id()).collect::<Vec<_>>();
-    let (detail, violated_dag_edge_count, conflicting_unordered_pass_pairs) = match planning_error {
-        crate::TransformPassPlanningErrorV0::UnorderedPassConflict { conflict } => (
+    let (detail, violated_dag_edge_count, conflicting_unordered_pass_pairs) = match &failure {
+        ExecutionRefusal::NodeKey(_) => (
+            "checked node key issuance failed before publication",
+            0,
+            Vec::new(),
+        ),
+        ExecutionRefusal::Planning(
+            crate::TransformPassPlanningErrorV0::UnorderedPassConflict { conflict },
+        ) => (
             "refused by checked transform pass planner due to unordered pass conflict",
             0,
-            vec![conflict],
+            vec![conflict.clone()],
         ),
-        crate::TransformPassPlanningErrorV0::DependencyCycle { cycle } => (
+        ExecutionRefusal::Planning(crate::TransformPassPlanningErrorV0::DependencyCycle {
+            cycle,
+        }) => (
             "refused by checked transform pass planner due to dependency cycle",
             cycle.dependency_edges.len().max(1),
             Vec::new(),
@@ -3086,7 +3127,14 @@ fn refused_transform_execution_summary(
     let mut outcome_mutation_spans = Vec::with_capacity(requested_pass_ids.len());
     for &pass_id in &requested_pass_ids {
         let outcome = no_change_outcome(pass_id, source.len(), source.len(), detail);
-        let decision = if strict_policy_profile_id.is_some() {
+        let decision = if let ExecutionRefusal::NodeKey(error) = &failure {
+            TransformDecision::Blocked {
+                reason: TransformBlockedReasonV0::NodeKeyIssuance {
+                    error: error.clone(),
+                },
+                outcome: outcome.clone(),
+            }
+        } else if strict_policy_profile_id.is_some() {
             let reasons = vec![TransformStrictPolicyReasonV0::EvidenceUnavailable];
             strict_policy_summary.record_refusal(pass_id, reasons.clone());
             TransformDecision::Blocked {
@@ -4282,16 +4330,60 @@ fn apply_position_delta(position: usize, delta: isize) -> Option<usize> {
 }
 
 /// Stamp each mutation span with the stable node key of the innermost original-source
-/// node it maps back to. `node_key` is **best-effort, additive metadata** (it never affects
-/// emitted CSS): a span in a later pass whose current coordinates straddle a prior-pass
+/// node it maps back to. `node_key` is additive metadata in normal execution;
+/// failed checked issuance rejects the candidate before publication. Coordinate absence
+/// remains best-effort: a span in a later pass whose current coordinates straddle a prior-pass
 /// mutation boundary matches no single surviving segment, so it maps to `None` and the key
 /// is omitted rather than mis-attributed. The common case (a span fully inside one surviving
 /// region) maps through the composed coordinate map to the correct original interval.
+fn checked_dispatch_provenance_mutation_spans(
+    result: &mut TransformPassDispatchResultV0,
+    input_css: &str,
+    input_byte_len: usize,
+    current_output_byte_len: usize,
+    coordinate_map: &TransformSpanCoordinateMapV0,
+    stable_ir_nodes: &[StableTransformIrNodeV0],
+) -> Result<(), omena_transform_cst::StableNodeKeyCollisionErrorV0> {
+    let mut spans = if result.document_ir_updated {
+        result.provenance_mutation_spans.take().unwrap_or_else(|| {
+            vec![TransformProvenanceMutationSpanV0 {
+                source_span_start: 0,
+                source_span_end: input_byte_len,
+                generated_span_start: 0,
+                generated_span_end: current_output_byte_len,
+                node_key: None,
+            }]
+        })
+    } else if let Some(next_css) = result.next_textual_css.as_deref() {
+        result
+            .provenance_mutation_spans
+            .take()
+            .unwrap_or_else(|| derive_transform_mutation_spans(input_css, next_css))
+    } else {
+        return Ok(());
+    };
+    #[cfg(test)]
+    if !spans.is_empty()
+        && FAIL_STAMP_ON
+            .try_with(|n| {
+                let previous = n.get();
+                n.set(previous.saturating_sub(1));
+                previous == 1
+            })
+            .unwrap_or_default()
+    {
+        return Err(omena_transform_cst::StableNodeKeyCollisionErrorV0::IssuerUnavailable);
+    }
+    stamp_mutation_span_node_keys(spans.as_mut_slice(), coordinate_map, stable_ir_nodes)?;
+    result.provenance_mutation_spans = Some(spans);
+    Ok(())
+}
+
 fn stamp_mutation_span_node_keys(
     mutation_spans: &mut [TransformProvenanceMutationSpanV0],
     coordinate_map: &TransformSpanCoordinateMapV0,
     stable_ir_nodes: &[StableTransformIrNodeV0],
-) {
+) -> Result<(), omena_transform_cst::StableNodeKeyCollisionErrorV0> {
     for span in mutation_spans {
         let Some((original_start, original_end)) = coordinate_map
             .map_current_span_to_original(span.source_span_start, span.source_span_end)
@@ -4299,16 +4391,20 @@ fn stamp_mutation_span_node_keys(
             continue;
         };
         span.node_key =
-            innermost_stable_node_key_for_span(original_start, original_end, stable_ir_nodes);
+            innermost_stable_node_key_for_span(original_start, original_end, stable_ir_nodes)?;
     }
+    Ok(())
 }
 
 fn innermost_stable_node_key_for_span(
     original_start: usize,
     original_end: usize,
     stable_ir_nodes: &[StableTransformIrNodeV0],
-) -> Option<omena_transform_cst::StableNodeKeyU64V0> {
-    stable_ir_nodes
+) -> Result<
+    Option<omena_transform_cst::StableNodeKeyU64V0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
+    let Some(node) = stable_ir_nodes
         .iter()
         .filter(|node| {
             let overlap_start = node.source_span_start.max(original_start);
@@ -4323,18 +4419,61 @@ fn innermost_stable_node_key_for_span(
                 node.source_span_end.saturating_sub(node.source_span_start),
             )
         })
-        .and_then(|node| node.additive_node_key_u64())
+    else {
+        return Ok(None);
+    };
+    node.additive_node_key_u64()
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAIL_STAMP_ON: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
 mod dispatch_table_tests {
     use super::*;
+
+    #[test]
+    fn late_issuance_failure_discards_the_entire_requested_sequence() {
+        let source = "@when true { .a { color: red; } } @else { .b { color: blue; } }";
+        let passes = [
+            TransformPassKind::NativeCssStaticEval,
+            TransformPassKind::WhitespaceStrip,
+            TransformPassKind::PrintCss,
+        ];
+        let run = || {
+            execute_transform_passes_on_source_with_dialect_and_context(
+                source,
+                StyleDialect::Css,
+                &passes,
+                &TransformExecutionContextV0::default(),
+            )
+        };
+        let control = run();
+        assert!(control.mutation_count >= 2, "{:?}", control.outcomes);
+        FAIL_STAMP_ON.set(2);
+        let refused = run();
+        assert_eq!(FAIL_STAMP_ON.replace(0), 0);
+        assert_eq!(refused.output_css, source);
+        assert_eq!(refused.mutation_count, 0);
+        assert!(refused.semantic_removals.is_empty());
+        assert!(refused.executed_pass_ids.is_empty());
+        assert_eq!(refused.decisions.len(), passes.len());
+        assert!(refused.decisions.iter().all(|d| matches!(
+            d,
+            TransformDecision::Blocked {
+                reason: TransformBlockedReasonV0::NodeKeyIssuance { .. },
+                ..
+            }
+        )));
+        assert_eq!(control.output_css, run().output_css);
+    }
+
     use crate::model::TransformCascadeEnvironmentV0;
     use omena_cascade_proof::DischargeLedgerVerdictV0;
     use omena_evidence_graph::EvidenceNodeKeyV0;
-    use omena_parser::{
-        ClosedWorldLinkedModuleV0, ConfigurationHashV0, ModuleIdV0, ModuleInstanceKeyV0,
-    };
+    use omena_parser::{ClosedWorldLinkedModuleV0, ConfigurationHashV0, ModuleInstanceKeyV0};
     use omena_transform_cst::{
         IrEditRegionV0, IrTransactionV0, TransformPassClassV0, default_transform_pass_descriptors,
     };
@@ -5376,17 +5515,17 @@ mod dispatch_table_tests {
             "rollback-rejected-transaction",
         );
         let rule = rejected_ir
-            .nodes
+            .nodes()
             .iter()
             .find(|node| node.kind == IrNodeKindV0::StyleRule)
-            .map(|node| node.node_id)
+            .map(|node| node.node_id.clone())
             .ok_or_else(|| "rejection fixture should contain a style rule".to_string())?;
         let input_signature = transform_content_signature(rejected_ir.source_text());
         let region = IrEditRegionV0::full(rejected_ir.source_byte_len);
         let mut transaction =
             IrTransactionV0::new(&mut rejected_ir, "rollback-rejected-transaction", region);
         transaction
-            .replace_node(rule, ".card { color: blue; }")
+            .replace_node(&rule, ".card { color: blue; }")
             .map_err(|error| format!("{error:?}"))?;
         assert!(transaction.commit().is_err());
         assert_eq!(rejected_ir.source_text(), rejected_source);
@@ -5454,7 +5593,7 @@ mod dispatch_table_tests {
 
     fn structural_dispatch_fixture_bundle() -> Result<ClosedWorldBundleV0, String> {
         let instance = ModuleInstanceKeyV0::new(
-            ModuleIdV0::new("omena-transform-passes.structural-dispatch-fixture"),
+            omena_parser::ModuleIdV0::new("omena-transform-passes.structural-dispatch-fixture"),
             ConfigurationHashV0::none(),
         );
         let module = ClosedWorldLinkedModuleV0::new(instance.clone())

@@ -5300,18 +5300,19 @@ const cls = styles.root;"#
                         &[],
                         &OmenaQueryStyleResolutionInputsV0::default(),
                     )
-                    .expect("committed selector");
+                    .ok_or("committed selector")?;
                 let frozen_entry = memo_style_fact_entry(&frozen.db, frozen.files[0].1);
                 assert!(std::sync::Arc::ptr_eq(&entry.0, &frozen_entry.0));
                 assert!(std::sync::Arc::ptr_eq(
-                    &host.committed_graph.as_ref().unwrap().0,
+                    &host.committed_graph.as_ref().ok_or("committed graph")?.0,
                     &frozen.committed_graph.0
                 ));
-                entry
+                Ok::<_, String>(entry)
             });
+            let entry = entry?;
             assert_eq!(stats.parse_invocation_count, cold, "{source}");
             assert_eq!(
-                u64::try_from(style_facts_collect_probe::count()).expect("probe count fits u64"),
+                u64::try_from(style_facts_collect_probe::count()).map_err(|e| e.to_string())?,
                 cold,
                 "{source}"
             );

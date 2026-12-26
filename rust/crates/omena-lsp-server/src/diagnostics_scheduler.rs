@@ -1033,9 +1033,7 @@ pub(crate) fn refresh_reverse_dependency_index_memo(
     }
     let mut memo_slot = state.reverse_dependency_index_memo.borrow_mut();
     match memo_slot.as_mut() {
-        Some(memo) if memo.revision > revision || memo.ledger_epoch > dispatch_ledger_epoch => {
-            return;
-        }
+        Some(memo) if memo.revision > revision || memo.ledger_epoch > dispatch_ledger_epoch => {}
         Some(memo) => {
             if memo.revision != revision || memo.summary_hash != summary.summary_hash {
                 apply_reverse_dependency_delta_v0(&mut memo.index, summary.edges.as_slice());

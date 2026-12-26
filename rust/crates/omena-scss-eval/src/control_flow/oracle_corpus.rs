@@ -103,12 +103,15 @@ pub(crate) struct ScssControlFlowOracleCorpusFixtureV0 {
     pub(crate) source: &'static str,
 }
 
-pub fn summarize_scss_control_flow_oracle_corpus() -> OmenaScssEvalControlFlowOracleCorpusReportV0 {
+pub fn summarize_scss_control_flow_oracle_corpus() -> Result<
+    OmenaScssEvalControlFlowOracleCorpusReportV0,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     let fixtures = scss_control_flow_oracle_corpus_fixtures()
         .iter()
         .map(scss_control_flow_oracle_corpus_fixture_report)
-        .collect::<Vec<_>>();
-    let propagation_depth_witness = summarize_scss_control_flow_propagation_depth_witness();
+        .collect::<Result<Vec<_>, _>>()?;
+    let propagation_depth_witness = summarize_scss_control_flow_propagation_depth_witness()?;
     let ascending_chain_witness = summarize_scss_control_flow_ascending_chain_witness();
     let widening_witness = propagation_depth_witness.clone();
     let fixture_count = fixtures.len();
@@ -197,10 +200,10 @@ pub fn summarize_scss_control_flow_oracle_corpus() -> OmenaScssEvalControlFlowOr
         .iter()
         .filter(|fixture| fixture.supported_dialect)
         .all(|fixture| fixture.value_analysis_available && fixture.value_analysis_converged);
-    let typed_value_lattice_witness = summarize_typed_value_lattice_witness();
+    let typed_value_lattice_witness = summarize_typed_value_lattice_witness()?;
 
-    OmenaScssEvalControlFlowOracleCorpusReportV0 {
-        schema_version: "1",
+    Ok(OmenaScssEvalControlFlowOracleCorpusReportV0 {
+        schema_version: "0",
         product: "omena-scss-eval.control-flow-oracle-corpus",
         mode: "oracleOnly",
         value_type: "AbstractCssValueV0",
@@ -244,18 +247,21 @@ pub fn summarize_scss_control_flow_oracle_corpus() -> OmenaScssEvalControlFlowOr
         widening_witness,
         typed_value_lattice_witness,
         fixtures,
-    }
+    })
 }
 
 fn scss_control_flow_oracle_corpus_fixture_report(
     fixture: &ScssControlFlowOracleCorpusFixtureV0,
-) -> OmenaScssEvalControlFlowOracleCorpusFixtureReportV0 {
+) -> Result<
+    OmenaScssEvalControlFlowOracleCorpusFixtureReportV0,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     let supported_dialect = matches!(fixture.dialect, StyleDialect::Scss | StyleDialect::Sass);
-    let control_flow_ir = summarize_scss_control_flow_ir(fixture.source, fixture.dialect);
-    let value_analysis = analyze_scss_control_flow_values(fixture.source, fixture.dialect);
+    let control_flow_ir = summarize_scss_control_flow_ir(fixture.source, fixture.dialect)?;
+    let value_analysis = analyze_scss_control_flow_values(fixture.source, fixture.dialect)?;
     let prune_reachability =
-        summarize_scss_control_flow_prune_reachability(fixture.source, fixture.dialect);
-    let call_return_ir = summarize_scss_call_return_ir(fixture.source, fixture.dialect);
+        summarize_scss_control_flow_prune_reachability(fixture.source, fixture.dialect)?;
+    let call_return_ir = summarize_scss_call_return_ir(fixture.source, fixture.dialect)?;
     let flat_css_cfg_built = control_flow_ir
         .as_ref()
         .is_some_and(|summary| summary.flat_css_cfg_built)
@@ -275,7 +281,7 @@ fn scss_control_flow_oracle_corpus_fixture_report(
             .as_ref()
             .is_some_and(|summary| summary.merged_cross_file_graph);
 
-    OmenaScssEvalControlFlowOracleCorpusFixtureReportV0 {
+    Ok(OmenaScssEvalControlFlowOracleCorpusFixtureReportV0 {
         id: fixture.id,
         dialect: dialect_label(fixture.dialect),
         supported_dialect,
@@ -336,7 +342,7 @@ fn scss_control_flow_oracle_corpus_fixture_report(
             .is_some_and(|summary| summary.have_terminals_changed),
         flat_css_cfg_built,
         merged_cross_file_graph,
-    }
+    })
 }
 
 pub(crate) fn scss_control_flow_oracle_corpus_fixtures()
@@ -695,10 +701,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn control_flow_oracle_corpus_reports_u3_surfaces() {
-        let report = summarize_scss_control_flow_oracle_corpus();
+    fn control_flow_oracle_corpus_reports_u3_surfaces() -> Result<(), Box<dyn std::error::Error>> {
+        let report = summarize_scss_control_flow_oracle_corpus()?;
 
-        assert_eq!(report.schema_version, "1");
+        assert_eq!(report.schema_version, "0");
         assert_eq!(report.product, "omena-scss-eval.control-flow-oracle-corpus");
         assert_eq!(report.mode, "oracleOnly");
         assert_eq!(report.value_type, "AbstractCssValueV0");
@@ -996,5 +1002,6 @@ mod tests {
                 "missing nested mixin call edge oracle fixture {id}"
             );
         }
+        Ok(())
     }
 }

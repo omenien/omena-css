@@ -1,3 +1,6 @@
+use omena_transform_cst::{
+    SCSS_CONTROL_FLOW_DEPTH_WITNESS_NODE_COUNT_V0, scss_control_flow_depth_witness_node_keys_v0,
+};
 use std::collections::BTreeMap;
 
 use omena_abstract_value::{
@@ -15,7 +18,7 @@ use crate::abstract_css_value_kind;
 
 use super::{
     ScssControlFlowAnalysisNode,
-    blocks::{self, scss_else_if_header_condition},
+    blocks::scss_else_if_header_condition,
     build_scss_control_flow_graph, dialect_label,
     header_values::{scss_header_value, scss_header_value_with_bindings},
     lexical::{LexicalScssBindings, collect_lexical_scss_bindings},
@@ -43,6 +46,8 @@ use super::{
 
 const SCSS_CONTROL_FLOW_PROPAGATION_DEPTH_WITNESS_NODE_COUNT: usize =
     MAX_FLOW_ANALYSIS_ITERATIONS + 8;
+const _: [(); SCSS_CONTROL_FLOW_PROPAGATION_DEPTH_WITNESS_NODE_COUNT] =
+    [(); SCSS_CONTROL_FLOW_DEPTH_WITNESS_NODE_COUNT_V0];
 const SCSS_CONTROL_FLOW_ASCENDING_CHAIN_RESULT_NODE_ID: &str = "loop-header";
 const TYPED_VALUE_LATTICE_WITNESS_VALUES: &[&str] =
     &["0px", "50%", "red", "true", "\"hello\"", "var(--gap)"];
@@ -70,7 +75,10 @@ struct TypedPruningPreservationSummary {
 pub fn analyze_scss_control_flow_values(
     source: &str,
     dialect: StyleDialect,
-) -> Option<OmenaScssEvalControlFlowValueAnalysisV0> {
+) -> Result<
+    Option<OmenaScssEvalControlFlowValueAnalysisV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     analyze_scss_control_flow_values_with_initial_bindings(source, dialect, &BTreeMap::new())
 }
 
@@ -78,7 +86,10 @@ pub(crate) fn analyze_scss_control_flow_values_with_initial_bindings(
     source: &str,
     dialect: StyleDialect,
     initial_bindings: &BTreeMap<String, AbstractCssValueV0>,
-) -> Option<OmenaScssEvalControlFlowValueAnalysisV0> {
+) -> Result<
+    Option<OmenaScssEvalControlFlowValueAnalysisV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     analyze_scss_control_flow_values_with_truthiness_consumer(
         source,
         dialect,
@@ -92,14 +103,19 @@ pub(super) fn analyze_scss_control_flow_values_with_truthiness_consumer(
     dialect: StyleDialect,
     initial_bindings: &BTreeMap<String, AbstractCssValueV0>,
     truthiness_consumer: ScssTruthinessConsumer,
-) -> Option<OmenaScssEvalControlFlowValueAnalysisV0> {
+) -> Result<
+    Option<OmenaScssEvalControlFlowValueAnalysisV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     if !matches!(
         dialect,
         StyleDialect::Css | StyleDialect::Scss | StyleDialect::Sass
     ) {
-        return None;
+        return Ok(None);
     }
-    let graph = build_scss_control_flow_graph(source, dialect)?;
+    let Some(graph) = build_scss_control_flow_graph(source, dialect)? else {
+        return Ok(None);
+    };
     let predecessor_indices_by_block_id = control_flow_predecessor_indices_by_block_id(&graph);
     let mut lexical_bindings = collect_lexical_scss_bindings(source, dialect);
     for (name, value) in initial_bindings {
@@ -148,7 +164,7 @@ pub(super) fn analyze_scss_control_flow_values_with_truthiness_consumer(
             let transfer_value_kind = transfer_value.as_ref().map(abstract_css_value_kind);
             let transfer_truthiness = node.transfer.transfer_truthiness(truthiness_consumer);
             OmenaScssEvalControlFlowValueBlockV0 {
-                node_key: node.block.node_key,
+                node_key: node.block.node_key.clone(),
                 kind: node.block.kind,
                 transfer_kind: node.transfer.kind_label(),
                 transfer_value,
@@ -157,7 +173,7 @@ pub(super) fn analyze_scss_control_flow_values_with_truthiness_consumer(
                 predecessor_node_keys: node
                     .predecessor_indices
                     .iter()
-                    .filter_map(|index| nodes.get(*index).map(|node| node.block.node_key))
+                    .filter_map(|index| nodes.get(*index).map(|node| node.block.node_key.clone()))
                     .collect(),
                 loop_carried_bindings: node.transfer.loop_carried_bindings(),
                 loop_carried_binding_values: node.transfer.loop_carried_binding_values(),
@@ -168,8 +184,8 @@ pub(super) fn analyze_scss_control_flow_values_with_truthiness_consumer(
             }
         })
         .collect::<Vec<_>>();
-    Some(OmenaScssEvalControlFlowValueAnalysisV0 {
-        schema_version: "1",
+    Ok(Some(OmenaScssEvalControlFlowValueAnalysisV0 {
+        schema_version: "0",
         product: "omena-scss-eval.control-flow-value-analysis",
         mode: "oracleOnly",
         dialect: dialect_label(dialect),
@@ -184,22 +200,21 @@ pub(super) fn analyze_scss_control_flow_values_with_truthiness_consumer(
         flat_css_cfg_built: true,
         merged_cross_file_graph: false,
         blocks,
-    })
+    }))
 }
 
-pub(crate) fn summarize_scss_control_flow_propagation_depth_witness()
--> OmenaScssEvalControlFlowPropagationDepthWitnessV0 {
-    let nodes = (0..SCSS_CONTROL_FLOW_PROPAGATION_DEPTH_WITNESS_NODE_COUNT)
-        .map(|index| {
+pub(crate) fn summarize_scss_control_flow_propagation_depth_witness() -> Result<
+    OmenaScssEvalControlFlowPropagationDepthWitnessV0,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
+    let nodes = scss_control_flow_depth_witness_node_keys_v0()?
+        .into_iter()
+        .enumerate()
+        .map(|(index, node_key)| {
             let source_span_start = index;
             let source_span_end = index + 1;
             let block = OmenaScssEvalControlFlowBlockV0 {
-                node_key: blocks::scss_eval_stable_node_key(
-                    "scss-control-propagation-depth-witness",
-                    "loop",
-                    source_span_start,
-                    source_span_end,
-                ),
+                node_key,
                 kind: "loop",
                 at_rule_name: "@while".to_string(),
                 header_text: "$i < $limit".to_string(),
@@ -238,8 +253,8 @@ pub(crate) fn summarize_scss_control_flow_propagation_depth_witness()
         .filter(|value| matches!(value, AbstractCssValueV0::Top))
         .count();
 
-    OmenaScssEvalControlFlowPropagationDepthWitnessV0 {
-        schema_version: "1",
+    Ok(OmenaScssEvalControlFlowPropagationDepthWitnessV0 {
+        schema_version: "0",
         product: "omena-scss-eval.control-flow-propagation-depth-witness",
         mode: "oracleOnly",
         value_type: "AbstractCssValueV0",
@@ -250,7 +265,7 @@ pub(crate) fn summarize_scss_control_flow_propagation_depth_witness()
         iteration_count: fixpoint.iteration_count,
         widened_to_top_count: fixpoint.widened_to_top_count,
         output_top_count,
-    }
+    })
 }
 
 pub(crate) fn summarize_scss_control_flow_ascending_chain_witness()
@@ -306,7 +321,7 @@ pub(crate) fn summarize_scss_control_flow_ascending_chain_witness()
         .count();
 
     OmenaScssEvalControlFlowAscendingChainWitnessV0 {
-        schema_version: "1",
+        schema_version: "0",
         product: "omena-scss-eval.control-flow-ascending-chain-witness",
         mode: "oracleOnly",
         value_type: "AbstractClassValueV0",
@@ -324,7 +339,10 @@ pub(crate) fn summarize_scss_control_flow_ascending_chain_witness()
     }
 }
 
-pub fn summarize_typed_value_lattice_witness() -> OmenaScssEvalTypedValueLatticeWitnessV0 {
+pub fn summarize_typed_value_lattice_witness() -> Result<
+    OmenaScssEvalTypedValueLatticeWitnessV0,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     let values = TYPED_VALUE_LATTICE_WITNESS_VALUES
         .iter()
         .map(|value| abstract_css_value_from_text(value))
@@ -377,9 +395,9 @@ pub fn summarize_typed_value_lattice_witness() -> OmenaScssEvalTypedValueLattice
         .iter()
         .filter(|comparison| **comparison)
         .count();
-    let preservation = summarize_typed_pruning_preservation();
+    let preservation = summarize_typed_pruning_preservation()?;
 
-    OmenaScssEvalTypedValueLatticeWitnessV0 {
+    Ok(OmenaScssEvalTypedValueLatticeWitnessV0 {
         schema_version: "1",
         product: "omena-scss-eval.typed-value-lattice-witness",
         mode: "typedPayloadConsumerPreservationWitness",
@@ -398,10 +416,11 @@ pub fn summarize_typed_value_lattice_witness() -> OmenaScssEvalTypedValueLattice
         typed_decided_fixture_count: preservation.typed_decided_fixture_count,
         typed_prune_consumer_enabled: TYPED_PRUNE_CONSUMER_ENABLED,
         type_kind_counts,
-    }
+    })
 }
 
-fn summarize_typed_pruning_preservation() -> TypedPruningPreservationSummary {
+fn summarize_typed_pruning_preservation()
+-> Result<TypedPruningPreservationSummary, omena_transform_cst::StableNodeKeyCollisionErrorV0> {
     let mut summary = TypedPruningPreservationSummary::default();
     let initial_bindings = BTreeMap::new();
     for fixture in scss_control_flow_oracle_corpus_fixtures() {
@@ -411,13 +430,13 @@ fn summarize_typed_pruning_preservation() -> TypedPruningPreservationSummary {
             fixture.dialect,
             &initial_bindings,
             ScssTruthinessConsumer::StringLattice,
-        );
+        )?;
         let typed_output = analyze_scss_control_flow_values_with_truthiness_consumer(
             fixture.source,
             fixture.dialect,
             &initial_bindings,
             ScssTruthinessConsumer::TypedPayload,
-        );
+        )?;
         if serialized_value_analysis_bytes(&string_output)
             != serialized_value_analysis_bytes(&typed_output)
         {
@@ -427,7 +446,7 @@ fn summarize_typed_pruning_preservation() -> TypedPruningPreservationSummary {
             summary.typed_decided_fixture_count += 1;
         }
     }
-    summary
+    Ok(summary)
 }
 
 fn serialized_value_analysis_bytes(

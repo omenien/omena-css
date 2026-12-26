@@ -125,7 +125,7 @@ struct RenderedAnchorV0 {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FormatEditV0 {
-    root_node_index: usize,
+    root_node_id: omena_transform_cst::IrNodeIdV0,
     source_start: usize,
     source_end: usize,
     replacement: String,
@@ -177,21 +177,21 @@ pub(crate) fn render_pretty_css_through_transform_ir(
     };
 
     if dialect == StyleDialect::Sass {
-        report.fallback_node_count = ir.nodes.len();
+        report.fallback_node_count = ir.nodes().len();
         report
             .fallback_reasons
             .push("indented-sass-stable-fallback");
         return stable_result(source, report);
     }
     if ir.parser_error_count > 0 {
-        report.fallback_node_count = ir.nodes.len();
+        report.fallback_node_count = ir.nodes().len();
         report.fallback_reasons.push("parse-error-stable-fallback");
         return stable_result(source, report);
     }
 
     let edits = build_format_edits(source, &ir, dialect, options);
     if edits.is_empty() {
-        report.fallback_node_count = ir.nodes.len();
+        report.fallback_node_count = ir.nodes().len();
         report
             .fallback_reasons
             .push("no-structured-root-stable-fallback");
@@ -199,18 +199,13 @@ pub(crate) fn render_pretty_css_through_transform_ir(
     }
     report.edit_count = edits.len();
 
-    let node_count = ir.nodes.len();
+    let node_count = ir.nodes().len();
     let mut transaction =
         IrTransactionV0::new(&mut ir, "pretty-format", IrEditRegionV0::full(source.len()));
     for edit in &edits {
-        let Some(node_id) = transaction.node_id_at(edit.root_node_index) else {
-            report.fallback_node_count = node_count;
-            report.fallback_reasons.push("edit-plan-stable-fallback");
-            return stable_result(source, report);
-        };
         if transaction
             .replace_node_covering_span(
-                node_id,
+                &edit.root_node_id,
                 edit.replacement.clone(),
                 edit.source_start,
                 edit.source_end,
@@ -228,7 +223,7 @@ pub(crate) fn render_pretty_css_through_transform_ir(
         return stable_result(source, report);
     }
     let Ok(css) = materialize_transform_ir_printed_source(&mut ir) else {
-        report.fallback_node_count = ir.nodes.len();
+        report.fallback_node_count = ir.nodes().len();
         report
             .fallback_reasons
             .push("materialization-stable-fallback");
@@ -266,7 +261,7 @@ fn stable_result(source: &str, report: PrettyFormatReportV0) -> PrettyRenderResu
 }
 
 fn coverage_counts(ir: &TransformIrV0) -> (usize, usize) {
-    ir.nodes.iter().fold(
+    ir.nodes().iter().fold(
         (0, 0),
         |(structured, verbatim), node| match coverage_strategy(node.kind) {
             FormatIrCoverageStrategyV0::Structured => (structured + 1, verbatim),
@@ -292,9 +287,9 @@ fn build_format_edits(
     options: PrettyFormatOptionsV0,
 ) -> Vec<FormatEditV0> {
     let mut root_nodes = ir
-        .root_nodes
+        .root_nodes()
         .iter()
-        .filter_map(|node_id| ir.nodes.get(node_id.index()))
+        .filter_map(|node_id| ir.nodes().get(node_id.index()))
         .filter(|node| matches!(node.kind, IrNodeKindV0::StyleRule | IrNodeKindV0::AtRule))
         .collect::<Vec<_>>();
     root_nodes.sort_by_key(|node| (node.source_span_start, node.source_span_end));
@@ -326,7 +321,7 @@ fn build_format_edits(
                 rendered.output.push('\n');
             }
             Some(FormatEditV0 {
-                root_node_index: root.node_id.index(),
+                root_node_id: root.node_id.clone(),
                 source_start,
                 source_end,
                 replacement: rendered.output,
@@ -337,7 +332,7 @@ fn build_format_edits(
 }
 
 fn declaration_colon_offsets(source: &str, ir: &TransformIrV0) -> BTreeSet<usize> {
-    ir.nodes
+    ir.nodes()
         .iter()
         .filter(|node| node.kind == IrNodeKindV0::Declaration)
         .filter_map(|node| {
@@ -349,7 +344,7 @@ fn declaration_colon_offsets(source: &str, ir: &TransformIrV0) -> BTreeSet<usize
 
 fn verbatim_leaf_spans(source: &str, ir: &TransformIrV0) -> BTreeMap<usize, usize> {
     let mut spans = BTreeMap::new();
-    for node in &ir.nodes {
+    for node in ir.nodes() {
         if !matches!(node.kind, IrNodeKindV0::Value | IrNodeKindV0::UrlValue) {
             continue;
         }

@@ -1,3 +1,4 @@
+use omena_transform_cst::StableNodeKeyU64V0;
 use std::collections::BTreeMap;
 
 use omena_abstract_value::{AbstractCssValueV0, join_abstract_css_values};
@@ -88,7 +89,7 @@ pub(super) fn build_call_return_edges(
                     node.symbol_kind,
                     canonical_scss_callable_name(node.name.as_deref()?),
                 ),
-                node.node_key,
+                node.node_key.clone(),
             ))
         })
         .collect::<BTreeMap<_, _>>();
@@ -104,8 +105,8 @@ pub(super) fn build_call_return_edges(
                     let recursive =
                         node.containing_declaration_node_key.as_ref() == Some(target_node_key);
                     edges.push(OmenaScssEvalCallReturnEdgeV0 {
-                        source_node_key: node.node_key,
-                        target_node_key: *target_node_key,
+                        source_node_key: node.node_key.clone(),
+                        target_node_key: target_node_key.clone(),
                         kind: if node.kind == "mixinInclude" {
                             "mixinCall"
                         } else {
@@ -117,7 +118,7 @@ pub(super) fn build_call_return_edges(
                 }
             }
             "functionReturn" => {
-                if let Some(target_node_key) = node.containing_declaration_node_key
+                if let Some(target_node_key) = node.containing_declaration_node_key.clone()
                     && nodes.iter().any(|candidate| {
                         candidate.node_key == target_node_key
                             && candidate.kind == "functionDeclaration"
@@ -125,7 +126,7 @@ pub(super) fn build_call_return_edges(
                 {
                     edges.push(OmenaScssEvalCallReturnEdgeV0 {
                         source_node_key: target_node_key,
-                        target_node_key: node.node_key,
+                        target_node_key: node.node_key.clone(),
                         kind: "functionReturn",
                         recursive: false,
                         capped_by_recursion_cap: false,
@@ -172,7 +173,7 @@ pub(super) fn stamp_call_resolved_return_values(
 
 fn call_resolved_return_value_for_edge(
     nodes: &[OmenaScssEvalCallReturnNodeV0],
-    call_graph: &BTreeMap<u64, Vec<u64>>,
+    call_graph: &BTreeMap<StableNodeKeyU64V0, Vec<StableNodeKeyU64V0>>,
     edge: &OmenaScssEvalCallReturnEdgeV0,
     global_variable_declarations: &[ScssGlobalVariableDeclaration],
 ) -> Option<AbstractCssValueV0> {
@@ -200,10 +201,10 @@ fn call_resolved_return_value_for_edge(
 
 fn call_resolved_return_value_for_call(
     nodes: &[OmenaScssEvalCallReturnNodeV0],
-    call_graph: &BTreeMap<u64, Vec<u64>>,
+    call_graph: &BTreeMap<StableNodeKeyU64V0, Vec<StableNodeKeyU64V0>>,
     declaration_node: &OmenaScssEvalCallReturnNodeV0,
     argument_values: &[OmenaScssEvalCallArgumentValueV0],
-    active_stack: &[u64],
+    active_stack: &[StableNodeKeyU64V0],
     global_variable_declarations: &[ScssGlobalVariableDeclaration],
 ) -> Option<AbstractCssValueV0> {
     if declaration_node.kind != "functionDeclaration" {
@@ -211,20 +212,17 @@ fn call_resolved_return_value_for_call(
     }
     if active_stack
         .iter()
-        .any(|entry| entry == &declaration_node.node_key.as_u64())
+        .any(|entry| entry == &declaration_node.node_key)
     {
         return Some(AbstractCssValueV0::Top);
     }
-    if call_stack_depth_from(
-        &declaration_node.node_key.as_u64(),
-        call_graph,
-        &mut Vec::new(),
-    ) >= SCSS_CALL_RETURN_RECURSION_LIMIT
+    if call_stack_depth_from(&declaration_node.node_key, call_graph, &mut Vec::new())
+        >= SCSS_CALL_RETURN_RECURSION_LIMIT
     {
         return Some(AbstractCssValueV0::Top);
     }
     let mut next_stack = active_stack.to_vec();
-    next_stack.push(declaration_node.node_key.as_u64());
+    next_stack.push(declaration_node.node_key.clone());
     let context = ScssCallReturnResolutionContext {
         nodes,
         call_graph,

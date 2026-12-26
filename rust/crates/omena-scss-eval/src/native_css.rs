@@ -250,14 +250,17 @@ pub fn summarize_native_css_function_surface(
 pub fn summarize_native_css_function_call_evaluations(
     source: &str,
     dialect: StyleDialect,
-) -> Option<OmenaScssEvalNativeCssFunctionCallEvaluationSurfaceV0> {
+) -> Result<
+    Option<OmenaScssEvalNativeCssFunctionCallEvaluationSurfaceV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     if dialect != StyleDialect::Css {
-        return None;
+        return Ok(None);
     }
     let lexed = lex(source, dialect);
     let tokens = lexed.tokens();
     let functions = collect_native_css_functions(source, tokens);
-    let calls = collect_native_css_function_call_evaluations(source, tokens, &functions);
+    let calls = collect_native_css_function_call_evaluations(source, tokens, &functions)?;
     let call_count = calls.len();
     let foldable_call_count = calls
         .iter()
@@ -280,39 +283,50 @@ pub fn summarize_native_css_function_call_evaluations(
         .filter(|call| call.reason == "function has no result declaration")
         .count();
 
-    Some(OmenaScssEvalNativeCssFunctionCallEvaluationSurfaceV0 {
-        schema_version: "0",
-        product: "omena-scss-eval.native-css-function-call-evaluations",
-        mode: "oracleOnlyPruneButKeep",
-        dialect: "css",
-        call_count,
-        foldable_call_count,
-        preserved_call_count,
-        structural_error_count,
-        runtime_dependent_call_count,
-        missing_result_count,
-        calls,
-    })
+    Ok(Some(
+        OmenaScssEvalNativeCssFunctionCallEvaluationSurfaceV0 {
+            schema_version: "0",
+            product: "omena-scss-eval.native-css-function-call-evaluations",
+            mode: "oracleOnlyPruneButKeep",
+            dialect: "css",
+            call_count,
+            foldable_call_count,
+            preserved_call_count,
+            structural_error_count,
+            runtime_dependent_call_count,
+            missing_result_count,
+            calls,
+        },
+    ))
 }
 
 pub fn summarize_native_css_static_edit_plan(
     source: &str,
     dialect: StyleDialect,
-) -> Option<OmenaScssEvalNativeCssStaticEditPlanV0> {
+) -> Result<
+    Option<OmenaScssEvalNativeCssStaticEditPlanV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     if dialect != StyleDialect::Css {
-        return None;
+        return Ok(None);
     }
 
-    let if_function_decisions = summarize_native_css_if_function_decisions(source, dialect)?;
-    let function_call_evaluations =
-        summarize_native_css_function_call_evaluations(source, dialect)?;
+    let Some(if_function_decisions) = summarize_native_css_if_function_decisions(source, dialect)
+    else {
+        return Ok(None);
+    };
+    let Some(function_call_evaluations) =
+        summarize_native_css_function_call_evaluations(source, dialect)?
+    else {
+        return Ok(None);
+    };
     let mut edits = Vec::new();
     let lexed = lex(source, dialect);
     let tokens = lexed.tokens();
     let functions = collect_native_css_functions(source, tokens);
-    let when_rule_truthiness_by_start = native_css_branch_truthiness_by_start(source, "@when");
-    let if_rule_truthiness_by_start = native_css_branch_truthiness_by_start(source, "@if");
-    let if_function_truthiness_by_start = native_css_branch_truthiness_by_start(source, "if()");
+    let when_rule_truthiness_by_start = native_css_branch_truthiness_by_start(source, "@when")?;
+    let if_rule_truthiness_by_start = native_css_branch_truthiness_by_start(source, "@if")?;
+    let if_function_truthiness_by_start = native_css_branch_truthiness_by_start(source, "if()")?;
     edits.extend(native_css_conditional_rule_static_edits(
         source,
         tokens,
@@ -336,7 +350,9 @@ pub fn summarize_native_css_static_edit_plan(
         &function_call_evaluations,
         &functions,
     ));
-    let edits = normalize_native_css_static_edits(source, edits)?;
+    let Some(edits) = normalize_native_css_static_edits(source, edits) else {
+        return Ok(None);
+    };
     let edited_css = apply_native_css_static_edits(source, &edits);
     let edit_count = edits.len();
     let when_rule_edit_count = edits
@@ -357,7 +373,7 @@ pub fn summarize_native_css_static_edit_plan(
         .count();
     let output_changed = edited_css != source;
 
-    Some(OmenaScssEvalNativeCssStaticEditPlanV0 {
+    Ok(Some(OmenaScssEvalNativeCssStaticEditPlanV0 {
         schema_version: "0",
         product: "omena-scss-eval.native-css-static-edit-plan",
         mode: "staticSubsetPruneButKeep",
@@ -370,15 +386,18 @@ pub fn summarize_native_css_static_edit_plan(
         output_changed,
         edited_css,
         edits,
-    })
+    }))
 }
 
 pub fn summarize_native_css_static_edit_plan_from_transform_ir(
     ir: &TransformIrV0,
     dialect: StyleDialect,
-) -> Option<OmenaScssEvalNativeCssStaticEditPlanV0> {
+) -> Result<
+    Option<OmenaScssEvalNativeCssStaticEditPlanV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     if dialect != StyleDialect::Css {
-        return None;
+        return Ok(None);
     }
 
     let source = ir.source_text();
@@ -389,11 +408,11 @@ pub fn summarize_native_css_static_edit_plan_from_transform_ir(
     let function_call_evaluations = native_css_function_call_evaluation_surface(
         collect_native_css_function_call_evaluations_from_transform_ir(
             source, dialect, ir, &functions,
-        ),
+        )?,
     );
-    let when_rule_truthiness_by_start = native_css_branch_truthiness_by_start(source, "@when");
-    let if_rule_truthiness_by_start = native_css_branch_truthiness_by_start(source, "@if");
-    let if_function_truthiness_by_start = native_css_branch_truthiness_by_start(source, "if()");
+    let when_rule_truthiness_by_start = native_css_branch_truthiness_by_start(source, "@when")?;
+    let if_rule_truthiness_by_start = native_css_branch_truthiness_by_start(source, "@if")?;
+    let if_function_truthiness_by_start = native_css_branch_truthiness_by_start(source, "if()")?;
     let mut edits = native_css_conditional_rule_static_edits_from_transform_ir(
         source,
         dialect,
@@ -419,7 +438,7 @@ pub fn summarize_native_css_static_edit_plan_from_transform_ir(
         &function_call_evaluations,
         &functions,
     ));
-    native_css_static_edit_plan_from_edits(source, edits)
+    Ok(native_css_static_edit_plan_from_edits(source, edits))
 }
 
 fn native_css_if_function_decision_surface(
@@ -654,7 +673,10 @@ fn collect_native_css_function_call_evaluations_from_transform_ir(
     dialect: StyleDialect,
     ir: &TransformIrV0,
     functions: &[OmenaScssEvalNativeCssFunctionV0],
-) -> Vec<OmenaScssEvalNativeCssFunctionCallEvaluationV0> {
+) -> Result<
+    Vec<OmenaScssEvalNativeCssFunctionCallEvaluationV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     let mut calls_by_key = BTreeMap::new();
     for node in active_transform_ir_nodes_by_kind(
         ir,
@@ -680,7 +702,7 @@ fn collect_native_css_function_call_evaluations_from_transform_ir(
                 continue;
             }
             let Some(call) =
-                collect_native_css_function_call_evaluation(source, &tokens, functions, index)
+                collect_native_css_function_call_evaluation(source, &tokens, functions, index)?
             else {
                 continue;
             };
@@ -693,7 +715,7 @@ fn collect_native_css_function_call_evaluations_from_transform_ir(
                 .or_insert(call);
         }
     }
-    calls_by_key.into_values().collect()
+    Ok(calls_by_key.into_values().collect())
 }
 
 fn native_css_conditional_rule_static_edits_from_transform_ir(
@@ -767,7 +789,7 @@ fn immediate_native_css_else_at_rule_node<'a>(
     node: &IrNodeV0,
 ) -> Option<&'a IrNodeV0> {
     let next = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|candidate| {
             !candidate.deleted && candidate.source_span_start >= node.source_span_end
@@ -795,11 +817,17 @@ fn active_transform_ir_nodes_by_kind<'a>(
     kinds: &[IrNodeKindV0],
 ) -> Vec<&'a IrNodeV0> {
     let mut nodes = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && kinds.contains(&node.kind))
         .collect::<Vec<_>>();
-    nodes.sort_by_key(|node| (node.source_span_start, node.source_span_end, node.node_id));
+    nodes.sort_by_key(|node| {
+        (
+            node.source_span_start,
+            node.source_span_end,
+            node.node_id.clone(),
+        )
+    });
     nodes
 }
 
@@ -980,21 +1008,21 @@ fn collect_native_css_conditional_rule_static_edit(
 fn native_css_branch_truthiness_by_start(
     source: &str,
     at_rule_name: &str,
-) -> BTreeMap<usize, bool> {
-    let Some(graph) = build_scss_control_flow_graph(source, StyleDialect::Css) else {
-        return BTreeMap::new();
+) -> Result<BTreeMap<usize, bool>, omena_transform_cst::StableNodeKeyCollisionErrorV0> {
+    let Some(graph) = build_scss_control_flow_graph(source, StyleDialect::Css)? else {
+        return Ok(BTreeMap::new());
     };
-    let Some(analysis) = analyze_scss_control_flow_values(source, StyleDialect::Css) else {
-        return BTreeMap::new();
+    let Some(analysis) = analyze_scss_control_flow_values(source, StyleDialect::Css)? else {
+        return Ok(BTreeMap::new());
     };
     let source_start_by_when_node_key = graph
         .blocks
         .iter()
         .filter(|block| block.block.at_rule_name.eq_ignore_ascii_case(at_rule_name))
-        .map(|block| (block.node_key.as_u64(), block.block.source_span_start))
+        .map(|block| (block.node_key.clone(), block.block.source_span_start))
         .collect::<BTreeMap<_, _>>();
 
-    analysis
+    Ok(analysis
         .blocks
         .iter()
         .filter_map(|block| {
@@ -1004,11 +1032,11 @@ fn native_css_branch_truthiness_by_start(
                 _ => return None,
             };
             source_start_by_when_node_key
-                .get(&block.node_key.as_u64())
+                .get(&block.node_key)
                 .copied()
                 .map(|source_span_start| (source_span_start, truthy))
         })
-        .collect()
+        .collect())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1265,20 +1293,24 @@ fn collect_native_css_function_call_evaluations(
     source: &str,
     tokens: &[LexedToken],
     functions: &[OmenaScssEvalNativeCssFunctionV0],
-) -> Vec<OmenaScssEvalNativeCssFunctionCallEvaluationV0> {
-    tokens
-        .iter()
-        .enumerate()
-        .filter_map(|(index, token)| {
-            (matches!(
-                token.kind,
-                SyntaxKind::Ident | SyntaxKind::CustomPropertyName
-            ) && token.text.starts_with("--")
-                && !native_css_function_name_is_declaration(tokens, index))
-            .then(|| collect_native_css_function_call_evaluation(source, tokens, functions, index))
-            .flatten()
-        })
-        .collect()
+) -> Result<
+    Vec<OmenaScssEvalNativeCssFunctionCallEvaluationV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
+    let mut calls = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        if matches!(
+            token.kind,
+            SyntaxKind::Ident | SyntaxKind::CustomPropertyName
+        ) && token.text.starts_with("--")
+            && !native_css_function_name_is_declaration(tokens, index)
+            && let Some(call) =
+                collect_native_css_function_call_evaluation(source, tokens, functions, index)?
+        {
+            calls.push(call);
+        }
+    }
+    Ok(calls)
 }
 
 fn collect_native_css_function_call_evaluation(
@@ -1286,18 +1318,30 @@ fn collect_native_css_function_call_evaluation(
     tokens: &[LexedToken],
     functions: &[OmenaScssEvalNativeCssFunctionV0],
     name_index: usize,
-) -> Option<OmenaScssEvalNativeCssFunctionCallEvaluationV0> {
-    let name = tokens.get(name_index)?;
-    let left_paren_index = next_non_trivia_token_index(tokens, name_index + 1)?;
-    if tokens.get(left_paren_index)?.kind != SyntaxKind::LeftParen {
-        return None;
+) -> Result<
+    Option<OmenaScssEvalNativeCssFunctionCallEvaluationV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
+    let Some(name) = tokens.get(name_index) else {
+        return Ok(None);
+    };
+    let Some(left_paren_index) = next_non_trivia_token_index(tokens, name_index + 1) else {
+        return Ok(None);
+    };
+    if tokens
+        .get(left_paren_index)
+        .is_none_or(|token| token.kind != SyntaxKind::LeftParen)
+    {
+        return Ok(None);
     }
-    let right_paren_index = matching_token_index(
+    let Some(right_paren_index) = matching_token_index(
         tokens,
         left_paren_index,
         SyntaxKind::LeftParen,
         SyntaxKind::RightParen,
-    )?;
+    ) else {
+        return Ok(None);
+    };
     let arguments = collect_native_css_function_call_arguments(
         source,
         tokens,
@@ -1315,12 +1359,12 @@ fn collect_native_css_function_call_evaluation(
         evaluated_value,
         matched_function_source_span_start,
         matched_function_source_span_end,
-    ) = decide_native_css_function_call(&arguments, &matches, functions);
+    ) = decide_native_css_function_call(&arguments, &matches, functions)?;
 
-    Some(OmenaScssEvalNativeCssFunctionCallEvaluationV0 {
+    Ok(Some(OmenaScssEvalNativeCssFunctionCallEvaluationV0 {
         name: name.text.clone(),
         source_span_start: token_start(name),
-        source_span_end: token_end(tokens.get(right_paren_index)?),
+        source_span_end: token_end(&tokens[right_paren_index]),
         argument_count: arguments.len(),
         matched_function_count,
         matched_function_source_span_start,
@@ -1329,7 +1373,7 @@ fn collect_native_css_function_call_evaluation(
         reason,
         evaluated_value,
         arguments,
-    })
+    }))
 }
 
 fn collect_native_css_function_call_arguments(
@@ -1361,150 +1405,153 @@ fn collect_native_css_function_call_arguments(
         .collect()
 }
 
-fn decide_native_css_function_call(
-    arguments: &[OmenaScssEvalNativeCssFunctionCallArgumentV0],
-    matches: &[&OmenaScssEvalNativeCssFunctionV0],
-    functions: &[OmenaScssEvalNativeCssFunctionV0],
-) -> (
+type NativeFunctionDecision = (
     &'static str,
     &'static str,
     Option<String>,
     Option<usize>,
     Option<usize>,
-) {
+);
+
+fn decide_native_css_function_call(
+    arguments: &[OmenaScssEvalNativeCssFunctionCallArgumentV0],
+    matches: &[&OmenaScssEvalNativeCssFunctionV0],
+    functions: &[OmenaScssEvalNativeCssFunctionV0],
+) -> Result<NativeFunctionDecision, omena_transform_cst::StableNodeKeyCollisionErrorV0> {
     let Some(function) = matches.first().copied() else {
-        return (
+        return Ok((
             "preserveVerbatim",
             "function resolution is unavailable",
             None,
             None,
             None,
-        );
+        ));
     };
     if matches.len() != 1 {
-        return (
+        return Ok((
             "preserveVerbatim",
             "function resolution is ambiguous",
             None,
             None,
             None,
-        );
+        ));
     }
     if arguments.len() > function.parameters.len() {
-        return (
+        return Ok((
             "structuralError",
             "call has more arguments than declared parameters",
             None,
             Some(function.source_span_start),
             Some(function.source_span_end),
-        );
+        ));
     }
     if native_css_function_required_argument_is_missing(arguments, function) {
-        return (
+        return Ok((
             "structuralError",
             "required argument is missing",
             None,
             Some(function.source_span_start),
             Some(function.source_span_end),
-        );
+        ));
     }
     if function.results.is_empty() {
-        return (
+        return Ok((
             "structuralError",
             "function has no result declaration",
             None,
             Some(function.source_span_start),
             Some(function.source_span_end),
-        );
+        ));
     }
     if function.results.len() != 1 {
-        return (
+        return Ok((
             "preserveVerbatim",
             "function has multiple result declarations",
             None,
             Some(function.source_span_start),
             Some(function.source_span_end),
-        );
+        ));
     }
     if native_css_function_has_guaranteed_result_cycle(function, functions) {
-        return (
+        return Ok((
             "structuralError",
             "function result call graph contains a guaranteed cycle",
             None,
             Some(function.source_span_start),
             Some(function.source_span_end),
-        );
+        ));
     }
 
     let Some(bindings) = bind_native_css_function_arguments(arguments, function) else {
-        return (
+        return Ok((
             "preserveVerbatim",
             "argument or default value depends on runtime or cascade state",
             None,
             Some(function.source_span_start),
             Some(function.source_span_end),
-        );
+        ));
     };
     match native_css_function_parameter_syntax_gate(&bindings, function) {
         NativeCssFunctionSyntaxGateV0::Accepts => {}
         NativeCssFunctionSyntaxGateV0::Rejects { reason } => {
-            return (
+            return Ok((
                 "structuralError",
                 reason,
                 None,
                 Some(function.source_span_start),
                 Some(function.source_span_end),
-            );
+            ));
         }
         NativeCssFunctionSyntaxGateV0::Unknown { reason } => {
-            return (
+            return Ok((
                 "preserveVerbatim",
                 reason,
                 None,
                 Some(function.source_span_start),
                 Some(function.source_span_end),
-            );
+            ));
         }
     }
     let result = &function.results[0].value;
-    let Some(evaluated_value) = evaluate_native_css_function_result_value(result, &bindings) else {
-        return (
+    let Some(evaluated_value) = evaluate_native_css_function_result_value(result, &bindings)?
+    else {
+        return Ok((
             "preserveVerbatim",
             "result value depends on runtime or cascade state",
             None,
             Some(function.source_span_start),
             Some(function.source_span_end),
-        );
+        ));
     };
     match native_css_function_return_syntax_gate(evaluated_value.as_str(), function) {
         NativeCssFunctionSyntaxGateV0::Accepts => {}
         NativeCssFunctionSyntaxGateV0::Rejects { reason } => {
-            return (
+            return Ok((
                 "structuralError",
                 reason,
                 None,
                 Some(function.source_span_start),
                 Some(function.source_span_end),
-            );
+            ));
         }
         NativeCssFunctionSyntaxGateV0::Unknown { reason } => {
-            return (
+            return Ok((
                 "preserveVerbatim",
                 reason,
                 None,
                 Some(function.source_span_start),
                 Some(function.source_span_end),
-            );
+            ));
         }
     }
 
-    (
+    Ok((
         "foldToStaticValue",
         "unique function call resolved to a static result value",
         Some(evaluated_value),
         Some(function.source_span_start),
         Some(function.source_span_end),
-    )
+    ))
 }
 
 fn native_css_function_has_guaranteed_result_cycle(
@@ -1663,46 +1710,57 @@ fn native_css_function_required_argument_is_missing(
 fn evaluate_native_css_function_result_value(
     result: &str,
     bindings: &[NativeCssFunctionBindingV0],
-) -> Option<String> {
+) -> Result<Option<String>, omena_transform_cst::StableNodeKeyCollisionErrorV0> {
     if let Some(parameter_name) = extract_exact_var_reference(result) {
         let parameter_key =
             omena_syntax::ident::PropertyNameV0::canonical_custom_key(parameter_name);
-        return bindings
+        return Ok(bindings
             .iter()
-            .find_map(|(name, value)| (name == &parameter_key).then(|| value.clone()));
+            .find_map(|(name, value)| (name == &parameter_key).then(|| value.clone())));
     }
-    if let Some(value) = evaluate_native_css_function_result_if_value(result) {
-        return Some(value);
+    if let Some(value) = evaluate_native_css_function_result_if_value(result)? {
+        return Ok(Some(value));
     }
     if native_css_if_value_is_fully_static(result) {
-        return Some(result.trim().to_string());
+        return Ok(Some(result.trim().to_string()));
     }
-    None
+    Ok(None)
 }
 
-fn evaluate_native_css_function_result_if_value(result: &str) -> Option<String> {
+fn evaluate_native_css_function_result_if_value(
+    result: &str,
+) -> Result<Option<String>, omena_transform_cst::StableNodeKeyCollisionErrorV0> {
     let trimmed = result.trim();
     if !trimmed
         .get(..2)
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("if"))
     {
-        return None;
+        return Ok(None);
     }
     let source = format!(".native-result {{ value: {trimmed}; }}");
-    let value_start = source.find(trimmed)?;
-    let decisions = summarize_native_css_if_function_decisions(&source, StyleDialect::Css)?;
-    let decision = decisions.functions.first()?;
+    let Some(value_start) = source.find(trimmed) else {
+        return Ok(None);
+    };
+    let Some(decisions) = summarize_native_css_if_function_decisions(&source, StyleDialect::Css)
+    else {
+        return Ok(None);
+    };
+    let Some(decision) = decisions.functions.first() else {
+        return Ok(None);
+    };
     if decisions.functions.len() != 1
         || decision.decision != "foldToStaticValue"
         || decision.source_span_start != value_start
         || decision.source_span_end != value_start + trimmed.len()
     {
-        return None;
+        return Ok(None);
     }
-    let truthiness_by_start = native_css_branch_truthiness_by_start(&source, "if()");
-    native_css_if_function_edge_ir_allows_fold(decision, &truthiness_by_start)
-        .then(|| decision.selected_value.clone())
-        .flatten()
+    let truthiness_by_start = native_css_branch_truthiness_by_start(&source, "if()")?;
+    Ok(
+        native_css_if_function_edge_ir_allows_fold(decision, &truthiness_by_start)
+            .then(|| decision.selected_value.clone())
+            .flatten(),
+    )
 }
 
 fn collect_native_css_if_function_decision(
@@ -2429,12 +2487,13 @@ mod tests {
     }
 
     #[test]
-    fn native_css_function_call_evaluation_folds_static_result_binding() {
+    fn native_css_function_call_evaluation_folds_static_result_binding()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --gap(--size <length>: 1rem) returns <length> { result: var(--size); } .card { gap: --gap(2rem); }";
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.mode, "oracleOnlyPruneButKeep");
@@ -2449,15 +2508,17 @@ mod tests {
         assert_eq!(report.calls[0].evaluated_value.as_deref(), Some("2rem"));
         assert_eq!(report.calls[0].arguments[0].value, "2rem");
         assert!(report.calls[0].arguments[0].static_value);
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_parameter_binding_decodes_before_case_sensitive_join() {
+    fn native_css_function_parameter_binding_decodes_before_case_sensitive_join()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = r#"@function --echo(--P\61 ram <length>, --param <color>) returns <length> { result: var(--Param); } .card { width: --echo(2rem, red); }"#;
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.call_count, 1);
@@ -2465,15 +2526,17 @@ mod tests {
         assert_eq!(report.preserved_call_count, 0);
         assert_eq!(report.calls[0].decision, "foldToStaticValue");
         assert_eq!(report.calls[0].evaluated_value.as_deref(), Some("2rem"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_parameter_binding_joins_escape_equivalent_identity() {
+    fn native_css_function_parameter_binding_joins_escape_equivalent_identity()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = r#"@function --echo(--P\61 ram <length>) returns <length> { result: var(--Param); } .card { width: --echo(2rem); }"#;
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.call_count, 1);
@@ -2481,15 +2544,17 @@ mod tests {
         assert_eq!(report.preserved_call_count, 0);
         assert_eq!(report.calls[0].decision, "foldToStaticValue");
         assert_eq!(report.calls[0].evaluated_value.as_deref(), Some("2rem"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_call_evaluation_folds_negative_dimensions() {
+    fn native_css_function_call_evaluation_folds_negative_dimensions()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --offset(--value <length>) returns <length> { result: var(--value); } .card { margin: --offset(-10px); }";
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.call_count, 1);
@@ -2498,15 +2563,17 @@ mod tests {
         assert_eq!(report.structural_error_count, 0);
         assert_eq!(report.calls[0].decision, "foldToStaticValue");
         assert_eq!(report.calls[0].evaluated_value.as_deref(), Some("-10px"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_call_evaluation_folds_static_if_result_through_edge_ir() {
+    fn native_css_function_call_evaluation_folds_static_if_result_through_edge_ir()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --gap() returns <length> { result: if(supports(display: grid): 2rem; else: 1rem); } .card { gap: --gap(); }";
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.call_count, 1);
@@ -2514,15 +2581,17 @@ mod tests {
         assert_eq!(report.preserved_call_count, 0);
         assert_eq!(report.calls[0].decision, "foldToStaticValue");
         assert_eq!(report.calls[0].evaluated_value.as_deref(), Some("2rem"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_call_evaluation_preserves_runtime_argument() {
+    fn native_css_function_call_evaluation_preserves_runtime_argument()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --gap(--size <length>: 1rem) returns <length> { result: var(--size); } .card { gap: --gap(var(--space)); }";
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.call_count, 1);
@@ -2535,15 +2604,17 @@ mod tests {
             "argument or default value depends on runtime or cascade state"
         );
         assert!(!report.calls[0].arguments[0].static_value);
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_call_evaluation_rejects_parameter_syntax_mismatch() {
+    fn native_css_function_call_evaluation_rejects_parameter_syntax_mismatch()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --gap(--size <length>) returns <length> { result: var(--size); } .card { gap: --gap(red); }";
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.call_count, 1);
@@ -2555,15 +2626,17 @@ mod tests {
             "argument does not match parameter syntax"
         );
         assert_eq!(report.calls[0].evaluated_value, None);
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_call_evaluation_rejects_return_syntax_mismatch() {
+    fn native_css_function_call_evaluation_rejects_return_syntax_mismatch()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --tone(--size <length>) returns <color> { result: var(--size); } .card { color: --tone(2rem); }";
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.call_count, 1);
@@ -2575,15 +2648,17 @@ mod tests {
             "result value does not match return syntax"
         );
         assert_eq!(report.calls[0].evaluated_value, None);
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_call_evaluation_preserves_unknown_return_syntax_match() {
+    fn native_css_function_call_evaluation_preserves_unknown_return_syntax_match()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --tone(--value) returns <future-value> { result: var(--value); } .card { color: --tone(customvalue); }";
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.call_count, 1);
@@ -2596,16 +2671,18 @@ mod tests {
             "result return syntax match is unknown"
         );
         assert_eq!(report.calls[0].evaluated_value, None);
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_call_evaluation_surfaces_direct_result_cycle() {
+    fn native_css_function_call_evaluation_surfaces_direct_result_cycle()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source =
             "@function --loop() returns <length> { result: --loop(); } .card { width: --loop(); }";
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.foldable_call_count, 0);
@@ -2615,15 +2692,17 @@ mod tests {
                 && call.decision == "structuralError"
                 && call.reason == "function result call graph contains a guaranteed cycle"
         }));
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_call_evaluation_surfaces_mutual_result_cycle() {
+    fn native_css_function_call_evaluation_surfaces_mutual_result_cycle()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --a() returns <length> { result: --b(); } @function --b() returns <length> { result: --a(); } .card { width: --a(); height: --b(); }";
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.foldable_call_count, 0);
@@ -2638,15 +2717,17 @@ mod tests {
                 && call.decision == "structuralError"
                 && call.reason == "function result call graph contains a guaranteed cycle"
         }));
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_call_evaluation_preserves_ambiguous_result_cycle() {
+    fn native_css_function_call_evaluation_preserves_ambiguous_result_cycle()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --a() returns <length> { result: --b(); } @function --b() returns <length> { result: --a(); } @function --b() returns <length> { result: 1px; } .card { width: --a(); }";
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.foldable_call_count, 0);
@@ -2656,15 +2737,17 @@ mod tests {
                 && call.decision == "preserveVerbatim"
                 && call.reason == "result value depends on runtime or cascade state"
         }));
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_call_evaluation_surfaces_missing_result() {
+    fn native_css_function_call_evaluation_surfaces_missing_result()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --gap(--size <length>) returns <length> { color: red; } .card { gap: --gap(2rem); }";
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.call_count, 1);
@@ -2673,15 +2756,17 @@ mod tests {
         assert_eq!(report.missing_result_count, 1);
         assert_eq!(report.calls[0].decision, "structuralError");
         assert_eq!(report.calls[0].reason, "function has no result declaration");
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_call_evaluation_surfaces_missing_required_argument() {
+    fn native_css_function_call_evaluation_surfaces_missing_required_argument()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --gap(--size <length>) returns <length> { result: var(--size); } .card { gap: --gap(); }";
-        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css);
+        let report = summarize_native_css_function_call_evaluations(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.call_count, 1);
@@ -2689,24 +2774,28 @@ mod tests {
         assert_eq!(report.structural_error_count, 1);
         assert_eq!(report.calls[0].decision, "structuralError");
         assert_eq!(report.calls[0].reason, "required argument is missing");
+        Ok(())
     }
 
     #[test]
-    fn native_css_function_call_evaluation_stays_css_dialect_only() {
+    fn native_css_function_call_evaluation_stays_css_dialect_only()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --gap(--size <length>) returns <length> { result: var(--size); } .card { gap: --gap(2rem); }";
 
         assert!(
-            summarize_native_css_function_call_evaluations(source, StyleDialect::Scss).is_none()
+            summarize_native_css_function_call_evaluations(source, StyleDialect::Scss)?.is_none()
         );
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_folds_static_if_and_function_call_values() {
+    fn native_css_static_edit_plan_folds_static_if_and_function_call_values()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --gap(--size <length>: 1rem) returns <length> { result: var(--size); } .card { gap: --gap(2rem); display: if(supports(display: grid): grid; else: block); }";
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.mode, "staticSubsetPruneButKeep");
@@ -2720,23 +2809,25 @@ mod tests {
         assert!(!report.edited_css.contains("if(supports"));
         assert_eq!(report.edits[0].edit_kind, "functionCallValueFold");
         assert_eq!(report.edits[1].edit_kind, "ifFunctionValueFold");
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_from_transform_ir_matches_source_plan() {
+    fn native_css_static_edit_plan_from_transform_ir_matches_source_plan()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --gap(--size <length>: 1rem) returns <length> { result: var(--size); } .card { gap: --gap(2rem); } @when supports(display: grid) { .grid { display: if(supports(display: grid): grid; else: block); } } @else { .fallback { display: block; } } @if supports(display: grid) { .native-if { display: grid; } } @else { .native-if { display: block; } }";
         let ir = lower_transform_ir_from_source(source, StyleDialect::Css, "native-css-static");
-        let source_plan = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let source_plan = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         let ir_plan =
-            summarize_native_css_static_edit_plan_from_transform_ir(&ir, StyleDialect::Css);
+            summarize_native_css_static_edit_plan_from_transform_ir(&ir, StyleDialect::Css)?;
 
         assert!(source_plan.is_some());
         assert!(ir_plan.is_some());
         let Some(source_plan) = source_plan else {
-            return;
+            return Ok(());
         };
         let Some(ir_plan) = ir_plan else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(ir_plan.edits, source_plan.edits);
@@ -2756,17 +2847,19 @@ mod tests {
         );
         assert_eq!(ir_plan.output_changed, source_plan.output_changed);
         assert_eq!(ir_plan.edited_css, source_plan.edited_css);
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_from_transform_ir_folds_if_rule_else_branch() {
+    fn native_css_static_edit_plan_from_transform_ir_folds_if_rule_else_branch()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@if supports(display: -ms-grid) { .grid { display: grid; } } @else { .fallback { display: block; } }";
         let ir = lower_transform_ir_from_source(source, StyleDialect::Css, "native-css-static");
         let report =
-            summarize_native_css_static_edit_plan_from_transform_ir(&ir, StyleDialect::Css);
+            summarize_native_css_static_edit_plan_from_transform_ir(&ir, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.edit_count, 1);
@@ -2775,15 +2868,17 @@ mod tests {
         assert!(report.edited_css.contains(".fallback { display: block; }"));
         assert!(!report.edited_css.contains("@if"));
         assert!(!report.edited_css.contains(".grid"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_preserves_function_body_calls() {
+    fn native_css_static_edit_plan_preserves_function_body_calls()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --inner() returns <length> { result: 1px; } @function --outer() returns <length> { result: --inner(); } .card { width: --inner(); }";
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.edit_count, 1);
@@ -2791,15 +2886,17 @@ mod tests {
         assert!(report.output_changed);
         assert!(report.edited_css.contains("result: --inner();"));
         assert!(report.edited_css.contains("width: 1px"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_folds_function_result_if_without_rewriting_function_body() {
+    fn native_css_static_edit_plan_folds_function_result_if_without_rewriting_function_body()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --gap() returns <length> { result: if(supports(display: grid): 2rem; else: 1rem); } .card { gap: --gap(); }";
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.edit_count, 1);
@@ -2813,15 +2910,17 @@ mod tests {
         );
         assert!(report.edited_css.contains("gap: 2rem"));
         assert!(!report.edited_css.contains("--gap();"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_folds_static_when_rule_true_branch() {
+    fn native_css_static_edit_plan_folds_static_when_rule_true_branch()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@when supports(display: grid) { .grid { display: grid; } } @else { .fallback { display: block; } }";
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.edit_count, 1);
@@ -2833,15 +2932,17 @@ mod tests {
         assert!(!report.edited_css.contains("@when"));
         assert!(!report.edited_css.contains(".fallback"));
         assert_eq!(report.edits[0].edit_kind, "whenRuleBranchFold");
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_folds_static_if_rule_true_branch() {
+    fn native_css_static_edit_plan_folds_static_if_rule_true_branch()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@if supports(display: grid) { .grid { display: grid; } } @else { .fallback { display: block; } }";
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.edit_count, 1);
@@ -2854,70 +2955,78 @@ mod tests {
         assert!(!report.edited_css.contains("@if"));
         assert!(!report.edited_css.contains(".fallback"));
         assert_eq!(report.edits[0].edit_kind, "ifRuleBranchFold");
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_consumes_edge_ir_when_truthiness() {
+    fn native_css_static_edit_plan_consumes_edge_ir_when_truthiness()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@when supports(display: grid) { .grid { display: grid; } } @else { .fallback { display: block; } }";
-        let truthiness_by_start = native_css_branch_truthiness_by_start(source, "@when");
+        let truthiness_by_start = native_css_branch_truthiness_by_start(source, "@when")?;
 
         assert_eq!(truthiness_by_start.get(&0), Some(&true));
 
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.when_rule_edit_count, 1);
         assert!(report.edited_css.contains(".grid { display: grid; }"));
         assert!(!report.edited_css.contains(".fallback"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_consumes_edge_ir_if_rule_truthiness() {
+    fn native_css_static_edit_plan_consumes_edge_ir_if_rule_truthiness()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@if supports(display: grid) { .grid { display: grid; } } @else { .fallback { display: block; } }";
-        let truthiness_by_start = native_css_branch_truthiness_by_start(source, "@if");
+        let truthiness_by_start = native_css_branch_truthiness_by_start(source, "@if")?;
 
         assert_eq!(truthiness_by_start.get(&0), Some(&true));
 
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.if_rule_edit_count, 1);
         assert!(report.edited_css.contains(".grid { display: grid; }"));
         assert!(!report.edited_css.contains(".fallback"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_consumes_edge_ir_if_function_truthiness() {
+    fn native_css_static_edit_plan_consumes_edge_ir_if_function_truthiness()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = ".card { display: if(supports(display: grid): grid; else: block); }";
-        let truthiness_by_start = native_css_branch_truthiness_by_start(source, "if()");
+        let truthiness_by_start = native_css_branch_truthiness_by_start(source, "if()")?;
 
         assert_eq!(truthiness_by_start.len(), 1);
         assert!(truthiness_by_start.values().all(|truthy| *truthy));
 
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.if_function_edit_count, 1);
         assert!(report.edited_css.contains("display: grid"));
         assert!(!report.edited_css.contains("if(supports"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_composes_nested_static_when_body_edits() {
+    fn native_css_static_edit_plan_composes_nested_static_when_body_edits()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@when supports(display: grid) { .grid { display: if(supports(display: grid): grid; else: block); } } @else { .fallback { display: block; } }";
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.edit_count, 1);
@@ -2927,15 +3036,17 @@ mod tests {
         assert!(!report.edited_css.contains("@when"));
         assert!(!report.edited_css.contains("if(supports"));
         assert!(!report.edited_css.contains(".fallback"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_composes_nested_static_if_rule_edits() {
+    fn native_css_static_edit_plan_composes_nested_static_if_rule_edits()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@if supports(display: grid) { .grid { display: if(supports(display: grid): grid; else: block); } } @else { .fallback { display: block; } }";
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.edit_count, 1);
@@ -2945,15 +3056,17 @@ mod tests {
         assert!(!report.edited_css.contains("@if"));
         assert!(!report.edited_css.contains("if(supports"));
         assert!(!report.edited_css.contains(".fallback"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_folds_static_when_rule_else_branch() {
+    fn native_css_static_edit_plan_folds_static_when_rule_else_branch()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@when supports(display: -ms-grid) { .grid { display: grid; } } @else { .fallback { display: block; } }";
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.edit_count, 1);
@@ -2961,15 +3074,17 @@ mod tests {
         assert!(report.edited_css.contains(".fallback { display: block; }"));
         assert!(!report.edited_css.contains("@when"));
         assert!(!report.edited_css.contains(".grid"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_folds_static_if_rule_else_branch() {
+    fn native_css_static_edit_plan_folds_static_if_rule_else_branch()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@if supports(display: -ms-grid) { .grid { display: grid; } } @else { .fallback { display: block; } }";
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.edit_count, 1);
@@ -2977,45 +3092,51 @@ mod tests {
         assert!(report.edited_css.contains(".fallback { display: block; }"));
         assert!(!report.edited_css.contains("@if"));
         assert!(!report.edited_css.contains(".grid"));
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_preserves_runtime_when_rule() {
+    fn native_css_static_edit_plan_preserves_runtime_when_rule()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@when media(width >= 1px) { .grid { display: grid; } } @else { .fallback { display: block; } }";
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.edit_count, 0);
         assert_eq!(report.when_rule_edit_count, 0);
         assert!(!report.output_changed);
         assert_eq!(report.edited_css, source);
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_preserves_runtime_if_rule() {
+    fn native_css_static_edit_plan_preserves_runtime_if_rule()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@if media(width >= 1px) { .grid { display: grid; } } @else { .fallback { display: block; } }";
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.edit_count, 0);
         assert_eq!(report.if_rule_edit_count, 0);
         assert!(!report.output_changed);
         assert_eq!(report.edited_css, source);
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_preserves_runtime_native_values() {
+    fn native_css_static_edit_plan_preserves_runtime_native_values()
+    -> Result<(), Box<dyn std::error::Error>> {
         let source = "@function --gap(--size <length>: 1rem) returns <length> { result: var(--size); } .card { gap: --gap(var(--space)); margin: if(media(width >= 1px): 1rem; else: 2rem); }";
-        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css);
+        let report = summarize_native_css_static_edit_plan(source, StyleDialect::Css)?;
         assert!(report.is_some());
         let Some(report) = report else {
-            return;
+            return Ok(());
         };
 
         assert_eq!(report.edit_count, 0);
@@ -3023,13 +3144,16 @@ mod tests {
         assert_eq!(report.function_call_edit_count, 0);
         assert!(!report.output_changed);
         assert_eq!(report.edited_css, source);
+        Ok(())
     }
 
     #[test]
-    fn native_css_static_edit_plan_stays_css_dialect_only() {
+    fn native_css_static_edit_plan_stays_css_dialect_only() -> Result<(), Box<dyn std::error::Error>>
+    {
         let source = ".card { display: if(supports(display: grid): grid; else: block); }";
 
-        assert!(summarize_native_css_static_edit_plan(source, StyleDialect::Scss).is_none());
+        assert!(summarize_native_css_static_edit_plan(source, StyleDialect::Scss)?.is_none());
+        Ok(())
     }
 
     #[test]

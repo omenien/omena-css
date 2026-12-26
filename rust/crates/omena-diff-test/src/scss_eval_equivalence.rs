@@ -2,7 +2,7 @@
 
 use omena_parser::StyleDialect;
 use omena_scss_eval::{
-    summarize_omena_scss_eval_oracle, summarize_scss_call_return_ir,
+    StableNodeKeyCollisionErrorV0, summarize_omena_scss_eval_oracle, summarize_scss_call_return_ir,
     summarize_scss_call_return_ir_scanner_oracle, summarize_scss_control_flow_ir,
     summarize_scss_control_flow_ir_scanner_oracle, summarize_static_stylesheet_value_resolution,
     summarize_static_stylesheet_value_resolution_scanner_oracle,
@@ -44,6 +44,8 @@ pub struct OmenaDiffScssEvalPublicSummaryEquivalenceReportV0 {
     pub comparison_count: usize,
     pub matching_comparison_count: usize,
     pub all_summaries_match: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node_key_issuance_error: Option<StableNodeKeyCollisionErrorV0>,
     pub fixtures: Vec<OmenaDiffScssEvalPublicSummaryFixtureReportV0>,
 }
 
@@ -86,7 +88,22 @@ pub fn summarize_scss_eval_public_summary_equivalence_v0()
     let fixtures = SCSS_EVAL_PUBLIC_SUMMARY_FIXTURES
         .iter()
         .map(|fixture| scss_eval_public_summary_fixture_report(fixture, &snapshot))
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, StableNodeKeyCollisionErrorV0>>();
+    let fixtures = match fixtures {
+        Ok(fixtures) => fixtures,
+        Err(error) => {
+            return OmenaDiffScssEvalPublicSummaryEquivalenceReportV0 {
+                schema_version: "0",
+                product: "omena-diff-test.scss-eval-public-summary-equivalence",
+                fixture_count: SCSS_EVAL_PUBLIC_SUMMARY_FIXTURES.len(),
+                comparison_count: SCSS_EVAL_PUBLIC_SUMMARY_FIXTURES.len() * 5,
+                matching_comparison_count: 0,
+                all_summaries_match: false,
+                node_key_issuance_error: Some(error),
+                fixtures: Vec::new(),
+            };
+        }
+    };
     let comparison_count = fixtures
         .iter()
         .map(|fixture| fixture.comparisons.len())
@@ -103,6 +120,7 @@ pub fn summarize_scss_eval_public_summary_equivalence_v0()
         comparison_count,
         matching_comparison_count,
         all_summaries_match: matching_comparison_count == comparison_count,
+        node_key_issuance_error: None,
         fixtures,
     }
 }
@@ -110,9 +128,9 @@ pub fn summarize_scss_eval_public_summary_equivalence_v0()
 fn scss_eval_public_summary_fixture_report(
     fixture: &ScssEvalPublicSummaryFixtureV0,
     snapshot: &OmenaDiffScssEvalPublicSummarySnapshotV0,
-) -> OmenaDiffScssEvalPublicSummaryFixtureReportV0 {
-    let cst = scss_eval_public_summary_hashes(fixture);
-    let legacy_scanner = scss_eval_public_summary_legacy_scanner_hashes(fixture);
+) -> Result<OmenaDiffScssEvalPublicSummaryFixtureReportV0, StableNodeKeyCollisionErrorV0> {
+    let cst = scss_eval_public_summary_hashes(fixture)?;
+    let legacy_scanner = scss_eval_public_summary_legacy_scanner_hashes(fixture)?;
     let comparisons = cst
         .into_iter()
         .zip(legacy_scanner)
@@ -136,29 +154,29 @@ fn scss_eval_public_summary_fixture_report(
         })
         .collect::<Vec<_>>();
     let all_summaries_match = comparisons.iter().all(|comparison| comparison.matches);
-    OmenaDiffScssEvalPublicSummaryFixtureReportV0 {
+    Ok(OmenaDiffScssEvalPublicSummaryFixtureReportV0 {
         id: fixture.id,
         dialect: dialect_label(fixture.dialect),
         comparisons,
         all_summaries_match,
-    }
+    })
 }
 
 fn scss_eval_public_summary_hashes(
     fixture: &ScssEvalPublicSummaryFixtureV0,
-) -> Vec<OmenaDiffScssEvalPublicSummaryHashV0> {
-    vec![
+) -> Result<Vec<OmenaDiffScssEvalPublicSummaryHashV0>, StableNodeKeyCollisionErrorV0> {
+    Ok(vec![
         scss_eval_public_summary_hash(
             "controlFlowIr",
-            summarize_scss_control_flow_ir(fixture.source, fixture.dialect),
+            summarize_scss_control_flow_ir(fixture.source, fixture.dialect)?,
         ),
         scss_eval_public_summary_hash(
             "callReturnIr",
-            summarize_scss_call_return_ir(fixture.source, fixture.dialect),
+            summarize_scss_call_return_ir(fixture.source, fixture.dialect)?,
         ),
         scss_eval_public_summary_hash(
             "typedValueLatticeWitness",
-            summarize_typed_value_lattice_witness(),
+            summarize_typed_value_lattice_witness()?,
         ),
         scss_eval_public_summary_hash(
             "scssEvalOracle",
@@ -172,24 +190,24 @@ fn scss_eval_public_summary_hashes(
             "staticStylesheetValueResolution",
             summarize_static_stylesheet_value_resolution(fixture.source, fixture.dialect),
         ),
-    ]
+    ])
 }
 
 fn scss_eval_public_summary_legacy_scanner_hashes(
     fixture: &ScssEvalPublicSummaryFixtureV0,
-) -> Vec<OmenaDiffScssEvalPublicSummaryHashV0> {
-    vec![
+) -> Result<Vec<OmenaDiffScssEvalPublicSummaryHashV0>, StableNodeKeyCollisionErrorV0> {
+    Ok(vec![
         scss_eval_public_summary_hash(
             "controlFlowIr",
-            summarize_scss_control_flow_ir_scanner_oracle(fixture.source, fixture.dialect),
+            summarize_scss_control_flow_ir_scanner_oracle(fixture.source, fixture.dialect)?,
         ),
         scss_eval_public_summary_hash(
             "callReturnIr",
-            summarize_scss_call_return_ir_scanner_oracle(fixture.source, fixture.dialect),
+            summarize_scss_call_return_ir_scanner_oracle(fixture.source, fixture.dialect)?,
         ),
         scss_eval_public_summary_hash(
             "typedValueLatticeWitness",
-            summarize_typed_value_lattice_witness(),
+            summarize_typed_value_lattice_witness()?,
         ),
         scss_eval_public_summary_hash(
             "scssEvalOracle",
@@ -206,7 +224,7 @@ fn scss_eval_public_summary_legacy_scanner_hashes(
                 fixture.dialect,
             ),
         ),
-    ]
+    ])
 }
 
 fn scss_eval_public_summary_hash<T: Serialize>(

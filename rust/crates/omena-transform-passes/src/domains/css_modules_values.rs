@@ -880,7 +880,7 @@ fn collect_static_css_modules_value_import_statements_from_ir(
 }
 
 fn ir_value_at_rule_tokens(ir: &TransformIrV0, dialect: StyleDialect) -> Vec<Vec<LexedToken>> {
-    ir.nodes
+    ir.nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::AtRule && node.parent.is_none())
         .filter(|node| {
@@ -1149,7 +1149,7 @@ fn css_modules_value_deletion_node_id(
             candidate_spans: Vec::new(),
         });
     };
-    ir.nodes
+    ir.nodes()
         .iter()
         .find(|node| {
             !node.deleted
@@ -1157,13 +1157,13 @@ fn css_modules_value_deletion_node_id(
                 && node.source_span_start == replacement.source_span_start
                 && node.source_span_end == replacement.source_span_end
         })
-        .map(|node| node.node_id)
+        .map(|node| node.node_id.clone())
         .ok_or_else(|| TransformIrSourceReplacementErrorV0::MissingNode {
             source_span_start: replacement.source_span_start,
             source_span_end: replacement.source_span_end,
             kind: replacement.kind,
             candidate_spans: ir
-                .nodes
+                .nodes()
                 .iter()
                 .filter(|node| !node.deleted && node.kind == kind)
                 .map(|node| (node.source_span_start, node.source_span_end))
@@ -1634,7 +1634,7 @@ fn collect_css_modules_value_roots_from_descriptor_at_rules_from_ir(
 ) -> Vec<String> {
     let mut roots = Vec::new();
     for node in ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::AtRule)
     {
@@ -1836,7 +1836,7 @@ fn collect_css_modules_value_at_rule_preludes_from_ir(
     ir: &TransformIrV0,
 ) -> Vec<CssModulesValueAtRulePreludeIrViewV0<'_>> {
     let mut at_rules = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::AtRule)
         .filter_map(|node| css_modules_value_at_rule_prelude_from_ir(ir, node))
@@ -1921,7 +1921,7 @@ fn at_rule_block_has_reachable_ordinary_rule_from_ir(
 
 fn collect_css_module_scope_blocks_from_ir(ir: &TransformIrV0) -> Vec<CssModuleScopeBlock> {
     let mut blocks = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::StyleRule)
         .filter_map(|node| css_module_scope_block_from_ir(ir, node))
@@ -1954,7 +1954,7 @@ fn css_module_scope_block_from_ir(
 
 fn collect_declaration_ordinary_rule_slices_from_ir(ir: &TransformIrV0) -> Vec<SimpleRuleSlice> {
     let mut rules = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::StyleRule)
         .filter_map(|node| declaration_ordinary_rule_slice_from_ir(ir, node))
@@ -1968,7 +1968,7 @@ fn declaration_ordinary_rule_slice_from_ir(
     node: &IrNodeV0,
 ) -> Option<SimpleRuleSlice> {
     if node.children.iter().any(|child_id| {
-        ir.nodes.get(child_id.index()).is_some_and(|child| {
+        ir.nodes().get(child_id.index()).is_some_and(|child| {
             !child.deleted && matches!(child.kind, IrNodeKindV0::StyleRule | IrNodeKindV0::AtRule)
         })
     }) {
@@ -2028,7 +2028,7 @@ fn collect_simple_declarations_between_from_ir(
     block_end: usize,
 ) -> Vec<CssModulesValueDeclarationIrViewV0> {
     let mut declarations = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| {
             !node.deleted
@@ -2071,10 +2071,10 @@ fn simple_declaration_from_ir(
 }
 
 fn style_rule_context_from_ir(ir: &TransformIrV0, node: &IrNodeV0) -> (usize, usize) {
-    let Some(parent_id) = node.parent else {
+    let Some(parent_id) = node.parent.as_ref() else {
         return (0, ir.source_text().len());
     };
-    let Some(parent) = ir.nodes.get(parent_id.index()) else {
+    let Some(parent) = ir.nodes().get(parent_id.index()) else {
         return (0, ir.source_text().len());
     };
     let Some((body_start, body_end)) = style_rule_body_bounds_from_ir(ir.source_text(), parent)

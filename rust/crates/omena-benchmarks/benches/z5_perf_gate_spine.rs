@@ -279,11 +279,11 @@ fn setup_transform_ir_mutation_density(mutation_count: usize) -> TransformIrMuta
         "z5-transform-ir-mutation-density.css",
     );
     let value_ids = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| node.kind == IrNodeKindV0::Value)
         .take(mutation_count)
-        .map(|node| node.node_id)
+        .map(|node| node.node_id.clone())
         .collect::<Vec<_>>();
     assert_eq!(
         value_ids.len(),
@@ -450,7 +450,7 @@ fn measure_transform_ir_mutation_density(mut fixture: TransformIrMutationFixture
         "z5-transform-ir-mutation-density",
         IrEditRegionV0::full(source_byte_len),
     );
-    for (ordinal, node_id) in fixture.value_ids.iter().copied().enumerate() {
+    for (ordinal, node_id) in fixture.value_ids.iter().enumerate() {
         assert!(
             transaction
                 .rewrite_value(node_id, format!("rgb({ordinal} 0 0)"))
@@ -469,7 +469,7 @@ fn measure_transform_ir_mutation_density(mut fixture: TransformIrMutationFixture
         fixture.value_ids.len()
     );
     black_box(telemetry);
-    fixture.ir.nodes.len()
+    fixture.ir.nodes().len()
 }
 
 fn measure_transform_ir_lowering(source: String) -> usize {

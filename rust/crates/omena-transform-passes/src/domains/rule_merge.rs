@@ -555,7 +555,7 @@ fn collect_top_level_mergeable_conditional_at_rule_blocks(
 
 fn collect_declaration_ordinary_rule_slices_from_ir(ir: &TransformIrV0) -> Vec<SimpleRuleSliceV0> {
     let mut rules = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::StyleRule)
         .filter_map(|node| simple_rule_slice_from_ir(ir, node))
@@ -589,7 +589,7 @@ fn collect_top_level_mergeable_conditional_at_rule_blocks_from_ir(
     ir: &TransformIrV0,
 ) -> Vec<ConditionalAtRuleBlockSlice> {
     let mut at_rules = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.parent.is_none() && node.kind == IrNodeKindV0::AtRule)
         .filter_map(|node| conditional_at_rule_block_slice_from_ir(ir, node))

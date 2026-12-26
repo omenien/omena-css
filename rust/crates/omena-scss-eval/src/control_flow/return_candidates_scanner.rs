@@ -1,6 +1,7 @@
 use omena_abstract_value::AbstractCssValueV0;
 use omena_parser::LexedToken;
 use omena_syntax::SyntaxKind;
+use omena_transform_cst::LexedNodeKeyCatalogV0;
 
 use super::{
     analysis_model::{ScssCallReturnCandidate, ScssReturnCondition},
@@ -23,16 +24,15 @@ struct ScssBranchBlock {
 }
 
 pub(super) fn collect_scss_return_candidates_scanner_oracle(
-    source: &str,
-    tokens: &[LexedToken],
-) -> Vec<ScssCallReturnCandidate> {
-    tokens
+    catalog: &LexedNodeKeyCatalogV0<'_>,
+) -> Result<Vec<ScssCallReturnCandidate>, omena_transform_cst::StableNodeKeyCollisionErrorV0> {
+    catalog
+        .return_sites()
         .iter()
-        .enumerate()
-        .filter(|(_, token)| {
-            token.kind == SyntaxKind::AtKeyword && token.text.eq_ignore_ascii_case("@return")
-        })
-        .map(|(index, token)| {
+        .map(|site| {
+            let source = site.source();
+            let tokens = site.lexed().tokens();
+            let index = site.token_index();
             let return_text = scss_return_text_from_token_scanner_oracle(source, tokens, index);
             let return_inside_loop_control_flow =
                 scss_return_is_inside_loop_control_flow_scanner_oracle(tokens, index);
@@ -56,7 +56,8 @@ pub(super) fn collect_scss_return_candidates_scanner_oracle(
             };
             let return_condition =
                 scss_return_condition_from_token_scanner_oracle(source, tokens, index);
-            ScssCallReturnCandidate {
+            Ok(ScssCallReturnCandidate {
+                node_key: site.node_key()?.clone(),
                 kind: "functionReturn",
                 symbol_kind: "return",
                 role: "return",
@@ -80,9 +81,9 @@ pub(super) fn collect_scss_return_candidates_scanner_oracle(
                 return_negated_condition_texts: return_condition
                     .map(|condition| condition.negated_condition_texts)
                     .unwrap_or_default(),
-                source_span_start: token.range.start().into(),
-                source_span_end: token.range.end().into(),
-            }
+                source_span_start: site.source_span().start,
+                source_span_end: site.source_span().end,
+            })
         })
         .collect()
 }

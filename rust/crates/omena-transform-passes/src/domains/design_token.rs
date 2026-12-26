@@ -154,7 +154,7 @@ fn collect_design_token_route_replacements_from_ir(
     let mut replacements = Vec::new();
 
     let mut at_rules = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::AtRule)
         .filter_map(|node| design_token_at_rule_view_from_ir(ir, node))
@@ -174,7 +174,7 @@ fn collect_design_token_route_replacements_from_ir(
     }
 
     let mut declarations = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::Declaration)
         .filter_map(|node| design_token_declaration_view_from_ir(ir, node))

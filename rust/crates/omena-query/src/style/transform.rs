@@ -3386,7 +3386,9 @@ fn collect_import_graph_source_map_segments(
         else {
             continue;
         };
-        let Some(replacement_css) = resolve_import_inline_replacement_for_transform_context(
+        // This is an optional map refinement, never a transform authorization.
+        // An unavailable evaluation cannot contribute a guessed span.
+        let Ok(Some(replacement_css)) = resolve_import_inline_replacement_for_transform_context(
             resolved_style_path.as_str(),
             context.entries_by_path,
             context.available_style_paths,

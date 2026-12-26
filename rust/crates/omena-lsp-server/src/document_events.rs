@@ -155,9 +155,7 @@ pub(crate) fn did_change_text_document(state: &mut LspShellState, params: Option
 }
 
 fn apply_text_document_content_change(text: &mut String, change: &Value) -> Option<bool> {
-    let Some(next_text) = change.get("text").and_then(Value::as_str) else {
-        return None;
-    };
+    let next_text = change.get("text").and_then(Value::as_str)?;
     let Some(range) = change.get("range").filter(|v| !v.is_null()) else {
         if text == next_text {
             return Some(false);
@@ -165,20 +163,12 @@ fn apply_text_document_content_change(text: &mut String, change: &Value) -> Opti
         *text = next_text.to_string();
         return Some(true);
     };
-    let Some(range) = lsp_range_from_value(range) else {
-        return None;
-    };
+    let range = lsp_range_from_value(range)?;
     let line_index = OmenaLineIndexV0::new(text.as_str());
-    let Some(start_offset) =
-        byte_offset_for_parser_position_with_line_index(text.as_str(), &line_index, range.start)
-    else {
-        return None;
-    };
-    let Some(end_offset) =
-        byte_offset_for_parser_position_with_line_index(text.as_str(), &line_index, range.end)
-    else {
-        return None;
-    };
+    let start_offset =
+        byte_offset_for_parser_position_with_line_index(text.as_str(), &line_index, range.start)?;
+    let end_offset =
+        byte_offset_for_parser_position_with_line_index(text.as_str(), &line_index, range.end)?;
     if start_offset > end_offset {
         return None;
     }

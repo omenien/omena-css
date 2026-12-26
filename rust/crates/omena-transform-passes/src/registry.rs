@@ -242,19 +242,19 @@ pub(crate) fn evaluate_static_container_rules_in_ir(
 pub(crate) fn evaluate_native_css_static_values_with_plan(
     source: &str,
     dialect: StyleDialect,
-) -> (String, usize) {
+) -> Result<(String, usize), omena_transform_cst::StableNodeKeyCollisionErrorV0> {
     if dialect != StyleDialect::Css {
-        return (source.to_string(), 0);
+        return Ok((source.to_string(), 0));
     }
-    let Some(plan) = summarize_native_css_static_edit_plan(source, dialect) else {
-        return (source.to_string(), 0);
+    let Some(plan) = summarize_native_css_static_edit_plan(source, dialect)? else {
+        return Ok((source.to_string(), 0));
     };
     let mutation_count = if plan.output_changed {
         plan.edit_count
     } else {
         0
     };
-    (plan.edited_css, mutation_count)
+    Ok((plan.edited_css, mutation_count))
 }
 
 pub(crate) fn evaluate_native_css_static_values_in_ir(
@@ -264,7 +264,9 @@ pub(crate) fn evaluate_native_css_static_values_in_ir(
     if dialect != StyleDialect::Css {
         return Ok(0);
     }
-    let Some(plan) = summarize_native_css_static_edit_plan_from_transform_ir(ir, dialect) else {
+    let Some(plan) = summarize_native_css_static_edit_plan_from_transform_ir(ir, dialect)
+        .map_err(TransformIrSourceReplacementErrorV0::NodeKeyIssuance)?
+    else {
         return Ok(0);
     };
     let replacements = plan

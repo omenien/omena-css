@@ -84,7 +84,7 @@ pub(super) fn derive_static_scss_module_context_for_transform_context(
     request: StaticScssModuleContextRequest<'_>,
     emitted_module_identity_keys: &mut BTreeSet<String>,
     loaded_module_overrides_by_path: &mut BTreeMap<String, BTreeMap<String, String>>,
-) -> Option<StaticScssModuleContext> {
+) -> Result<Option<StaticScssModuleContext>, omena_scss_eval::StableNodeKeyCollisionErrorV0> {
     let mut visited = BTreeSet::new();
     let mut context = StaticScssModuleDeriveContext {
         available_style_paths: request.available_style_paths,
@@ -107,22 +107,24 @@ fn derive_static_scss_module_context_inner(
     style_source: &str,
     variable_overrides: &BTreeMap<String, String>,
     context: &mut StaticScssModuleDeriveContext<'_>,
-) -> Option<StaticScssModuleContext> {
-    let variable_overrides = omena_semantic::resolve_sass_module_effective_variable_overrides(
+) -> Result<Option<StaticScssModuleContext>, omena_scss_eval::StableNodeKeyCollisionErrorV0> {
+    let Some(variable_overrides) = omena_semantic::resolve_sass_module_effective_variable_overrides(
         style_path,
         variable_overrides,
         context.loaded_module_overrides_by_path,
-    )?;
+    ) else {
+        return Ok(None);
+    };
     let module_identity_key = omena_semantic::summarize_sass_module_instance_identity_key(
         style_path,
         &variable_overrides,
     );
     if !context.visited.insert(module_identity_key.clone()) {
-        return Some(StaticScssModuleContext {
+        return Ok(Some(StaticScssModuleContext {
             module_output_css: String::new(),
             variable_exports: BTreeMap::new(),
             configurable_variable_names: BTreeSet::new(),
-        });
+        }));
     }
 
     let mut configurable_variable_names =
@@ -133,12 +135,16 @@ fn derive_static_scss_module_context_inner(
     );
     let style_source = style_source.as_ref();
 
-    let forward_evaluations = derive_static_scss_module_forward_evaluations_for_transform_context(
-        style_path,
-        style_source,
-        &variable_overrides,
-        context,
-    )?;
+    let Some(forward_evaluations) =
+        derive_static_scss_module_forward_evaluations_for_transform_context(
+            style_path,
+            style_source,
+            &variable_overrides,
+            context,
+        )?
+    else {
+        return Ok(None);
+    };
     let mut variable_exports = derive_static_scss_stylesheet_module_variable_exports(style_source);
     for forward in &forward_evaluations {
         for (name, value) in &forward.variable_exports {
@@ -158,7 +164,7 @@ fn derive_static_scss_module_context_inner(
     let module_output_css = derive_static_stylesheet_module_evaluation(
         evaluation_source.as_str(),
         OmenaParserStyleDialect::Scss,
-    )
+    )?
     .and_then(|evaluation| {
         static_stylesheet_module_output_css_from_evaluation(evaluation_source.as_ref(), evaluation)
     })
@@ -171,11 +177,11 @@ fn derive_static_scss_module_context_inner(
     });
 
     context.visited.remove(&module_identity_key);
-    Some(StaticScssModuleContext {
+    Ok(Some(StaticScssModuleContext {
         module_output_css,
         variable_exports,
         configurable_variable_names,
-    })
+    }))
 }
 
 fn derive_static_scss_module_forward_evaluations_for_transform_context(
@@ -183,7 +189,10 @@ fn derive_static_scss_module_forward_evaluations_for_transform_context(
     style_source: &str,
     inherited_variable_overrides: &BTreeMap<String, String>,
     context: &mut StaticScssModuleDeriveContext<'_>,
-) -> Option<Vec<StaticScssModuleForwardEvaluation>> {
+) -> Result<
+    Option<Vec<StaticScssModuleForwardEvaluation>>,
+    omena_scss_eval::StableNodeKeyCollisionErrorV0,
+> {
     let facts =
         summarize_omena_query_omena_parser_style_facts(style_source, OmenaParserStyleDialect::Scss);
 
@@ -235,21 +244,28 @@ fn derive_static_scss_module_forward_evaluations_for_transform_context(
         ) {
             continue;
         }
-        let variable_overrides = omena_semantic::resolve_sass_module_effective_variable_overrides(
-            resolved.as_str(),
-            &variable_overrides,
-            context.loaded_module_overrides_by_path,
-        )?;
+        let Some(variable_overrides) =
+            omena_semantic::resolve_sass_module_effective_variable_overrides(
+                resolved.as_str(),
+                &variable_overrides,
+                context.loaded_module_overrides_by_path,
+            )
+        else {
+            return Ok(None);
+        };
         let module_identity_key = omena_semantic::summarize_sass_module_instance_identity_key(
             resolved.as_str(),
             &variable_overrides,
         );
-        let module_context = derive_static_scss_module_context_inner(
+        let Some(module_context) = derive_static_scss_module_context_inner(
             resolved.as_str(),
             source,
             &variable_overrides,
             context,
-        )?;
+        )?
+        else {
+            return Ok(None);
+        };
         evaluations.push(StaticScssModuleForwardEvaluation {
             source: edge.source.clone(),
             forward_rule_ordinal,
@@ -273,5 +289,5 @@ fn derive_static_scss_module_forward_evaluations_for_transform_context(
         });
     }
 
-    Some(evaluations)
+    Ok(Some(evaluations))
 }

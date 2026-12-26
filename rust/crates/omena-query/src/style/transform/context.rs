@@ -188,6 +188,11 @@ pub(super) fn merge_transform_context(
     merged.reachable_custom_property_names =
         dedupe_custom_property_names(merged.reachable_custom_property_names.drain(..));
 
+    if merged.node_key_issuance_error.is_none() {
+        merged
+            .node_key_issuance_error
+            .clone_from(&context.node_key_issuance_error);
+    }
     if context.scss_module_evaluation.is_some() {
         merged.scss_module_evaluation = context.scss_module_evaluation.clone();
     }
@@ -428,64 +433,73 @@ impl<'a> TransformWorkspace<'a> {
             // A linked module only consumes its own import sites. Building
             // and then discarding every transitive inlined string here
             // expanded diamonds before the occurrence plan could run.
-            context.import_inlines = if linked && dialect == OmenaParserStyleDialect::Css {
-                entry
-                    .facts
-                    .sass_module_edges
-                    .iter()
-                    .filter(|edge| edge.kind == "sassImport")
-                    .filter(|edge| {
-                        resolution_context
-                            .resolve_style_module_source(
-                                &entry.style_path,
-                                &edge.source,
-                                available_style_paths,
-                            )
-                            .is_some()
-                    })
-                    .map(
-                        |edge| omena_query_transform_runner::TransformImportInlineV0 {
-                            import_source: edge.source.clone(),
-                            replacement_css: String::new(),
-                        },
-                    )
-                    .collect()
-            } else {
-                derive_import_inlines_for_transform_context(
-                    entry,
-                    &self.by_path,
-                    available_style_paths,
-                    source_by_path,
-                    resolution_context,
-                )
-            };
-            match dialect {
-                OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass => {
-                    let scss_module_uses =
-                        derive_static_scss_module_use_evaluations_for_transform_context(
+            let evaluate = || -> Result<_, omena_scss_eval::StableNodeKeyCollisionErrorV0> {
+                let imports = if linked && dialect == OmenaParserStyleDialect::Css {
+                    entry
+                        .facts
+                        .sass_module_edges
+                        .iter()
+                        .filter(|edge| edge.kind == "sassImport")
+                        .filter(|edge| {
+                            resolution_context
+                                .resolve_style_module_source(
+                                    &entry.style_path,
+                                    &edge.source,
+                                    available_style_paths,
+                                )
+                                .is_some()
+                        })
+                        .map(
+                            |edge| omena_query_transform_runner::TransformImportInlineV0 {
+                                import_source: edge.source.clone(),
+                                replacement_css: String::new(),
+                            },
+                        )
+                        .collect()
+                } else {
+                    derive_import_inlines_for_transform_context(
+                        entry,
+                        &self.by_path,
+                        available_style_paths,
+                        source_by_path,
+                        resolution_context,
+                    )?
+                };
+                let evaluation = match dialect {
+                    OmenaParserStyleDialect::Scss
+                    | OmenaParserStyleDialect::Sass
+                    | OmenaParserStyleDialect::Less => {
+                        let uses = derive_static_scss_module_use_evaluations_for_transform_context(
                             entry,
                             available_style_paths,
                             source_by_path,
                             resolution_context,
-                        );
-                    context.scss_module_evaluation =
+                        )?;
                         derive_static_stylesheet_module_evaluation_for_transform_context(
-                            entry.style_source.as_str(),
+                            &entry.style_source,
                             dialect,
-                            &context.import_inlines,
-                            &scss_module_uses,
-                        );
+                            &imports,
+                            &uses,
+                        )?
+                    }
+                    OmenaParserStyleDialect::Css => None,
+                };
+                Ok((imports, evaluation))
+            };
+            match evaluate() {
+                Ok((imports, evaluation)) => {
+                    context.import_inlines = imports;
+                    match dialect {
+                        OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass => {
+                            context.scss_module_evaluation = evaluation
+                        }
+                        OmenaParserStyleDialect::Less => {
+                            context.less_module_evaluation = evaluation
+                        }
+                        OmenaParserStyleDialect::Css => {}
+                    }
                 }
-                OmenaParserStyleDialect::Less => {
-                    context.less_module_evaluation =
-                        derive_static_stylesheet_module_evaluation_for_transform_context(
-                            entry.style_source.as_str(),
-                            OmenaParserStyleDialect::Less,
-                            &context.import_inlines,
-                            &[],
-                        );
-                }
-                OmenaParserStyleDialect::Css => {}
+                Err(error) => context.node_key_issuance_error = Some(error),
             }
             context.class_name_rewrites = derive_class_name_rewrites_for_transform_context(entry);
             if !entry.facts.css_module_composes_edges.is_empty() {

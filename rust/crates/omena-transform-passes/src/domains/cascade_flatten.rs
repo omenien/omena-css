@@ -692,7 +692,7 @@ fn collect_layered_declaration_rules_from_ir(
     ir: &TransformIrV0,
 ) -> Vec<LayeredDeclarationRuleIrV0> {
     let mut rules = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::StyleRule)
         .filter_map(|node| layered_declaration_rule_from_ir(ir, node))
@@ -712,7 +712,7 @@ fn layered_declaration_rule_from_ir(
     let mut declarations = node
         .children
         .iter()
-        .filter_map(|child_id| ir.nodes.get(child_id.index()))
+        .filter_map(|child_id| ir.nodes().get(child_id.index()))
         .filter(|child| !child.deleted && child.kind == IrNodeKindV0::Declaration)
         .filter_map(|child| layer_declaration_from_ir(ir, child))
         .collect::<Vec<_>>();
@@ -759,7 +759,7 @@ pub(crate) fn collect_layer_inversion_declarations_from_ir(
     let mut layer_ranks: Vec<String> = Vec::new();
     let mut fallback_layer_blocks: Vec<(usize, usize, usize)> = Vec::new();
     let mut top_level_layers = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| {
             !node.deleted
@@ -917,7 +917,7 @@ fn collect_top_level_at_rule_views_from_ir<'a>(
     keyword: &str,
 ) -> Vec<FlattenAtRuleIrViewV0<'a>> {
     let mut rules = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| {
             !node.deleted
@@ -932,7 +932,7 @@ fn collect_top_level_at_rule_views_from_ir<'a>(
 }
 
 fn count_top_level_at_rules_from_ir(ir: &TransformIrV0, keyword: &str) -> usize {
-    ir.nodes
+    ir.nodes()
         .iter()
         .filter(|node| {
             !node.deleted
@@ -944,7 +944,7 @@ fn count_top_level_at_rules_from_ir(ir: &TransformIrV0, keyword: &str) -> usize 
 }
 
 fn count_top_level_ordinary_rules_from_ir(ir: &TransformIrV0) -> usize {
-    ir.nodes
+    ir.nodes()
         .iter()
         .filter(|node| {
             !node.deleted && node.parent.is_none() && node.kind == IrNodeKindV0::StyleRule
@@ -955,7 +955,7 @@ fn count_top_level_ordinary_rules_from_ir(ir: &TransformIrV0) -> usize {
 fn count_direct_ordinary_rules_from_ir(ir: &TransformIrV0, node: &IrNodeV0) -> usize {
     node.children
         .iter()
-        .filter_map(|child_id| ir.nodes.get(child_id.index()))
+        .filter_map(|child_id| ir.nodes().get(child_id.index()))
         .filter(|child| !child.deleted && child.kind == IrNodeKindV0::StyleRule)
         .count()
 }

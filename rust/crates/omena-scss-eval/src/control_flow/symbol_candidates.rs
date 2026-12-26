@@ -1,6 +1,7 @@
 use cstree::syntax::SyntaxNode;
 use omena_parser::{ParsedSassSymbolFact, ParsedSassSymbolFactKind};
 use omena_syntax::SyntaxKind;
+use omena_transform_cst::SassSymbolNodeKeySiteV0;
 
 use crate::abstract_css_value_kind;
 
@@ -18,15 +19,16 @@ use super::{
 };
 
 pub(super) fn call_return_candidate_from_sass_symbol_cst(
-    source: &str,
-    symbol: &ParsedSassSymbolFact,
-    root: &SyntaxNode<SyntaxKind>,
-) -> Option<ScssCallReturnCandidate> {
-    let (kind, symbol_kind, role) = sass_symbol_candidate_shape(symbol)?;
-    Some(ScssCallReturnCandidate {
-        kind,
-        symbol_kind,
-        role,
+    site: &SassSymbolNodeKeySiteV0<'_>,
+) -> Result<ScssCallReturnCandidate, omena_transform_cst::StableNodeKeyCollisionErrorV0> {
+    let source = site.source();
+    let symbol = site.symbol();
+    let root = site.syntax();
+    Ok(ScssCallReturnCandidate {
+        node_key: site.node_key()?.clone(),
+        kind: site.kind(),
+        symbol_kind: site.symbol_kind(),
+        role: site.role(),
         name: Some(symbol.name.clone()),
         namespace: symbol.namespace.clone(),
         parameter_names: scss_declaration_parameter_names_from_cst(source, root, symbol),
@@ -49,23 +51,6 @@ pub(super) fn call_return_candidate_from_sass_symbol_cst(
         source_span_start: symbol.range.start().into(),
         source_span_end: symbol.range.end().into(),
     })
-}
-
-fn sass_symbol_candidate_shape(
-    symbol: &ParsedSassSymbolFact,
-) -> Option<(&'static str, &'static str, &'static str)> {
-    match symbol.kind {
-        ParsedSassSymbolFactKind::MixinDeclaration => {
-            Some(("mixinDeclaration", "mixin", "declaration"))
-        }
-        ParsedSassSymbolFactKind::MixinInclude => Some(("mixinInclude", "mixin", "call")),
-        ParsedSassSymbolFactKind::FunctionDeclaration => {
-            Some(("functionDeclaration", "function", "declaration"))
-        }
-        ParsedSassSymbolFactKind::FunctionCall => Some(("functionCall", "function", "call")),
-        ParsedSassSymbolFactKind::VariableDeclaration
-        | ParsedSassSymbolFactKind::VariableReference => None,
-    }
 }
 
 fn scss_call_argument_values_from_cst(

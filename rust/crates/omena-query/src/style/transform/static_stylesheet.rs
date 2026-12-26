@@ -28,7 +28,7 @@ pub(super) fn derive_static_stylesheet_module_evaluation_for_transform_context(
     dialect: OmenaParserStyleDialect,
     import_inlines: &[TransformImportInlineV0],
     scss_module_uses: &[StaticScssModuleUseEvaluation],
-) -> Option<TransformModuleEvaluationV0> {
+) -> Result<Option<TransformModuleEvaluationV0>, omena_scss_eval::StableNodeKeyCollisionErrorV0> {
     let import_aware_source = derive_import_aware_static_stylesheet_module_evaluation_source(
         style_source,
         dialect,
@@ -40,7 +40,7 @@ pub(super) fn derive_static_stylesheet_module_evaluation_for_transform_context(
         scss_module_uses,
     );
     if let Some(evaluation) =
-        derive_static_stylesheet_module_evaluation(evaluation_source.as_ref(), dialect)
+        derive_static_stylesheet_module_evaluation(evaluation_source.as_ref(), dialect)?
     {
         let native_edit_output = evaluation.native_edit_output.as_deref().map(|output| {
             restore_less_inline_literal_placeholders(
@@ -49,7 +49,7 @@ pub(super) fn derive_static_stylesheet_module_evaluation_for_transform_context(
             )
         });
         let oracle = evaluation.oracle;
-        return Some(TransformModuleEvaluationV0 {
+        return Ok(Some(TransformModuleEvaluationV0 {
             evaluator: evaluation.evaluator,
             product_output_source: evaluation.product_output_source,
             evaluated_css: restore_less_inline_literal_placeholders(
@@ -60,9 +60,9 @@ pub(super) fn derive_static_stylesheet_module_evaluation_for_transform_context(
             native_replacements: evaluation.native_replacements,
             native_edits: evaluation.native_edits,
             oracle,
-        });
+        }));
     }
-    (evaluation_source.as_ref() != style_source).then(|| {
+    Ok((evaluation_source.as_ref() != style_source).then(|| {
         let output = restore_less_inline_literal_placeholders(
             evaluation_source.as_ref(),
             &import_aware_source.less_inline_literal_placeholders,
@@ -76,7 +76,7 @@ pub(super) fn derive_static_stylesheet_module_evaluation_for_transform_context(
             native_edits: Vec::new(),
             oracle: Some(static_stylesheet_module_system_zero_divergence_oracle()),
         }
-    })
+    }))
 }
 
 fn static_stylesheet_module_system_zero_divergence_oracle() -> TransformModuleEvaluationOracleV0 {
@@ -105,12 +105,12 @@ pub(super) fn derive_static_scss_module_use_evaluations_for_transform_context(
     available_style_paths: &BTreeSet<&str>,
     source_by_path: &BTreeMap<String, String>,
     resolution_context: TransformResolutionContext<'_>,
-) -> Vec<StaticScssModuleUseEvaluation> {
+) -> Result<Vec<StaticScssModuleUseEvaluation>, omena_scss_eval::StableNodeKeyCollisionErrorV0> {
     if !matches!(
         omena_parser_dialect_for_style_path(entry.style_path.as_str()),
         OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass
     ) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
 
     let mut emitted_module_identity_keys = BTreeSet::new();
@@ -128,12 +128,13 @@ pub(super) fn derive_static_scss_module_use_evaluations_for_transform_context(
             )
         })
         .filter_map(|(use_rule_ordinal, edge)| {
-            let resolved = resolution_context.resolve_style_module_source(
+            let result = (|| -> Result<Option<StaticScssModuleUseEvaluation>, omena_scss_eval::StableNodeKeyCollisionErrorV0> {
+            let Some(resolved) = resolution_context.resolve_style_module_source(
                 entry.style_path.as_str(),
                 edge.source.as_str(),
                 available_style_paths,
-            )?;
-            let source = source_by_path.get(resolved.as_str())?;
+            ) else { return Ok(None); };
+            let Some(source) = source_by_path.get(resolved.as_str()) else { return Ok(None); };
             let variable_overrides =
                 omena_semantic::derive_sass_module_rule_variable_overrides_at_ordinal(
                     entry.style_source.as_str(),
@@ -152,19 +153,18 @@ pub(super) fn derive_static_scss_module_use_evaluations_for_transform_context(
                 &variable_overrides,
                 &configurable_variable_names,
             ) {
-                return None;
+                return Ok(None);
             }
-            let variable_overrides =
-                omena_semantic::resolve_sass_module_effective_variable_overrides(
+            let Some(variable_overrides) = omena_semantic::resolve_sass_module_effective_variable_overrides(
                     resolved.as_str(),
                     &variable_overrides,
                     &mut loaded_module_overrides_by_path,
-                )?;
+                ) else { return Ok(None); };
             let module_identity_key = omena_semantic::summarize_sass_module_instance_identity_key(
                 resolved.as_str(),
                 &variable_overrides,
             );
-            let module_context = derive_static_scss_module_context_for_transform_context(
+            let Some(module_context) = derive_static_scss_module_context_for_transform_context(
                 StaticScssModuleContextRequest {
                     style_path: resolved.as_str(),
                     style_source: source,
@@ -175,14 +175,14 @@ pub(super) fn derive_static_scss_module_use_evaluations_for_transform_context(
                 },
                 &mut emitted_module_identity_keys,
                 &mut loaded_module_overrides_by_path,
-            )?;
+            )? else { return Ok(None); };
             let module_output_css =
                 if emitted_module_identity_keys.insert(module_identity_key.clone()) {
                     module_context.module_output_css
                 } else {
                     String::new()
                 };
-            Some(StaticScssModuleUseEvaluation {
+            Ok(Some(StaticScssModuleUseEvaluation {
                 source: edge.source.clone(),
                 use_rule_ordinal,
                 module_identity_key,
@@ -190,7 +190,9 @@ pub(super) fn derive_static_scss_module_use_evaluations_for_transform_context(
                 namespace: edge.namespace.clone(),
                 module_output_css,
                 variable_exports: module_context.variable_exports,
-            })
+            }))
+            })();
+            result.transpose()
         })
         .collect()
 }

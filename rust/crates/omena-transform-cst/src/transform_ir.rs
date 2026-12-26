@@ -10,17 +10,8 @@ use serde::Serialize;
 use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet},
-    sync::{
-        OnceLock,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, OnceLock},
 };
-
-static NEXT_TRANSFORM_IR_GRAPH_BRAND: AtomicU64 = AtomicU64::new(1);
-
-fn allocate_transform_ir_graph_brand() -> u64 {
-    NEXT_TRANSFORM_IR_GRAPH_BRAND.fetch_add(1, Ordering::Relaxed)
-}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -192,61 +183,103 @@ fn record_transform_ir_mutation() {
     });
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// A live graph-owned node reference. Its numeric wire value is only a local
+/// slot projection and cannot be decoded or used to mint an authoritative ID.
+#[derive(Clone)]
 pub struct IrNodeIdV0 {
-    index: usize,
-    graph_brand: u64,
+    witness: Arc<IrNodeWitnessV0>,
 }
 
-impl Serialize for IrNodeIdV0 {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        self.index.serialize(serializer)
-    }
+#[derive(Debug)]
+struct IrGraphOwnerV0;
+
+// This live state witness refines IrTarget's numeric epoch projection. It is
+// neither a public identifier nor a serialized or durable value.
+#[derive(Debug)]
+struct IrEditStateV0;
+
+struct IrNodeWitnessV0 {
+    owner: Arc<IrGraphOwnerV0>,
+    index: usize,
 }
 
 impl IrNodeIdV0 {
-    pub(crate) const fn new(index: usize, graph_brand: u64) -> Self {
-        Self { index, graph_brand }
+    pub fn index(&self) -> usize {
+        self.witness.index
     }
 
-    pub const fn index(self) -> usize {
-        self.index
-    }
-
-    pub const fn graph_brand(self) -> u64 {
-        self.graph_brand
+    fn issued(owner: &Arc<IrGraphOwnerV0>, index: usize) -> Self {
+        Self {
+            witness: Arc::new(IrNodeWitnessV0 {
+                owner: Arc::clone(owner),
+                index,
+            }),
+        }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IrTargetV0 {
-    Node {
-        node_id: IrNodeIdV0,
-        observed_epoch: u64,
-    },
+impl std::fmt::Debug for IrNodeIdV0 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("IrNodeIdV0").field(&self.index()).finish()
+    }
 }
+impl PartialEq for IrNodeIdV0 {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.witness, &other.witness)
+    }
+}
+impl Eq for IrNodeIdV0 {}
+impl PartialOrd for IrNodeIdV0 {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for IrNodeIdV0 {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        Arc::as_ptr(&self.witness.owner)
+            .cmp(&Arc::as_ptr(&other.witness.owner))
+            .then_with(|| self.index().cmp(&other.index()))
+            .then_with(|| Arc::as_ptr(&self.witness).cmp(&Arc::as_ptr(&other.witness)))
+    }
+}
+impl std::hash::Hash for IrNodeIdV0 {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&Arc::as_ptr(&self.witness), state);
+    }
+}
+impl Serialize for IrNodeIdV0 {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u64(self.index() as u64)
+    }
+}
+
+/// A node observed in one checked edit state of its owning graph.
+///
+/// Commits and successful source materialization expire prior targets. The
+/// numeric epoch remains a commit-count projection; rollback, saturation and
+/// materialization can leave equal numbers for distinct edit states.
+#[derive(Debug, Clone)]
+pub struct IrTargetV0 {
+    node_id: IrNodeIdV0,
+    observed_epoch: u64,
+    edit_state: Arc<IrEditStateV0>,
+}
+
+impl PartialEq for IrTargetV0 {
+    fn eq(&self, other: &Self) -> bool {
+        self.node_id == other.node_id
+            && self.observed_epoch == other.observed_epoch
+            && Arc::ptr_eq(&self.edit_state, &other.edit_state)
+    }
+}
+impl Eq for IrTargetV0 {}
 
 impl IrTargetV0 {
-    pub const fn node(node_id: IrNodeIdV0, observed_epoch: u64) -> Self {
-        Self::Node {
-            node_id,
-            observed_epoch,
-        }
+    pub fn node_id(&self) -> &IrNodeIdV0 {
+        &self.node_id
     }
-
-    pub const fn node_id(self) -> IrNodeIdV0 {
-        match self {
-            Self::Node { node_id, .. } => node_id,
-        }
-    }
-
-    pub const fn observed_epoch(self) -> u64 {
-        match self {
-            Self::Node { observed_epoch, .. } => observed_epoch,
-        }
+    pub const fn observed_epoch(&self) -> u64 {
+        self.observed_epoch
     }
 }
 
@@ -378,9 +411,13 @@ impl IrEditRegionV0 {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransformIrV0 {
+    #[serde(skip_serializing)]
+    owner: Arc<IrGraphOwnerV0>,
+    #[serde(skip_serializing)]
+    edit_state: Arc<IrEditStateV0>,
     pub schema_version: &'static str,
     pub product: &'static str,
     pub source_id: String,
@@ -388,82 +425,20 @@ pub struct TransformIrV0 {
     pub source_byte_len: usize,
     pub parser_error_count: usize,
     pub parse_error_spans: Vec<TransformIrParseErrorSpanV0>,
-    pub root_nodes: Vec<IrNodeIdV0>,
-    pub nodes: Vec<IrNodeV0>,
-    pub origins: Vec<NodeTextOriginV0>,
+    root_nodes: Vec<IrNodeIdV0>,
+    nodes: Vec<IrNodeV0>,
+    origins: Vec<NodeTextOriginV0>,
     /// Retained for compatibility, but read by no product code, absent from
     /// the wire, excluded from equality, and scheduled for removal in 6.0.0.
     #[serde(skip_serializing)]
-    pub indexes: OnceLock<TransformIrIndexesV0>,
+    indexes: OnceLock<TransformIrIndexesV0>,
     pub original_node_count: usize,
     pub synthesized_node_count: usize,
     #[serde(skip_serializing)]
     ir_epoch: u64,
     #[serde(skip_serializing)]
-    graph_brand: u64,
-    #[serde(skip_serializing)]
     structural_block_spans: Vec<IrBlockSpanV0>,
     source_text: String,
-}
-
-fn same_node_id_index(left: IrNodeIdV0, right: IrNodeIdV0) -> bool {
-    left.index() == right.index()
-}
-
-fn same_opt_node_id_index(left: Option<IrNodeIdV0>, right: Option<IrNodeIdV0>) -> bool {
-    left.map(IrNodeIdV0::index) == right.map(IrNodeIdV0::index)
-}
-
-fn same_node_id_slice_indices(left: &[IrNodeIdV0], right: &[IrNodeIdV0]) -> bool {
-    left.len() == right.len()
-        && left
-            .iter()
-            .zip(right.iter())
-            .all(|(lhs, rhs)| same_node_id_index(*lhs, *rhs))
-}
-
-fn same_origin_structurally(left: &NodeTextOriginV0, right: &NodeTextOriginV0) -> bool {
-    match (left, right) {
-        (
-            NodeTextOriginV0::Original {
-                source_id: l_id,
-                source_span_start: l_start,
-                source_span_end: l_end,
-            },
-            NodeTextOriginV0::Original {
-                source_id: r_id,
-                source_span_start: r_start,
-                source_span_end: r_end,
-            },
-        ) => l_id == r_id && l_start == r_start && l_end == r_end,
-        (
-            NodeTextOriginV0::Synthesized {
-                pass_id: l_pass,
-                parent_node_ids: l_parents,
-            },
-            NodeTextOriginV0::Synthesized {
-                pass_id: r_pass,
-                parent_node_ids: r_parents,
-            },
-        ) => l_pass == r_pass && same_node_id_slice_indices(l_parents, r_parents),
-        _ => false,
-    }
-}
-
-fn same_node_structurally(left: &IrNodeV0, right: &IrNodeV0) -> bool {
-    same_node_id_index(left.node_id, right.node_id)
-        && left.kind == right.kind
-        && same_opt_node_id_index(left.parent, right.parent)
-        && same_node_id_slice_indices(&left.children, &right.children)
-        && left.source_span_start == right.source_span_start
-        && left.source_span_end == right.source_span_end
-        && left.origin_index == right.origin_index
-        && left.global_order == right.global_order
-        && left.dirty == right.dirty
-        && left.deleted == right.deleted
-        && left.canonical_text == right.canonical_text
-        && left.block_span == right.block_span
-        && left.owner_block_span == right.owner_block_span
 }
 
 impl PartialEq for TransformIrV0 {
@@ -475,19 +450,19 @@ impl PartialEq for TransformIrV0 {
             && self.source_byte_len == other.source_byte_len
             && self.parser_error_count == other.parser_error_count
             && self.parse_error_spans == other.parse_error_spans
-            && same_node_id_slice_indices(&self.root_nodes, &other.root_nodes)
+            && local_ids_equal(&self.root_nodes, &other.root_nodes)
             && self.nodes.len() == other.nodes.len()
             && self
                 .nodes
                 .iter()
-                .zip(other.nodes.iter())
-                .all(|(lhs, rhs)| same_node_structurally(lhs, rhs))
+                .zip(&other.nodes)
+                .all(|(left, right)| local_nodes_equal(left, right))
             && self.origins.len() == other.origins.len()
             && self
                 .origins
                 .iter()
-                .zip(other.origins.iter())
-                .all(|(lhs, rhs)| same_origin_structurally(lhs, rhs))
+                .zip(&other.origins)
+                .all(|(left, right)| local_origins_equal(left, right))
             && self.original_node_count == other.original_node_count
             && self.synthesized_node_count == other.synthesized_node_count
             && self.ir_epoch == other.ir_epoch
@@ -498,28 +473,262 @@ impl PartialEq for TransformIrV0 {
 
 impl Eq for TransformIrV0 {}
 
+fn local_ids_equal(left: &[IrNodeIdV0], right: &[IrNodeIdV0]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(left, right)| left.index() == right.index())
+}
+fn local_parent(id: &Option<IrNodeIdV0>) -> Option<usize> {
+    id.as_ref().map(IrNodeIdV0::index)
+}
+fn local_nodes_equal(left: &IrNodeV0, right: &IrNodeV0) -> bool {
+    left.node_id.index() == right.node_id.index()
+        && left.kind == right.kind
+        && local_parent(&left.parent) == local_parent(&right.parent)
+        && local_ids_equal(&left.children, &right.children)
+        && left.source_span_start == right.source_span_start
+        && left.source_span_end == right.source_span_end
+        && left.origin_index == right.origin_index
+        && left.global_order == right.global_order
+        && left.dirty == right.dirty
+        && left.deleted == right.deleted
+        && left.canonical_text == right.canonical_text
+        && left.block_span == right.block_span
+        && left.owner_block_span == right.owner_block_span
+}
+fn local_origins_equal(left: &NodeTextOriginV0, right: &NodeTextOriginV0) -> bool {
+    match (left, right) {
+        (
+            NodeTextOriginV0::Original {
+                source_id: a,
+                source_span_start: b,
+                source_span_end: c,
+            },
+            NodeTextOriginV0::Original {
+                source_id: x,
+                source_span_start: y,
+                source_span_end: z,
+            },
+        ) => a == x && b == y && c == z,
+        (
+            NodeTextOriginV0::Synthesized {
+                pass_id: a,
+                parent_node_ids: b,
+            },
+            NodeTextOriginV0::Synthesized {
+                pass_id: x,
+                parent_node_ids: y,
+            },
+        ) => a == x && local_ids_equal(b, y),
+        _ => false,
+    }
+}
+
+impl Clone for TransformIrV0 {
+    fn clone(&self) -> Self {
+        let owner = Arc::new(IrGraphOwnerV0);
+        let issued_nodes = self
+            .nodes
+            .iter()
+            .map(|node| IrNodeIdV0::issued(&owner, node.node_id.index()))
+            .collect::<Vec<_>>();
+        let rebrand = |id: &IrNodeIdV0| issued_nodes[id.index()].clone();
+        let mut nodes = self.nodes.clone();
+        for node in &mut nodes {
+            node.node_id = rebrand(&node.node_id);
+            node.parent = node.parent.as_ref().map(&rebrand);
+            node.children = node.children.iter().map(&rebrand).collect();
+        }
+        let mut origins = self.origins.clone();
+        for origin in &mut origins {
+            if let NodeTextOriginV0::Synthesized {
+                parent_node_ids, ..
+            } = origin
+            {
+                *parent_node_ids = parent_node_ids.iter().map(&rebrand).collect();
+            }
+        }
+        let indexes = OnceLock::new();
+        if let Some(previous) = self.indexes.get() {
+            let mut remapped = previous.clone();
+            for row in &mut remapped.by_kind {
+                row.node_ids = row.node_ids.iter().map(&rebrand).collect();
+            }
+            for row in &mut remapped.by_parent {
+                row.parent = row.parent.as_ref().map(&rebrand);
+                row.node_ids = row.node_ids.iter().map(&rebrand).collect();
+            }
+            let _ = indexes.set(remapped);
+        }
+        Self {
+            root_nodes: self.root_nodes.iter().map(&rebrand).collect(),
+            owner,
+            edit_state: Arc::new(IrEditStateV0),
+            nodes,
+            origins,
+            indexes,
+            schema_version: self.schema_version,
+            product: self.product,
+            source_id: self.source_id.clone(),
+            dialect: self.dialect,
+            source_byte_len: self.source_byte_len,
+            parser_error_count: self.parser_error_count,
+            parse_error_spans: self.parse_error_spans.clone(),
+            original_node_count: self.original_node_count,
+            synthesized_node_count: self.synthesized_node_count,
+            ir_epoch: self.ir_epoch,
+            structural_block_spans: self.structural_block_spans.clone(),
+            source_text: self.source_text.clone(),
+        }
+    }
+}
+
+/// Exclusive edit capability with automatic rollback of a rejected or unwound session.
+///
+/// The session exposes immutable graph observations and ordinary validated
+/// transactions. It cannot yield a mutable graph or its rollback checkpoint.
+pub struct TransformIrEditSessionV0<'ir> {
+    working: &'ir mut TransformIrV0,
+    checkpoint: Option<TransformIrV0>,
+}
+
+impl TransformIrEditSessionV0<'_> {
+    /// Open a nested rollback scope without exposing the underlying mutable graph.
+    pub fn with_edit_session<T, E>(
+        &mut self,
+        run: impl FnOnce(&mut TransformIrEditSessionV0<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.working.with_edit_session(run)
+    }
+
+    pub fn view(&self) -> &TransformIrV0 {
+        self.working
+    }
+
+    pub fn transaction(
+        &mut self,
+        pass_id: impl Into<String>,
+        region: IrEditRegionV0,
+    ) -> IrTransactionV0<'_> {
+        IrTransactionV0::new(self.working, pass_id, region)
+    }
+}
+
+impl Drop for TransformIrEditSessionV0<'_> {
+    fn drop(&mut self) {
+        if let Some(checkpoint) = self.checkpoint.take() {
+            *self.working = checkpoint;
+        }
+    }
+}
+
 impl TransformIrV0 {
-    pub const fn ir_epoch(&self) -> u64 {
-        self.ir_epoch
+    /// Run validated edits while retaining the original graph identity on rollback.
+    ///
+    /// Returning an error or unwinding restores all graph content, cached indexes,
+    /// epochs and existing node witnesses. Successful edits retain their ordinary
+    /// transaction validation and epoch changes. Independently cloning a graph
+    /// always creates a new graph owner.
+    pub fn with_edit_session<T, E>(
+        &mut self,
+        run: impl FnOnce(&mut TransformIrEditSessionV0<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let checkpoint = self.checkpoint_for_edit_session();
+        let mut session = TransformIrEditSessionV0 {
+            working: self,
+            checkpoint: Some(checkpoint),
+        };
+        let result = run(&mut session);
+        if result.is_ok() {
+            session.checkpoint = None;
+        }
+        result
     }
 
-    pub const fn graph_brand(&self) -> u64 {
-        self.graph_brand
+    // This snapshot is never returned through a public API. Only an exclusive
+    // scoped edit session can restore it, so sharing its witnesses cannot create
+    // two independently mutable graphs with the same owner.
+    fn checkpoint_for_edit_session(&self) -> Self {
+        Self {
+            owner: Arc::clone(&self.owner),
+            edit_state: Arc::clone(&self.edit_state),
+            schema_version: self.schema_version,
+            product: self.product,
+            source_id: self.source_id.clone(),
+            dialect: self.dialect,
+            source_byte_len: self.source_byte_len,
+            parser_error_count: self.parser_error_count,
+            parse_error_spans: self.parse_error_spans.clone(),
+            root_nodes: self.root_nodes.clone(),
+            nodes: self.nodes.clone(),
+            origins: self.origins.clone(),
+            indexes: self.indexes.clone(),
+            original_node_count: self.original_node_count,
+            synthesized_node_count: self.synthesized_node_count,
+            ir_epoch: self.ir_epoch,
+            structural_block_spans: self.structural_block_spans.clone(),
+            source_text: self.source_text.clone(),
+        }
     }
 
-    pub fn node_id_at(&self, index: usize) -> Option<IrNodeIdV0> {
-        self.nodes.get(index).map(|node| node.node_id)
+    pub fn nodes(&self) -> &[IrNodeV0] {
+        &self.nodes
+    }
+    pub fn root_nodes(&self) -> &[IrNodeIdV0] {
+        &self.root_nodes
+    }
+    pub fn origins(&self) -> &[NodeTextOriginV0] {
+        &self.origins
     }
 
-    fn validate_node_brand(&self, node_id: IrNodeIdV0) -> Result<(), IrTransactionErrorV0> {
-        if node_id.graph_brand() != self.graph_brand {
-            return Err(IrTransactionErrorV0::CrossGraphNode {
-                node_index: node_id.index(),
-                expected_graph_brand: self.graph_brand,
-                actual_graph_brand: node_id.graph_brand(),
+    fn check_owner(&self, id: &IrNodeIdV0) -> Result<(), IrTransactionErrorV0> {
+        if !Arc::ptr_eq(&self.owner, &id.witness.owner) {
+            return Err(IrTransactionErrorV0::ForeignGraph {
+                node_index: id.index(),
             });
         }
         Ok(())
+    }
+
+    pub fn node(&self, id: &IrNodeIdV0) -> Result<&IrNodeV0, IrTransactionErrorV0> {
+        self.check_owner(id)?;
+        self.nodes
+            .get(id.index())
+            .filter(|node| node.node_id == *id)
+            .ok_or(IrTransactionErrorV0::UnknownNode {
+                node_index: id.index(),
+            })
+    }
+
+    pub fn observe_node(&self, id: &IrNodeIdV0) -> Result<IrTargetV0, IrTransactionErrorV0> {
+        self.node(id)?;
+        Ok(IrTargetV0 {
+            node_id: id.clone(),
+            observed_epoch: self.ir_epoch,
+            edit_state: Arc::clone(&self.edit_state),
+        })
+    }
+
+    pub fn resolve_target(&self, target: &IrTargetV0) -> Result<&IrNodeV0, IrTransactionErrorV0> {
+        self.check_owner(&target.node_id)?;
+        if target.observed_epoch != self.ir_epoch
+            || !Arc::ptr_eq(&target.edit_state, &self.edit_state)
+        {
+            return Err(IrTransactionErrorV0::StaleTarget {
+                node_index: target.node_id.index(),
+                observed_epoch: target.observed_epoch,
+                current_epoch: self.ir_epoch,
+            });
+        }
+        self.node(&target.node_id)
+    }
+
+    /// Number of committed transactions, saturating at the numeric limit.
+    /// Target admission additionally checks the private edit-state witness.
+    pub const fn ir_epoch(&self) -> u64 {
+        self.ir_epoch
     }
 
     pub fn indexes(&self) -> &TransformIrIndexesV0 {
@@ -628,11 +837,6 @@ pub enum IrTransactionErrorV0 {
     UnknownNode {
         node_index: usize,
     },
-    CrossGraphNode {
-        node_index: usize,
-        expected_graph_brand: u64,
-        actual_graph_brand: u64,
-    },
     InvalidSourceSpan {
         node_index: usize,
         source_span_start: usize,
@@ -644,6 +848,14 @@ pub enum IrTransactionErrorV0 {
         actual: IrNodeKindV0,
     },
     Validation(IrTransactionValidationErrorV0),
+    ForeignGraph {
+        node_index: usize,
+    },
+    StaleTarget {
+        node_index: usize,
+        observed_epoch: u64,
+        current_epoch: u64,
+    },
 }
 
 pub struct IrTransactionV0<'ir> {
@@ -717,6 +929,7 @@ fn lower_from_parse(
 ) -> TransformIrV0 {
     let dialect = parse.dialect();
     let cst = parse.cst();
+    let owner = Arc::new(IrGraphOwnerV0);
     let mut candidates = Vec::new();
 
     candidates.extend(
@@ -770,12 +983,11 @@ fn lower_from_parse(
     });
     candidates.dedup();
 
-    let graph_brand = allocate_transform_ir_graph_brand();
     let mut nodes = candidates
         .iter()
         .enumerate()
         .map(|(index, candidate)| IrNodeV0 {
-            node_id: IrNodeIdV0::new(index, graph_brand),
+            node_id: IrNodeIdV0::issued(&owner, index),
             kind: candidate.kind,
             parent: None,
             children: Vec::new(),
@@ -800,15 +1012,17 @@ fn lower_from_parse(
         })
         .collect::<Vec<_>>();
 
-    assign_parent_links(&mut nodes, graph_brand);
+    assign_parent_links(&mut nodes);
     let root_nodes = nodes
         .iter()
         .filter(|node| node.parent.is_none())
-        .map(|node| node.node_id)
+        .map(|node| node.node_id.clone())
         .collect::<Vec<_>>();
     let original_node_count = origins.iter().filter(|origin| origin.is_original()).count();
 
     TransformIrV0 {
+        owner,
+        edit_state: Arc::new(IrEditStateV0),
         schema_version: "0",
         product: "omena-transform-cst.transform-ir",
         source_id,
@@ -830,7 +1044,6 @@ fn lower_from_parse(
         original_node_count,
         synthesized_node_count: 0,
         ir_epoch: 0,
-        graph_brand,
         structural_block_spans: block_spans,
         source_text: source.to_string(),
     }
@@ -979,7 +1192,7 @@ pub fn print_transform_ir_css(ir: &TransformIrV0) -> Result<String, TransformIrP
                 node.source_span_start,
             )?);
         }
-        output.push_str(render_node_css(ir, node.node_id)?.as_str());
+        output.push_str(render_node_css(ir, &node.node_id)?.as_str());
         cursor = cursor.max(node.source_span_end);
     }
     if cursor < ir.source_text.len() {
@@ -1077,7 +1290,7 @@ fn render_transform_ir_css_with_node_spans(
                 node.source_span_start,
             )?);
         }
-        render_node_css_with_spans(ir, node.node_id, &mut css, node_spans.as_mut_slice())?;
+        render_node_css_with_spans(ir, &node.node_id, &mut css, node_spans.as_mut_slice())?;
         cursor = cursor.max(node.source_span_end);
     }
     if cursor < ir.source_text.len() {
@@ -1108,7 +1321,7 @@ impl<'ir> IrTransactionV0<'ir> {
         }
     }
 
-    fn record_node_before_mutation(&mut self, node_id: IrNodeIdV0) {
+    fn record_node_before_mutation(&mut self, node_id: &IrNodeIdV0) {
         let node_index = node_id.index();
         if node_index >= self.original_nodes_len || self.original_nodes.contains_key(&node_index) {
             return;
@@ -1121,7 +1334,7 @@ impl<'ir> IrTransactionV0<'ir> {
         record_transform_ir_node_snapshot();
     }
 
-    fn record_global_order_before_mutation(&mut self, node_id: IrNodeIdV0) {
+    fn record_global_order_before_mutation(&mut self, node_id: &IrNodeIdV0) {
         let node_index = node_id.index();
         if node_index >= self.original_nodes_len || self.original_nodes.contains_key(&node_index) {
             return;
@@ -1154,13 +1367,9 @@ impl<'ir> IrTransactionV0<'ir> {
         self.working.indexes.take();
     }
 
-    pub fn node_id_at(&self, index: usize) -> Option<IrNodeIdV0> {
-        self.working.node_id_at(index)
-    }
-
     pub fn replace_node(
         &mut self,
-        node_id: IrNodeIdV0,
+        node_id: &IrNodeIdV0,
         canonical_text: impl Into<String>,
     ) -> Result<(), IrTransactionErrorV0> {
         self.mark_node_synthesized(node_id, canonical_text.into(), false)
@@ -1168,7 +1377,7 @@ impl<'ir> IrTransactionV0<'ir> {
 
     pub fn replace_node_covering_span(
         &mut self,
-        node_id: IrNodeIdV0,
+        node_id: &IrNodeIdV0,
         canonical_text: impl Into<String>,
         source_span_start: usize,
         source_span_end: usize,
@@ -1182,12 +1391,12 @@ impl<'ir> IrTransactionV0<'ir> {
         )
     }
 
-    pub fn delete_node(&mut self, node_id: IrNodeIdV0) -> Result<(), IrTransactionErrorV0> {
+    pub fn delete_node(&mut self, node_id: &IrNodeIdV0) -> Result<(), IrTransactionErrorV0> {
         self.mark_node_synthesized(node_id, String::new(), true)
     }
 
-    pub fn unwrap_node(&mut self, node_id: IrNodeIdV0) -> Result<(), IrTransactionErrorV0> {
-        self.working.validate_node_brand(node_id)?;
+    pub fn unwrap_node(&mut self, node_id: &IrNodeIdV0) -> Result<(), IrTransactionErrorV0> {
+        self.working.node(node_id)?;
         let Some(node) = self.working.nodes.get(node_id.index()).cloned() else {
             return Err(IrTransactionErrorV0::UnknownNode {
                 node_index: node_id.index(),
@@ -1196,13 +1405,13 @@ impl<'ir> IrTransactionV0<'ir> {
         let (promoted_children, retained_children): (Vec<_>, Vec<_>) = node
             .children
             .iter()
-            .copied()
-            .partition(|child_id| self.node_should_be_promoted_by_unwrap(node.kind, *child_id));
+            .cloned()
+            .partition(|child_id| self.node_should_be_promoted_by_unwrap(node.kind, child_id));
         self.mark_node_synthesized(node_id, String::new(), true)?;
         self.working.nodes[node_id.index()].children = retained_children;
         for child_id in &promoted_children {
-            self.record_node_before_mutation(*child_id);
-            self.working.nodes[child_id.index()].parent = node.parent;
+            self.record_node_before_mutation(child_id);
+            self.working.nodes[child_id.index()].parent = node.parent.clone();
         }
         self.promote_nodes_after_anchor(node_id, &promoted_children);
         Ok(())
@@ -1210,11 +1419,11 @@ impl<'ir> IrTransactionV0<'ir> {
 
     pub fn insert_before(
         &mut self,
-        anchor_id: IrNodeIdV0,
+        anchor_id: &IrNodeIdV0,
         kind: IrNodeKindV0,
         canonical_text: impl Into<String>,
     ) -> Result<IrNodeIdV0, IrTransactionErrorV0> {
-        self.working.validate_node_brand(anchor_id)?;
+        self.working.node(anchor_id)?;
         let Some(anchor) = self.working.nodes.get(anchor_id.index()).cloned() else {
             return Err(IrTransactionErrorV0::UnknownNode {
                 node_index: anchor_id.index(),
@@ -1226,19 +1435,19 @@ impl<'ir> IrTransactionV0<'ir> {
             .nodes
             .iter()
             .filter(|node| node.global_order >= anchor_order)
-            .map(|node| node.node_id)
+            .map(|node| node.node_id.clone())
             .collect::<Vec<_>>();
         for shifted_node_id in shifted_node_ids {
-            self.record_global_order_before_mutation(shifted_node_id);
+            self.record_global_order_before_mutation(&shifted_node_id);
             self.working.nodes[shifted_node_id.index()].global_order += 1;
             record_transform_ir_global_order_shift();
         }
-        let node_id = IrNodeIdV0::new(self.working.nodes.len(), self.working.graph_brand);
-        let origin_index = self.push_synthesized_origin([anchor_id]);
+        let node_id = IrNodeIdV0::issued(&self.working.owner, self.working.nodes.len());
+        let origin_index = self.push_synthesized_origin([anchor_id.clone()]);
         let node = IrNodeV0 {
-            node_id,
+            node_id: node_id.clone(),
             kind,
-            parent: anchor.parent,
+            parent: anchor.parent.clone(),
             children: Vec::new(),
             source_span_start: anchor.source_span_start,
             source_span_end: anchor.source_span_start,
@@ -1251,8 +1460,8 @@ impl<'ir> IrTransactionV0<'ir> {
             owner_block_span: None,
         };
         self.working.nodes.push(node);
-        self.insert_node_in_parent(anchor_id, node_id);
-        self.changed_node_ids.push(node_id);
+        self.insert_node_in_parent(anchor_id, &node_id);
+        self.changed_node_ids.push(node_id.clone());
         self.working.indexes.take();
         record_transform_ir_mutation();
         Ok(node_id)
@@ -1260,10 +1469,10 @@ impl<'ir> IrTransactionV0<'ir> {
 
     pub fn insert_ir_roots_before(
         &mut self,
-        anchor_id: IrNodeIdV0,
+        anchor_id: &IrNodeIdV0,
         inserted_ir: &TransformIrV0,
     ) -> Result<Vec<IrNodeIdV0>, IrTransactionErrorV0> {
-        self.working.validate_node_brand(anchor_id)?;
+        self.working.node(anchor_id)?;
         let Some(anchor) = self.working.nodes.get(anchor_id.index()).cloned() else {
             return Err(IrTransactionErrorV0::UnknownNode {
                 node_index: anchor_id.index(),
@@ -1276,20 +1485,23 @@ impl<'ir> IrTransactionV0<'ir> {
         if root_ids.is_empty() {
             return Ok(Vec::new());
         }
+        for root_id in &root_ids {
+            inserted_ir.node(root_id)?;
+        }
 
         let insertion_count = root_ids
             .iter()
-            .map(|root_id| active_subtree_node_count(inserted_ir, *root_id))
+            .map(|root_id| active_subtree_node_count(inserted_ir, root_id))
             .sum::<usize>();
         let shifted_node_ids = self
             .working
             .nodes
             .iter()
             .filter(|node| node.global_order >= anchor.global_order)
-            .map(|node| node.node_id)
+            .map(|node| node.node_id.clone())
             .collect::<Vec<_>>();
         for shifted_node_id in shifted_node_ids {
-            self.record_global_order_before_mutation(shifted_node_id);
+            self.record_global_order_before_mutation(&shifted_node_id);
             self.working.nodes[shifted_node_id.index()].global_order += insertion_count;
             record_transform_ir_global_order_shift();
         }
@@ -1300,21 +1512,27 @@ impl<'ir> IrTransactionV0<'ir> {
         let mut next_global_order = anchor.global_order;
         let canonical_text_overrides =
             root_canonical_text_overrides(inserted_ir, root_ids.as_slice())?;
+        for (id, _) in &canonical_text_overrides {
+            inserted_ir.node(id)?;
+        }
         let mut copy_state = IrSubtreeCopyStateV0 {
             inserted_ir,
-            anchor_id,
+            anchor_id: anchor_id.clone(),
             canonical_text_overrides: canonical_text_overrides.as_slice(),
             node_mapping: node_mapping.as_mut_slice(),
             next_global_order: &mut next_global_order,
             copied_nodes: &mut copied_nodes,
         };
         for root_id in root_ids {
-            let copied_root =
-                self.copy_ir_subtree_before_anchor(&mut copy_state, root_id, anchor.parent)?;
+            let copied_root = self.copy_ir_subtree_before_anchor(
+                &mut copy_state,
+                &root_id,
+                anchor.parent.clone(),
+            )?;
             copied_roots.push(copied_root);
         }
         for copied_root in &copied_roots {
-            self.insert_node_in_parent(anchor_id, *copied_root);
+            self.insert_node_in_parent(anchor_id, copied_root);
         }
         self.changed_node_ids.extend(copied_nodes);
         self.working.indexes.take();
@@ -1324,10 +1542,10 @@ impl<'ir> IrTransactionV0<'ir> {
 
     pub fn rewrite_value(
         &mut self,
-        node_id: IrNodeIdV0,
+        node_id: &IrNodeIdV0,
         canonical_text: impl Into<String>,
     ) -> Result<(), IrTransactionErrorV0> {
-        self.working.validate_node_brand(node_id)?;
+        self.working.node(node_id)?;
         let Some(node) = self.working.nodes.get(node_id.index()) else {
             return Err(IrTransactionErrorV0::UnknownNode {
                 node_index: node_id.index(),
@@ -1345,24 +1563,24 @@ impl<'ir> IrTransactionV0<'ir> {
 
     fn mark_node_synthesized(
         &mut self,
-        node_id: IrNodeIdV0,
+        node_id: &IrNodeIdV0,
         canonical_text: String,
         deleted: bool,
     ) -> Result<(), IrTransactionErrorV0> {
-        self.working.validate_node_brand(node_id)?;
+        self.working.node(node_id)?;
         if self.working.nodes.get(node_id.index()).is_none() {
             return Err(IrTransactionErrorV0::UnknownNode {
                 node_index: node_id.index(),
             });
         }
         self.record_node_before_mutation(node_id);
-        let origin_index = self.push_synthesized_origin([node_id]);
+        let origin_index = self.push_synthesized_origin([node_id.clone()]);
         let node = &mut self.working.nodes[node_id.index()];
         node.origin_index = origin_index;
         node.dirty = true;
         node.deleted = deleted;
         node.canonical_text = Some(canonical_text);
-        self.changed_node_ids.push(node_id);
+        self.changed_node_ids.push(node_id.clone());
         self.working.indexes.take();
         record_transform_ir_mutation();
         Ok(())
@@ -1370,13 +1588,13 @@ impl<'ir> IrTransactionV0<'ir> {
 
     fn mark_node_covering_span(
         &mut self,
-        node_id: IrNodeIdV0,
+        node_id: &IrNodeIdV0,
         canonical_text: String,
         deleted: bool,
         source_span_start: usize,
         source_span_end: usize,
     ) -> Result<(), IrTransactionErrorV0> {
-        self.working.validate_node_brand(node_id)?;
+        self.working.node(node_id)?;
         let Some(node) = self.working.nodes.get(node_id.index()) else {
             return Err(IrTransactionErrorV0::UnknownNode {
                 node_index: node_id.index(),
@@ -1417,10 +1635,15 @@ impl<'ir> IrTransactionV0<'ir> {
     fn copy_ir_subtree_before_anchor(
         &mut self,
         copy_state: &mut IrSubtreeCopyStateV0<'_, '_, '_>,
-        source_node_id: IrNodeIdV0,
+        source_node_id: &IrNodeIdV0,
         parent: Option<IrNodeIdV0>,
     ) -> Result<IrNodeIdV0, IrTransactionErrorV0> {
-        if let Some(copied_node_id) = copy_state.node_mapping[source_node_id.index()] {
+        copy_state.inserted_ir.node(source_node_id)?;
+        self.working.node(&copy_state.anchor_id)?;
+        if let Some(parent) = &parent {
+            self.working.node(parent)?;
+        }
+        if let Some(copied_node_id) = copy_state.node_mapping[source_node_id.index()].clone() {
             return Ok(copied_node_id);
         }
         let source_node = &copy_state.inserted_ir.nodes[source_node_id.index()];
@@ -1444,12 +1667,12 @@ impl<'ir> IrTransactionV0<'ir> {
                 })?;
         let anchor_source_span_start =
             self.working.nodes[copy_state.anchor_id.index()].source_span_start;
-        let node_id = IrNodeIdV0::new(self.working.nodes.len(), self.working.graph_brand);
-        let origin_index = self.push_synthesized_origin([copy_state.anchor_id]);
+        let node_id = IrNodeIdV0::issued(&self.working.owner, self.working.nodes.len());
+        let origin_index = self.push_synthesized_origin([copy_state.anchor_id.clone()]);
         let global_order = *copy_state.next_global_order;
         *copy_state.next_global_order += 1;
         self.working.nodes.push(IrNodeV0 {
-            node_id,
+            node_id: node_id.clone(),
             kind: source_node.kind,
             parent,
             children: Vec::new(),
@@ -1463,23 +1686,25 @@ impl<'ir> IrTransactionV0<'ir> {
             block_span: None,
             owner_block_span: None,
         });
-        copy_state.node_mapping[source_node_id.index()] = Some(node_id);
-        copy_state.copied_nodes.push(node_id);
+        copy_state.node_mapping[source_node_id.index()] = Some(node_id.clone());
+        copy_state.copied_nodes.push(node_id.clone());
 
         let copied_children = sorted_child_nodes(copy_state.inserted_ir, source_node)
             .into_iter()
             .filter(|child_id| !copy_state.inserted_ir.nodes[child_id.index()].deleted)
-            .map(|child_id| self.copy_ir_subtree_before_anchor(copy_state, child_id, Some(node_id)))
+            .map(|child_id| {
+                self.copy_ir_subtree_before_anchor(copy_state, &child_id, Some(node_id.clone()))
+            })
             .collect::<Result<Vec<_>, _>>()?;
         self.working.nodes[node_id.index()].children = copied_children;
         Ok(node_id)
     }
 
-    fn insert_node_in_parent(&mut self, anchor_id: IrNodeIdV0, node_id: IrNodeIdV0) {
-        let parent = self.working.nodes[node_id.index()].parent;
+    fn insert_node_in_parent(&mut self, anchor_id: &IrNodeIdV0, node_id: &IrNodeIdV0) {
+        let parent = self.working.nodes[node_id.index()].parent.clone();
         match parent {
             Some(parent_id) => {
-                self.record_node_before_mutation(parent_id);
+                self.record_node_before_mutation(&parent_id);
                 insert_before_in_list(
                     &mut self.working.nodes[parent_id.index()].children,
                     anchor_id,
@@ -1493,9 +1718,9 @@ impl<'ir> IrTransactionV0<'ir> {
         }
     }
 
-    fn promote_nodes_after_anchor(&mut self, anchor_id: IrNodeIdV0, node_ids: &[IrNodeIdV0]) {
-        let parent = self.working.nodes[anchor_id.index()].parent;
-        match parent {
+    fn promote_nodes_after_anchor(&mut self, anchor_id: &IrNodeIdV0, node_ids: &[IrNodeIdV0]) {
+        let parent = self.working.nodes[anchor_id.index()].parent.clone();
+        match &parent {
             Some(parent_id) => self.record_node_before_mutation(parent_id),
             None => self.record_root_nodes_before_mutation(),
         }
@@ -1505,13 +1730,13 @@ impl<'ir> IrTransactionV0<'ir> {
         };
         let mut insert_index = list
             .iter()
-            .position(|candidate| *candidate == anchor_id)
+            .position(|candidate| candidate == anchor_id)
             .map_or(list.len(), |index| index + 1);
         for node_id in node_ids {
             if list.contains(node_id) {
                 continue;
             }
-            list.insert(insert_index, *node_id);
+            list.insert(insert_index, node_id.clone());
             insert_index += 1;
         }
     }
@@ -1519,7 +1744,7 @@ impl<'ir> IrTransactionV0<'ir> {
     fn node_should_be_promoted_by_unwrap(
         &self,
         wrapper_kind: IrNodeKindV0,
-        child_id: IrNodeIdV0,
+        child_id: &IrNodeIdV0,
     ) -> bool {
         wrapper_kind != IrNodeKindV0::StyleRule
             || self.working.nodes[child_id.index()].kind != IrNodeKindV0::Selector
@@ -1648,12 +1873,12 @@ fn block_span_for_range(
 ) -> Option<IrBlockSpanV0> {
     spans
         .iter()
-        .copied()
+        .cloned()
         .find(|span| span.prelude_start == source_span_start && span.rule_end == source_span_end)
         .or_else(|| {
             spans
                 .iter()
-                .copied()
+                .cloned()
                 .filter(|span| {
                     source_span_start <= span.prelude_start && span.rule_end <= source_span_end
                 })
@@ -1668,7 +1893,7 @@ fn owner_block_span_for_range(
 ) -> Option<IrBlockSpanV0> {
     spans
         .iter()
-        .copied()
+        .cloned()
         .filter(|span| span.body_start <= source_span_start && source_span_end <= span.body_end)
         .min_by_key(|span| span.body_end.saturating_sub(span.body_start))
 }
@@ -1736,7 +1961,7 @@ fn block_span_for_rendered_start(
     spans: &[IrBlockSpanV0],
     start: usize,
 ) -> Option<IrBlockSpanV0> {
-    spans.iter().copied().find(|span| {
+    spans.iter().cloned().find(|span| {
         trimmed_prelude_span(source, *span).is_some_and(|(prelude_start, _)| prelude_start == start)
     })
 }
@@ -1750,7 +1975,7 @@ const fn dialect_label(dialect: StyleDialect) -> &'static str {
     }
 }
 
-fn assign_parent_links(nodes: &mut [IrNodeV0], graph_brand: u64) {
+fn assign_parent_links(nodes: &mut [IrNodeV0]) {
     // Lowering sorts candidates by start ascending and end descending. CST
     // ranges are therefore a laminar interval stream, so the nearest strict
     // container is the top open range instead of an all-nodes search. Keep
@@ -1791,13 +2016,12 @@ fn assign_parent_links(nodes: &mut [IrNodeV0], graph_brand: u64) {
     }
 
     for (index, parent) in parents.into_iter().enumerate() {
-        nodes[index].parent = parent.map(|parent_index| IrNodeIdV0::new(parent_index, graph_brand));
+        nodes[index].parent = parent.map(|index| nodes[index].node_id.clone());
     }
     for index in 0..nodes.len() {
-        if let Some(parent) = nodes[index].parent {
-            nodes[parent.index()]
-                .children
-                .push(IrNodeIdV0::new(index, graph_brand));
+        if let Some(parent) = nodes[index].parent.clone() {
+            let child_id = nodes[index].node_id.clone();
+            nodes[parent.index()].children.push(child_id);
         }
     }
 }
@@ -1838,6 +2062,7 @@ mod sealed_metadata_refresh {
         let printed = materialize_transform_ir_printed_source_without_metadata_refresh(ir)?;
         record_transform_ir_materialization();
         refresh_transform_ir_metadata(ir);
+        ir.edit_state = Arc::new(IrEditStateV0);
         Ok(printed)
     }
 
@@ -1852,6 +2077,7 @@ mod sealed_metadata_refresh {
             record_transform_ir_transaction_commit();
             refresh_transform_ir_metadata(self.working);
             self.working.ir_epoch = self.working.ir_epoch.saturating_add(1);
+            self.working.edit_state = Arc::new(IrEditStateV0);
             self.committed = true;
             Ok(())
         }
@@ -1888,13 +2114,13 @@ mod sealed_metadata_refresh {
                 .nodes
                 .iter()
                 .find(|node| node.kind == IrNodeKindV0::Value)
-                .map(|node| node.node_id)
+                .map(|node| node.node_id.clone())
                 .ok_or_else(|| "fixture must contain a value".to_string())?;
             let source_byte_len = ir.source_byte_len;
             let mut transaction =
                 IrTransactionV0::new(&mut ir, "control", IrEditRegionV0::full(source_byte_len));
             transaction
-                .rewrite_value(value, "blue")
+                .rewrite_value(&value, "blue")
                 .map_err(|error| format!("fixture mutation must succeed: {error:?}"))?;
             transaction
                 .commit()
@@ -2010,7 +2236,7 @@ fn validate_transaction_commit(
 
 fn validate_no_dangling_nodes(ir: &TransformIrV0) -> Result<(), IrTransactionValidationErrorV0> {
     for node in &ir.nodes {
-        if let Some(parent) = node.parent
+        if let Some(parent) = node.parent.clone()
             && parent.index() >= ir.nodes.len()
         {
             return Err(IrTransactionValidationErrorV0::DanglingNode {
@@ -2032,7 +2258,7 @@ fn validate_no_dangling_nodes(ir: &TransformIrV0) -> Result<(), IrTransactionVal
 
 fn validate_parent_child_links(ir: &TransformIrV0) -> Result<(), IrTransactionValidationErrorV0> {
     for node in &ir.nodes {
-        if let Some(parent) = node.parent {
+        if let Some(parent) = node.parent.clone() {
             let parent_node = &ir.nodes[parent.index()];
             if parent == node.node_id || !parent_node.children.contains(&node.node_id) {
                 return Err(IrTransactionValidationErrorV0::ParentChildLinkMismatch {
@@ -2042,7 +2268,7 @@ fn validate_parent_child_links(ir: &TransformIrV0) -> Result<(), IrTransactionVa
             }
         }
         for child in &node.children {
-            if ir.nodes[child.index()].parent != Some(node.node_id) {
+            if ir.nodes[child.index()].parent != Some(node.node_id.clone()) {
                 return Err(IrTransactionValidationErrorV0::ParentChildLinkMismatch {
                     node_index: child.index(),
                     parent_index: node.node_id.index(),
@@ -2150,7 +2376,7 @@ fn validate_changed_nodes_outside_parse_errors(
 ) -> Result<(), IrTransactionValidationErrorV0> {
     for node_id in changed_node_ids {
         let node = &ir.nodes[node_id.index()];
-        if let Some(parse_error_span) = ir.parse_error_spans.iter().copied().find(|span| {
+        if let Some(parse_error_span) = ir.parse_error_spans.iter().cloned().find(|span| {
             spans_overlap(
                 node.source_span_start,
                 node.source_span_end,
@@ -2244,7 +2470,7 @@ const fn is_parse_error_context_byte(byte: u8) -> bool {
 }
 
 fn has_rule_owner(ir: &TransformIrV0, node: &IrNodeV0) -> bool {
-    let mut parent = node.parent;
+    let mut parent = node.parent.clone();
     while let Some(parent_id) = parent {
         let parent_node = &ir.nodes[parent_id.index()];
         if matches!(
@@ -2253,7 +2479,7 @@ fn has_rule_owner(ir: &TransformIrV0, node: &IrNodeV0) -> bool {
         ) {
             return true;
         }
-        parent = parent_node.parent;
+        parent = parent_node.parent.clone();
     }
     false
 }
@@ -2321,7 +2547,7 @@ fn sorted_root_nodes(ir: &TransformIrV0) -> Vec<IrNodeIdV0> {
     root_nodes
 }
 
-fn active_subtree_node_count(ir: &TransformIrV0, node_id: IrNodeIdV0) -> usize {
+fn active_subtree_node_count(ir: &TransformIrV0, node_id: &IrNodeIdV0) -> usize {
     let node = &ir.nodes[node_id.index()];
     if node.deleted {
         return 0;
@@ -2329,7 +2555,7 @@ fn active_subtree_node_count(ir: &TransformIrV0, node_id: IrNodeIdV0) -> usize {
     1 + node
         .children
         .iter()
-        .map(|child_id| active_subtree_node_count(ir, *child_id))
+        .map(|child_id| active_subtree_node_count(ir, child_id))
         .sum::<usize>()
 }
 
@@ -2339,7 +2565,7 @@ fn root_canonical_text_overrides(
 ) -> Result<Vec<(IrNodeIdV0, String)>, IrTransactionErrorV0> {
     let mut overrides = Vec::with_capacity(root_ids.len());
     let mut cursor = 0usize;
-    for (index, root_id) in root_ids.iter().copied().enumerate() {
+    for (index, root_id) in root_ids.iter().cloned().enumerate() {
         let node = &ir.nodes[root_id.index()];
         let end = root_ids
             .get(index + 1)
@@ -2359,18 +2585,18 @@ fn root_canonical_text_overrides(
     Ok(overrides)
 }
 
-fn canonical_text_override_for_node(
-    overrides: &[(IrNodeIdV0, String)],
-    node_id: IrNodeIdV0,
-) -> Option<&str> {
+fn canonical_text_override_for_node<'a>(
+    overrides: &'a [(IrNodeIdV0, String)],
+    node_id: &IrNodeIdV0,
+) -> Option<&'a str> {
     overrides
         .iter()
-        .find_map(|(candidate_id, text)| (*candidate_id == node_id).then_some(text.as_str()))
+        .find_map(|(candidate_id, text)| (candidate_id == node_id).then_some(text.as_str()))
 }
 
 fn render_node_css(
     ir: &TransformIrV0,
-    node_id: IrNodeIdV0,
+    node_id: &IrNodeIdV0,
 ) -> Result<String, TransformIrPrintErrorV0> {
     let node = &ir.nodes[node_id.index()];
     if node.deleted {
@@ -2390,7 +2616,7 @@ fn render_node_css(
 
 fn render_node_css_with_spans(
     ir: &TransformIrV0,
-    node_id: IrNodeIdV0,
+    node_id: &IrNodeIdV0,
     output: &mut String,
     node_spans: &mut [Option<(usize, usize)>],
 ) -> Result<(), TransformIrPrintErrorV0> {
@@ -2418,13 +2644,13 @@ fn render_node_css_with_spans(
 
 fn assign_deleted_subtree_spans(
     ir: &TransformIrV0,
-    node_id: IrNodeIdV0,
+    node_id: &IrNodeIdV0,
     rendered_start: usize,
     node_spans: &mut [Option<(usize, usize)>],
 ) {
     node_spans[node_id.index()] = Some((rendered_start, rendered_start));
     for child_id in sorted_child_nodes(ir, &ir.nodes[node_id.index()]) {
-        assign_deleted_subtree_spans(ir, child_id, rendered_start, node_spans);
+        assign_deleted_subtree_spans(ir, &child_id, rendered_start, node_spans);
     }
 }
 
@@ -2436,13 +2662,13 @@ fn deleted_subtree_flags(ir: &TransformIrV0) -> Vec<bool> {
 }
 
 fn has_deleted_ancestor(ir: &TransformIrV0, node: &IrNodeV0) -> bool {
-    let mut parent = node.parent;
+    let mut parent = node.parent.clone();
     while let Some(parent_id) = parent {
         let parent_node = &ir.nodes[parent_id.index()];
         if parent_node.deleted {
             return true;
         }
-        parent = parent_node.parent;
+        parent = parent_node.parent.clone();
     }
     false
 }
@@ -2454,7 +2680,7 @@ fn remap_parse_error_spans_after_materialization(
     deleted_subtree_nodes: &[bool],
 ) -> Result<Vec<TransformIrParseErrorSpanV0>, TransformIrPrintErrorV0> {
     let mut remapped_spans = Vec::with_capacity(ir.parse_error_spans.len());
-    for parse_error_span in ir.parse_error_spans.iter().copied() {
+    for parse_error_span in ir.parse_error_spans.iter().cloned() {
         if parse_error_span.source_span_start > parse_error_span.source_span_end
             || parse_error_span.source_span_end > ir.source_text.len()
             || !ir
@@ -2476,7 +2702,7 @@ fn remap_parse_error_spans_after_materialization(
         if deleted_subtree_nodes[container.node_id.index()] {
             continue;
         }
-        let Some((rendered_start, _)) = materialized_spans.get(container.node_id.index()).copied()
+        let Some((rendered_start, _)) = materialized_spans.get(container.node_id.index()).cloned()
         else {
             return Err(TransformIrPrintErrorV0::CannotMaterializeParseErrorSpans {
                 parser_error_count: ir.parser_error_count.max(ir.parse_error_spans.len()),
@@ -2614,7 +2840,7 @@ fn render_dirty_node_with_children(
         if child_id == node.node_id {
             continue;
         }
-        if !node_subtree_has_mutation(ir, child_id) {
+        if !node_subtree_has_mutation(ir, &child_id) {
             continue;
         }
         let child = &ir.nodes[child_id.index()];
@@ -2641,7 +2867,7 @@ fn render_dirty_node_with_children(
             return Ok(canonical_text.to_string());
         }
         output.push_str(&canonical_text[cursor..child_start]);
-        output.push_str(render_node_css(ir, child_id)?.as_str());
+        output.push_str(render_node_css(ir, &child_id)?.as_str());
         cursor = child_end;
         child_was_composed = true;
     }
@@ -2665,7 +2891,7 @@ fn render_dirty_node_with_children_and_spans(
         output.push_str(canonical_text);
         assign_rendered_subtree_spans(
             ir,
-            node.node_id,
+            &node.node_id,
             rendered_start,
             rendered_start + canonical_text.len(),
             output,
@@ -2730,14 +2956,14 @@ fn render_dirty_node_with_children_and_spans(
             });
         }
         output.push_str(&canonical_text[cursor..child_start]);
-        if node_subtree_has_mutation(ir, child_id) {
-            render_node_css_with_spans(ir, child_id, output, node_spans)?;
+        if node_subtree_has_mutation(ir, &child_id) {
+            render_node_css_with_spans(ir, &child_id, output, node_spans)?;
         } else {
             output.push_str(&canonical_text[child_start..child_end]);
             if used_direct_offsets {
                 assign_direct_original_subtree_spans(
                     ir,
-                    child_id,
+                    &child_id,
                     rendered_start + child_start,
                     child.source_span_start,
                     node_spans,
@@ -2745,7 +2971,7 @@ fn render_dirty_node_with_children_and_spans(
             } else if used_rendered_offsets {
                 assign_rendered_subtree_spans(
                     ir,
-                    child_id,
+                    &child_id,
                     rendered_start + child_start,
                     rendered_start + child_end,
                     output,
@@ -2754,7 +2980,7 @@ fn render_dirty_node_with_children_and_spans(
             } else {
                 assign_projected_original_subtree_spans(
                     ir,
-                    child_id,
+                    &child_id,
                     rendered_start,
                     &projection,
                     node.source_span_start,
@@ -2791,7 +3017,7 @@ fn rendered_child_offsets_in_dirty_node(
         ));
     }
 
-    let rendered_child = render_node_css(ir, child.node_id)?;
+    let rendered_child = render_node_css(ir, &child.node_id)?;
     if rendered_child.is_empty() {
         return Ok(Some((cursor, cursor)));
     }
@@ -2859,6 +3085,7 @@ fn style_rule_selector_offsets_for_child(
     }
     let parent = child
         .parent
+        .clone()
         .and_then(|parent_id| ir.nodes.get(parent_id.index()))?;
     let expected_selector = expanded_style_rule_selector(ir, parent)
         .or_else(|| style_rule_source_selector(ir, parent).map(str::to_string));
@@ -2871,7 +3098,7 @@ fn style_rule_selector_offsets_for_child(
         } else {
             Some((selector_start, selector_end))
         }
-    } else if render_node_css(ir, child.node_id)
+    } else if render_node_css(ir, &child.node_id)
         .ok()
         .is_some_and(|selector| selector.trim() == rendered_selector)
     {
@@ -2928,7 +3155,7 @@ fn style_rule_offsets_by_block(
     let rendered_blocks = block_spans_for_ir_text(ir, canonical_text);
     let rendered_block = rendered_blocks
         .iter()
-        .copied()
+        .cloned()
         .find(|span| span.open_brace_start == block_rendered_start)?;
     let rule_start = rendered_block.prelude_start;
     let leading_trim = canonical_text.get(rule_start..block_rendered_start)?.len()
@@ -2975,7 +3202,7 @@ fn style_rule_offsets_by_nested_selector_chunk(
         .map(|sibling_id| &ir.nodes[sibling_id.index()])
         .filter(|sibling| {
             sibling.kind == IrNodeKindV0::StyleRule
-                && sibling.parent == child.parent
+                && sibling.parent == child.parent.clone()
                 && sibling.global_order > child.global_order
         })
         .filter_map(|sibling| {
@@ -2999,7 +3226,7 @@ fn expanded_style_rule_selector(ir: &TransformIrV0, node: &IrNodeV0) -> Option<S
         return None;
     }
     let selector = style_rule_source_selector(ir, node)?;
-    let Some(parent_id) = node.parent else {
+    let Some(parent_id) = node.parent.clone() else {
         return Some(selector.to_string());
     };
     let parent = &ir.nodes[parent_id.index()];
@@ -3052,7 +3279,7 @@ fn next_rendered_sibling_start(
         .into_iter()
         .map(|sibling_id| &ir.nodes[sibling_id.index()])
         .filter(|sibling| {
-            sibling.parent == child.parent
+            sibling.parent == child.parent.clone()
                 && sibling.global_order > child.global_order
                 && !sibling.deleted
         })
@@ -3124,6 +3351,7 @@ fn expanded_nest_at_rule_selector(ir: &TransformIrV0, node: &IrNodeV0) -> Option
 fn nearest_ancestor_style_rule_selector(ir: &TransformIrV0, node: &IrNodeV0) -> Option<String> {
     let mut parent = node
         .parent
+        .clone()
         .and_then(|parent_id| ir.nodes.get(parent_id.index()));
     while let Some(parent_node) = parent {
         if parent_node.kind == IrNodeKindV0::StyleRule {
@@ -3131,6 +3359,7 @@ fn nearest_ancestor_style_rule_selector(ir: &TransformIrV0, node: &IrNodeV0) -> 
         }
         parent = parent_node
             .parent
+            .clone()
             .and_then(|parent_id| ir.nodes.get(parent_id.index()));
     }
     None
@@ -3219,14 +3448,14 @@ fn apply_offset_delta(offset: usize, delta: isize) -> Option<usize> {
     }
 }
 
-fn node_subtree_has_mutation(ir: &TransformIrV0, node_id: IrNodeIdV0) -> bool {
+fn node_subtree_has_mutation(ir: &TransformIrV0, node_id: &IrNodeIdV0) -> bool {
     let node = &ir.nodes[node_id.index()];
     node.deleted
         || node.dirty
         || node
             .children
             .iter()
-            .any(|child_id| node_subtree_has_mutation(ir, *child_id))
+            .any(|child_id| node_subtree_has_mutation(ir, child_id))
 }
 
 fn direct_child_replacement_offsets(
@@ -3276,7 +3505,7 @@ fn direct_child_replacement_offsets(
 
 fn assign_direct_original_subtree_spans(
     ir: &TransformIrV0,
-    node_id: IrNodeIdV0,
+    node_id: &IrNodeIdV0,
     rendered_node_start: usize,
     original_node_start: usize,
     node_spans: &mut [Option<(usize, usize)>],
@@ -3309,7 +3538,7 @@ fn assign_direct_original_subtree_spans(
     for child_id in sorted_child_nodes(ir, node) {
         assign_direct_original_subtree_spans(
             ir,
-            child_id,
+            &child_id,
             rendered_node_start,
             original_node_start,
             node_spans,
@@ -3320,7 +3549,7 @@ fn assign_direct_original_subtree_spans(
 
 fn assign_rendered_subtree_spans(
     ir: &TransformIrV0,
-    node_id: IrNodeIdV0,
+    node_id: &IrNodeIdV0,
     rendered_start: usize,
     rendered_end: usize,
     rendered_css: &str,
@@ -3338,7 +3567,7 @@ fn assign_rendered_subtree_spans(
     let mut cursor = 0;
     for child_id in sorted_child_nodes(ir, &ir.nodes[node_id.index()]) {
         let child = &ir.nodes[child_id.index()];
-        let rendered_child = render_node_css(ir, child_id)?;
+        let rendered_child = render_node_css(ir, &child_id)?;
         let child_offsets =
             find_rendered_child_after(rendered_slice, rendered_child.as_str(), cursor)
                 .or_else(|| {
@@ -3399,7 +3628,7 @@ fn assign_rendered_subtree_spans(
         };
         assign_rendered_subtree_spans(
             ir,
-            child_id,
+            &child_id,
             rendered_start + child_start,
             rendered_start + child_end,
             rendered_css,
@@ -3467,7 +3696,7 @@ fn render_original_node_with_children(
             cursor,
             child.source_span_start,
         )?);
-        output.push_str(render_node_css(ir, child_id)?.as_str());
+        output.push_str(render_node_css(ir, &child_id)?.as_str());
         cursor = child.source_span_end;
     }
     output.push_str(source_slice(
@@ -3508,7 +3737,7 @@ fn render_original_node_with_children_and_spans(
             cursor,
             child.source_span_start,
         )?);
-        render_node_css_with_spans(ir, child_id, output, node_spans)?;
+        render_node_css_with_spans(ir, &child_id, output, node_spans)?;
         cursor = child.source_span_end;
     }
     output.push_str(source_slice(
@@ -3522,7 +3751,7 @@ fn render_original_node_with_children_and_spans(
 
 fn assign_projected_original_subtree_spans(
     ir: &TransformIrV0,
-    node_id: IrNodeIdV0,
+    node_id: &IrNodeIdV0,
     rendered_parent_start: usize,
     projection: &DirtyNodeTextProjectionV0,
     original_parent_start: usize,
@@ -3613,7 +3842,7 @@ fn assign_projected_original_subtree_spans(
     for child_id in sorted_child_nodes(ir, node) {
         assign_projected_original_subtree_spans(
             ir,
-            child_id,
+            &child_id,
             rendered_parent_start,
             projection,
             original_parent_start,
@@ -3626,7 +3855,7 @@ fn assign_projected_original_subtree_spans(
 
 fn rendered_original_subtree_start_in_parent_text(
     ir: &TransformIrV0,
-    node_id: IrNodeIdV0,
+    node_id: &IrNodeIdV0,
     canonical_text: &str,
     search_start: usize,
 ) -> Option<usize> {
@@ -3640,7 +3869,7 @@ fn rendered_original_subtree_start_in_parent_text(
 
 fn rendered_expanded_style_rule_offsets_in_parent_text(
     ir: &TransformIrV0,
-    node_id: IrNodeIdV0,
+    node_id: &IrNodeIdV0,
     canonical_text: &str,
     search_start: usize,
 ) -> Option<(usize, usize)> {
@@ -3657,7 +3886,7 @@ fn rendered_expanded_style_rule_offsets_in_parent_text(
 
 fn assign_rendered_subtree_spans_from_parent_text(
     ir: &TransformIrV0,
-    node_id: IrNodeIdV0,
+    node_id: &IrNodeIdV0,
     rendered_parent_start: usize,
     rendered_start: usize,
     rendered_end: usize,
@@ -3701,12 +3930,12 @@ fn sorted_child_nodes(ir: &TransformIrV0, node: &IrNodeV0) -> Vec<IrNodeIdV0> {
     children
 }
 
-fn insert_before_in_list(list: &mut Vec<IrNodeIdV0>, anchor_id: IrNodeIdV0, node_id: IrNodeIdV0) {
+fn insert_before_in_list(list: &mut Vec<IrNodeIdV0>, anchor_id: &IrNodeIdV0, node_id: &IrNodeIdV0) {
     let insert_index = list
         .iter()
-        .position(|candidate| *candidate == anchor_id)
+        .position(|candidate| candidate == anchor_id)
         .unwrap_or(list.len());
-    list.insert(insert_index, node_id);
+    list.insert(insert_index, node_id.clone());
 }
 
 const fn spans_overlap(
@@ -3724,7 +3953,7 @@ fn build_indexes(nodes: &[IrNodeV0]) -> TransformIrIndexesV0 {
         nodes_by_kind
             .entry(node.kind)
             .or_default()
-            .push(node.node_id);
+            .push(node.node_id.clone());
     }
     let by_kind = nodes_by_kind
         .into_iter()
@@ -3740,9 +3969,9 @@ fn build_indexes(nodes: &[IrNodeV0]) -> TransformIrIndexesV0 {
     let mut nodes_by_parent = BTreeMap::<Option<IrNodeIdV0>, Vec<IrNodeIdV0>>::new();
     for node in nodes.iter().filter(|node| !node.deleted) {
         nodes_by_parent
-            .entry(node.parent)
+            .entry(node.parent.clone())
             .or_default()
-            .push(node.node_id);
+            .push(node.node_id.clone());
     }
     let by_parent = nodes_by_parent
         .into_iter()
@@ -3874,9 +4103,10 @@ mod tests {
                         && candidate.source_span_len() > node.source_span_len()
                 })
                 .min_by_key(|(_, candidate)| candidate.source_span_len())
-                .map(|(candidate_index, _)| IrNodeIdV0::new(candidate_index, ir.graph_brand()));
+                .map(|(candidate_index, _)| ir.nodes[candidate_index].node_id.clone());
             assert_eq!(
-                node.parent, expected,
+                node.parent.clone(),
+                expected,
                 "stack and reference disagree for node {index}: {node:?}"
             );
         }
@@ -3928,7 +4158,7 @@ mod tests {
                         .get(node.source_span_start..node.source_span_end)
                         .is_some_and(|text| text.trim() == "red")
             })
-            .map(|node| node.node_id)
+            .map(|node| node.node_id.clone())
             .ok_or_else(|| "fixture must contain a value node".to_string())?;
         let node_count = ir.nodes.len();
         let source_byte_len = ir.source_byte_len;
@@ -3940,7 +4170,7 @@ mod tests {
             IrEditRegionV0::full(source_byte_len),
         );
         transaction
-            .rewrite_value(value, "blue")
+            .rewrite_value(&value, "blue")
             .map_err(|error| format!("rewrite should succeed: {error:?}"))?;
         transaction
             .commit()
@@ -3977,7 +4207,7 @@ mod tests {
             .nodes
             .iter()
             .find(|node| node.kind == IrNodeKindV0::Value)
-            .map(|node| node.node_id)
+            .map(|node| node.node_id.clone())
             .ok_or_else(|| "fixture must contain a value node".to_string())?;
         let source_byte_len = ir.source_byte_len;
         {
@@ -3987,7 +4217,7 @@ mod tests {
                 IrEditRegionV0::full(source_byte_len),
             );
             transaction
-                .rewrite_value(value, "poisoned")
+                .rewrite_value(&value, "poisoned")
                 .map_err(|error| format!("seed mutation should succeed: {error:?}"))?;
         }
 
@@ -4007,10 +4237,11 @@ mod tests {
             .collect::<String>();
         let mut ir =
             lower_transform_ir_from_source(source.as_str(), StyleDialect::Css, "order-cost.css");
-        let anchor = *ir
+        let anchor = ir
             .root_nodes
             .first()
-            .ok_or_else(|| "fixture must contain a root".to_string())?;
+            .ok_or_else(|| "fixture must contain a root".to_string())?
+            .clone();
         let original_node_count = ir.nodes.len();
         let source_byte_len = ir.source_byte_len;
         reset_transform_ir_transaction_cost_telemetry();
@@ -4021,7 +4252,7 @@ mod tests {
             IrEditRegionV0::full(source_byte_len),
         );
         transaction
-            .insert_before(anchor, IrNodeKindV0::AtRule, "@charset \"UTF-8\";")
+            .insert_before(&anchor, IrNodeKindV0::AtRule, "@charset \"UTF-8\";")
             .map_err(|error| format!("insert should succeed: {error:?}"))?;
         transaction
             .commit()
@@ -4100,6 +4331,23 @@ mod tests {
     }
 
     #[test]
+    fn whole_value_url_has_one_structural_owner() -> Result<(), String> {
+        let source = r#".x{background:url("./icon.svg")}"#;
+        let ir = lower_transform_ir_from_source(source, StyleDialect::Css, "whole-url");
+        let url = ir
+            .nodes
+            .iter()
+            .find(|n| n.kind == IrNodeKindV0::UrlValue)
+            .ok_or("url")?;
+        let parent = &ir.nodes[url.parent.as_ref().ok_or("owner")?.index()];
+        assert_eq!(parent.kind, IrNodeKindV0::Value);
+        assert_eq!(parent.source_span_start, url.source_span_start);
+        assert_eq!(parent.source_span_end, url.source_span_end);
+        assert_eq!(parent.children, std::slice::from_ref(&url.node_id));
+        Ok(())
+    }
+
+    #[test]
     fn transform_ir_lowers_url_values_as_typed_nodes() -> Result<(), String> {
         let source = r#".card { background-image: url("../img/icon.svg"); }"#;
         let ir = lower_transform_ir_from_source(source, StyleDialect::Css, "url-values");
@@ -4124,23 +4372,6 @@ mod tests {
             print_transform_ir_css(&ir).map_err(|err| format!("print should succeed: {err:?}"))?,
             source
         );
-        Ok(())
-    }
-
-    #[test]
-    fn whole_value_url_has_one_structural_owner() -> Result<(), String> {
-        let source = r#".x{background:url("./icon.svg")}"#;
-        let ir = lower_transform_ir_from_source(source, StyleDialect::Css, "whole-url");
-        let url = ir
-            .nodes
-            .iter()
-            .find(|n| n.kind == IrNodeKindV0::UrlValue)
-            .ok_or("url")?;
-        let parent = &ir.nodes[url.parent.ok_or("owner")?.index()];
-        assert_eq!(parent.kind, IrNodeKindV0::Value);
-        assert_eq!(parent.source_span_start, url.source_span_start);
-        assert_eq!(parent.source_span_end, url.source_span_end);
-        assert_eq!(parent.children, [url.node_id]);
         Ok(())
     }
 
@@ -4209,7 +4440,7 @@ mod tests {
         );
         transaction
             .insert_before(
-                anchor,
+                &anchor,
                 IrNodeKindV0::StyleRule,
                 ".inserted { color: green; }\n",
             )
@@ -4232,7 +4463,7 @@ mod tests {
         let region = IrEditRegionV0::full(ir.source_byte_len);
         let mut transaction = IrTransactionV0::new(&mut ir, "rewrite-value", region);
         transaction
-            .rewrite_value(value_id, " blue")
+            .rewrite_value(&value_id, " blue")
             .map_err(|err| format!("rewrite value should be accepted: {err:?}"))?;
         transaction
             .commit()
@@ -4261,12 +4492,12 @@ mod tests {
             .nodes
             .iter()
             .filter(|node| node.kind == IrNodeKindV0::Value)
-            .map(|node| node.node_id)
+            .map(|node| node.node_id.clone())
             .collect::<Vec<_>>();
-        let first_value = *values
+        let first_value = values
             .first()
             .ok_or_else(|| "fixture should contain a first value".to_string())?;
-        let second_value = *values
+        let second_value = values
             .get(1)
             .ok_or_else(|| "fixture should contain a second value".to_string())?;
 
@@ -4325,7 +4556,7 @@ mod tests {
         let region = IrEditRegionV0::full(ir.source_byte_len);
         let mut transaction = IrTransactionV0::new(&mut ir, "rewrite-value", region);
         transaction
-            .rewrite_value(value_id, " blue")
+            .rewrite_value(&value_id, " blue")
             .map_err(|err| format!("rewrite value should be accepted: {err:?}"))?;
         transaction
             .commit()
@@ -4348,7 +4579,7 @@ mod tests {
         let region = IrEditRegionV0::full(ir.source_byte_len);
         let mut transaction = IrTransactionV0::new(&mut ir, "rewrite-value", region);
         transaction
-            .rewrite_value(value_id, " blue")
+            .rewrite_value(&value_id, " blue")
             .map_err(|err| format!("first rewrite should be accepted: {err:?}"))?;
         transaction
             .commit()
@@ -4369,7 +4600,7 @@ mod tests {
         let mut transaction =
             IrTransactionV0::new(&mut ir, "rewrite-value-again", IrEditRegionV0::full(22));
         transaction
-            .rewrite_value(value_id, " green")
+            .rewrite_value(&value_id, " green")
             .map_err(|err| format!("second rewrite should use materialized spans: {err:?}"))?;
         transaction
             .commit()
@@ -4392,18 +4623,21 @@ mod tests {
         let nested_rule = base
             .nodes
             .iter()
-            .find(|node| node.kind == IrNodeKindV0::StyleRule && node.parent == Some(at_rule))
-            .map(|node| node.node_id)
+            .find(|node| {
+                node.kind == IrNodeKindV0::StyleRule && node.parent == Some(at_rule.clone())
+            })
+            .map(|node| node.node_id.clone())
             .ok_or_else(|| "fixture should expose a nested style rule".to_string())?;
 
         let mut control = base.clone();
+        let control_at_rule = first_node_id(&control, IrNodeKindV0::AtRule)?;
         let mut control_transaction = IrTransactionV0::new(
             &mut control,
             "typed-span-control",
             IrEditRegionV0::full(source.len()),
         );
         control_transaction
-            .replace_node(at_rule, canonical)
+            .replace_node(&control_at_rule, canonical)
             .map_err(|error| format!("control rewrite should be accepted: {error:?}"))?;
         control_transaction
             .commit()
@@ -4427,7 +4661,7 @@ mod tests {
             IrEditRegionV0::full(source.len()),
         );
         transaction
-            .replace_node(at_rule, canonical)
+            .replace_node(&at_rule, canonical)
             .map_err(|error| format!("rule rewrite should be accepted: {error:?}"))?;
         transaction
             .commit()
@@ -4450,7 +4684,7 @@ mod tests {
         let region = IrEditRegionV0::full(source.len());
         let mut transaction = IrTransactionV0::new(&mut ir, "delete-rule", region);
         transaction
-            .delete_node(deleted_rule)
+            .delete_node(&deleted_rule)
             .map_err(|err| format!("rule delete should be accepted: {err:?}"))?;
         transaction
             .commit()
@@ -4481,18 +4715,18 @@ mod tests {
         let child = ir.nodes[wrapper.index()]
             .children
             .first()
-            .copied()
+            .cloned()
             .ok_or_else(|| "wrapper should expose a child rule".to_string())?;
         let region = IrEditRegionV0::full(source.len());
         let mut transaction = IrTransactionV0::new(&mut ir, "unwrap-node", region);
         transaction
-            .unwrap_node(wrapper)
+            .unwrap_node(&wrapper)
             .map_err(|err| format!("wrapper unwrap should be accepted: {err:?}"))?;
         transaction
             .commit()
             .map_err(|err| format!("transaction should commit: {err:?}"))?;
 
-        assert_eq!(ir.nodes[child.index()].parent, None);
+        assert_eq!(ir.nodes[child.index()].parent.clone(), None);
         assert!(ir.root_nodes.contains(&child));
         assert_eq!(
             print_transform_ir_css(&ir)
@@ -4560,17 +4794,17 @@ mod tests {
         let region = IrEditRegionV0::full(ir.source_byte_len);
         let mut transaction = IrTransactionV0::new(&mut ir, "mutator-smoke", region);
         transaction
-            .replace_node(selector_id, ".panel")
+            .replace_node(&selector_id, ".panel")
             .map_err(|err| format!("replace node should be accepted: {err:?}"))?;
         transaction
             .insert_before(
-                rule_id,
+                &rule_id,
                 IrNodeKindV0::StyleRule,
                 ".inserted { color: green; }\n",
             )
             .map_err(|err| format!("insert before should be accepted: {err:?}"))?;
         transaction
-            .delete_node(rule_id)
+            .delete_node(&rule_id)
             .map_err(|err| format!("delete node should be accepted: {err:?}"))?;
         transaction
             .commit()
@@ -4594,10 +4828,10 @@ mod tests {
         let mut transaction =
             IrTransactionV0::new(&mut ir, "import-inline", IrEditRegionV0::full(source.len()));
         let roots = transaction
-            .insert_ir_roots_before(anchor, &replacement_ir)
+            .insert_ir_roots_before(&anchor, &replacement_ir)
             .map_err(|err| format!("subtree graft should be accepted: {err:?}"))?;
         transaction
-            .delete_node(anchor)
+            .delete_node(&anchor)
             .map_err(|err| format!("anchor delete should be accepted: {err:?}"))?;
         transaction
             .commit()
@@ -4628,7 +4862,7 @@ mod tests {
                     && ir.source_text()[node.source_span_start..node.source_span_end].trim()
                         == "var(--brand)"
             })
-            .map(|node| node.node_id)
+            .map(|node| node.node_id.clone())
             .ok_or_else(|| "materialized graft should expose inserted value node".to_string())?;
         let mut followup = IrTransactionV0::new(
             &mut ir,
@@ -4636,7 +4870,7 @@ mod tests {
             IrEditRegionV0::full(printed.len()),
         );
         followup
-            .rewrite_value(alias_value, " red")
+            .rewrite_value(&alias_value, " red")
             .map_err(|err| format!("inserted value rewrite should be accepted: {err:?}"))?;
         followup
             .commit()
@@ -4663,10 +4897,10 @@ mod tests {
         let mut transaction =
             IrTransactionV0::new(&mut ir, "import-inline", IrEditRegionV0::full(source.len()));
         transaction
-            .insert_ir_roots_before(anchor, &replacement_ir)
+            .insert_ir_roots_before(&anchor, &replacement_ir)
             .map_err(|err| format!("multi-root graft should be accepted: {err:?}"))?;
         transaction
-            .delete_node(anchor)
+            .delete_node(&anchor)
             .map_err(|err| format!("anchor delete should be accepted: {err:?}"))?;
         transaction
             .commit()
@@ -4692,12 +4926,12 @@ mod tests {
             .nodes
             .iter()
             .filter(|node| node.kind == IrNodeKindV0::StyleRule)
-            .map(|node| node.node_id)
+            .map(|node| node.node_id.clone())
             .collect::<Vec<_>>();
-        let first_rule = *rule_ids
+        let first_rule = rule_ids
             .first()
             .ok_or_else(|| "fixture should produce the first rule".to_string())?;
-        let second_rule = *rule_ids
+        let second_rule = rule_ids
             .get(1)
             .ok_or_else(|| "fixture should produce the second rule".to_string())?;
         let span_start = ir.nodes[first_rule.index()].source_span_start;
@@ -4739,16 +4973,18 @@ mod tests {
         let nested_rule = ir
             .nodes
             .iter()
-            .find(|node| node.kind == IrNodeKindV0::StyleRule && node.parent == Some(at_rule))
-            .map(|node| node.node_id)
+            .find(|node| {
+                node.kind == IrNodeKindV0::StyleRule && node.parent == Some(at_rule.clone())
+            })
+            .map(|node| node.node_id.clone())
             .ok_or_else(|| "fixture should expose a nested style rule".to_string())?;
         let region = IrEditRegionV0::full(ir.source_byte_len);
         let mut transaction = IrTransactionV0::new(&mut ir, "nested-dirty", region);
         transaction
-            .replace_node(at_rule, "@scope (._card_x) { .title { color: red; } }")
+            .replace_node(&at_rule, "@scope (._card_x) { .title { color: red; } }")
             .map_err(|err| format!("at-rule rewrite should be accepted: {err:?}"))?;
         transaction
-            .replace_node(nested_rule, "._title_z{ color: red; }")
+            .replace_node(&nested_rule, "._title_z{ color: red; }")
             .map_err(|err| format!("nested rule rewrite should be accepted: {err:?}"))?;
         transaction
             .commit()
@@ -4771,8 +5007,10 @@ mod tests {
         let nested_rule = ir
             .nodes
             .iter()
-            .find(|node| node.kind == IrNodeKindV0::StyleRule && node.parent == Some(at_rule))
-            .map(|node| node.node_id)
+            .find(|node| {
+                node.kind == IrNodeKindV0::StyleRule && node.parent == Some(at_rule.clone())
+            })
+            .map(|node| node.node_id.clone())
             .ok_or_else(|| "fixture should expose a nested style rule".to_string())?;
         let mut transaction = IrTransactionV0::new(
             &mut ir,
@@ -4780,10 +5018,10 @@ mod tests {
             IrEditRegionV0::full(source.len()),
         );
         transaction
-            .replace_node(at_rule, "@scope (._card_x) { .title { color: red; } }")
+            .replace_node(&at_rule, "@scope (._card_x) { .title { color: red; } }")
             .map_err(|err| format!("at-rule rewrite should be accepted: {err:?}"))?;
         transaction
-            .replace_node(nested_rule, "._title_z{ color: red; }")
+            .replace_node(&nested_rule, "._title_z{ color: red; }")
             .map_err(|err| format!("nested rule rewrite should be accepted: {err:?}"))?;
         transaction
             .commit()
@@ -4827,7 +5065,7 @@ mod tests {
             IrEditRegionV0::full(source.len()),
         );
         transaction
-            .replace_node(root, canonical_text)
+            .replace_node(&root, canonical_text)
             .map_err(|err| format!("BEM nesting rewrite should be accepted: {err:?}"))?;
         transaction
             .commit()
@@ -4888,7 +5126,7 @@ mod tests {
             IrEditRegionV0::full(source.len()),
         );
         transaction
-            .replace_node(root, canonical_text)
+            .replace_node(&root, canonical_text)
             .map_err(|err| format!("descendant nesting rewrite should be accepted: {err:?}"))?;
         transaction
             .commit()
@@ -4926,10 +5164,8 @@ mod tests {
     fn ir_transaction_rejects_dangling_nodes() -> Result<(), String> {
         let mut ir =
             lower_transform_ir_from_source(".card { color: red; }", StyleDialect::Css, "dangling");
-        let brand = ir.graph_brand();
-        ir.nodes[0]
-            .children
-            .push(IrNodeIdV0::new(usize::MAX, brand));
+        let dangling = IrNodeIdV0::issued(&ir.owner, usize::MAX);
+        ir.nodes[0].children.push(dangling);
 
         let err = validate_transaction_commit(&ir, &[], IrEditRegionV0::full(ir.source_byte_len))
             .err()
@@ -4952,6 +5188,7 @@ mod tests {
         let child = first_node_id(&ir, IrNodeKindV0::Declaration)?;
         let parent = ir.nodes[child.index()]
             .parent
+            .clone()
             .ok_or_else(|| "declaration should have a parent".to_string())?;
         ir.nodes[parent.index()]
             .children
@@ -4976,7 +5213,7 @@ mod tests {
         let mut ir =
             lower_transform_ir_from_source(".card { color: red; }", StyleDialect::Css, "owner");
         let declaration = first_node_id(&ir, IrNodeKindV0::Declaration)?;
-        if let Some(parent) = ir.nodes[declaration.index()].parent {
+        if let Some(parent) = ir.nodes[declaration.index()].parent.clone() {
             ir.nodes[parent.index()]
                 .children
                 .retain(|candidate| *candidate != declaration);
@@ -5101,7 +5338,7 @@ mod tests {
             source_span_end: ir.source_byte_len,
         };
 
-        let err = validate_transaction_commit(&ir, &[rule], region)
+        let err = validate_transaction_commit(&ir, std::slice::from_ref(&rule), region)
             .err()
             .ok_or_else(|| "outside-region edit must fail validation".to_string())?;
 
@@ -5129,10 +5366,13 @@ mod tests {
         };
         ir.parse_error_spans.push(parse_error_span);
 
-        let err =
-            validate_transaction_commit(&ir, &[rule], IrEditRegionV0::full(ir.source_byte_len))
-                .err()
-                .ok_or_else(|| "parse-error edit must fail validation".to_string())?;
+        let err = validate_transaction_commit(
+            &ir,
+            std::slice::from_ref(&rule),
+            IrEditRegionV0::full(ir.source_byte_len),
+        )
+        .err()
+        .ok_or_else(|| "parse-error edit must fail validation".to_string())?;
 
         assert_eq!(
             err,
@@ -5159,7 +5399,7 @@ mod tests {
 
         let mut transaction = IrTransactionV0::new(&mut ir, "preserve-parse-error", region);
         transaction
-            .replace_node(rule, canonical_text)
+            .replace_node(&rule, canonical_text)
             .map_err(|error| format!("{error:?}"))?;
         transaction.commit().map_err(|error| format!("{error:?}"))?;
 
@@ -5191,13 +5431,13 @@ mod tests {
         let parse_error_span = ir
             .parse_error_spans
             .first()
-            .copied()
+            .cloned()
             .ok_or_else(|| "fixture must expose a SCSS parse-error token".to_string())?;
         let rule = first_node_id(&ir, IrNodeKindV0::StyleRule)?;
         let region = IrEditRegionV0::full(ir.source_byte_len);
         let mut transaction = IrTransactionV0::new(&mut ir, "remove-parse-error", region);
         transaction
-            .replace_node(rule, ".card { color: blue; }")
+            .replace_node(&rule, ".card { color: blue; }")
             .map_err(|error| format!("{error:?}"))?;
 
         let err = transaction
@@ -5226,13 +5466,13 @@ mod tests {
         let parse_error_span = ir
             .parse_error_spans
             .first()
-            .copied()
+            .cloned()
             .ok_or_else(|| "fixture must expose a SCSS parse-error token".to_string())?;
         let rule = first_node_id(&ir, IrNodeKindV0::StyleRule)?;
         let region = IrEditRegionV0::full(ir.source_byte_len);
         let mut transaction = IrTransactionV0::new(&mut ir, "delete-parse-error-rule", region);
         transaction
-            .delete_node(rule)
+            .delete_node(&rule)
             .map_err(|error| format!("{error:?}"))?;
 
         transaction.commit().map_err(|error| format!("{error:?}"))?;
@@ -5262,7 +5502,7 @@ mod tests {
         let region = IrEditRegionV0::full(ir.source_byte_len);
         let mut transaction = IrTransactionV0::new(&mut ir, "rewrite-value", region);
         let err = transaction
-            .rewrite_value(rule, "blue")
+            .rewrite_value(&rule, "blue")
             .err()
             .ok_or_else(|| "non-value rewrite must fail".to_string())?;
 
@@ -5325,12 +5565,12 @@ mod tests {
 
         let expected_parent_keys = active_nodes
             .iter()
-            .map(|node| node.parent)
+            .map(|node| node.parent.clone())
             .collect::<BTreeSet<_>>();
         let actual_parent_keys = indexes
             .by_parent
             .iter()
-            .map(|group| group.parent)
+            .map(|group| group.parent.clone())
             .collect::<BTreeSet<_>>();
         assert_eq!(
             actual_parent_keys, expected_parent_keys,
@@ -5339,7 +5579,7 @@ mod tests {
         let parent_occurrences = indexes
             .by_parent
             .iter()
-            .flat_map(|group| group.node_ids.iter().copied())
+            .flat_map(|group| group.node_ids.iter().cloned())
             .fold(
                 BTreeMap::<IrNodeIdV0, usize>::new(),
                 |mut counts, node_id| {
@@ -5362,10 +5602,10 @@ mod tests {
         for group in &indexes.by_parent {
             let expected = active_nodes
                 .iter()
-                .filter(|node| node.parent == group.parent)
-                .map(|node| node.node_id)
+                .filter(|node| node.parent == group.parent.clone())
+                .map(|node| node.node_id.clone())
                 .collect::<BTreeSet<_>>();
-            let actual = group.node_ids.iter().copied().collect::<BTreeSet<_>>();
+            let actual = group.node_ids.iter().cloned().collect::<BTreeSet<_>>();
             assert_eq!(
                 actual, expected,
                 "parent partition membership must match a direct node scan"
@@ -5388,7 +5628,7 @@ mod tests {
         let kind_occurrences = indexes
             .by_kind
             .iter()
-            .flat_map(|group| group.node_ids.iter().copied())
+            .flat_map(|group| group.node_ids.iter().cloned())
             .fold(
                 BTreeMap::<IrNodeIdV0, usize>::new(),
                 |mut counts, node_id| {
@@ -5412,9 +5652,9 @@ mod tests {
             let expected = active_nodes
                 .iter()
                 .filter(|node| node.kind == group.kind)
-                .map(|node| node.node_id)
+                .map(|node| node.node_id.clone())
                 .collect::<BTreeSet<_>>();
-            let actual = group.node_ids.iter().copied().collect::<BTreeSet<_>>();
+            let actual = group.node_ids.iter().cloned().collect::<BTreeSet<_>>();
             assert_eq!(
                 actual, expected,
                 "kind partition membership must match a direct node scan"
@@ -5438,7 +5678,7 @@ mod tests {
             IrEditRegionV0::full(source_byte_len),
         );
         transaction
-            .delete_node(value_id)
+            .delete_node(&value_id)
             .map_err(|error| format!("delete should succeed: {error:?}"))?;
 
         assert_transform_ir_indexes_partition_active_nodes(transaction.working);
@@ -5466,51 +5706,10 @@ mod tests {
             IrEditRegionV0::full(source_byte_len),
         );
         transaction
-            .insert_ir_roots_before(anchor, &inserted_ir)
+            .insert_ir_roots_before(&anchor, &inserted_ir)
             .map_err(|error| format!("IR-root insertion should succeed: {error:?}"))?;
 
         assert_transform_ir_indexes_partition_active_nodes(transaction.working);
-        Ok(())
-    }
-
-    #[test]
-    fn ir_transaction_rejects_cross_graph_node_ids() -> Result<(), String> {
-        let ir_a = lower_transform_ir_from_source(
-            ".a { color: red; }",
-            StyleDialect::Css,
-            "cross-graph-a",
-        );
-        let mut ir_b = lower_transform_ir_from_source(
-            ".b { color: blue; }",
-            StyleDialect::Css,
-            "cross-graph-b",
-        );
-        let foreign_node_id = first_node_id(&ir_a, IrNodeKindV0::StyleRule)?;
-        assert_ne!(ir_a.graph_brand(), ir_b.graph_brand());
-        assert_ne!(
-            foreign_node_id,
-            first_node_id(&ir_b, IrNodeKindV0::StyleRule)?
-        );
-
-        let source_byte_len = ir_b.source_byte_len;
-        let expected_brand = ir_b.graph_brand();
-        let mut transaction = IrTransactionV0::new(
-            &mut ir_b,
-            "cross-graph-rejection",
-            IrEditRegionV0::full(source_byte_len),
-        );
-        let err = transaction
-            .replace_node(foreign_node_id, ".forged { color: green; }")
-            .err()
-            .ok_or_else(|| "foreign graph node id must be rejected".to_string())?;
-        assert_eq!(
-            err,
-            IrTransactionErrorV0::CrossGraphNode {
-                node_index: foreign_node_id.index(),
-                expected_graph_brand: expected_brand,
-                actual_graph_brand: ir_a.graph_brand(),
-            }
-        );
         Ok(())
     }
 
@@ -5518,7 +5717,779 @@ mod tests {
         ir.nodes
             .iter()
             .find(|node| node.kind == kind)
-            .map(|node| node.node_id)
+            .map(|node| node.node_id.clone())
             .ok_or_else(|| format!("missing node kind {kind:?}"))
+    }
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "unexpected foreign references and failed fixture edits must fail the test"
+)]
+mod graph_owner_tests {
+    use super::*;
+
+    fn graph(source: &str) -> TransformIrV0 {
+        lower_transform_ir_from_source(source, StyleDialect::Css, "owner.css")
+    }
+
+    fn value_id(ir: &TransformIrV0) -> IrNodeIdV0 {
+        ir.nodes()
+            .iter()
+            .find(|node| node.kind == IrNodeKindV0::Value)
+            .expect("value node")
+            .node_id
+            .clone()
+    }
+
+    fn assert_owned_references(ir: &TransformIrV0) {
+        for (index, node) in ir.nodes().iter().enumerate() {
+            assert_eq!(node.node_id.index(), index);
+            assert!(Arc::ptr_eq(&ir.owner, &node.node_id.witness.owner));
+            ir.node(&node.node_id).expect("owned slot witness");
+            for id in node.parent.iter().chain(&node.children) {
+                ir.node(id).expect("owned link");
+            }
+        }
+        for root in ir.root_nodes() {
+            ir.node(root).expect("owned root");
+        }
+        for origin in ir.origins() {
+            if let NodeTextOriginV0::Synthesized {
+                parent_node_ids, ..
+            } = origin
+            {
+                for id in parent_node_ids {
+                    ir.node(id).expect("owned synthesized origin");
+                }
+            }
+        }
+        if let Some(indexes) = ir.indexes.get() {
+            for row in &indexes.by_kind {
+                for id in &row.node_ids {
+                    ir.node(id).expect("owned kind index");
+                }
+            }
+            for row in &indexes.by_parent {
+                for id in row.parent.iter().chain(&row.node_ids) {
+                    ir.node(id).expect("owned parent index");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn graph_owner_foreign_references_refuse_before_slot_and_epoch() {
+        let source = ".card { color: red; }";
+        let mut first = graph(source);
+        let other = graph(source);
+        assert_eq!(
+            first, other,
+            "content equality is separate from graph ownership"
+        );
+        let foreign = value_id(&other);
+        let expected = IrTransactionErrorV0::ForeignGraph {
+            node_index: foreign.index(),
+        };
+        assert_eq!(
+            first.node(&foreign),
+            Err(expected.clone()),
+            "foreign graph must refuse before slot access"
+        );
+        assert_eq!(first.observe_node(&foreign), Err(expected.clone()));
+        let impossible = IrNodeIdV0::issued(&other.owner, usize::MAX);
+        assert_eq!(
+            first.node(&impossible),
+            Err(IrTransactionErrorV0::ForeignGraph {
+                node_index: usize::MAX
+            })
+        );
+        let wrong_epoch = IrTargetV0 {
+            node_id: foreign.clone(),
+            observed_epoch: 99,
+            edit_state: Arc::clone(&other.edit_state),
+        };
+        assert_eq!(
+            first.resolve_target(&wrong_epoch),
+            Err(expected.clone()),
+            "owner refusal precedes epoch"
+        );
+        {
+            let mut tx = IrTransactionV0::new(
+                &mut first,
+                "owner-refusal",
+                IrEditRegionV0::full(source.len()),
+            );
+            assert_eq!(tx.replace_node(&foreign, "blue"), Err(expected.clone()));
+            assert_eq!(tx.delete_node(&foreign), Err(expected.clone()));
+            assert_eq!(tx.unwrap_node(&foreign), Err(expected.clone()));
+            assert_eq!(tx.rewrite_value(&foreign, "blue"), Err(expected.clone()));
+            assert_eq!(
+                tx.insert_before(&foreign, IrNodeKindV0::StyleRule, ".bad {}"),
+                Err(expected.clone())
+            );
+            assert_eq!(tx.insert_ir_roots_before(&foreign, &other), Err(expected));
+        }
+        assert_eq!(first.ir_epoch(), 0);
+        assert_eq!(print_transform_ir_css(&first).unwrap(), source);
+        assert_owned_references(&first);
+    }
+
+    #[test]
+    fn graph_owner_current_targets_and_stale_epochs_are_distinct() {
+        let source = ".card { color: red; }";
+        let mut ir = graph(source);
+        let id = value_id(&ir);
+        let old = ir.observe_node(&id).unwrap();
+        {
+            let mut tx =
+                IrTransactionV0::new(&mut ir, "owner-edit", IrEditRegionV0::full(source.len()));
+            tx.rewrite_value(&id, " blue").unwrap();
+            tx.commit().unwrap();
+        }
+        assert_eq!(
+            print_transform_ir_css(&ir).unwrap(),
+            ".card { color: blue; }"
+        );
+        assert_eq!(
+            ir.resolve_target(&old),
+            Err(IrTransactionErrorV0::StaleTarget {
+                node_index: id.index(),
+                observed_epoch: 0,
+                current_epoch: 1,
+            }),
+            "same-owner stale target has a separate refusal"
+        );
+        let current = ir.observe_node(&id).unwrap();
+        assert_eq!(ir.resolve_target(&current).unwrap().node_id, id);
+    }
+
+    #[test]
+    fn graph_owner_clone_rebrands_nodes_origins_and_lazy_indexes() {
+        let source = ".first { color: red; } .last { margin: 0; }";
+        let mut ir = graph(source);
+        let cold = ir.clone();
+        assert!(ir.indexes.get().is_none() && cold.indexes.get().is_none());
+        assert_eq!(ir, cold);
+        let original = ir.observe_node(&value_id(&ir)).unwrap();
+        assert!(
+            matches!(
+                cold.resolve_target(&original),
+                Err(IrTransactionErrorV0::ForeignGraph { .. })
+            ),
+            "independent clone must reject original target"
+        );
+        let anchor = ir.root_nodes()[0].clone();
+        {
+            let mut tx = IrTransactionV0::new(
+                &mut ir,
+                "owner-synthesize",
+                IrEditRegionV0::full(source.len()),
+            );
+            tx.insert_before(&anchor, IrNodeKindV0::StyleRule, ".added { padding: 0; }")
+                .unwrap();
+            tx.commit().unwrap();
+        }
+        ir.indexes();
+        assert!(
+            ir.origins()
+                .iter()
+                .any(|origin| matches!(origin, NodeTextOriginV0::Synthesized { .. }))
+        );
+        let mut copied = ir.clone();
+        assert!(
+            copied.indexes.get().is_some(),
+            "initialized cache remains initialized"
+        );
+        assert_owned_references(&ir);
+        assert_owned_references(&copied);
+        assert_eq!(ir, copied);
+        assert_eq!(
+            serde_json::to_string(&ir).unwrap(),
+            serde_json::to_string(&copied).unwrap(),
+            "graph and issuance witnesses must not enter numeric wire"
+        );
+        let id = value_id(&copied);
+        assert!(matches!(
+            ir.node(&id),
+            Err(IrTransactionErrorV0::ForeignGraph { .. })
+        ));
+        {
+            let mut tx =
+                IrTransactionV0::new(&mut copied, "copy-edit", IrEditRegionV0::full(source.len()));
+            tx.rewrite_value(&id, " blue").unwrap();
+            tx.commit().unwrap();
+        }
+        assert!(
+            print_transform_ir_css(&copied)
+                .unwrap()
+                .contains("color: blue")
+        );
+        assert!(print_transform_ir_css(&ir).unwrap().contains("color: red"));
+    }
+
+    #[test]
+    fn graph_owner_content_copy_and_rollback_keep_destination_identity() {
+        let source = ".anchor { margin: 0; }";
+        let mut ir = graph(source);
+        let inserted = graph("@media screen { .copied { color: blue; } }\n");
+        let anchor = ir.root_nodes()[0].clone();
+        let original = ir.observe_node(&anchor).unwrap();
+        let escaped;
+        {
+            let mut tx =
+                IrTransactionV0::new(&mut ir, "aborted-copy", IrEditRegionV0::full(source.len()));
+            escaped = tx.insert_ir_roots_before(&anchor, &inserted).unwrap()[0].clone();
+        }
+        assert!(
+            ir.resolve_target(&original).is_ok(),
+            "rollback preserves preexisting target"
+        );
+        assert_eq!(print_transform_ir_css(&ir).unwrap(), source);
+        let replacement;
+        {
+            let mut tx =
+                IrTransactionV0::new(&mut ir, "content-copy", IrEditRegionV0::full(source.len()));
+            replacement = tx.insert_ir_roots_before(&anchor, &inserted).unwrap()[0].clone();
+            tx.commit().unwrap();
+        }
+        assert_eq!(
+            escaped.index(),
+            replacement.index(),
+            "regression must reuse the actual slot"
+        );
+        assert_ne!(
+            escaped, replacement,
+            "aborted slot issuance must never alias a later node"
+        );
+        assert!(
+            matches!(
+                ir.node(&escaped),
+                Err(IrTransactionErrorV0::UnknownNode { .. })
+            ),
+            "escaped aborted ID must refuse after same-index append"
+        );
+        assert!(ir.node(&replacement).is_ok());
+        let retained = [escaped.clone(), replacement.clone()];
+        assert_eq!(
+            retained
+                .iter()
+                .cloned()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            2
+        );
+        assert_eq!(retained.iter().cloned().collect::<BTreeSet<_>>().len(), 2);
+        assert_ne!(escaped.cmp(&replacement), std::cmp::Ordering::Equal);
+        let mut reversed = ir
+            .nodes()
+            .iter()
+            .rev()
+            .map(|node| node.node_id.clone())
+            .collect::<Vec<_>>();
+        reversed.sort();
+        assert_eq!(
+            reversed.iter().map(IrNodeIdV0::index).collect::<Vec<_>>(),
+            (0..ir.nodes().len()).collect::<Vec<_>>(),
+            "ordering within one graph must preserve local index order"
+        );
+        assert_eq!(
+            print_transform_ir_css(&ir).unwrap(),
+            format!("{}{}", inserted.source_text(), source)
+        );
+        assert_owned_references(&ir);
+        for node in inserted.nodes() {
+            assert!(matches!(
+                ir.node(&node.node_id),
+                Err(IrTransactionErrorV0::ForeignGraph { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn graph_owner_structural_equality_keeps_metadata_and_cache_policy() {
+        let ir = graph(".first { color: red; } .last { margin: 0; }");
+        let mut same = ir.clone();
+        same.indexes();
+        assert_eq!(
+            ir, same,
+            "compatibility index cache remains outside equality"
+        );
+        same.nodes[0].global_order += 1;
+        assert_ne!(ir, same);
+        let mut same = ir.clone();
+        same.ir_epoch += 1;
+        assert_ne!(ir, same);
+        let mut same = ir.clone();
+        same.source_text.push(' ');
+        assert_ne!(ir, same);
+        let mut same = ir.clone();
+        same.root_nodes.reverse();
+        assert_ne!(ir, same);
+        let mut same = ir.clone();
+        same.origins[0] = NodeTextOriginV0::Synthesized {
+            pass_id: "changed".into(),
+            parent_node_ids: vec![],
+        };
+        assert_ne!(ir, same);
+    }
+
+    #[test]
+    fn graph_owner_lifetime_is_retained_by_ids_without_retaining_graph() {
+        let ir = graph(".card { color: red; }");
+        let weak = Arc::downgrade(&ir.owner);
+        let state = Arc::downgrade(&ir.edit_state);
+        let id = value_id(&ir);
+        let witness = Arc::downgrade(&id.witness);
+        let target = ir.observe_node(&id).unwrap();
+        let independent = ir.clone();
+        assert!(!Arc::ptr_eq(&ir.owner, &independent.owner));
+        assert!(!Arc::ptr_eq(&ir.edit_state, &independent.edit_state));
+        drop(ir);
+        assert!(weak.upgrade().is_some());
+        drop(id);
+        assert!(weak.upgrade().is_some());
+        assert!(
+            state.upgrade().is_some(),
+            "target retains its observed edit state"
+        );
+        drop(target);
+        assert!(
+            state.upgrade().is_none(),
+            "last target releases its observed state"
+        );
+        assert!(witness.upgrade().is_none());
+        assert!(
+            weak.upgrade().is_none(),
+            "released IDs leave no global retained owner"
+        );
+        println!(
+            "graph-owner-layout {}",
+            serde_json::json!({
+                "nodeIdBytes": std::mem::size_of::<IrNodeIdV0>(),
+                "targetBytes": std::mem::size_of::<IrTargetV0>(),
+                "witnessPayloadBytes": std::mem::size_of::<IrNodeWitnessV0>(),
+                "editStatePayloadBytes": std::mem::size_of::<IrEditStateV0>(),
+                "allocationBytesMeasured": false
+            })
+        );
+    }
+
+    fn session_rewrite(session: &mut TransformIrEditSessionV0<'_>, id: &IrNodeIdV0, text: &str) {
+        let region = IrEditRegionV0::full(session.view().source_byte_len);
+        let mut tx = session.transaction("scoped-rewrite", region);
+        tx.rewrite_value(id, text).unwrap();
+        tx.commit().unwrap();
+    }
+
+    fn session_insert(
+        session: &mut TransformIrEditSessionV0<'_>,
+        anchor: &IrNodeIdV0,
+        inserted: &TransformIrV0,
+    ) -> IrNodeIdV0 {
+        let region = IrEditRegionV0::full(session.view().source_byte_len);
+        let mut tx = session.transaction("scoped-insert", region);
+        let id = tx.insert_ir_roots_before(anchor, inserted).unwrap()[0].clone();
+        tx.commit().unwrap();
+        id
+    }
+
+    #[test]
+    fn graph_owner_edit_session_error_restores_witnesses_epochs_and_cache() {
+        let mut ir = graph(".card { color: red; }");
+        let id = value_id(&ir);
+        let target = ir.observe_node(&id).unwrap();
+        let original_indexes = ir.indexes().clone();
+        let original = ir.clone();
+        let independent = ir
+            .with_edit_session(|session| {
+                let independent = session.view().clone();
+                session_rewrite(session, &id, " blue");
+                assert_eq!(session.view().ir_epoch(), 1);
+                assert_eq!(
+                    print_transform_ir_css(session.view()).unwrap(),
+                    ".card { color: blue; }"
+                );
+                Ok::<_, ()>(independent)
+            })
+            .unwrap();
+        assert!(matches!(
+            ir.node(&independent.nodes()[0].node_id),
+            Err(IrTransactionErrorV0::ForeignGraph { .. })
+        ));
+        let before_rejection = ir.clone();
+        let current = ir.observe_node(&id).unwrap();
+        let result = ir.with_edit_session(|session| {
+            session_rewrite(session, &id, " green");
+            Err::<(), _>("reject")
+        });
+        assert_eq!(result, Err("reject"));
+        assert_eq!(ir, before_rejection);
+        assert!(
+            ir.resolve_target(&current).is_ok(),
+            "rejection preserves prior legitimate target"
+        );
+        assert!(matches!(
+            ir.resolve_target(&target),
+            Err(IrTransactionErrorV0::StaleTarget { .. })
+        ));
+        // A separate rejected session at epoch zero must restore its initialized
+        // compatibility cache with the original witnesses as well.
+        let mut ir = graph(original.source_text());
+        let id = value_id(&ir);
+        let target = ir.observe_node(&id).unwrap();
+        let cache = ir.indexes().clone();
+        let result = ir.with_edit_session(|session| {
+            session_rewrite(session, &id, " blue");
+            Err::<(), _>("reject")
+        });
+        assert_eq!(result, Err("reject"));
+        assert_eq!(ir, original);
+        assert!(ir.resolve_target(&target).is_ok());
+        assert_eq!(ir.indexes.get(), Some(&cache));
+        assert_eq!(
+            serde_json::to_string(&cache).unwrap(),
+            serde_json::to_string(&original_indexes).unwrap()
+        );
+        assert_owned_references(&ir);
+    }
+
+    #[test]
+    fn graph_owner_nested_error_preserves_outer_edits_and_rejects_reused_inner_slot() {
+        let mut ir = graph(".card { color: red; }");
+        let id = value_id(&ir);
+        let anchor = ir.root_nodes()[0].clone();
+        let inserted = graph(".added { margin: 0; }\n");
+        let mut escaped = None;
+        let replacement = ir
+            .with_edit_session(|outer| {
+                session_rewrite(outer, &id, " blue");
+                let outer_target = outer.view().observe_node(&id).unwrap();
+                let result = outer.with_edit_session(|inner| {
+                    escaped = Some(session_insert(inner, &anchor, &inserted));
+                    session_rewrite(inner, &id, " green");
+                    Err::<(), _>("inner reject")
+                });
+                assert_eq!(result, Err("inner reject"));
+                assert_eq!(outer.view().ir_epoch(), 1);
+                assert_eq!(
+                    print_transform_ir_css(outer.view()).unwrap(),
+                    ".card { color: blue; }"
+                );
+                assert!(outer.view().resolve_target(&outer_target).is_ok());
+                let replacement = session_insert(outer, &anchor, &inserted);
+                let escaped = escaped.as_ref().unwrap();
+                assert_eq!(escaped.index(), replacement.index());
+                assert!(
+                    matches!(
+                        outer.view().node(escaped),
+                        Err(IrTransactionErrorV0::UnknownNode { .. })
+                    ),
+                    "rolled-back inner issuance must refuse the reused slot"
+                );
+                Ok::<_, ()>(replacement)
+            })
+            .unwrap();
+        assert!(ir.node(&replacement).is_ok());
+        assert_eq!(ir.ir_epoch(), 2);
+        assert_eq!(
+            print_transform_ir_css(&ir).unwrap(),
+            ".added { margin: 0; }\n.card { color: blue; }"
+        );
+        assert_owned_references(&ir);
+    }
+
+    #[test]
+    fn graph_owner_successful_inner_edits_are_rolled_back_with_outer_scope() {
+        let mut ir = graph(".card { color: red; }");
+        let id = value_id(&ir);
+        let target = ir.observe_node(&id).unwrap();
+        let anchor = ir.root_nodes()[0].clone();
+        let inserted = graph(".added { margin: 0; }\n");
+        let original = ir.clone();
+        let mut escaped = None;
+        let result = ir.with_edit_session(|outer| {
+            session_rewrite(outer, &id, " blue");
+            escaped = Some(
+                outer
+                    .with_edit_session(|inner| {
+                        Ok::<_, ()>(session_insert(inner, &anchor, &inserted))
+                    })
+                    .unwrap(),
+            );
+            assert_eq!(outer.view().ir_epoch(), 2);
+            Err::<(), _>("outer reject")
+        });
+        assert_eq!(result, Err("outer reject"));
+        assert_eq!(ir, original);
+        assert!(
+            ir.resolve_target(&target).is_ok(),
+            "outer rollback preserves original legitimate ID"
+        );
+        let replacement = ir
+            .with_edit_session(|session| Ok::<_, ()>(session_insert(session, &anchor, &inserted)))
+            .unwrap();
+        let escaped = escaped.unwrap();
+        assert_eq!(escaped.index(), replacement.index());
+        assert!(
+            matches!(
+                ir.node(&escaped),
+                Err(IrTransactionErrorV0::UnknownNode { .. })
+            ),
+            "successful inner issuance does not survive outer rollback"
+        );
+        assert_owned_references(&ir);
+    }
+
+    #[test]
+    #[expect(
+        clippy::panic,
+        reason = "intentional nested panic injection verifies rollback"
+    )]
+    fn graph_owner_nested_panic_restores_the_correct_scope() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let mut ir = graph(".card { color: red; }");
+        let id = value_id(&ir);
+        let target = ir.observe_node(&id).unwrap();
+        let original = ir.clone();
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _: Result<(), ()> = ir.with_edit_session(|outer| {
+                session_rewrite(outer, &id, " blue");
+                let outer_target = outer.view().observe_node(&id).unwrap();
+                let inner_panic = catch_unwind(AssertUnwindSafe(|| {
+                    let _: Result<(), ()> = outer.with_edit_session(|inner| {
+                        session_rewrite(inner, &id, " green");
+                        panic!("inner scoped panic");
+                    });
+                }));
+                assert!(inner_panic.is_err());
+                assert_eq!(
+                    print_transform_ir_css(outer.view()).unwrap(),
+                    ".card { color: blue; }"
+                );
+                assert!(outer.view().resolve_target(&outer_target).is_ok());
+                panic!("outer scoped panic");
+            });
+        }));
+        assert!(panic.is_err());
+        assert_eq!(ir, original);
+        assert!(
+            ir.resolve_target(&target).is_ok(),
+            "panic restores owner and original target"
+        );
+        assert_owned_references(&ir);
+    }
+
+    #[test]
+    fn graph_owner_rolled_back_existing_target_cannot_revive_at_reused_epoch() {
+        let mut ir = graph(".card { color: red; }");
+        let id = value_id(&ir);
+        let original = ir.observe_node(&id).unwrap();
+        let mut escaped = None;
+        let mut aborted_css = String::new();
+        let rejected = ir.with_edit_session(|session| {
+            session_rewrite(session, &id, "blue");
+            escaped = Some(session.view().observe_node(&id).unwrap());
+            aborted_css = print_transform_ir_css(session.view()).unwrap();
+            Err::<(), _>("reject observed state")
+        });
+        assert_eq!(rejected, Err("reject observed state"));
+        assert!(
+            ir.resolve_target(&original).is_ok(),
+            "rollback preserves original legitimate target"
+        );
+        assert_eq!(ir.ir_epoch(), 0);
+        assert_eq!(
+            print_transform_ir_css(&ir).unwrap(),
+            ".card { color: red; }"
+        );
+        ir.with_edit_session(|session| {
+            session_rewrite(session, &id, "green");
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        let escaped = escaped.unwrap();
+        let current = ir.observe_node(&id).unwrap();
+        let actual = ir.resolve_target(&escaped);
+        println!(
+            "graph-owner-target-revival {}",
+            serde_json::json!({
+                "nodeIndex":id.index(), "abortedCss":aborted_css,
+                "currentCss":print_transform_ir_css(&ir).unwrap(),
+                "escapedEpoch":escaped.observed_epoch(), "currentEpoch":ir.ir_epoch(),
+                "sameNodeWitness":escaped.node_id()==current.node_id(),
+                "escapedAccepted":actual.is_ok()
+            })
+        );
+        assert_eq!(
+            escaped.observed_epoch(),
+            ir.ir_epoch(),
+            "must reuse the actual numeric epoch"
+        );
+        assert_eq!(
+            escaped.node_id(),
+            current.node_id(),
+            "must retain the actual existing node witness"
+        );
+        assert_eq!(
+            actual,
+            Err(IrTransactionErrorV0::StaleTarget {
+                node_index: id.index(),
+                observed_epoch: 1,
+                current_epoch: 1
+            }),
+            "aborted existing-node target must refuse after numeric epoch reuse"
+        );
+        assert!(ir.resolve_target(&current).is_ok());
+        assert!(ir.node(&id).is_ok());
+    }
+
+    #[test]
+    fn graph_owner_saturated_epoch_still_expires_prior_target_on_commit() {
+        let mut ir = graph(".card { color: red; }");
+        ir.ir_epoch = u64::MAX;
+        let id = value_id(&ir);
+        let old = ir.observe_node(&id).unwrap();
+        ir.with_edit_session(|session| {
+            session_rewrite(session, &id, "blue");
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        let actual = ir.resolve_target(&old);
+        println!(
+            "graph-owner-saturated-epoch {}",
+            serde_json::json!({
+                "observedEpoch":old.observed_epoch(), "currentEpoch":ir.ir_epoch(),
+                "output":print_transform_ir_css(&ir).unwrap(), "oldTargetAccepted":actual.is_ok()
+            })
+        );
+        assert_eq!(
+            ir.ir_epoch(),
+            u64::MAX,
+            "numeric commit projection retains saturation"
+        );
+        assert_eq!(
+            actual,
+            Err(IrTransactionErrorV0::StaleTarget {
+                node_index: id.index(),
+                observed_epoch: u64::MAX,
+                current_epoch: u64::MAX
+            }),
+            "successful saturated commit must expire the prior edit-state target"
+        );
+        assert!(ir.resolve_target(&ir.observe_node(&id).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn graph_owner_materialization_expires_targets_when_source_spans_change() {
+        let mut ir = graph(".card { color: red; }");
+        let id = value_id(&ir);
+        ir.with_edit_session(|session| {
+            session_rewrite(session, &id, "rebeccapurple");
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        let old = ir.observe_node(&id).unwrap();
+        let old_span = (
+            ir.node(&id).unwrap().source_span_start,
+            ir.node(&id).unwrap().source_span_end,
+        );
+        let printed = print_transform_ir_css(&ir).unwrap();
+        let materialized = materialize_transform_ir_printed_source(&mut ir).unwrap();
+        let new_span = (
+            ir.node(&id).unwrap().source_span_start,
+            ir.node(&id).unwrap().source_span_end,
+        );
+        let actual = ir.resolve_target(&old);
+        println!(
+            "graph-owner-materialized-target {}",
+            serde_json::json!({
+                "oldSpan":old_span,"newSpan":new_span, "oldEpoch":old.observed_epoch(),
+                "currentEpoch":ir.ir_epoch(), "printed":printed,"materialized":materialized,
+                "oldTargetAccepted":actual.is_ok()
+            })
+        );
+        assert_eq!(
+            printed, materialized,
+            "materialization preserves actual emitted CSS"
+        );
+        assert_ne!(
+            old_span, new_span,
+            "fixture must change the observed source span"
+        );
+        assert_eq!(
+            ir.ir_epoch(),
+            1,
+            "materialization does not change the numeric commit count"
+        );
+        assert_eq!(
+            actual,
+            Err(IrTransactionErrorV0::StaleTarget {
+                node_index: id.index(),
+                observed_epoch: 1,
+                current_epoch: 1
+            }),
+            "materialization must expire a target for the prior source-coordinate state"
+        );
+        assert!(ir.resolve_target(&ir.observe_node(&id).unwrap()).is_ok());
+        assert!(ir.node(&id).is_ok());
+    }
+
+    #[test]
+    fn graph_owner_failed_materialization_and_uncommitted_edit_preserve_current_state() {
+        let source = ".card { color: red; }";
+        let mut ir = graph(source);
+        let id = value_id(&ir);
+        let original = ir.observe_node(&id).unwrap();
+        let state = Arc::downgrade(&ir.edit_state);
+        {
+            let mut tx = IrTransactionV0::new(
+                &mut ir,
+                "aborted-edit-state",
+                IrEditRegionV0::full(source.len()),
+            );
+            tx.rewrite_value(&id, " blue").unwrap();
+        }
+        assert!(
+            ir.resolve_target(&original).is_ok(),
+            "uncommitted transaction preserves observed state"
+        );
+        assert_eq!(print_transform_ir_css(&ir).unwrap(), source);
+        // These existing public scalar fields do not themselves rotate the
+        // supported transaction/materialization state boundary.
+        ir.parser_error_count = 1;
+        ir.parse_error_spans.clear();
+        assert!(ir.resolve_target(&original).is_ok());
+        assert_eq!(
+            materialize_transform_ir_printed_source(&mut ir),
+            Err(TransformIrPrintErrorV0::CannotMaterializeParseErrorSpans {
+                parser_error_count: 1
+            })
+        );
+        assert!(
+            ir.resolve_target(&original).is_ok(),
+            "failed materialization preserves current state"
+        );
+        assert!(state.upgrade().is_some());
+        ir.parser_error_count = 0;
+        let printed = materialize_transform_ir_printed_source(&mut ir).unwrap();
+        assert_eq!(printed, source);
+        assert_eq!(ir.ir_epoch(), 0);
+        assert!(matches!(
+            ir.resolve_target(&original),
+            Err(IrTransactionErrorV0::StaleTarget { .. })
+        ));
+        assert!(ir.resolve_target(&ir.observe_node(&id).unwrap()).is_ok());
+        assert!(
+            state.upgrade().is_some(),
+            "old target still retains the expired state"
+        );
+        drop(original);
+        assert!(
+            state.upgrade().is_none(),
+            "expired state is released with its last target"
+        );
     }
 }

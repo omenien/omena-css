@@ -418,7 +418,7 @@ fn external_css_declaration_coverage_spans(
     understood_entries: &BTreeSet<ExternalCssSemanticEntryV0>,
 ) -> Vec<ExternalCssDeclarationCoverageSpanV0> {
     let mut spans = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::Declaration)
         .filter(|node| {
@@ -1301,7 +1301,7 @@ fn semantic_declaration_candidates(
     scope: SemanticObservationScopeV0<'_>,
 ) -> Vec<SemanticDeclarationCandidateV0> {
     let mut candidates = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted)
         .filter(|node| {
@@ -1747,40 +1747,40 @@ fn nearest_style_ancestor_selector_keys(
     ir: &TransformIrV0,
     node: &IrNodeV0,
 ) -> Option<Vec<String>> {
-    let mut parent = node.parent;
+    let mut parent = node.parent.clone();
     while let Some(parent_id) = parent {
-        let parent_node = ir.nodes.get(parent_id.index())?;
+        let parent_node = ir.nodes().get(parent_id.index())?;
         if parent_node.deleted {
             return None;
         }
         if parent_node.kind == IrNodeKindV0::StyleRule {
             return expanded_style_rule_selector_keys(ir, parent_node);
         }
-        parent = parent_node.parent;
+        parent = parent_node.parent.clone();
     }
     None
 }
 
 fn nearest_style_ancestor_expanded_selector(ir: &TransformIrV0, node: &IrNodeV0) -> Option<String> {
-    let mut parent = node.parent;
+    let mut parent = node.parent.clone();
     while let Some(parent_id) = parent {
-        let parent_node = ir.nodes.get(parent_id.index())?;
+        let parent_node = ir.nodes().get(parent_id.index())?;
         if parent_node.deleted {
             return None;
         }
         if parent_node.kind == IrNodeKindV0::StyleRule {
             return expanded_style_rule_selector_text(ir, parent_node);
         }
-        parent = parent_node.parent;
+        parent = parent_node.parent.clone();
     }
     None
 }
 
 fn style_rule_ancestor_selectors(ir: &TransformIrV0, node: &IrNodeV0) -> Option<Vec<String>> {
     let mut selectors = Vec::new();
-    let mut parent = node.parent;
+    let mut parent = node.parent.clone();
     while let Some(parent_id) = parent {
-        let parent_node = ir.nodes.get(parent_id.index())?;
+        let parent_node = ir.nodes().get(parent_id.index())?;
         if parent_node.deleted {
             return None;
         }
@@ -1797,7 +1797,7 @@ fn style_rule_ancestor_selectors(ir: &TransformIrV0, node: &IrNodeV0) -> Option<
             }
             _ => {}
         }
-        parent = parent_node.parent;
+        parent = parent_node.parent.clone();
     }
     Some(selectors)
 }
@@ -1819,9 +1819,9 @@ fn selector_keys_from_selector_text(selector: &str) -> Vec<String> {
 
 fn ancestor_at_rule_context_key(ir: &TransformIrV0, node: &IrNodeV0) -> String {
     let mut ancestors = Vec::new();
-    let mut parent = node.parent;
+    let mut parent = node.parent.clone();
     while let Some(parent_id) = parent {
-        let Some(parent_node) = ir.nodes.get(parent_id.index()) else {
+        let Some(parent_node) = ir.nodes().get(parent_id.index()) else {
             break;
         };
         if parent_node.deleted {
@@ -1832,7 +1832,7 @@ fn ancestor_at_rule_context_key(ir: &TransformIrV0, node: &IrNodeV0) -> String {
         {
             ancestors.push(context);
         }
-        parent = parent_node.parent;
+        parent = parent_node.parent.clone();
     }
     ancestors.reverse();
     ancestors.join("|")
@@ -1892,7 +1892,7 @@ fn semantic_declarations_from_direct_ir_children(
     declarations.extend(
         node.children
             .iter()
-            .filter_map(|child_id| ir.nodes.get(child_id.index()))
+            .filter_map(|child_id| ir.nodes().get(child_id.index()))
             .filter(|child| !child.deleted && child.kind == IrNodeKindV0::Declaration)
             .filter(|child| {
                 !source_range_is_ignored(child.source_span_start, child.source_span_end, scope)
@@ -1947,7 +1947,7 @@ fn semantic_declarations_from_direct_source_segments(
     let mut children = node
         .children
         .iter()
-        .filter_map(|child_id| ir.nodes.get(child_id.index()))
+        .filter_map(|child_id| ir.nodes().get(child_id.index()))
         .filter(|child| {
             !child.deleted
                 && matches!(child.kind, IrNodeKindV0::StyleRule | IrNodeKindV0::AtRule)
@@ -2015,29 +2015,29 @@ fn semantic_observation_mismatch_count(
 }
 
 fn has_deleted_ancestor(ir: &TransformIrV0, node: &IrNodeV0) -> bool {
-    let mut parent = node.parent;
+    let mut parent = node.parent.clone();
     while let Some(parent_id) = parent {
-        let Some(parent_node) = ir.nodes.get(parent_id.index()) else {
+        let Some(parent_node) = ir.nodes().get(parent_id.index()) else {
             return true;
         };
         if parent_node.deleted {
             return true;
         }
-        parent = parent_node.parent;
+        parent = parent_node.parent.clone();
     }
     false
 }
 
 fn has_style_rule_ancestor(ir: &TransformIrV0, node: &IrNodeV0) -> bool {
-    let mut parent = node.parent;
+    let mut parent = node.parent.clone();
     while let Some(parent_id) = parent {
-        let Some(parent_node) = ir.nodes.get(parent_id.index()) else {
+        let Some(parent_node) = ir.nodes().get(parent_id.index()) else {
             return false;
         };
         if parent_node.kind == IrNodeKindV0::StyleRule {
             return true;
         }
-        parent = parent_node.parent;
+        parent = parent_node.parent.clone();
     }
     false
 }

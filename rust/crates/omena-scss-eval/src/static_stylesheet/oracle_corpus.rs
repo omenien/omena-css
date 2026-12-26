@@ -105,12 +105,14 @@ struct StaticStylesheetOracleCorpusFixtureV0 {
     source: &'static str,
 }
 
-pub fn summarize_static_stylesheet_oracle_corpus()
--> OmenaScssEvalStaticStylesheetOracleCorpusReportV0 {
+pub fn summarize_static_stylesheet_oracle_corpus() -> Result<
+    OmenaScssEvalStaticStylesheetOracleCorpusReportV0,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     let fixtures = static_stylesheet_oracle_corpus_fixtures()
         .iter()
         .map(static_stylesheet_oracle_corpus_fixture_report)
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, _>>()?;
     let fixture_count = fixtures.len();
     let scss_fixture_count = fixtures
         .iter()
@@ -267,7 +269,7 @@ pub fn summarize_static_stylesheet_oracle_corpus()
             .iter()
             .all(|fixture| fixture.product_output_source == "nativeEditOutput");
 
-    OmenaScssEvalStaticStylesheetOracleCorpusReportV0 {
+    Ok(OmenaScssEvalStaticStylesheetOracleCorpusReportV0 {
         schema_version: "0",
         product: "omena-scss-eval.static-stylesheet-oracle-corpus",
         mode: "oracleOnly",
@@ -313,15 +315,18 @@ pub fn summarize_static_stylesheet_oracle_corpus()
         all_native_edit_outputs_match_evaluated_css,
         native_product_output_corpus_ready,
         fixtures,
-    }
+    })
 }
 
 fn static_stylesheet_oracle_corpus_fixture_report(
     fixture: &StaticStylesheetOracleCorpusFixtureV0,
-) -> OmenaScssEvalStaticStylesheetOracleCorpusFixtureReportV0 {
-    let evaluation = derive_static_stylesheet_module_evaluation(fixture.source, fixture.dialect);
+) -> Result<
+    OmenaScssEvalStaticStylesheetOracleCorpusFixtureReportV0,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
+    let evaluation = derive_static_stylesheet_module_evaluation(fixture.source, fixture.dialect)?;
     let Some(evaluation) = evaluation else {
-        return OmenaScssEvalStaticStylesheetOracleCorpusFixtureReportV0 {
+        return Ok(OmenaScssEvalStaticStylesheetOracleCorpusFixtureReportV0 {
             id: fixture.id,
             dialect: dialect_label(fixture.dialect),
             evaluator: "none",
@@ -361,12 +366,12 @@ fn static_stylesheet_oracle_corpus_fixture_report(
             native_fuel_exhausted_value_count: 0,
             native_unresolved_reference_value_count: 0,
             native_unsupported_dynamic_value_count: 0,
-        };
+        });
     };
     let prune_reachability =
-        summarize_scss_control_flow_prune_reachability(fixture.source, fixture.dialect);
+        summarize_scss_control_flow_prune_reachability(fixture.source, fixture.dialect)?;
 
-    OmenaScssEvalStaticStylesheetOracleCorpusFixtureReportV0 {
+    Ok(OmenaScssEvalStaticStylesheetOracleCorpusFixtureReportV0 {
         id: fixture.id,
         dialect: evaluation.dialect,
         evaluator: evaluation.evaluator,
@@ -429,7 +434,7 @@ fn static_stylesheet_oracle_corpus_fixture_report(
         native_unsupported_dynamic_value_count: evaluation
             .value_resolution
             .unsupported_dynamic_count,
-    }
+    })
 }
 
 fn static_stylesheet_oracle_corpus_fixtures() -> &'static [StaticStylesheetOracleCorpusFixtureV0] {

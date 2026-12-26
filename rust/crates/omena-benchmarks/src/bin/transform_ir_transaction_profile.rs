@@ -46,7 +46,6 @@ fn main() -> Result<(), String> {
             StyleDialect::Css,
             format!("profile-{rule_count}.css"),
         );
-        let value = red_value_node(&base, source.as_str())?;
         let mut legacy_samples = Vec::with_capacity(iterations);
         let mut edit_log_samples = Vec::with_capacity(iterations);
         let mut outputs_equal = true;
@@ -56,12 +55,14 @@ fn main() -> Result<(), String> {
             let legacy_base = base.clone();
             let legacy_started = Instant::now();
             let mut legacy_working = black_box(legacy_base.clone());
-            rewrite_one_value(&mut legacy_working, value)?;
+            let legacy_value = red_value_node(&legacy_working, source.as_str())?;
+            rewrite_one_value(&mut legacy_working, legacy_value)?;
             legacy_samples.push(legacy_started.elapsed().as_nanos());
 
             let mut edit_log_working = base.clone();
             let edit_log_started = Instant::now();
-            rewrite_one_value(&mut edit_log_working, value)?;
+            let edit_log_value = red_value_node(&edit_log_working, source.as_str())?;
+            rewrite_one_value(&mut edit_log_working, edit_log_value)?;
             edit_log_samples.push(edit_log_started.elapsed().as_nanos());
 
             outputs_equal &= print_transform_ir_css(&legacy_working)
@@ -76,7 +77,7 @@ fn main() -> Result<(), String> {
         let telemetry = transform_ir_transaction_cost_telemetry_snapshot();
         samples.push(TransactionProfileSampleV0 {
             source_bytes: source.len(),
-            node_count: base.nodes.len(),
+            node_count: base.nodes().len(),
             iterations,
             legacy_clone_transaction_ns_p50: legacy_p50,
             edit_log_transaction_ns_p50: edit_log_p50,
@@ -111,7 +112,7 @@ fn red_value_node(
     ir: &omena_transform_cst::TransformIrV0,
     source: &str,
 ) -> Result<IrNodeIdV0, String> {
-    ir.nodes
+    ir.nodes()
         .iter()
         .find(|node| {
             node.kind == IrNodeKindV0::Value
@@ -119,7 +120,7 @@ fn red_value_node(
                     .get(node.source_span_start..node.source_span_end)
                     .is_some_and(|text| text.trim() == "red")
         })
-        .map(|node| node.node_id)
+        .map(|node| node.node_id.clone())
         .ok_or_else(|| "profile fixture must contain a red value".to_string())
 }
 
@@ -131,7 +132,7 @@ fn rewrite_one_value(
     let mut transaction =
         IrTransactionV0::new(ir, "profile-rewrite", IrEditRegionV0::full(source_byte_len));
     transaction
-        .rewrite_value(value, "blue")
+        .rewrite_value(&value, "blue")
         .map_err(|error| format!("profile rewrite failed: {error:?}"))?;
     transaction
         .commit()

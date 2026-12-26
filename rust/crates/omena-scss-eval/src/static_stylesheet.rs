@@ -176,17 +176,23 @@ const STATIC_STYLESHEET_VALUE_RESOLUTION_FUEL_LIMIT: usize = 128;
 pub fn derive_static_stylesheet_module_evaluation(
     style_source: &str,
     dialect: StyleDialect,
-) -> Option<OmenaScssEvalStaticStylesheetEvaluationV0> {
-    let variable_kind = StaticStylesheetVariableKind::for_dialect(dialect)?;
+) -> Result<
+    Option<OmenaScssEvalStaticStylesheetEvaluationV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
+    let Some(variable_kind) = StaticStylesheetVariableKind::for_dialect(dialect) else {
+        return Ok(None);
+    };
     let facts = omena_parser::collect_style_facts(style_source, dialect);
     let variable_facts = facts.variables.as_slice();
     match variable_kind {
         StaticStylesheetVariableKind::Scss => {
             derive_static_scss_stylesheet_module_evaluation(style_source, dialect, variable_facts)
         }
-        StaticStylesheetVariableKind::Less => {
-            derive_static_less_stylesheet_module_evaluation(style_source, variable_facts)
-        }
+        StaticStylesheetVariableKind::Less => Ok(derive_static_less_stylesheet_module_evaluation(
+            style_source,
+            variable_facts,
+        )),
     }
 }
 
@@ -423,7 +429,8 @@ fn render_static_scss_mixin_include_body(
     call: &StaticScssMixinIncludeCall,
     call_position: usize,
     context: StaticScssFunctionResolutionContext<'_>,
-) -> Option<StaticScssMixinRenderResult> {
+) -> Result<Option<StaticScssMixinRenderResult>, omena_transform_cst::StableNodeKeyCollisionErrorV0>
+{
     let mut active_mixins = BTreeSet::new();
     render_static_scss_mixin_include_body_with_active(
         source,
@@ -444,14 +451,20 @@ fn render_static_scss_mixin_include_body_with_active(
     call_position: usize,
     context: StaticScssFunctionResolutionContext<'_>,
     active_mixins: &mut BTreeSet<String>,
-) -> Option<StaticScssMixinRenderResult> {
+) -> Result<Option<StaticScssMixinRenderResult>, omena_transform_cst::StableNodeKeyCollisionErrorV0>
+{
     let canonical_name = canonical_static_scss_function_name(declaration.name.as_str());
     if !active_mixins.insert(canonical_name.clone()) {
-        return None;
+        return Ok(None);
     }
-    let body = source.get(declaration.body_start..declaration.body_end)?;
+    let Some(body) = source.get(declaration.body_start..declaration.body_end) else {
+        return Ok(None);
+    };
     let mut argument_values = BTreeMap::new();
-    for (parameter, argument) in bind_static_scss_mixin_arguments(declaration, call)? {
+    let Some(arguments) = bind_static_scss_mixin_arguments(declaration, call) else {
+        return Ok(None);
+    };
+    for (parameter, argument) in arguments {
         let resolution = resolve_static_scss_function_argument_abstract_value(
             argument.as_str(),
             &argument_values,
@@ -465,34 +478,46 @@ fn render_static_scss_mixin_include_body_with_active(
                 .as_deref()
                 .is_none_or(|value| (context.truthiness_evaluator)(value).is_none())
         {
-            return None;
+            return Ok(None);
         }
-        let rendered_value = resolution.rendered_value?;
+        let Some(rendered_value) = resolution.rendered_value else {
+            return Ok(None);
+        };
         argument_values.insert(parameter, rendered_value);
     }
 
-    let control_flow_body =
-        render_static_scss_mixin_control_flow_body(body, context.dialect, &argument_values)?;
+    let Some(control_flow_body) =
+        render_static_scss_mixin_control_flow_body(body, context.dialect, &argument_values)?
+    else {
+        return Ok(None);
+    };
     let mut prune_evidence_counts = control_flow_body.prune_evidence_counts;
     let body = control_flow_body.body;
-    let loop_argument_values = static_scss_mixin_body_loop_argument_values(
+    let Some(loop_argument_values) = static_scss_mixin_body_loop_argument_values(
         body.as_str(),
         context.dialect,
         &argument_values,
         call_position,
         context,
-    )?;
-    let continuation_indent =
-        static_scss_mixin_include_continuation_indent(source, context.dialect, call_position)?;
-    let body = render_static_scss_mixin_loop_control_flow_body(
+    ) else {
+        return Ok(None);
+    };
+    let Some(continuation_indent) =
+        static_scss_mixin_include_continuation_indent(source, context.dialect, call_position)
+    else {
+        return Ok(None);
+    };
+    let Some(body) = render_static_scss_mixin_loop_control_flow_body(
         body.as_str(),
         context.dialect,
         &loop_argument_values,
         continuation_indent.as_str(),
         call_position,
         context,
-    )?;
-    let body = render_static_scss_mixin_content_body(
+    ) else {
+        return Ok(None);
+    };
+    let Some(body) = render_static_scss_mixin_content_body(
         body.as_str(),
         context.dialect,
         call.content_body.as_deref(),
@@ -500,18 +525,22 @@ fn render_static_scss_mixin_include_body_with_active(
         &argument_values,
         call_position,
         context,
-    )?;
+    ) else {
+        return Ok(None);
+    };
     if !static_scss_mixin_body_is_static_declaration_subset(body.as_str()) {
-        return None;
+        return Ok(None);
     }
-    let body = render_static_scss_mixin_body_variables(
+    let Some(body) = render_static_scss_mixin_body_variables(
         body.as_str(),
         context.dialect,
         call_position,
         &argument_values,
         context,
-    )?;
-    let nested = render_static_scss_mixin_body_nested_includes(
+    ) else {
+        return Ok(None);
+    };
+    let Some(nested) = render_static_scss_mixin_body_nested_includes(
         body.as_str(),
         context.dialect,
         source,
@@ -519,34 +548,40 @@ fn render_static_scss_mixin_include_body_with_active(
         call_position,
         context,
         active_mixins,
-    )?;
+    )?
+    else {
+        return Ok(None);
+    };
     prune_evidence_counts.add_assign(nested.prune_evidence_counts);
-    let body = resolve_static_scss_mixin_body_declaration_values(
+    let Some(body) = resolve_static_scss_mixin_body_declaration_values(
         nested.body.as_str(),
         context.dialect,
         call_position,
         context,
-    )?;
+    ) else {
+        return Ok(None);
+    };
     let body = static_sass_mixin_body_replacement_for_include(body.as_str(), context.dialect);
     let mut used_mixin_declaration_names = nested.used_mixin_declaration_names;
     let mut used_function_declaration_names = nested.used_function_declaration_names;
     used_mixin_declaration_names.insert(canonical_name.clone());
-    used_function_declaration_names.extend(
-        collect_static_scss_resolved_function_names_in_mixin_body(
-            source,
-            tokens,
-            context.declarations,
-            declaration,
-            body.as_str(),
-        )?,
-    );
+    let Some(names) = collect_static_scss_resolved_function_names_in_mixin_body(
+        source,
+        tokens,
+        context.declarations,
+        declaration,
+        body.as_str(),
+    ) else {
+        return Ok(None);
+    };
+    used_function_declaration_names.extend(names);
     active_mixins.remove(&canonical_name);
-    Some(StaticScssMixinRenderResult {
+    Ok(Some(StaticScssMixinRenderResult {
         body,
         used_mixin_declaration_names,
         used_function_declaration_names,
         prune_evidence_counts,
-    })
+    }))
 }
 
 fn render_static_scss_mixin_content_body(
@@ -830,21 +865,24 @@ fn render_static_scss_mixin_body_nested_includes(
     call_position: usize,
     context: StaticScssFunctionResolutionContext<'_>,
     active_mixins: &mut BTreeSet<String>,
-) -> Option<StaticScssMixinRenderResult> {
+) -> Result<Option<StaticScssMixinRenderResult>, omena_transform_cst::StableNodeKeyCollisionErrorV0>
+{
     let body_lexed = lex(body, dialect);
-    let calls = collect_static_scss_mixin_include_calls_without_sass_content_blocks(
+    let Some(calls) = collect_static_scss_mixin_include_calls_without_sass_content_blocks(
         body,
         dialect,
         body_lexed.tokens(),
         context.mixin_declarations,
-    )?;
+    ) else {
+        return Ok(None);
+    };
     if calls.is_empty() {
-        return Some(StaticScssMixinRenderResult {
+        return Ok(Some(StaticScssMixinRenderResult {
             body: body.to_string(),
             used_mixin_declaration_names: BTreeSet::new(),
             used_function_declaration_names: BTreeSet::new(),
             prune_evidence_counts: StaticScssControlFlowPruneEvidenceCounts::default(),
-        });
+        }));
     }
 
     let mut edits = Vec::new();
@@ -858,7 +896,7 @@ fn render_static_scss_mixin_body_nested_includes(
         }) else {
             continue;
         };
-        let rendered = render_static_scss_mixin_include_body_with_active(
+        let Some(rendered) = render_static_scss_mixin_include_body_with_active(
             source,
             tokens,
             declaration,
@@ -866,7 +904,10 @@ fn render_static_scss_mixin_body_nested_includes(
             call_position,
             context,
             active_mixins,
-        )?;
+        )?
+        else {
+            return Ok(None);
+        };
         used_mixin_declaration_names.extend(rendered.used_mixin_declaration_names);
         used_function_declaration_names.extend(rendered.used_function_declaration_names);
         prune_evidence_counts.add_assign(rendered.prune_evidence_counts);
@@ -877,12 +918,15 @@ fn render_static_scss_mixin_body_nested_includes(
         });
     }
 
-    Some(StaticScssMixinRenderResult {
-        body: apply_static_stylesheet_evaluation_edits(body, edits)?,
+    let Some(body) = apply_static_stylesheet_evaluation_edits(body, edits) else {
+        return Ok(None);
+    };
+    Ok(Some(StaticScssMixinRenderResult {
+        body,
         used_mixin_declaration_names,
         used_function_declaration_names,
         prune_evidence_counts,
-    })
+    }))
 }
 
 fn render_static_scss_mixin_body_variables(

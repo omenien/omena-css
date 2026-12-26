@@ -22,7 +22,7 @@ use omena_parser::{ParsedVariableFactKind, StyleDialect, collect_style_facts, pa
 use omena_syntax::{SyntaxKind, ident::AuthoredPropertyTextV0};
 use serde::Serialize;
 
-pub use omena_transform_cst::STABLE_NODE_KEY_TYPE_LABEL_V0;
+pub use omena_transform_cst::{STABLE_NODE_KEY_TYPE_LABEL_V0, StableNodeKeyCollisionErrorV0};
 
 #[allow(deprecated)]
 pub use control_flow::OmenaScssEvalControlFlowWideningWitnessV0;

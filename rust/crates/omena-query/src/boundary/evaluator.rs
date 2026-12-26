@@ -263,8 +263,11 @@ pub struct OmenaQueryStaticLifExportsSummaryV0 {
 pub fn summarize_omena_query_static_stylesheet_evaluator_from_source(
     source: &str,
     dialect: OmenaParserStyleDialect,
-) -> OmenaQueryStaticStylesheetEvaluatorSummaryV0 {
-    let evaluation = derive_static_stylesheet_module_evaluation(source, dialect);
+) -> Result<
+    OmenaQueryStaticStylesheetEvaluatorSummaryV0,
+    omena_scss_eval::StableNodeKeyCollisionErrorV0,
+> {
+    let evaluation = derive_static_stylesheet_module_evaluation(source, dialect)?;
     let value_resolution = evaluation
         .as_ref()
         .map(|evaluation| evaluation.value_resolution.clone())
@@ -277,7 +280,7 @@ pub fn summarize_omena_query_static_stylesheet_evaluator_from_source(
             | OmenaParserStyleDialect::Less
     );
 
-    OmenaQueryStaticStylesheetEvaluatorSummaryV0 {
+    Ok(OmenaQueryStaticStylesheetEvaluatorSummaryV0 {
         schema_version: OMENA_QUERY_CURRENT_SCHEMA_VERSION,
         product: "omena-query.static-stylesheet-evaluator",
         mode: "oracleOnly",
@@ -348,24 +351,32 @@ pub fn summarize_omena_query_static_stylesheet_evaluator_from_source(
             .map_or(0, |resolution| resolution.unsupported_dynamic_count),
         evaluation,
         value_resolution,
-    }
+    })
 }
 
 pub fn summarize_omena_query_static_stylesheet_evaluator_from_engine_input(
     input: &EngineInputV2,
     target_style_path: &str,
-) -> Option<OmenaQueryStaticStylesheetEvaluatorSummaryV0> {
-    let target = input
+) -> Result<
+    Option<OmenaQueryStaticStylesheetEvaluatorSummaryV0>,
+    omena_scss_eval::StableNodeKeyCollisionErrorV0,
+> {
+    let Some(target) = input
         .styles
         .iter()
-        .find(|style| style.file_path == target_style_path)?;
-    let source = target.source.as_deref()?;
-    Some(
+        .find(|style| style.file_path == target_style_path)
+    else {
+        return Ok(None);
+    };
+    let Some(source) = target.source.as_deref() else {
+        return Ok(None);
+    };
+    Ok(Some(
         summarize_omena_query_static_stylesheet_evaluator_from_source(
             source,
             omena_query_style_dialect_for_path(target_style_path),
-        ),
-    )
+        )?,
+    ))
 }
 
 pub fn summarize_omena_query_static_lif_exports_from_source(
@@ -436,10 +447,12 @@ pub fn summarize_omena_query_static_lif_exports_from_engine_input(
     ))
 }
 
-pub fn summarize_omena_query_static_stylesheet_evaluator_oracle_corpus()
--> OmenaQueryStaticStylesheetEvaluatorOracleCorpusSummaryV0 {
-    let corpus = summarize_static_stylesheet_oracle_corpus();
-    OmenaQueryStaticStylesheetEvaluatorOracleCorpusSummaryV0 {
+pub fn summarize_omena_query_static_stylesheet_evaluator_oracle_corpus() -> Result<
+    OmenaQueryStaticStylesheetEvaluatorOracleCorpusSummaryV0,
+    omena_scss_eval::StableNodeKeyCollisionErrorV0,
+> {
+    let corpus = summarize_static_stylesheet_oracle_corpus()?;
+    Ok(OmenaQueryStaticStylesheetEvaluatorOracleCorpusSummaryV0 {
         schema_version: OMENA_QUERY_CURRENT_SCHEMA_VERSION,
         product: "omena-query.static-stylesheet-evaluator-oracle-corpus",
         mode: corpus.mode,
@@ -489,23 +502,26 @@ pub fn summarize_omena_query_static_stylesheet_evaluator_oracle_corpus()
             .all_native_edit_outputs_match_evaluated_css,
         native_product_output_corpus_ready: corpus.native_product_output_corpus_ready,
         corpus,
-    }
+    })
 }
 
 pub fn summarize_omena_query_scss_evaluator_control_flow_from_source(
     source: &str,
     dialect: OmenaParserStyleDialect,
-) -> OmenaQueryScssEvaluatorControlFlowSummaryV0 {
-    let control_flow_ir = summarize_scss_control_flow_ir(source, dialect);
-    let value_analysis = analyze_scss_control_flow_values(source, dialect);
-    let prune_reachability = summarize_scss_control_flow_prune_reachability(source, dialect);
-    let call_return_ir = summarize_scss_call_return_ir(source, dialect);
+) -> Result<
+    OmenaQueryScssEvaluatorControlFlowSummaryV0,
+    omena_scss_eval::StableNodeKeyCollisionErrorV0,
+> {
+    let control_flow_ir = summarize_scss_control_flow_ir(source, dialect)?;
+    let value_analysis = analyze_scss_control_flow_values(source, dialect)?;
+    let prune_reachability = summarize_scss_control_flow_prune_reachability(source, dialect)?;
+    let call_return_ir = summarize_scss_call_return_ir(source, dialect)?;
     let supported_dialect = matches!(
         dialect,
         OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass
     );
 
-    OmenaQueryScssEvaluatorControlFlowSummaryV0 {
+    Ok(OmenaQueryScssEvaluatorControlFlowSummaryV0 {
         schema_version: OMENA_QUERY_CURRENT_SCHEMA_VERSION,
         product: "omena-query.scss-evaluator-control-flow",
         mode: "oracleOnly",
@@ -577,38 +593,46 @@ pub fn summarize_omena_query_scss_evaluator_control_flow_from_source(
         value_analysis,
         prune_reachability,
         call_return_ir,
-    }
+    })
 }
 
 pub fn summarize_omena_query_scss_evaluator_control_flow_from_engine_input(
     input: &EngineInputV2,
     target_style_path: &str,
-) -> Option<OmenaQueryScssEvaluatorControlFlowSummaryV0> {
-    let target = input
+) -> Result<
+    Option<OmenaQueryScssEvaluatorControlFlowSummaryV0>,
+    omena_scss_eval::StableNodeKeyCollisionErrorV0,
+> {
+    let Some(target) = input
         .styles
         .iter()
-        .find(|style| style.file_path == target_style_path)?;
-    let source = target.source.as_deref()?;
-    Some(
+        .find(|style| style.file_path == target_style_path)
+    else {
+        return Ok(None);
+    };
+    let Some(source) = target.source.as_deref() else {
+        return Ok(None);
+    };
+    Ok(Some(
         summarize_omena_query_scss_evaluator_control_flow_from_source(
             source,
             omena_query_style_dialect_for_path(target_style_path),
-        ),
-    )
+        )?,
+    ))
 }
 
 pub fn summarize_omena_query_native_css_evaluator_from_source(
     source: &str,
     dialect: OmenaParserStyleDialect,
-) -> OmenaQueryNativeCssEvaluatorSummaryV0 {
+) -> Result<OmenaQueryNativeCssEvaluatorSummaryV0, omena_scss_eval::StableNodeKeyCollisionErrorV0> {
     let native_function_surface = summarize_native_css_function_surface(source, dialect);
     let native_function_call_evaluations =
-        summarize_native_css_function_call_evaluations(source, dialect);
-    let native_static_edit_plan = summarize_native_css_static_edit_plan(source, dialect);
+        summarize_native_css_function_call_evaluations(source, dialect)?;
+    let native_static_edit_plan = summarize_native_css_static_edit_plan(source, dialect)?;
     let if_function_decisions = summarize_native_css_if_function_decisions(source, dialect);
     let supported_dialect = dialect == OmenaParserStyleDialect::Css;
 
-    OmenaQueryNativeCssEvaluatorSummaryV0 {
+    Ok(OmenaQueryNativeCssEvaluatorSummaryV0 {
         schema_version: OMENA_QUERY_CURRENT_SCHEMA_VERSION,
         product: "omena-query.native-css-evaluator",
         mode: "oracleOnlyPruneButKeep",
@@ -683,29 +707,41 @@ pub fn summarize_omena_query_native_css_evaluator_from_source(
         native_function_call_evaluations,
         native_static_edit_plan,
         if_function_decisions,
-    }
+    })
 }
 
 pub fn summarize_omena_query_native_css_evaluator_from_engine_input(
     input: &EngineInputV2,
     target_style_path: &str,
-) -> Option<OmenaQueryNativeCssEvaluatorSummaryV0> {
-    let target = input
+) -> Result<
+    Option<OmenaQueryNativeCssEvaluatorSummaryV0>,
+    omena_scss_eval::StableNodeKeyCollisionErrorV0,
+> {
+    let Some(target) = input
         .styles
         .iter()
-        .find(|style| style.file_path == target_style_path)?;
-    let source = target.source.as_deref()?;
-    Some(summarize_omena_query_native_css_evaluator_from_source(
-        source,
-        omena_query_style_dialect_for_path(target_style_path),
+        .find(|style| style.file_path == target_style_path)
+    else {
+        return Ok(None);
+    };
+    let Some(source) = target.source.as_deref() else {
+        return Ok(None);
+    };
+    Ok(Some(
+        summarize_omena_query_native_css_evaluator_from_source(
+            source,
+            omena_query_style_dialect_for_path(target_style_path),
+        )?,
     ))
 }
 
 #[allow(deprecated)]
-pub fn summarize_omena_query_scss_evaluator_control_flow_oracle_corpus()
--> OmenaQueryScssEvaluatorControlFlowOracleCorpusSummaryV0 {
-    let corpus = summarize_scss_control_flow_oracle_corpus();
-    OmenaQueryScssEvaluatorControlFlowOracleCorpusSummaryV0 {
+pub fn summarize_omena_query_scss_evaluator_control_flow_oracle_corpus() -> Result<
+    OmenaQueryScssEvaluatorControlFlowOracleCorpusSummaryV0,
+    omena_scss_eval::StableNodeKeyCollisionErrorV0,
+> {
+    let corpus = summarize_scss_control_flow_oracle_corpus()?;
+    Ok(OmenaQueryScssEvaluatorControlFlowOracleCorpusSummaryV0 {
         schema_version: OMENA_QUERY_CURRENT_SCHEMA_VERSION,
         product: "omena-query.scss-evaluator-control-flow-oracle-corpus",
         mode: corpus.mode,
@@ -747,7 +783,7 @@ pub fn summarize_omena_query_scss_evaluator_control_flow_oracle_corpus()
         ascending_chain_witness: corpus.ascending_chain_witness.clone(),
         widening_witness: corpus.widening_witness.clone(),
         corpus,
-    }
+    })
 }
 
 fn omena_query_style_dialect_for_path(style_path: &str) -> OmenaParserStyleDialect {

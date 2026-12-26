@@ -418,7 +418,7 @@ fn collect_static_at_rule_replacements_from_ir(
     ) -> Option<TransformIrSourceReplacementV0>,
 ) -> Vec<TransformIrSourceReplacementV0> {
     let mut at_rule_nodes = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::AtRule)
         .collect::<Vec<_>>();
@@ -447,7 +447,7 @@ fn collect_static_at_rule_views_from_ir<'a>(
     keyword: &str,
 ) -> Vec<StaticAtRuleIrViewV0<'a>> {
     let mut at_rule_nodes = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::AtRule)
         .collect::<Vec<_>>();

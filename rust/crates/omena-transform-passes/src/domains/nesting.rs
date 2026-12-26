@@ -50,7 +50,7 @@ pub(crate) fn unwrap_css_nesting_with_ir_transaction_on_ir(
         let changed = replace_ir_node_with_inserted_nodes_in_ir(
             ir,
             "nesting-unwrap",
-            replacement.node_id,
+            replacement.node_id.clone(),
             IrNodeKindV0::StyleRule,
             rule_texts.as_slice(),
         )?;
@@ -147,7 +147,7 @@ struct NestingUnwrapIrRuleSetV0 {
 
 fn collect_nesting_unwrap_rule_sets_from_ir(ir: &TransformIrV0) -> Vec<NestingUnwrapIrRuleSetV0> {
     let mut style_nodes = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| {
             !node.deleted
@@ -168,7 +168,7 @@ fn collect_nesting_unwrap_rule_sets_from_ir(ir: &TransformIrV0) -> Vec<NestingUn
         };
         skip_until = node.source_span_end;
         replacements.push(NestingUnwrapIrRuleSetV0 {
-            node_id: node.node_id,
+            node_id: node.node_id.clone(),
             rule_texts,
         });
     }
@@ -178,7 +178,8 @@ fn collect_nesting_unwrap_rule_sets_from_ir(ir: &TransformIrV0) -> Vec<NestingUn
 
 fn node_parent_is_style_rule(ir: &TransformIrV0, node: &IrNodeV0) -> bool {
     node.parent
-        .and_then(|parent_id| ir.nodes.get(parent_id.index()))
+        .clone()
+        .and_then(|parent_id| ir.nodes().get(parent_id.index()))
         .is_some_and(|parent| !parent.deleted && parent.kind == IrNodeKindV0::StyleRule)
 }
 
@@ -353,7 +354,7 @@ fn direct_children_from_ir<'a>(ir: &'a TransformIrV0, node: &IrNodeV0) -> Vec<&'
     let mut children = node
         .children
         .iter()
-        .filter_map(|child_id| ir.nodes.get(child_id.index()))
+        .filter_map(|child_id| ir.nodes().get(child_id.index()))
         .filter(|child| !child.deleted)
         .collect::<Vec<_>>();
     children.sort_by_key(|child| (child.source_span_start, child.global_order));

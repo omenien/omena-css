@@ -155,6 +155,7 @@ pub(crate) struct TransformIrSourceReplacementV0 {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TransformIrSourceReplacementErrorV0 {
+    NodeKeyIssuance(omena_transform_cst::StableNodeKeyCollisionErrorV0),
     MissingNode {
         source_span_start: usize,
         source_span_end: usize,
@@ -216,14 +217,14 @@ pub(crate) fn delete_ir_nodes_in_ir(
     let node_ids = node_ids
         .iter()
         .map(|node_id| {
-            let ir_target = observe_ir_node_target(ir, *node_id)?;
-            ensure_ir_target_current(ir, ir_target)
+            let ir_target = observe_ir_node_target(ir, &node_id.clone())?;
+            ensure_ir_target_current(ir, &ir_target)
         })
         .collect::<Result<Vec<_>, _>>()?;
     let source_spans = node_ids
         .iter()
         .filter_map(|node_id| {
-            ir.nodes
+            ir.nodes()
                 .get(node_id.index())
                 .map(|node| (node.source_span_start, node.source_span_end))
         })
@@ -234,7 +235,7 @@ pub(crate) fn delete_ir_nodes_in_ir(
         let mut mutation_error = None;
 
         for node_id in &node_ids {
-            if let Err(error) = transaction.delete_node(*node_id) {
+            if let Err(error) = transaction.delete_node(&node_id.clone()) {
                 mutation_error = Some(TransformIrSourceReplacementErrorV0::Transaction(error));
                 break;
             }
@@ -279,13 +280,13 @@ pub(crate) fn replace_ir_nodes_in_ir(
     let targets = targets
         .into_iter()
         .map(|target| {
-            ensure_ir_target_current(ir, target.ir_target)?;
+            ensure_ir_target_current(ir, &target.ir_target)?;
             Ok(target)
         })
         .collect::<Result<Vec<_>, TransformIrSourceReplacementErrorV0>>()?;
     let node_ids = targets
         .iter()
-        .map(|target| target.node_id)
+        .map(|target| target.node_id.clone())
         .collect::<Vec<_>>();
     let edit_region = edit_region_for_node_ids(ir, node_ids.as_slice())?;
     let transaction_result = {
@@ -294,7 +295,7 @@ pub(crate) fn replace_ir_nodes_in_ir(
 
         for target in &targets {
             if let Err(error) =
-                transaction.replace_node(target.node_id, target.canonical_text.clone())
+                transaction.replace_node(&target.node_id, target.canonical_text.clone())
             {
                 mutation_error = Some(TransformIrSourceReplacementErrorV0::Transaction(error));
                 break;
@@ -375,26 +376,27 @@ pub(crate) fn replace_ir_node_with_inserted_nodes_in_ir(
     }
 
     let input_byte_len = ir.source_byte_len;
-    let anchor_target = observe_ir_node_target(ir, anchor_id)?;
-    let anchor_id = ensure_ir_target_current(ir, anchor_target)?;
+    let anchor_target = observe_ir_node_target(ir, &anchor_id)?;
+    let anchor_id = ensure_ir_target_current(ir, &anchor_target)?;
     let source_spans = ir
-        .nodes
+        .nodes()
         .get(anchor_id.index())
         .map(|node| vec![(node.source_span_start, node.source_span_end)])
         .unwrap_or_default();
-    let edit_region = edit_region_for_node_ids(ir, &[anchor_id])?;
+    let edit_region = edit_region_for_node_ids(ir, std::slice::from_ref(&anchor_id))?;
     let transaction_result = {
         let mut transaction = IrTransactionV0::new(ir, pass_id, edit_region);
         let mut mutation_error = None;
 
         for canonical_text in canonical_texts {
-            if let Err(error) = transaction.insert_before(anchor_id, kind, canonical_text.clone()) {
+            if let Err(error) = transaction.insert_before(&anchor_id, kind, canonical_text.clone())
+            {
                 mutation_error = Some(TransformIrSourceReplacementErrorV0::Transaction(error));
                 break;
             }
         }
         if mutation_error.is_none()
-            && let Err(error) = transaction.delete_node(anchor_id)
+            && let Err(error) = transaction.delete_node(&anchor_id)
         {
             mutation_error = Some(TransformIrSourceReplacementErrorV0::Transaction(error));
         }
@@ -445,8 +447,8 @@ pub(crate) fn replace_ir_nodes_with_inserted_ir_roots_in_ir(
     let anchors = anchors
         .iter()
         .map(|anchor_id| {
-            let ir_target = observe_ir_node_target(ir, *anchor_id)?;
-            ensure_ir_target_current(ir, ir_target)
+            let ir_target = observe_ir_node_target(ir, &anchor_id.clone())?;
+            ensure_ir_target_current(ir, &ir_target)
         })
         .collect::<Result<Vec<_>, _>>()?;
     let replacement_irs = replacements
@@ -464,7 +466,7 @@ pub(crate) fn replace_ir_nodes_with_inserted_ir_roots_in_ir(
     let source_spans = anchors
         .iter()
         .map(|anchor_id| {
-            let node = &ir.nodes[anchor_id.index()];
+            let node = &ir.nodes()[anchor_id.index()];
             (node.source_span_start, node.source_span_end)
         })
         .collect::<Vec<_>>();
@@ -475,15 +477,15 @@ pub(crate) fn replace_ir_nodes_with_inserted_ir_roots_in_ir(
 
         for ((replacement, anchor_id), replacement_ir) in replacements
             .iter()
-            .zip(anchors.iter().copied())
+            .zip(anchors.iter().cloned())
             .zip(replacement_irs.iter())
         {
             let result = if replacement_ir_roots_cover_source(replacement_ir) {
                 transaction
-                    .insert_ir_roots_before(anchor_id, replacement_ir)
-                    .and_then(|_| transaction.delete_node(anchor_id))
+                    .insert_ir_roots_before(&anchor_id, replacement_ir)
+                    .and_then(|_| transaction.delete_node(&anchor_id))
             } else {
-                transaction.replace_node(anchor_id, replacement.replacement.clone())
+                transaction.replace_node(&anchor_id, replacement.replacement.clone())
             };
             if let Err(error) = result {
                 mutation_error = Some(TransformIrSourceReplacementErrorV0::Transaction(error));
@@ -526,7 +528,7 @@ fn commit_ir_replacement_targets(
     let targets = targets
         .iter()
         .map(|target| {
-            ensure_ir_target_current(ir, target.ir_target)?;
+            ensure_ir_target_current(ir, &target.ir_target)?;
             Ok(target.clone())
         })
         .collect::<Result<Vec<_>, TransformIrSourceReplacementErrorV0>>()?;
@@ -547,16 +549,16 @@ fn commit_ir_replacement_targets(
         for target in &targets {
             let result = match target.action {
                 TransformIrReplacementTargetActionV0::DeleteNode => {
-                    transaction.delete_node(target.node_id)
+                    transaction.delete_node(&target.node_id)
                 }
                 TransformIrReplacementTargetActionV0::ReplaceNode => {
-                    transaction.replace_node(target.node_id, target.canonical_text.clone())
+                    transaction.replace_node(&target.node_id, target.canonical_text.clone())
                 }
                 TransformIrReplacementTargetActionV0::ReplaceNodeCoveringSpan {
                     source_span_start,
                     source_span_end,
                 } => transaction.replace_node_covering_span(
-                    target.node_id,
+                    &target.node_id,
                     target.canonical_text.clone(),
                     source_span_start,
                     source_span_end,
@@ -591,63 +593,54 @@ fn commit_ir_replacement_targets(
 
 fn observe_ir_node_target(
     ir: &TransformIrV0,
-    node_id: IrNodeIdV0,
+    node_id: &IrNodeIdV0,
 ) -> Result<IrTargetV0, TransformIrSourceReplacementErrorV0> {
-    if ir.nodes.get(node_id.index()).is_none() {
-        return Err(TransformIrSourceReplacementErrorV0::Transaction(
-            IrTransactionErrorV0::UnknownNode {
-                node_index: node_id.index(),
-            },
-        ));
-    }
-    Ok(IrTargetV0::node(node_id, ir.ir_epoch()))
+    ir.observe_node(node_id)
+        .map_err(TransformIrSourceReplacementErrorV0::Transaction)
 }
 
 fn ensure_ir_target_current(
     ir: &TransformIrV0,
-    ir_target: IrTargetV0,
+    ir_target: &IrTargetV0,
 ) -> Result<IrNodeIdV0, TransformIrSourceReplacementErrorV0> {
-    let node_id = ir_target.node_id();
-    let current_epoch = ir.ir_epoch();
-    if ir_target.observed_epoch() != current_epoch {
-        return Err(TransformIrSourceReplacementErrorV0::StaleTarget {
-            node_id,
-            observed_epoch: ir_target.observed_epoch(),
-            current_epoch,
-        });
-    }
-    if ir.nodes.get(node_id.index()).is_none() {
-        return Err(TransformIrSourceReplacementErrorV0::Transaction(
-            IrTransactionErrorV0::UnknownNode {
-                node_index: node_id.index(),
+    ir.resolve_target(ir_target)
+        .map(|node| node.node_id.clone())
+        .map_err(|error| match error {
+            IrTransactionErrorV0::StaleTarget {
+                observed_epoch,
+                current_epoch,
+                ..
+            } => TransformIrSourceReplacementErrorV0::StaleTarget {
+                node_id: ir_target.node_id().clone(),
+                observed_epoch,
+                current_epoch,
             },
-        ));
-    }
-    Ok(node_id)
+            other => TransformIrSourceReplacementErrorV0::Transaction(other),
+        })
 }
 
 fn replacement_ir_roots_cover_source(ir: &TransformIrV0) -> bool {
     let mut cursor = 0usize;
     let mut covered_any = false;
     let mut roots = ir
-        .root_nodes
+        .root_nodes()
         .iter()
-        .copied()
-        .filter(|root_id| !ir.nodes[root_id.index()].deleted)
+        .filter(|&root_id| !ir.nodes()[root_id.index()].deleted)
+        .cloned()
         .collect::<Vec<_>>();
     roots.sort_by_key(|root_id| {
-        let node = &ir.nodes[root_id.index()];
+        let node = &ir.nodes()[root_id.index()];
         (node.source_span_start, node.global_order)
     });
     if roots.len() > 1
         && roots
             .iter()
-            .any(|root_id| ir.nodes[root_id.index()].kind == IrNodeKindV0::AtRule)
+            .any(|root_id| ir.nodes()[root_id.index()].kind == IrNodeKindV0::AtRule)
     {
         return false;
     }
     for root_id in roots {
-        let node = &ir.nodes[root_id.index()];
+        let node = &ir.nodes()[root_id.index()];
         if node.source_span_start < cursor {
             return false;
         }
@@ -678,7 +671,7 @@ fn inserted_ir_root_anchor_id(
             candidate_spans: Vec::new(),
         });
     };
-    ir.nodes
+    ir.nodes()
         .iter()
         .find(|node| {
             !node.deleted
@@ -686,13 +679,13 @@ fn inserted_ir_root_anchor_id(
                 && node.source_span_start == replacement.source_span_start
                 && node.source_span_end == replacement.source_span_end
         })
-        .map(|node| node.node_id)
+        .map(|node| node.node_id.clone())
         .ok_or_else(|| TransformIrSourceReplacementErrorV0::MissingNode {
             source_span_start: replacement.source_span_start,
             source_span_end: replacement.source_span_end,
             kind: replacement.kind,
             candidate_spans: ir
-                .nodes
+                .nodes()
                 .iter()
                 .filter(|node| !node.deleted && node.kind == kind)
                 .map(|node| (node.source_span_start, node.source_span_end))
@@ -712,7 +705,8 @@ fn exact_replacement_node_target(
             candidate_spans: Vec::new(),
         });
     };
-    ir.nodes
+    let node = ir
+        .nodes()
         .iter()
         .find(|node| {
             !node.deleted
@@ -720,26 +714,24 @@ fn exact_replacement_node_target(
                 && node.source_span_start == replacement.source_span_start
                 && node.source_span_end == replacement.source_span_end
         })
-        .map(|node| {
-            let node_id = node.node_id;
-            TransformIrReplacementTargetV0 {
-                ir_target: IrTargetV0::node(node_id, ir.ir_epoch()),
-                node_id,
-                source_span_start: node.source_span_start,
-                source_span_end: node.source_span_end,
-                replacement_source_span_start: replacement.source_span_start,
-                replacement_source_span_end: replacement.source_span_end,
-                replacement_text: replacement.replacement.clone(),
-                canonical_text: replacement.replacement.clone(),
-                action: TransformIrReplacementTargetActionV0::ReplaceNode,
-            }
-        })
         .ok_or_else(|| TransformIrSourceReplacementErrorV0::MissingNode {
             source_span_start: replacement.source_span_start,
             source_span_end: replacement.source_span_end,
             kind: replacement.kind,
             candidate_spans: replacement_node_candidate_spans(ir, replacement.kind),
-        })
+        })?;
+    let node_id = node.node_id.clone();
+    Ok(TransformIrReplacementTargetV0 {
+        ir_target: observe_ir_node_target(ir, &node_id)?,
+        node_id,
+        source_span_start: node.source_span_start,
+        source_span_end: node.source_span_end,
+        replacement_source_span_start: replacement.source_span_start,
+        replacement_source_span_end: replacement.source_span_end,
+        replacement_text: replacement.replacement.clone(),
+        canonical_text: replacement.replacement.clone(),
+        action: TransformIrReplacementTargetActionV0::ReplaceNode,
+    })
 }
 
 fn edit_region_for_node_ids(
@@ -750,13 +742,9 @@ fn edit_region_for_node_ids(
     let mut end = 0usize;
 
     for node_id in node_ids {
-        let Some(node) = ir.nodes.get(node_id.index()) else {
-            return Err(TransformIrSourceReplacementErrorV0::Transaction(
-                IrTransactionErrorV0::UnknownNode {
-                    node_index: node_id.index(),
-                },
-            ));
-        };
+        let node = ir
+            .node(node_id)
+            .map_err(TransformIrSourceReplacementErrorV0::Transaction)?;
         start = start.min(node.source_span_start);
         end = end.max(node.source_span_end);
     }
@@ -797,7 +785,7 @@ fn find_replacement_targets(
         });
     };
     let single_node = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| {
             !node.deleted
@@ -807,7 +795,7 @@ fn find_replacement_targets(
         })
         .min_by_key(|node| node.source_span_len())
         .or_else(|| {
-            ir.nodes
+            ir.nodes()
                 .iter()
                 .filter(|node| {
                     !node.deleted
@@ -825,8 +813,8 @@ fn find_replacement_targets(
             TransformIrReplacementTargetActionV0::ReplaceNode
         };
         return Ok(vec![TransformIrReplacementTargetV0 {
-            ir_target: IrTargetV0::node(node.node_id, ir.ir_epoch()),
-            node_id: node.node_id,
+            ir_target: observe_ir_node_target(ir, &node.node_id)?,
+            node_id: node.node_id.clone(),
             source_span_start: node.source_span_start,
             source_span_end: node.source_span_end,
             replacement_source_span_start: replacement.source_span_start,
@@ -848,7 +836,7 @@ fn find_replacement_targets(
     };
     if covered_nodes
         .iter()
-        .any(|node| node.parent != first_node.parent)
+        .any(|node| node.parent != first_node.parent.clone())
     {
         return Err(TransformIrSourceReplacementErrorV0::IncompatibleNodeSpan {
             source_span_start: replacement.source_span_start,
@@ -865,8 +853,8 @@ fn find_replacement_targets(
             TransformIrReplacementTargetActionV0::ReplaceNode
         };
         return Ok(vec![TransformIrReplacementTargetV0 {
-            ir_target: IrTargetV0::node(first_node.node_id, ir.ir_epoch()),
-            node_id: first_node.node_id,
+            ir_target: observe_ir_node_target(ir, &first_node.node_id)?,
+            node_id: first_node.node_id.clone(),
             source_span_start: first_node.source_span_start,
             source_span_end: first_node.source_span_end,
             replacement_source_span_start: replacement.source_span_start,
@@ -886,14 +874,14 @@ fn find_replacement_targets(
         })
         && replacement_owner_index > 0
     {
-        return Ok(covered_nodes
+        return covered_nodes
             .iter()
             .enumerate()
             .map(|(index, node)| {
-                if index == replacement_owner_index {
+                Ok(if index == replacement_owner_index {
                     TransformIrReplacementTargetV0 {
-                        ir_target: IrTargetV0::node(node.node_id, ir.ir_epoch()),
-                        node_id: node.node_id,
+                        ir_target: observe_ir_node_target(ir, &node.node_id)?,
+                        node_id: node.node_id.clone(),
                         source_span_start: node.source_span_start,
                         source_span_end: node.source_span_end,
                         replacement_source_span_start: replacement.source_span_start,
@@ -907,8 +895,8 @@ fn find_replacement_targets(
                     }
                 } else {
                     TransformIrReplacementTargetV0 {
-                        ir_target: IrTargetV0::node(node.node_id, ir.ir_epoch()),
-                        node_id: node.node_id,
+                        ir_target: observe_ir_node_target(ir, &node.node_id)?,
+                        node_id: node.node_id.clone(),
                         source_span_start: node.source_span_start,
                         source_span_end: node.source_span_end,
                         replacement_source_span_start: node.source_span_start,
@@ -917,16 +905,16 @@ fn find_replacement_targets(
                         canonical_text: String::new(),
                         action: TransformIrReplacementTargetActionV0::DeleteNode,
                     }
-                }
+                })
             })
-            .collect());
+            .collect::<Result<Vec<_>, TransformIrSourceReplacementErrorV0>>();
     }
 
     let mut targets = Vec::new();
     if replacement.replacement.is_empty() {
         targets.push(TransformIrReplacementTargetV0 {
-            ir_target: IrTargetV0::node(first_node.node_id, ir.ir_epoch()),
-            node_id: first_node.node_id,
+            ir_target: observe_ir_node_target(ir, &first_node.node_id)?,
+            node_id: first_node.node_id.clone(),
             source_span_start: replacement.source_span_start,
             source_span_end: replacement.source_span_end,
             replacement_source_span_start: replacement.source_span_start,
@@ -940,8 +928,8 @@ fn find_replacement_targets(
         });
     } else {
         targets.push(TransformIrReplacementTargetV0 {
-            ir_target: IrTargetV0::node(first_node.node_id, ir.ir_epoch()),
-            node_id: first_node.node_id,
+            ir_target: observe_ir_node_target(ir, &first_node.node_id)?,
+            node_id: first_node.node_id.clone(),
             source_span_start: replacement.source_span_start,
             source_span_end: replacement.source_span_end,
             replacement_source_span_start: replacement.source_span_start,
@@ -958,17 +946,20 @@ fn find_replacement_targets(
         covered_nodes
             .iter()
             .skip(1)
-            .map(|node| TransformIrReplacementTargetV0 {
-                ir_target: IrTargetV0::node(node.node_id, ir.ir_epoch()),
-                node_id: node.node_id,
-                source_span_start: node.source_span_start,
-                source_span_end: node.source_span_end,
-                replacement_source_span_start: node.source_span_start,
-                replacement_source_span_end: node.source_span_end,
-                replacement_text: String::new(),
-                canonical_text: String::new(),
-                action: TransformIrReplacementTargetActionV0::DeleteNode,
-            }),
+            .map(|node| {
+                Ok(TransformIrReplacementTargetV0 {
+                    ir_target: observe_ir_node_target(ir, &node.node_id)?,
+                    node_id: node.node_id.clone(),
+                    source_span_start: node.source_span_start,
+                    source_span_end: node.source_span_end,
+                    replacement_source_span_start: node.source_span_start,
+                    replacement_source_span_end: node.source_span_end,
+                    replacement_text: String::new(),
+                    canonical_text: String::new(),
+                    action: TransformIrReplacementTargetActionV0::DeleteNode,
+                })
+            })
+            .collect::<Result<Vec<_>, TransformIrSourceReplacementErrorV0>>()?,
     );
     Ok(targets)
 }
@@ -1046,8 +1037,8 @@ fn coalesce_repeated_replacement_targets(
             .collect::<Vec<_>>();
         let (canonical_text, _) = replace_source_ranges(node_source, &ranges);
         retained.push(TransformIrReplacementTargetV0 {
-            ir_target: target.ir_target,
-            node_id: target.node_id,
+            ir_target: target.ir_target.clone(),
+            node_id: target.node_id.clone(),
             source_span_start: node_start,
             source_span_end: node_end,
             replacement_source_span_start: node_start,
@@ -1151,7 +1142,7 @@ fn replacement_node_candidate_spans(
     let Some(kind) = kind.ir_kind() else {
         return Vec::new();
     };
-    ir.nodes
+    ir.nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == kind)
         .map(|node| (node.source_span_start, node.source_span_end))
@@ -1166,7 +1157,7 @@ fn replacement_covered_nodes<'ir>(
         return Vec::new();
     };
     let mut nodes = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| {
             !node.deleted
@@ -1185,7 +1176,7 @@ fn replacement_covered_nodes<'ir>(
     nodes
         .into_iter()
         .filter(|node| {
-            !ir.nodes.iter().any(|candidate| {
+            !ir.nodes().iter().any(|candidate| {
                 !candidate.deleted
                     && candidate.kind == kind
                     && candidate.node_id != node.node_id
@@ -1375,7 +1366,7 @@ mod tests {
 
         assert_eq!(targets.len(), 1);
         let target = &targets[0];
-        let node = &ir.nodes[target.node_id.index()];
+        let node = &ir.nodes()[target.node_id.index()];
         assert_eq!(node.kind, IrNodeKindV0::StyleRule);
         assert!(source[node.source_span_start..node.source_span_end].starts_with(".button"));
         assert!(target.canonical_text.starts_with("._button_x"));
@@ -1402,7 +1393,7 @@ mod tests {
         let mut transaction = IrTransactionV0::new(&mut ir, "css-modules-class-hashing", region);
         for target in targets {
             transaction
-                .replace_node(target.node_id, target.canonical_text)
+                .replace_node(&target.node_id, target.canonical_text)
                 .map_err(|err| format!("Less rule selector replacement should apply: {err:?}"))?;
         }
 
@@ -1422,18 +1413,18 @@ mod tests {
         let source = ".a { color: red; } .b { color: blue; }";
         let mut ir = lower_transform_ir_from_source(source, StyleDialect::Css, "stale-target");
         let declarations = ir
-            .nodes
+            .nodes()
             .iter()
             .filter(|node| node.kind == IrNodeKindV0::Declaration)
-            .map(|node| node.node_id)
+            .map(|node| node.node_id.clone())
             .collect::<Vec<_>>();
-        let first_declaration = *declarations
+        let first_declaration = declarations
             .first()
             .ok_or_else(|| "fixture should contain a first declaration".to_string())?;
-        let second_declaration = *declarations
+        let second_declaration = declarations
             .get(1)
             .ok_or_else(|| "fixture should contain a second declaration".to_string())?;
-        let first_node = &ir.nodes[first_declaration.index()];
+        let first_node = &ir.nodes()[first_declaration.index()];
         let replacement = TransformIrSourceReplacementV0 {
             source_span_start: first_node.source_span_start,
             source_span_end: first_node.source_span_end,
@@ -1465,11 +1456,43 @@ mod tests {
         assert_eq!(
             err,
             TransformIrSourceReplacementErrorV0::StaleTarget {
-                node_id: first_declaration,
+                node_id: first_declaration.clone(),
                 observed_epoch: 0,
                 current_epoch: 1,
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn graph_owner_transaction_helpers_reject_foreign_targets_and_regions() -> Result<(), String> {
+        let source = ".card { color: red; }";
+        let local = lower_transform_ir_from_source(source, StyleDialect::Css, "same.css");
+        let foreign = lower_transform_ir_from_source(source, StyleDialect::Css, "same.css");
+        let id = foreign.nodes()[0].node_id.clone();
+        let target = foreign.observe_node(&id).map_err(|e| format!("{e:?}"))?;
+        let expected =
+            TransformIrSourceReplacementErrorV0::Transaction(IrTransactionErrorV0::ForeignGraph {
+                node_index: id.index(),
+            });
+        assert_eq!(observe_ir_node_target(&local, &id), Err(expected.clone()));
+        assert_eq!(
+            ensure_ir_target_current(&local, &target),
+            Err(expected.clone()),
+            "helper target admission must retain the graph check"
+        );
+        assert_eq!(
+            edit_region_for_node_ids(&local, &[id]),
+            Err(expected),
+            "region planning must reject before indexing a foreign ID"
+        );
+        let local_id = local.nodes()[0].node_id.clone();
+        let target = observe_ir_node_target(&local, &local_id).map_err(|e| format!("{e:?}"))?;
+        assert_eq!(
+            ensure_ir_target_current(&local, &target).map_err(|e| format!("{e:?}"))?,
+            local_id
+        );
+        assert!(edit_region_for_node_ids(&local, &[local_id]).is_ok());
         Ok(())
     }
 }

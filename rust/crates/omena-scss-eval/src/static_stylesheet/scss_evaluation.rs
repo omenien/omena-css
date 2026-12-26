@@ -47,12 +47,22 @@ pub(super) fn derive_static_scss_stylesheet_module_evaluation(
     style_source: &str,
     dialect: StyleDialect,
     variable_facts: &[ParsedVariableFact],
-) -> Option<OmenaScssEvalStaticStylesheetEvaluationV0> {
+) -> Result<
+    Option<OmenaScssEvalStaticStylesheetEvaluationV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     let lexed = lex(style_source, dialect);
     let tokens = lexed.tokens();
-    let function_declarations =
-        collect_static_scss_function_declarations(style_source, dialect, tokens)?;
-    let mixin_declarations = collect_static_scss_mixin_declarations(style_source, dialect, tokens)?;
+    let Some(function_declarations) =
+        collect_static_scss_function_declarations(style_source, dialect, tokens)
+    else {
+        return Ok(None);
+    };
+    let Some(mixin_declarations) =
+        collect_static_scss_mixin_declarations(style_source, dialect, tokens)
+    else {
+        return Ok(None);
+    };
     let lower_source = style_source.to_ascii_lowercase();
     let source_has_static_loop_candidate = lower_source.contains("@for")
         || lower_source.contains("@each")
@@ -64,9 +74,11 @@ pub(super) fn derive_static_scss_stylesheet_module_evaluation(
         && mixin_declarations.is_empty()
         && !source_has_static_loop_candidate
     {
-        return None;
+        return Ok(None);
     }
-    let scopes = collect_static_stylesheet_scopes(style_source)?;
+    let Some(scopes) = collect_static_stylesheet_scopes(style_source) else {
+        return Ok(None);
+    };
     let function_declaration_ranges =
         static_scss_function_declaration_ranges_from_declarations(function_declarations.as_slice());
     let mixin_declaration_ranges =
@@ -102,25 +114,29 @@ pub(super) fn derive_static_scss_stylesheet_module_evaluation(
     })
     .unwrap_or_default();
     let scss_interpolation_ranges = collect_static_scss_interpolation_ranges(tokens);
-    let declarations =
-        collect_static_scss_variable_declarations(style_source, dialect, variable_facts, &scopes)?
-            .into_iter()
-            .filter(|declaration| {
-                !static_stylesheet_position_is_inside_ranges(
-                    declaration.declaration.span_start,
-                    &function_declaration_ranges,
-                ) && !static_stylesheet_position_is_inside_ranges(
-                    declaration.declaration.span_start,
-                    &mixin_declaration_ranges,
-                ) && !static_stylesheet_position_is_inside_ranges(
-                    declaration.declaration.span_start,
-                    &loop_candidate_ranges,
-                ) && !static_stylesheet_position_is_inside_ranges(
-                    declaration.declaration.span_start,
-                    &function_call_ranges,
-                )
-            })
-            .collect::<Vec<_>>();
+    let Some(declarations) =
+        collect_static_scss_variable_declarations(style_source, dialect, variable_facts, &scopes)
+    else {
+        return Ok(None);
+    };
+    let declarations = declarations
+        .into_iter()
+        .filter(|declaration| {
+            !static_stylesheet_position_is_inside_ranges(
+                declaration.declaration.span_start,
+                &function_declaration_ranges,
+            ) && !static_stylesheet_position_is_inside_ranges(
+                declaration.declaration.span_start,
+                &mixin_declaration_ranges,
+            ) && !static_stylesheet_position_is_inside_ranges(
+                declaration.declaration.span_start,
+                &loop_candidate_ranges,
+            ) && !static_stylesheet_position_is_inside_ranges(
+                declaration.declaration.span_start,
+                &function_call_ranges,
+            )
+        })
+        .collect::<Vec<_>>();
 
     let mut edits = Vec::new();
     let mut resolved_replacements = Vec::new();
@@ -145,15 +161,18 @@ pub(super) fn derive_static_scss_stylesheet_module_evaluation(
         active_functions: &active_functions,
         truthiness_evaluator: crate::value_eval::static_scss_literal_truthiness,
     };
-    let control_flow_edits = collect_static_scss_control_flow_evaluation_edits(
+    let Some(control_flow_edits) = collect_static_scss_control_flow_evaluation_edits(
         style_source,
         dialect,
         tokens,
         &control_flow_excluded_ranges,
         control_flow_context,
-    )?;
+    )?
+    else {
+        return Ok(None);
+    };
     if control_flow_edits.preserved_dynamic_branch_count > 0 {
-        return build_static_stylesheet_preserved_evaluation_report_with_counts_and_control_flow_evidence(
+        return Ok(build_static_stylesheet_preserved_evaluation_report_with_counts_and_control_flow_evidence(
             style_source,
             dialect,
             StaticStylesheetVariableKind::Scss,
@@ -162,7 +181,7 @@ pub(super) fn derive_static_scss_stylesheet_module_evaluation(
                 ..Default::default()
             },
             control_flow_edits.prune_evidence_counts,
-        );
+        ));
     }
     let mut scss_control_flow_prune_evidence_counts = control_flow_edits.prune_evidence_counts;
     let mut control_flow_ranges = control_flow_edits
@@ -172,22 +191,26 @@ pub(super) fn derive_static_scss_stylesheet_module_evaluation(
         .collect::<Vec<_>>();
     let mut loop_excluded_ranges = control_flow_excluded_ranges.clone();
     loop_excluded_ranges.extend(control_flow_ranges.iter().copied());
-    let loop_edits = collect_static_scss_loop_evaluation_edits(
+    let Some(loop_edits) = collect_static_scss_loop_evaluation_edits(
         style_source,
         dialect,
         tokens,
         &loop_excluded_ranges,
         control_flow_context,
-    )?;
+    ) else {
+        return Ok(None);
+    };
     if loop_edits.preserved_dynamic_loop_count > 0 {
-        return build_static_stylesheet_preserved_evaluation_report_with_counts(
-            style_source,
-            dialect,
-            StaticStylesheetVariableKind::Scss,
-            StaticStylesheetPreservedEvaluationCounts {
-                dynamic_loop_count: loop_edits.preserved_dynamic_loop_count,
-                ..Default::default()
-            },
+        return Ok(
+            build_static_stylesheet_preserved_evaluation_report_with_counts(
+                style_source,
+                dialect,
+                StaticStylesheetVariableKind::Scss,
+                StaticStylesheetPreservedEvaluationCounts {
+                    dynamic_loop_count: loop_edits.preserved_dynamic_loop_count,
+                    ..Default::default()
+                },
+            ),
         );
     }
     control_flow_ranges.extend(loop_edits.edits.iter().map(|edit| (edit.start, edit.end)));
@@ -219,7 +242,9 @@ pub(super) fn derive_static_scss_stylesheet_module_evaluation(
         {
             continue;
         }
-        let reference_name = fact.name.as_non_property()?;
+        let Some(reference_name) = fact.name.as_non_property() else {
+            return Ok(None);
+        };
         let mut stack = BTreeSet::new();
         let Some(replacement) = resolve_static_scss_variable_value_at_position(
             reference_name,
@@ -228,10 +253,12 @@ pub(super) fn derive_static_scss_stylesheet_module_evaluation(
             &declarations,
             &mut stack,
         ) else {
-            return build_static_stylesheet_preserved_evaluation_report_if_explained(
-                style_source,
-                dialect,
-                StaticStylesheetVariableKind::Scss,
+            return Ok(
+                build_static_stylesheet_preserved_evaluation_report_if_explained(
+                    style_source,
+                    dialect,
+                    StaticStylesheetVariableKind::Scss,
+                ),
             );
         };
         let reference_end = parser_text_size_to_usize(fact.range.end().into());
@@ -255,14 +282,16 @@ pub(super) fn derive_static_scss_stylesheet_module_evaluation(
         &control_flow_ranges,
     ) {
         if function_edits.preserved_raw_call_count > 0 {
-            return build_static_stylesheet_preserved_evaluation_report_with_counts(
-                style_source,
-                dialect,
-                StaticStylesheetVariableKind::Scss,
-                StaticStylesheetPreservedEvaluationCounts {
-                    raw_call_count: function_edits.preserved_raw_call_count,
-                    ..Default::default()
-                },
+            return Ok(
+                build_static_stylesheet_preserved_evaluation_report_with_counts(
+                    style_source,
+                    dialect,
+                    StaticStylesheetVariableKind::Scss,
+                    StaticStylesheetPreservedEvaluationCounts {
+                        raw_call_count: function_edits.preserved_raw_call_count,
+                        ..Default::default()
+                    },
+                ),
             );
         }
         edits.extend(function_edits.edits);
@@ -273,7 +302,7 @@ pub(super) fn derive_static_scss_stylesheet_module_evaluation(
         tokens,
         control_flow_context,
         &control_flow_ranges,
-    ) {
+    )? {
         preserved_counts.raw_include_count += mixin_edits.preserved_raw_include_count;
         scss_control_flow_prune_evidence_counts.add_assign(mixin_edits.prune_evidence_counts);
         edits.extend(mixin_edits.edits);
@@ -284,22 +313,26 @@ pub(super) fn derive_static_scss_stylesheet_module_evaluation(
     for declaration in &declarations {
         interpolation_excluded_ranges.extend(declaration.removal_spans.iter().copied());
     }
-    let interpolation_edits = collect_static_scss_interpolation_evaluation_edits(
+    let Some(interpolation_edits) = collect_static_scss_interpolation_evaluation_edits(
         tokens,
         &scopes,
         &declarations,
         &interpolation_excluded_ranges,
-    )?;
+    ) else {
+        return Ok(None);
+    };
     if interpolation_edits.preserved_dynamic_interpolation_count > 0 {
-        return build_static_stylesheet_preserved_evaluation_report_with_counts(
-            style_source,
-            dialect,
-            StaticStylesheetVariableKind::Scss,
-            StaticStylesheetPreservedEvaluationCounts {
-                dynamic_interpolation_count: interpolation_edits
-                    .preserved_dynamic_interpolation_count,
-                ..Default::default()
-            },
+        return Ok(
+            build_static_stylesheet_preserved_evaluation_report_with_counts(
+                style_source,
+                dialect,
+                StaticStylesheetVariableKind::Scss,
+                StaticStylesheetPreservedEvaluationCounts {
+                    dynamic_interpolation_count: interpolation_edits
+                        .preserved_dynamic_interpolation_count,
+                    ..Default::default()
+                },
+            ),
         );
     }
     edits.extend(interpolation_edits.edits);
@@ -309,18 +342,23 @@ pub(super) fn derive_static_scss_stylesheet_module_evaluation(
     edits.extend(control_flow_edits.edits);
     edits.extend(loop_edits.edits);
 
-    let evaluated_css = apply_static_stylesheet_evaluation_edits(style_source, edits.clone())?;
+    let Some(evaluated_css) = apply_static_stylesheet_evaluation_edits(style_source, edits.clone())
+    else {
+        return Ok(None);
+    };
     if evaluated_css == style_source && preserved_counts.total() == 0 {
-        return None;
+        return Ok(None);
     }
-    build_static_stylesheet_evaluation_report_with_control_flow_evidence(
-        style_source,
-        dialect,
-        StaticStylesheetVariableKind::Scss,
-        evaluated_css,
-        edits,
-        resolved_replacements,
-        preserved_counts,
-        scss_control_flow_prune_evidence_counts,
+    Ok(
+        build_static_stylesheet_evaluation_report_with_control_flow_evidence(
+            style_source,
+            dialect,
+            StaticStylesheetVariableKind::Scss,
+            evaluated_css,
+            edits,
+            resolved_replacements,
+            preserved_counts,
+            scss_control_flow_prune_evidence_counts,
+        ),
     )
 }

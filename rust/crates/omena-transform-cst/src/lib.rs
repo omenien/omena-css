@@ -21,17 +21,25 @@ use omena_parser::{
 };
 use serde::{Serialize, ser::SerializeStruct};
 use std::{
-    borrow::Cow,
-    collections::{BTreeMap, HashMap},
-    fmt::Formatter,
-    sync::{
-        Mutex, OnceLock,
-        atomic::{AtomicU64, Ordering},
-    },
+    collections::BTreeMap,
+    sync::{Arc, Mutex, OnceLock, Weak},
 };
 
+mod analysis_keys;
 mod observation_equivalence;
 mod pass_descriptor;
+mod scanner_navigation;
+pub use analysis_keys::{
+    ControlFlowNodeKeySiteV0, LexedNodeKeyCatalogV0, ParsedNodeKeyCatalogV0,
+    ParsedReturnNodeKeySiteV0, SCSS_CONTROL_FLOW_DEPTH_WITNESS_NODE_COUNT_V0,
+    SassSymbolNodeKeySiteV0, ScannedReturnNodeKeySiteV0,
+    scss_control_flow_depth_witness_node_keys_v0,
+};
+pub use scanner_navigation::{
+    control_flow_header_span, is_trivia_token, matching_block_end_token_index,
+    matching_right_brace_token_index, matching_right_paren_token_index,
+    next_block_start_token_index, next_non_trivia_token_index,
+};
 mod transform_ir;
 pub use observation_equivalence::{
     OBSERVATION_KIND_COUNT_V0, ObservationProjectionValueV0, TransformObservationEquivalenceV0,
@@ -59,14 +67,15 @@ pub use pass_descriptor::{
 pub use transform_ir::{
     IrBlockSpanV0, IrEditRegionV0, IrNodeIdV0, IrNodeKindV0, IrNodeV0, IrTargetV0,
     IrTransactionErrorV0, IrTransactionV0, IrTransactionValidationErrorV0, NodeTextOriginV0,
-    TransformIrIdentityRoundTripV0, TransformIrIndexesV0, TransformIrKindIndexV0,
-    TransformIrMetadataTelemetryV0, TransformIrParentIndexV0, TransformIrParseErrorSpanV0,
-    TransformIrPrintErrorV0, TransformIrTransactionCostTelemetryV0, TransformIrV0,
-    lower_transform_ir_and_facts, lower_transform_ir_from_document, lower_transform_ir_from_source,
-    materialize_transform_ir_printed_source, print_transform_ir_css,
-    reset_transform_ir_metadata_telemetry, reset_transform_ir_transaction_cost_telemetry,
-    structural_block_spans_for_source, summarize_transform_ir_identity_round_trip,
-    transform_ir_metadata_telemetry_snapshot, transform_ir_transaction_cost_telemetry_snapshot,
+    TransformIrEditSessionV0, TransformIrIdentityRoundTripV0, TransformIrIndexesV0,
+    TransformIrKindIndexV0, TransformIrMetadataTelemetryV0, TransformIrParentIndexV0,
+    TransformIrParseErrorSpanV0, TransformIrPrintErrorV0, TransformIrTransactionCostTelemetryV0,
+    TransformIrV0, lower_transform_ir_and_facts, lower_transform_ir_from_document,
+    lower_transform_ir_from_source, materialize_transform_ir_printed_source,
+    print_transform_ir_css, reset_transform_ir_metadata_telemetry,
+    reset_transform_ir_transaction_cost_telemetry, structural_block_spans_for_source,
+    summarize_transform_ir_identity_round_trip, transform_ir_metadata_telemetry_snapshot,
+    transform_ir_transaction_cost_telemetry_snapshot,
 };
 
 use std::cell::RefCell;
@@ -690,155 +699,291 @@ impl StableTransformIrNodeKindV0 {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StableNodeKeyCollisionErrorV0 {
-    pub key: StableNodeKeyU64V0,
-    pub existing_label: String,
-    pub colliding_label: String,
+/// An issued node key retaining its full semantic identity and collision witness.
+///
+/// Equality, ordering and hashing use the semantic key and occurrence ordinal.
+/// The numeric projection is checked against other live keys in this process;
+/// it is not a durable or cross-process identity and cannot be decoded as a key.
+#[derive(Clone)]
+pub struct StableNodeKeyU64V0 {
+    witness: Arc<StableNodeKeyWitnessV0>,
+}
+
+impl StableNodeKeyU64V0 {
+    /// Returns the existing numeric wire projection, without issuance authority.
+    pub fn as_u64(&self) -> u64 {
+        self.witness.numeric
+    }
+
+    /// Textual provenance only. Identity comparisons use this sealed carrier;
+    /// neither this label nor the numeric wire projection can issue a key.
+    pub fn provenance_text(&self) -> &str {
+        &self.witness.identity.semantic_key
+    }
+}
+
+impl std::fmt::Debug for StableNodeKeyU64V0 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StableNodeKeyU64V0")
+            .field("numeric", &self.as_u64())
+            .field("identity", &self.witness.identity)
+            .finish()
+    }
+}
+
+impl PartialEq for StableNodeKeyU64V0 {
+    fn eq(&self, other: &Self) -> bool {
+        self.witness.identity == other.witness.identity
+    }
+}
+
+impl Eq for StableNodeKeyU64V0 {}
+
+impl PartialOrd for StableNodeKeyU64V0 {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for StableNodeKeyU64V0 {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.witness.identity.cmp(&other.witness.identity)
+    }
+}
+
+impl std::hash::Hash for StableNodeKeyU64V0 {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&self.witness.identity, state);
+    }
+}
+
+impl Serialize for StableNodeKeyU64V0 {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u64(self.as_u64())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum StableNodeKeyCollisionErrorV0 {
+    Collision {
+        numeric: u64,
+        existing_semantic_key: String,
+        existing_ordinal: usize,
+        requested_semantic_key: String,
+        requested_ordinal: usize,
+    },
+    StaleNode,
+    IssuerUnavailable,
 }
 
 impl std::fmt::Display for StableNodeKeyCollisionErrorV0 {
-    #[allow(elided_lifetimes_in_paths)]
-    fn fmt(&self, formatter: &mut Formatter) -> std::fmt::Result {
-        write!(
-            formatter,
-            "stable node key {} collided between {:?} and {:?}",
-            self.key.as_u64(),
-            self.existing_label,
-            self.colliding_label
-        )
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Collision {
+                numeric,
+                existing_semantic_key,
+                existing_ordinal,
+                requested_semantic_key,
+                requested_ordinal,
+            } => write!(
+                f,
+                "stable node key collision at {numeric}: {existing_semantic_key}#{existing_ordinal} conflicts with {requested_semantic_key}#{requested_ordinal}"
+            ),
+            Self::StaleNode => f.write_str("stable node no longer matches its issued identity"),
+            Self::IssuerUnavailable => f.write_str("stable node key issuer is unavailable"),
+        }
     }
 }
 
 impl std::error::Error for StableNodeKeyCollisionErrorV0 {}
 
-#[derive(Debug, Default, Clone)]
-pub struct StableNodeKeyCollisionTableV0 {
-    identities_by_key: BTreeMap<u64, String>,
-    collision_count: u64,
-}
-
-impl StableNodeKeyCollisionTableV0 {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn record_key(
-        &mut self,
-        key: StableNodeKeyU64V0,
-        semantic_key: &str,
-        ordinal: usize,
-    ) -> Result<StableNodeKeyU64V0, StableNodeKeyCollisionErrorV0> {
-        let identity = format!("{semantic_key}#{ordinal}");
-        let Self {
-            identities_by_key,
-            collision_count,
-        } = self;
-        if let Some(existing) = identities_by_key.get(&key.0) {
-            if existing.as_str() != identity.as_str() {
-                *collision_count = collision_count.saturating_add(1);
-                return Err(StableNodeKeyCollisionErrorV0 {
-                    key,
-                    existing_label: existing.clone(),
-                    colliding_label: identity,
-                });
-            }
-            return Ok(key);
-        }
-        identities_by_key.insert(key.0, identity);
-        Ok(key)
-    }
-
-    pub const fn collision_count(&self) -> u64 {
-        self.collision_count
-    }
-
-    pub fn occupied_entry_count(&self) -> usize {
-        self.identities_by_key.len()
-    }
-}
-
-static STABLE_NODE_KEY_OBSERVED_TABLE: OnceLock<Mutex<HashMap<u64, String>>> = OnceLock::new();
-static STABLE_NODE_KEY_OBSERVED_COLLISIONS: AtomicU64 = AtomicU64::new(0);
-
-pub fn stable_node_key_collision_count_v0() -> u64 {
-    STABLE_NODE_KEY_OBSERVED_COLLISIONS.load(Ordering::Acquire)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StableNodeKeyU64V0(pub u64);
-
-impl Serialize for StableNodeKeyU64V0 {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        // Native JSON consumers must retain all 64 bits, including values above 2^53.
-        serializer.collect_str(&self.0)
-    }
-}
-
-impl StableNodeKeyU64V0 {
-    /// Deterministic content identity, distinguished by source-order ordinal.
-    pub fn from_semantic_key_and_ordinal(semantic_key: &str, ordinal: usize) -> Self {
-        let key = Self::compute_unrecorded(semantic_key, ordinal);
-        let _ = Self::observe_collision(key, semantic_key, ordinal);
-        key
-    }
-
-    /// Checked deterministic content identity that returns a typed error when
-    /// two distinct `(semantic_key, ordinal)` pairs collide on the same 64-bit hash.
-    pub fn try_from_semantic_key_and_ordinal(
-        semantic_key: &str,
-        ordinal: usize,
-    ) -> Result<Self, StableNodeKeyCollisionErrorV0> {
-        let key = Self::compute_unrecorded(semantic_key, ordinal);
-        Self::observe_collision(key, semantic_key, ordinal)?;
-        Ok(key)
-    }
-
-    fn compute_unrecorded(semantic_key: &str, ordinal: usize) -> Self {
-        let mut hash = StableNodeKeyFnv64::new();
-        hash.piece("omena-transform-cst.stable-node-key");
-        hash.piece(semantic_key);
-        hash.piece("#");
-        hash.piece(&ordinal.to_string());
-        Self(hash.finish())
-    }
-
-    fn observe_collision(
-        key: Self,
-        semantic_key: &str,
-        ordinal: usize,
-    ) -> Result<(), StableNodeKeyCollisionErrorV0> {
-        let identity = format!("{semantic_key}#{ordinal}");
-        let table = STABLE_NODE_KEY_OBSERVED_TABLE.get_or_init(|| Mutex::new(HashMap::new()));
-        if let Ok(mut guard) = table.lock() {
-            if let Some(existing) = guard.get(&key.0) {
-                if existing.as_str() != identity.as_str() {
-                    STABLE_NODE_KEY_OBSERVED_COLLISIONS.fetch_add(1, Ordering::AcqRel);
-                    return Err(StableNodeKeyCollisionErrorV0 {
-                        key,
-                        existing_label: existing.clone(),
-                        colliding_label: identity,
-                    });
-                }
-            } else {
-                guard.insert(key.0, identity);
-            }
-        }
-        Ok(())
-    }
-
-    pub const fn as_u64(self) -> u64 {
-        self.0
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct StableNodeKeySeedV0 {
     semantic_key: String,
     ordinal: usize,
+}
+
+struct StableNodeKeyWitnessV0 {
+    identity: StableNodeKeySeedV0,
+    numeric: u64,
+    release: Arc<dyn WitnessRelease>,
+}
+
+/// A live key carries only the capability to retire its own slot. Neither
+/// issuance nor mutable registry contents form part of the ordered key.
+trait WitnessRelease: Send + Sync + std::panic::RefUnwindSafe + std::panic::UnwindSafe {
+    fn release(&self, witness: &StableNodeKeyWitnessV0);
+}
+
+impl Drop for StableNodeKeyWitnessV0 {
+    fn drop(&mut self) {
+        #[cfg(test)]
+        pause_stable_node_key_final_drop_for_test();
+        self.release.release(self);
+    }
+}
+
+impl WitnessRelease for StableNodeKeyIssuerV0 {
+    fn release(&self, witness: &StableNodeKeyWitnessV0) {
+        // Release-driven cleanup leaves no historical dead rows. A final drop
+        // may race a replacement of its expired Weak, so remove only this row.
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state
+            .witnesses
+            .get(&witness.numeric)
+            .is_some_and(|weak| std::ptr::eq(weak.as_ptr(), witness))
+        {
+            state.witnesses.remove(&witness.numeric);
+        }
+        // The guard is destroyed before this witness's Arc<Issuer> field.
+    }
+}
+
+#[cfg(test)]
+#[derive(Debug, Default, Clone, Copy, Serialize)]
+struct StableNodeKeyIssuanceMetricsV0 {
+    lookups: usize,
+    issued_witnesses: usize,
+    reused_witnesses: usize,
+    detected_collisions: usize,
+    peak_occupancy: usize,
+}
+
+#[derive(Default)]
+struct StableNodeKeyIssuerStateV0 {
+    witnesses: BTreeMap<u64, Weak<StableNodeKeyWitnessV0>>,
+    #[cfg(test)]
+    metrics: StableNodeKeyIssuanceMetricsV0,
+}
+
+#[derive(Default)]
+struct StableNodeKeyIssuerV0 {
+    state: Mutex<StableNodeKeyIssuerStateV0>,
+}
+
+impl StableNodeKeyIssuerV0 {
+    fn issue(
+        self: &Arc<Self>,
+        seed: &StableNodeKeySeedV0,
+        numeric: u64,
+    ) -> Result<StableNodeKeyU64V0, StableNodeKeyCollisionErrorV0> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| StableNodeKeyCollisionErrorV0::IssuerUnavailable)?;
+        #[cfg(test)]
+        {
+            state.metrics.lookups += 1;
+        }
+        if let Some(existing) = state.witnesses.get(&numeric).and_then(Weak::upgrade) {
+            let same_identity = existing.identity == *seed;
+            #[cfg(test)]
+            {
+                if same_identity {
+                    state.metrics.reused_witnesses += 1;
+                } else {
+                    state.metrics.detected_collisions += 1;
+                }
+            }
+            // An upgraded witness could become the last strong holder while
+            // locked. Never return/drop it or construct the error under guard.
+            drop(state);
+            if same_identity {
+                return Ok(StableNodeKeyU64V0 { witness: existing });
+            }
+            return Err(StableNodeKeyCollisionErrorV0::Collision {
+                numeric,
+                existing_semantic_key: existing.identity.semantic_key.clone(),
+                existing_ordinal: existing.identity.ordinal,
+                requested_semantic_key: seed.semantic_key.clone(),
+                requested_ordinal: seed.ordinal,
+            });
+        }
+        let witness = Arc::new(StableNodeKeyWitnessV0 {
+            identity: seed.clone(),
+            numeric,
+            release: self.clone(),
+        });
+        state.witnesses.insert(numeric, Arc::downgrade(&witness));
+        #[cfg(test)]
+        {
+            state.metrics.issued_witnesses += 1;
+            state.metrics.peak_occupancy = state.metrics.peak_occupancy.max(state.witnesses.len());
+        }
+        drop(state);
+        Ok(StableNodeKeyU64V0 { witness })
+    }
+}
+
+fn stable_node_key_issuer() -> &'static Arc<StableNodeKeyIssuerV0> {
+    static ISSUER: OnceLock<Arc<StableNodeKeyIssuerV0>> = OnceLock::new();
+    ISSUER.get_or_init(|| Arc::new(StableNodeKeyIssuerV0::default()))
+}
+
+#[cfg(test)]
+thread_local! {
+    static STABLE_NODE_KEY_ISSUER_OVERRIDE:
+        RefCell<Option<(Arc<StableNodeKeyIssuerV0>, Option<u64>)>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+struct StableNodeKeyDropPauseV0 {
+    entered: std::sync::mpsc::Sender<()>,
+    resume: std::sync::mpsc::Receiver<()>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static STABLE_NODE_KEY_DROP_PAUSE: RefCell<Option<StableNodeKeyDropPauseV0>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "a disconnected race fixture must fail the test"
+)]
+fn pause_stable_node_key_final_drop_for_test() {
+    // This one-shot test pause occurs before acquiring the production mutex.
+    // Taking the hook first prevents it from pausing unrelated later drops.
+    let pause = STABLE_NODE_KEY_DROP_PAUSE.with(|cell| cell.borrow_mut().take());
+    if let Some(pause) = pause {
+        pause
+            .entered
+            .send(())
+            .expect("final-drop observer is alive");
+        pause
+            .resume
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("final-drop observer resumes the witness");
+    }
+}
+
+#[cfg(test)]
+fn with_stable_node_key_issuer_for_test<R>(
+    issuer: Arc<StableNodeKeyIssuerV0>,
+    numeric: Option<u64>,
+    run: impl FnOnce() -> R,
+) -> R {
+    struct Reset(Option<(Arc<StableNodeKeyIssuerV0>, Option<u64>)>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            STABLE_NODE_KEY_ISSUER_OVERRIDE.with(|cell| {
+                cell.replace(self.0.take());
+            });
+        }
+    }
+    let previous =
+        STABLE_NODE_KEY_ISSUER_OVERRIDE.with(|cell| cell.replace(Some((issuer, numeric))));
+    let _reset = Reset(previous);
+    run()
 }
 
 impl StableNodeKeySeedV0 {
@@ -849,18 +994,23 @@ impl StableNodeKeySeedV0 {
         }
     }
 
-    fn materialize_u64(&self) -> StableNodeKeyU64V0 {
-        STABLE_NODE_KEY_STAMP_COUNT.with(|count| {
-            *count.borrow_mut() += 1;
-        });
-        StableNodeKeyU64V0::from_semantic_key_and_ordinal(&self.semantic_key, self.ordinal)
-    }
-
-    fn try_materialize_u64(&self) -> Result<StableNodeKeyU64V0, StableNodeKeyCollisionErrorV0> {
-        STABLE_NODE_KEY_STAMP_COUNT.with(|count| {
-            *count.borrow_mut() += 1;
-        });
-        StableNodeKeyU64V0::try_from_semantic_key_and_ordinal(&self.semantic_key, self.ordinal)
+    fn materialize_u64(&self) -> Result<StableNodeKeyU64V0, StableNodeKeyCollisionErrorV0> {
+        #[cfg(test)]
+        STABLE_NODE_KEY_STAMP_COUNT.with(|count| *count.borrow_mut() += 1);
+        let mut hash = StableNodeKeyFnv64::new();
+        hash.piece("omena-transform-cst.stable-node-key");
+        hash.piece(&self.semantic_key);
+        hash.piece("#");
+        let ordinal = self.ordinal.to_string();
+        hash.piece(&ordinal);
+        let numeric = hash.finish();
+        #[cfg(test)]
+        if let Some((issuer, override_numeric)) =
+            STABLE_NODE_KEY_ISSUER_OVERRIDE.with(|cell| cell.borrow().clone())
+        {
+            return issuer.issue(self, override_numeric.unwrap_or(numeric));
+        }
+        stable_node_key_issuer().issue(self, numeric)
     }
 }
 
@@ -886,7 +1036,7 @@ impl StableNodeKeyFnv64 {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct StableTransformIrNodeV0 {
     pub node_id: String,
     node_key_u64: OnceLock<StableNodeKeyU64V0>,
@@ -900,33 +1050,44 @@ pub struct StableTransformIrNodeV0 {
     pub provenance_anchor_index: usize,
 }
 
+// Reading a lazy key must not change the semantic equality of snapshots.
+impl PartialEq for StableTransformIrNodeV0 {
+    fn eq(&self, other: &Self) -> bool {
+        self.node_key_seed == other.node_key_seed
+            && self.node_id == other.node_id
+            && self.kind == other.kind
+            && self.kind_id == other.kind_id
+            && self.label == other.label
+            && self.semantic_key == other.semantic_key
+            && self.source_span_start == other.source_span_start
+            && self.source_span_end == other.source_span_end
+            && self.provenance_anchor_index == other.provenance_anchor_index
+    }
+}
+impl Eq for StableTransformIrNodeV0 {}
+
 impl StableTransformIrNodeV0 {
     pub fn positional_node_id(&self) -> &str {
         self.node_id.as_str()
     }
 
-    pub fn additive_node_key_u64(&self) -> Option<StableNodeKeyU64V0> {
-        if let Some(key) = self.node_key_u64.get() {
-            return Some(*key);
-        }
-        let seed = self.node_key_seed.as_ref()?;
-        Some(*self.node_key_u64.get_or_init(|| seed.materialize_u64()))
-    }
-
-    /// Checked lazy key issuance that propagates any 64-bit hash collision as
-    /// [`StableNodeKeyCollisionErrorV0`] instead of silently discarding it.
-    pub fn try_additive_node_key_u64(
+    /// Issues a checked key lazily, retaining successful collision evidence.
+    /// Failed issuance remains retryable and is never cached as an absent key.
+    pub fn additive_node_key_u64(
         &self,
     ) -> Result<Option<StableNodeKeyU64V0>, StableNodeKeyCollisionErrorV0> {
-        if let Some(key) = self.node_key_u64.get() {
-            return Ok(Some(*key));
-        }
         let Some(seed) = self.node_key_seed.as_ref() else {
             return Ok(None);
         };
-        let key = seed.try_materialize_u64()?;
-        let _ = self.node_key_u64.set(key);
-        Ok(Some(key))
+        if seed.semantic_key != self.semantic_key {
+            return Err(StableNodeKeyCollisionErrorV0::StaleNode);
+        }
+        if let Some(key) = self.node_key_u64.get() {
+            return Ok(Some(key.clone()));
+        }
+        let issued = seed.materialize_u64()?;
+        let key = self.node_key_u64.get_or_init(|| issued);
+        Ok(Some(key.clone()))
     }
 
     fn set_additive_node_key_seed(&mut self, ordinal: usize) {
@@ -934,8 +1095,8 @@ impl StableTransformIrNodeV0 {
         self.node_key_seed = Some(StableNodeKeySeedV0::new(self.semantic_key.clone(), ordinal));
     }
 
-    #[doc(hidden)]
-    pub fn clear_additive_node_key_for_test(&mut self) {
+    #[cfg(test)]
+    fn clear_additive_node_key_for_test(&mut self) {
         self.node_key_u64 = OnceLock::new();
         self.node_key_seed = None;
     }
@@ -946,7 +1107,9 @@ impl Serialize for StableTransformIrNodeV0 {
     where
         S: serde::Serializer,
     {
-        let node_key_u64 = self.additive_node_key_u64();
+        let node_key_u64 = self
+            .additive_node_key_u64()
+            .map_err(serde::ser::Error::custom)?;
         let field_count = 8 + usize::from(node_key_u64.is_some());
         let mut state = serializer.serialize_struct("StableTransformIrNodeV0", field_count)?;
         state.serialize_field("nodeId", &self.node_id)?;
@@ -990,33 +1153,31 @@ pub struct StableTransformIrV0 {
     pub provenance_anchors: Vec<TransformCstProvenanceAnchorV0>,
 }
 
-pub const STABLE_TRANSFORM_IR_SCHEMA_VERSION_V0: &str = "1";
+pub const STABLE_TRANSFORM_IR_SCHEMA_VERSION_V0: &str = "0";
 
-pub const STABLE_TRANSFORM_IR_NODE_IDENTITY_POLICY_V0: &str =
-    "schema-v1-u64-node-key-preferred-node-id-fallback";
+pub const STABLE_TRANSFORM_IR_NODE_IDENTITY_POLICY_V0: &str = "schema-v0-sealed-node-key";
 
 impl StableTransformIrV0 {
     pub fn node_identity_policy(&self) -> &'static str {
         if self.schema_version == STABLE_TRANSFORM_IR_SCHEMA_VERSION_V0 {
             STABLE_TRANSFORM_IR_NODE_IDENTITY_POLICY_V0
         } else {
-            "legacy-node-id-only"
+            "unsupported-schema"
         }
     }
 
-    pub fn identity_key_for_node<'a>(&self, node: &'a StableTransformIrNodeV0) -> Cow<'a, str> {
-        if self.schema_version == STABLE_TRANSFORM_IR_SCHEMA_VERSION_V0
-            && let Some(node_key) = node.additive_node_key_u64()
-        {
-            return Cow::Owned(node_key.as_u64().to_string());
+    /// Returns an issued semantic key, never a positional/string fallback.
+    pub fn node_key_at(
+        &self,
+        node_index: usize,
+    ) -> Result<Option<StableNodeKeyU64V0>, StableNodeKeyCollisionErrorV0> {
+        if self.schema_version != STABLE_TRANSFORM_IR_SCHEMA_VERSION_V0 {
+            return Ok(None);
         }
-        Cow::Borrowed(node.positional_node_id())
-    }
-
-    pub fn identity_key_at(&self, node_index: usize) -> Option<Cow<'_, str>> {
-        self.nodes
-            .get(node_index)
-            .map(|node| self.identity_key_for_node(node))
+        match self.nodes.get(node_index) {
+            Some(node) => node.additive_node_key_u64(),
+            None => Ok(None),
+        }
     }
 }
 
@@ -2853,7 +3014,11 @@ mod tests {
     }
 
     #[test]
-    fn stable_transform_ir_lazily_materializes_source_order_u64_node_keys() {
+    #[expect(
+        clippy::unwrap_used,
+        reason = "all seeds in this identity fixture are required"
+    )]
+    fn stable_transform_ir_lazily_materializes_source_order_node_keys() {
         super::reset_stable_node_key_stamp_count_for_test();
         let ir = build_stable_transform_ir_from_source(
             ".button { color: red; }\n.button { color: blue; }",
@@ -2864,120 +3029,124 @@ mod tests {
         let nodes = ir
             .nodes
             .iter()
-            .filter(|node| {
-                node.kind == StableTransformIrNodeKindV0::ClassSelector && node.label == "button"
-            })
+            .filter(|n| n.kind == StableTransformIrNodeKindV0::ClassSelector && n.label == "button")
             .collect::<Vec<_>>();
         assert_eq!(nodes.len(), 2);
-        let first =
-            super::StableNodeKeyU64V0::from_semantic_key_and_ordinal("class-selector:button", 0);
-        let second =
-            super::StableNodeKeyU64V0::from_semantic_key_and_ordinal("class-selector:button", 1);
-        assert_eq!(nodes[0].additive_node_key_u64(), Some(first));
+        let first = nodes[0].additive_node_key_u64().unwrap().unwrap();
+        assert_eq!(first.provenance_text(), "class-selector:button");
         assert_eq!(super::stable_node_key_stamp_count_for_test(), 1);
-        assert_eq!(nodes[0].additive_node_key_u64(), Some(first));
+        assert_eq!(nodes[0].additive_node_key_u64().unwrap().unwrap(), first);
         assert_eq!(super::stable_node_key_stamp_count_for_test(), 1);
-        assert_eq!(nodes[1].additive_node_key_u64(), Some(second));
-        assert_ne!(first, second);
-        assert!(ir.nodes.iter().enumerate().all(|(index, node)| {
-            node.node_id == format!("ir:{index}") && node.additive_node_key_u64().is_some()
-        }));
+        let last = nodes[1].additive_node_key_u64().unwrap().unwrap();
+        assert_ne!(
+            first, last,
+            "two source occurrences remain distinct sealed keys"
+        );
+        assert!(
+            ir.nodes
+                .iter()
+                .enumerate()
+                .all(|(i, n)| n.node_id == format!("ir:{i}")
+                    && n.additive_node_key_u64().unwrap().is_some())
+        );
     }
 
     #[test]
-    fn stable_transform_ir_u64_keys_preserve_source_order_identity() {
-        let source = ".button { color: red; }\n.button { color: blue; }\n.card { color: red; }";
-        let ir = build_stable_transform_ir_from_source(source, StyleDialect::Css, "semantic:key");
-        let rebuilt =
-            build_stable_transform_ir_from_source(source, StyleDialect::Css, "semantic:key");
-        let mut ordinals = std::collections::BTreeMap::<&str, usize>::new();
-        let mut keys = std::collections::BTreeSet::new();
-        for (node, rebuilt_node) in ir.nodes.iter().zip(&rebuilt.nodes) {
-            let ordinal = ordinals.entry(node.semantic_key.as_str()).or_default();
-            let expected = super::StableNodeKeyU64V0::from_semantic_key_and_ordinal(
-                &node.semantic_key,
-                *ordinal,
-            );
-            assert_eq!(node.additive_node_key_u64(), Some(expected));
+    fn lazy_key_reads_preserve_equality_and_reject_mutated_semantics()
+    -> Result<(), super::StableNodeKeyCollisionErrorV0> {
+        let ir =
+            build_stable_transform_ir_from_source(".a{color:blue}", StyleDialect::Css, "identity");
+        let mut warm = ir.nodes[0].clone();
+        let mut cold = warm.clone();
+        assert!(warm.additive_node_key_u64()?.is_some());
+        assert_eq!(cold, warm);
+        for node in [&mut warm, &mut cold] {
+            node.semantic_key.push_str(":stale");
             assert_eq!(
                 node.additive_node_key_u64(),
-                rebuilt_node.additive_node_key_u64()
+                Err(super::StableNodeKeyCollisionErrorV0::StaleNode)
             );
-            assert!(
-                keys.insert(expected),
-                "distinct source-order identities must remain distinct"
-            );
-            *ordinal += 1;
+            assert!(serde_json::to_value(node).is_err());
         }
-        // Lock the existing FNV framing independently from production's helper.
-        assert_eq!(
-            super::StableNodeKeyU64V0::from_semantic_key_and_ordinal("class-selector:button", 0)
-                .as_u64(),
-            9333922602393250068
-        );
+        Ok(())
     }
 
     #[test]
-    fn stable_transform_ir_identity_reader_prefers_u64_key_with_positional_fallback() {
-        let mut ir = build_stable_transform_ir_from_source(
-            ".button { color: red; }\n.button { color: blue; }",
+    #[expect(
+        clippy::unwrap_used,
+        reason = "all seeds in this identity fixture are required"
+    )]
+    fn stable_transform_ir_u64_keys_preserve_semantic_occurrence_equivalence_classes() {
+        let ir = build_stable_transform_ir_from_source(
+            ".button { color: red; }\n.button { color: blue; }\n.card { color: red; }",
             StyleDialect::Css,
-            "semantic:duplicate-button",
+            "semantic:key-equivalence",
         );
-        assert_eq!(
-            ir.node_identity_policy(),
-            STABLE_TRANSFORM_IR_NODE_IDENTITY_POLICY_V0
-        );
-        let first =
-            super::StableNodeKeyU64V0::from_semantic_key_and_ordinal("class-selector:button", 0)
-                .as_u64()
-                .to_string();
-        let second =
-            super::StableNodeKeyU64V0::from_semantic_key_and_ordinal("class-selector:button", 1)
-                .as_u64()
-                .to_string();
-        assert_eq!(ir.identity_key_at(0).as_deref(), Some(first.as_str()));
-        assert_eq!(ir.identity_key_at(1).as_deref(), Some(second.as_str()));
-        ir.nodes[0].clear_additive_node_key_for_test();
-        assert_eq!(ir.identity_key_at(0).as_deref(), Some("ir:0"));
-        assert_eq!(ir.identity_key_at(1).as_deref(), Some(second.as_str()));
-        ir.schema_version = "future";
-        assert_eq!(ir.node_identity_policy(), "legacy-node-id-only");
-        assert_eq!(ir.identity_key_at(1).as_deref(), Some("ir:1"));
+        for left in &ir.nodes {
+            for right in &ir.nodes {
+                let l = left.node_key_seed.as_ref().unwrap();
+                let r = right.node_key_seed.as_ref().unwrap();
+                assert_eq!(
+                    left.additive_node_key_u64().unwrap() == right.additive_node_key_u64().unwrap(),
+                    (l.semantic_key.as_str(), l.ordinal) == (r.semantic_key.as_str(), r.ordinal)
+                );
+            }
+        }
     }
 
     #[test]
-    fn stable_transform_ir_serializes_only_numeric_node_key() -> Result<(), serde_json::Error> {
+    #[expect(
+        clippy::unwrap_used,
+        reason = "all seeds in this identity fixture are required"
+    )]
+    fn stable_transform_ir_identity_reader_refuses_positional_string_fallbacks() {
         let mut ir = build_stable_transform_ir_from_source(
             ".button { color: red; }",
             StyleDialect::Css,
             "semantic:button",
         );
-        let serialized = serde_json::to_value(&ir.nodes[0])?;
-        assert_eq!(serialized["nodeId"], "ir:0");
         assert_eq!(
-            serialized["nodeKeyU64"].as_str(),
-            ir.nodes[0]
-                .additive_node_key_u64()
-                .map(|key| key.as_u64().to_string())
-                .as_deref()
-        );
-        assert!(
-            serialized.get("nodeKey").is_none(),
-            "string compatibility field must be absent"
+            ir.node_identity_policy(),
+            STABLE_TRANSFORM_IR_NODE_IDENTITY_POLICY_V0
         );
         assert_eq!(
-            serde_json::to_string(&super::StableNodeKeyU64V0(u64::MAX))?,
-            "\"18446744073709551615\""
+            ir.node_key_at(0).unwrap(),
+            ir.nodes[0].additive_node_key_u64().unwrap()
         );
-        assert_ne!(
-            serde_json::to_value(super::StableNodeKeyU64V0(1 << 53))?,
-            serde_json::to_value(super::StableNodeKeyU64V0((1 << 53) + 1))?
-        );
+        assert!(ir.node_key_at(usize::MAX).unwrap().is_none());
         ir.nodes[0].clear_additive_node_key_for_test();
-        let fallback = serde_json::to_value(&ir.nodes[0])?;
-        assert!(fallback.get("nodeKeyU64").is_none());
-        assert_eq!(ir.identity_key_at(0).as_deref(), Some("ir:0"));
+        assert!(
+            ir.node_key_at(0).unwrap().is_none(),
+            "positional provenance cannot mint identity"
+        );
+        ir.schema_version = "future";
+        assert_eq!(ir.node_identity_policy(), "unsupported-schema");
+        assert!(ir.node_key_at(0).unwrap().is_none());
+    }
+
+    #[test]
+    #[expect(
+        clippy::unwrap_used,
+        reason = "all seeds in this identity fixture are required"
+    )]
+    fn stable_transform_ir_identity_reader_preserves_serialized_node_shape()
+    -> Result<(), serde_json::Error> {
+        let mut ir = build_stable_transform_ir_from_source(
+            ".button { color: red; }",
+            StyleDialect::Css,
+            "semantic:button",
+        );
+        let with_key_json = serde_json::to_string(&ir.nodes[0])?;
+        assert!(with_key_json.contains("\"nodeId\":\"ir:0\""));
+        assert!(!with_key_json.contains("\"nodeKey\":"));
+        assert!(with_key_json.contains("\"nodeKeyU64\":"));
+
+        ir.nodes[0].clear_additive_node_key_for_test();
+        let fallback_json = serde_json::to_string(&ir.nodes[0])?;
+        assert!(fallback_json.contains("\"nodeId\":\"ir:0\""));
+        assert!(!fallback_json.contains("nodeKey"));
+        assert!(!fallback_json.contains("nodeKeyU64"));
+        assert!(ir.node_key_at(0).unwrap().is_none());
         Ok(())
     }
 
@@ -3028,36 +3197,461 @@ mod tests {
             );
         }
     }
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    reason = "fixture setup, lock poisoning and worker failures must abort these race tests"
+)]
+mod stable_node_key_tests {
+    use super::*;
+    use std::collections::{BTreeSet, HashSet};
+
+    fn class_node(name: &str) -> StableTransformIrNodeV0 {
+        build_stable_transform_ir_from_source(
+            &format!(".{name} {{ color: red; }}"),
+            StyleDialect::Css,
+            "semantic:key-lifecycle",
+        )
+        .nodes
+        .into_iter()
+        .find(|node| node.kind == StableTransformIrNodeKindV0::ClassSelector && node.label == name)
+        .expect("parser emitted the requested class node")
+    }
+
+    fn occupancy(issuer: &StableNodeKeyIssuerV0) -> usize {
+        issuer.state.lock().expect("issuer lock").witnesses.len()
+    }
+
+    fn key(node: &StableTransformIrNodeV0) -> StableNodeKeyU64V0 {
+        node.additive_node_key_u64()
+            .expect("normal checked issuance")
+            .expect("parser node has an identity seed")
+    }
 
     #[test]
-    fn stable_node_key_collision_table_rejects_forced_collision_and_records_zero_on_corpus() {
-        let mut table = super::StableNodeKeyCollisionTableV0::new();
-        let key_a = super::StableNodeKeyU64V0::from_semantic_key_and_ordinal("decl:color:red", 0);
-        assert_eq!(table.record_key(key_a, "decl:color:red", 0), Ok(key_a));
-        assert_eq!(table.record_key(key_a, "decl:color:red", 0), Ok(key_a));
-        assert_eq!(table.collision_count(), 0);
-        assert_eq!(table.occupied_entry_count(), 1);
+    fn stable_node_key_collision_refuses_lazy_and_serialized_alias_then_retries() {
+        let issuer = Arc::new(StableNodeKeyIssuerV0::default());
+        with_stable_node_key_issuer_for_test(issuer.clone(), Some(17), || {
+            let summary = build_stable_transform_ir_from_source(
+                ".first { color: red; }",
+                StyleDialect::Css,
+                "semantic:held-summary",
+            );
+            let first = summary
+                .nodes
+                .iter()
+                .find(|node| node.label == "first")
+                .expect("class");
+            let issued = key(first);
+            let key_clone = issued.clone();
+            let node_clone = first.clone();
+            let summary_clone = summary.clone();
+            let other = class_node("second");
+            let expected = StableNodeKeyCollisionErrorV0::Collision {
+                numeric: 17,
+                existing_semantic_key: "class-selector:first".into(),
+                existing_ordinal: 0,
+                requested_semantic_key: "class-selector:second".into(),
+                requested_ordinal: 0,
+            };
+            assert_eq!(
+                other.additive_node_key_u64(),
+                Err(expected.clone()),
+                "different live identities must produce a typed collision refusal"
+            );
+            assert!(
+                other.node_key_u64.get().is_none(),
+                "a failed issuance must not poison the cache"
+            );
+            let serialized_error = serde_json::to_string(&other).expect_err(
+                "serialization must refuse a colliding identity, not omit its numeric field",
+            );
+            assert!(serialized_error.to_string().contains(&expected.to_string()));
+            drop(issued);
+            drop(summary);
+            assert_eq!(other.additive_node_key_u64(), Err(expected.clone()));
+            drop(key_clone);
+            assert_eq!(other.additive_node_key_u64(), Err(expected.clone()));
+            drop(node_clone);
+            assert_eq!(other.additive_node_key_u64(), Err(expected));
+            assert_eq!(occupancy(&issuer), 1);
+            drop(summary_clone);
+            assert_eq!(
+                occupancy(&issuer),
+                0,
+                "last cached holder must release the index row"
+            );
+            let retried = key(&other);
+            assert_eq!(retried.as_u64(), 17);
+            let value = serde_json::to_value(&other).expect("retry serialization");
+            assert_eq!(value["nodeKeyU64"], 17);
+            drop(retried);
+            assert_eq!(
+                occupancy(&issuer),
+                1,
+                "successful node cache owns the witness"
+            );
+            drop(other);
+            assert_eq!(occupancy(&issuer), 0);
+        });
+    }
 
-        let collision = table.record_key(key_a, "decl:background:blue", 0);
+    #[test]
+    fn stable_node_key_concurrent_issuance_keeps_one_live_witness() {
+        let issuer = Arc::new(StableNodeKeyIssuerV0::default());
+        let node = class_node("shared");
+        let barrier = std::sync::Barrier::new(8);
+        let keys = std::thread::scope(|scope| {
+            let handles = (0..8)
+                .map(|_| {
+                    let issuer = issuer.clone();
+                    let node = &node;
+                    let barrier = &barrier;
+                    scope.spawn(move || {
+                        with_stable_node_key_issuer_for_test(issuer, None, || {
+                            barrier.wait();
+                            key(node)
+                        })
+                    })
+                })
+                .collect::<Vec<_>>();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("key worker"))
+                .collect::<Vec<_>>()
+        });
+        assert!(
+            keys.iter()
+                .all(|key| Arc::ptr_eq(&keys[0].witness, &key.witness))
+        );
+        assert_eq!(occupancy(&issuer), 1);
+        let metrics = issuer.state.lock().expect("issuer lock").metrics;
+        assert_eq!(metrics.issued_witnesses, 1);
+        assert_eq!(metrics.detected_collisions, 0);
+        drop(keys);
+        drop(node);
+        assert_eq!(occupancy(&issuer), 0);
+
+        let nodes = [class_node("left"), class_node("right")];
+        let barrier = std::sync::Barrier::new(2);
+        let results = std::thread::scope(|scope| {
+            let handles = nodes
+                .iter()
+                .map(|node| {
+                    let issuer = issuer.clone();
+                    let barrier = &barrier;
+                    scope.spawn(move || {
+                        with_stable_node_key_issuer_for_test(issuer, Some(23), || {
+                            barrier.wait();
+                            node.additive_node_key_u64()
+                        })
+                    })
+                })
+                .collect::<Vec<_>>();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("collision worker"))
+                .collect::<Vec<_>>()
+        });
         assert_eq!(
-            collision,
-            Err(super::StableNodeKeyCollisionErrorV0 {
-                key: key_a,
-                existing_label: "decl:color:red#0".to_string(),
-                colliding_label: "decl:background:blue#0".to_string(),
-            })
+            results
+                .iter()
+                .filter(|result| matches!(result, Ok(Some(_))))
+                .count(),
+            1
         );
-        assert_eq!(table.collision_count(), 1);
+        assert_eq!(
+            results
+                .iter()
+                .filter(|result| matches!(
+                    result,
+                    Err(StableNodeKeyCollisionErrorV0::Collision { numeric: 23, .. })
+                ))
+                .count(),
+            1
+        );
+        assert_eq!(occupancy(&issuer), 1);
+        drop(results);
+        drop(nodes);
+        assert_eq!(occupancy(&issuer), 0);
+    }
 
-        let corpus_before = super::stable_node_key_collision_count_v0();
-        let ir = build_stable_transform_ir_from_source(
-            ".a { color: red; padding: 4px; } .b { background: blue; margin: 8px; }",
-            StyleDialect::Css,
-            "collision-corpus",
+    #[test]
+    fn stable_node_key_live_index_releases_completed_snapshots() {
+        let issuer = Arc::new(StableNodeKeyIssuerV0::default());
+        with_stable_node_key_issuer_for_test(issuer.clone(), None, || {
+            let retained = (0..64)
+                .map(|index| key(&class_node(&format!("held-{index}"))))
+                .collect::<Vec<_>>();
+            assert_eq!(occupancy(&issuer), 64);
+            for index in 0..256 {
+                let repeated = key(&class_node("held-0"));
+                assert_eq!(
+                    occupancy(&issuer),
+                    64,
+                    "repeated snapshots must reuse a witness"
+                );
+                let changing = key(&class_node(&format!("changing-{index}")));
+                assert_eq!(occupancy(&issuer), 65);
+                drop(changing);
+                drop(repeated);
+                assert_eq!(
+                    occupancy(&issuer),
+                    64,
+                    "completed snapshots must not leave dead index rows"
+                );
+            }
+            drop(retained);
+            assert_eq!(
+                occupancy(&issuer),
+                0,
+                "release must clean up without a subsequent issuance"
+            );
+            let metrics = issuer.state.lock().expect("issuer lock").metrics;
+            assert_eq!(metrics.issued_witnesses, 320);
+            assert_eq!(metrics.reused_witnesses, 256);
+            assert_eq!(metrics.detected_collisions, 0);
+            assert_eq!(metrics.peak_occupancy, 65);
+            println!(
+                "stable-key-index {}",
+                serde_json::to_string(&metrics).expect("metrics")
+            );
+        });
+    }
+
+    #[test]
+    fn stable_node_key_witness_retains_issuer_without_a_cycle() {
+        let issuer = Arc::new(StableNodeKeyIssuerV0::default());
+        let weak = Arc::downgrade(&issuer);
+        let held =
+            with_stable_node_key_issuer_for_test(issuer.clone(), None, || key(&class_node("held")));
+        drop(issuer);
+        assert!(
+            weak.upgrade().is_some(),
+            "live key must retain its issuer domain"
         );
-        for node in &ir.nodes {
-            assert!(node.additive_node_key_u64().is_some());
+        drop(held);
+        assert!(
+            weak.upgrade().is_none(),
+            "weak index must not retain an ownership cycle"
+        );
+    }
+
+    #[test]
+    fn stable_node_key_full_identity_comparison_ignores_lossy_numeric_projection() {
+        // Isolated test domains force a numeric collision. Production has one
+        // issuer; its refusal path is tested separately through real issuance.
+        let first = with_stable_node_key_issuer_for_test(
+            Arc::new(StableNodeKeyIssuerV0::default()),
+            Some(29),
+            || key(&class_node("first")),
+        );
+        let second = with_stable_node_key_issuer_for_test(
+            Arc::new(StableNodeKeyIssuerV0::default()),
+            Some(29),
+            || key(&class_node("second")),
+        );
+        let equivalent = with_stable_node_key_issuer_for_test(
+            Arc::new(StableNodeKeyIssuerV0::default()),
+            Some(31),
+            || key(&class_node("first")),
+        );
+        assert_eq!(first.as_u64(), second.as_u64());
+        assert_ne!(first, second);
+        assert_eq!(first, equivalent);
+        assert_eq!(first.cmp(&equivalent), std::cmp::Ordering::Equal);
+        let keys = [first, second, equivalent];
+        assert_eq!(keys.iter().cloned().collect::<BTreeSet<_>>().len(), 2);
+        assert_eq!(keys.iter().cloned().collect::<HashSet<_>>().len(), 2);
+    }
+
+    #[test]
+    fn stable_node_key_corpus_has_zero_detected_collisions() {
+        let corpus = [
+            (
+                StyleDialect::Css,
+                ".button { color: red; } .button { color: blue; } .card { margin: 0; }",
+            ),
+            (
+                StyleDialect::Css,
+                "@media screen { .card { --gap: 2px; padding: var(--gap); } }",
+            ),
+            (
+                StyleDialect::Scss,
+                "$color: red; .card { color: $color; &:hover { color: blue; } }",
+            ),
+            (StyleDialect::Less, "@color: red; .card { color: @color; }"),
+            (StyleDialect::Sass, "$color: red\n.card\n  color: $color\n"),
+        ];
+        let issuer = Arc::new(StableNodeKeyIssuerV0::default());
+        with_stable_node_key_issuer_for_test(issuer.clone(), None, || {
+            let mut keys = Vec::new();
+            for (dialect, source) in corpus {
+                let summary =
+                    build_stable_transform_ir_from_source(source, dialect, "semantic:corpus");
+                assert!(!summary.nodes.is_empty());
+                for node in &summary.nodes {
+                    keys.push(key(node));
+                }
+                serde_json::to_string(&summary).expect("normal corpus serialization");
+            }
+            let distinct = keys.iter().collect::<BTreeSet<_>>().len();
+            let metrics = issuer.state.lock().expect("issuer lock").metrics;
+            assert_eq!(
+                metrics.detected_collisions, 0,
+                "corpus collision count must be zero"
+            );
+            assert!(distinct > 0);
+            assert_eq!(
+                occupancy(&issuer),
+                distinct,
+                "occupancy counts unique live identities"
+            );
+            println!(
+                "stable-key-corpus {}",
+                serde_json::json!({
+                    "issuedKeys": keys.len(), "liveDistinctIdentities": distinct,
+                    "occupancy": occupancy(&issuer), "metrics": metrics,
+                })
+            );
+            drop(keys);
+            assert_eq!(occupancy(&issuer), 0);
+        });
+    }
+
+    #[test]
+    fn stable_node_key_delayed_final_drop_preserves_replacement() {
+        struct ResumeDrop {
+            resume: Option<std::sync::mpsc::Sender<()>>,
+            thread: Option<std::thread::JoinHandle<()>>,
         }
-        assert_eq!(super::stable_node_key_collision_count_v0(), corpus_before);
+        impl ResumeDrop {
+            fn finish(mut self) {
+                self.resume
+                    .take()
+                    .expect("resume sender")
+                    .send(())
+                    .expect("paused drop");
+                self.thread
+                    .take()
+                    .expect("drop worker")
+                    .join()
+                    .expect("completed final drop");
+            }
+        }
+        impl Drop for ResumeDrop {
+            fn drop(&mut self) {
+                // Release and join even if a preceding assertion unwinds. The
+                // channel send cannot block and no issuer guard is held here.
+                if let Some(resume) = self.resume.take() {
+                    let _ = resume.send(());
+                }
+                if let Some(thread) = self.thread.take() {
+                    let _ = thread.join();
+                }
+            }
+        }
+
+        let issuer = Arc::new(StableNodeKeyIssuerV0::default());
+        with_stable_node_key_issuer_for_test(issuer.clone(), Some(37), || {
+            let old_node = class_node("old");
+            let last_key = key(&old_node);
+            drop(old_node);
+            assert_eq!(
+                Arc::strong_count(&last_key.witness),
+                1,
+                "source node cache was released"
+            );
+            let expired = Arc::downgrade(&last_key.witness);
+            let (entered, observe_entered) = std::sync::mpsc::channel();
+            let (resume, observe_resume) = std::sync::mpsc::channel();
+            let thread = std::thread::spawn(move || {
+                STABLE_NODE_KEY_DROP_PAUSE.with(|cell| {
+                    cell.replace(Some(StableNodeKeyDropPauseV0 {
+                        entered,
+                        resume: observe_resume,
+                    }));
+                });
+                drop(last_key);
+            });
+            let release = ResumeDrop {
+                resume: Some(resume),
+                thread: Some(thread),
+            };
+            observe_entered
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("last strong witness entered its final drop");
+            assert!(
+                expired.upgrade().is_none(),
+                "old full witness is no longer live"
+            );
+            let replacement_node = class_node("replacement");
+            let replacement = key(&replacement_node);
+            assert_eq!(replacement.as_u64(), 37);
+            assert_eq!(occupancy(&issuer), 1);
+            release.finish();
+            assert_eq!(
+                occupancy(&issuer),
+                1,
+                "delayed final drop must retain the replacement witness"
+            );
+            let third = class_node("third");
+            assert!(
+                matches!(third.additive_node_key_u64(),
+                Err(StableNodeKeyCollisionErrorV0::Collision {
+                    numeric: 37, existing_semantic_key, ..
+                }) if existing_semantic_key == "class-selector:replacement"),
+                "replacement must still fence a conflicting live identity"
+            );
+            drop(replacement);
+            drop(replacement_node);
+            assert_eq!(occupancy(&issuer), 0);
+        });
+    }
+
+    #[test]
+    fn stable_node_key_preserves_original_numeric_wire() {
+        let summary = build_stable_transform_ir_from_source(
+            ".button { color: red; } .button { color: blue; } .card { color: red; }",
+            StyleDialect::Css,
+            "semantic:numeric-wire",
+        );
+        let expected = [
+            ("button", 0, 9_333_922_602_393_250_068_u64),
+            ("button", 1, 9_332_796_702_486_151_229_u64),
+            ("card", 0, 9_397_352_351_265_293_966_u64),
+        ];
+        for (label, ordinal, numeric) in expected {
+            let node = summary
+                .nodes
+                .iter()
+                .find(|node| {
+                    node.kind == StableTransformIrNodeKindV0::ClassSelector
+                        && node.label == label
+                        && node
+                            .node_key_seed
+                            .as_ref()
+                            .is_some_and(|seed| seed.ordinal == ordinal)
+                })
+                .expect("source class occurrence");
+            let key = key(node);
+            assert_eq!(
+                key.as_u64(),
+                numeric,
+                "original FNV wire preimage must be preserved"
+            );
+            assert_eq!(
+                serde_json::to_string(&key).expect("numeric key wire"),
+                numeric.to_string()
+            );
+            let value = serde_json::to_value(node).expect("normal node wire");
+            assert_eq!(value["nodeKeyU64"], numeric);
+            assert!(
+                value.get("nodeKey").is_none(),
+                "retired string arm must not serialize"
+            );
+        }
     }
 }

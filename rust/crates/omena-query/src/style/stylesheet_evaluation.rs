@@ -17,9 +17,12 @@ pub(super) use omena_scss_eval::canonical_static_scss_variable_name;
 pub(super) fn derive_static_stylesheet_module_evaluation(
     style_source: &str,
     dialect: OmenaParserStyleDialect,
-) -> Option<TransformModuleEvaluationV0> {
-    let evaluation =
-        derive_omena_scss_eval_static_stylesheet_module_evaluation(style_source, dialect)?;
+) -> Result<Option<TransformModuleEvaluationV0>, omena_scss_eval::StableNodeKeyCollisionErrorV0> {
+    let Some(evaluation) =
+        derive_omena_scss_eval_static_stylesheet_module_evaluation(style_source, dialect)?
+    else {
+        return Ok(None);
+    };
     // NOTE: `all_legacy_declaration_values_preserved` is a value-WELL-FORMEDNESS self-check on the
     // native-edit output (every native-emitted declaration value canonically round-trips). External
     // Sass/Less agreement is witnessed by the separate `externalDifferential` gate for its covered
@@ -29,7 +32,7 @@ pub(super) fn derive_static_stylesheet_module_evaluation(
         "native-emitted value failed canonical round-trip self-check"
     );
     let oracle = transform_module_evaluation_oracle(&evaluation);
-    Some(TransformModuleEvaluationV0 {
+    Ok(Some(TransformModuleEvaluationV0 {
         evaluator: evaluation.evaluator.to_string(),
         product_output_source: Some(evaluation.product_output_source.to_string()),
         evaluated_css: evaluation.evaluated_css,
@@ -45,7 +48,7 @@ pub(super) fn derive_static_stylesheet_module_evaluation(
             .map(transform_module_evaluation_native_edit)
             .collect(),
         oracle: Some(oracle),
-    })
+    }))
 }
 
 fn transform_module_evaluation_native_replacement(

@@ -62,49 +62,52 @@ impl ControlFlowEdgeGraphV0 for ClassValueControlFlowGraphV0 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BoundedJoinFixpointNodeV0<TTransfer> {
-    pub id: String,
-    pub predecessor_ids: Vec<String>,
+pub struct BoundedJoinFixpointNodeV0<TTransfer, TKey = String> {
+    pub id: TKey,
+    pub predecessor_ids: Vec<TKey>,
     pub transfer: TTransfer,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BoundedJoinFixpointNodeResultV0<TValue> {
-    pub id: String,
+pub struct BoundedJoinFixpointNodeResultV0<TValue, TKey = String> {
+    pub id: TKey,
     pub input_value: TValue,
     pub output_value: TValue,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BoundedJoinFixpointResultV0<TValue> {
+pub struct BoundedJoinFixpointResultV0<TValue, TKey = String> {
     pub converged: bool,
     pub iteration_count: usize,
-    pub nodes: Vec<BoundedJoinFixpointNodeResultV0<TValue>>,
+    pub nodes: Vec<BoundedJoinFixpointNodeResultV0<TValue, TKey>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct FlowNodeTopology {
-    node_ids: Vec<String>,
+struct FlowNodeTopology<TKey = String> {
+    node_ids: Vec<TKey>,
     has_unresolved_predecessor: Vec<bool>,
     predecessors: Vec<Vec<usize>>,
     successors: Vec<Vec<usize>>,
 }
 
-fn assert_unique_flow_node_ids(node_ids: &[String]) {
+fn assert_unique_flow_node_ids<TKey: Ord + std::fmt::Debug>(node_ids: &[TKey]) {
     let mut seen = BTreeSet::new();
     for id in node_ids {
         assert!(
-            seen.insert(id.as_str()),
+            seen.insert(id),
             "flow graph node ids must be unique; duplicate id {id:?}"
         );
     }
 }
 
-fn flow_node_topology(node_ids: &[String], predecessor_ids: &[Vec<String>]) -> FlowNodeTopology {
+fn flow_node_topology<TKey: Clone + Ord + std::fmt::Debug>(
+    node_ids: &[TKey],
+    predecessor_ids: &[Vec<TKey>],
+) -> FlowNodeTopology<TKey> {
     assert_unique_flow_node_ids(node_ids);
     let mut index_by_id = BTreeMap::new();
     for (index, id) in node_ids.iter().enumerate() {
-        index_by_id.entry(id.as_str()).or_insert(index);
+        index_by_id.entry(id).or_insert(index);
     }
 
     let mut predecessors = vec![Vec::new(); node_ids.len()];
@@ -112,7 +115,7 @@ fn flow_node_topology(node_ids: &[String], predecessor_ids: &[Vec<String>]) -> F
     let mut has_unresolved_predecessor = vec![false; node_ids.len()];
     for (target_index, ids) in predecessor_ids.iter().enumerate() {
         for id in ids {
-            let Some(&source_index) = index_by_id.get(id.as_str()) else {
+            let Some(&source_index) = index_by_id.get(id) else {
                 has_unresolved_predecessor[target_index] = true;
                 continue;
             };
@@ -133,7 +136,7 @@ fn flow_node_topology(node_ids: &[String], predecessor_ids: &[Vec<String>]) -> F
     }
 }
 
-fn sorted_node_indices(topology: &FlowNodeTopology) -> Vec<usize> {
+fn sorted_node_indices<TKey: Ord>(topology: &FlowNodeTopology<TKey>) -> Vec<usize> {
     let mut indices = (0..topology.node_ids.len()).collect::<Vec<_>>();
     indices.sort_by(|left, right| {
         topology.node_ids[*left]
@@ -172,7 +175,7 @@ fn append_depth_first_postorder(
     }
 }
 
-fn reverse_postorder_indices(topology: &FlowNodeTopology) -> Vec<usize> {
+fn reverse_postorder_indices<TKey: Ord>(topology: &FlowNodeTopology<TKey>) -> Vec<usize> {
     let mut visited = vec![false; topology.successors.len()];
     let mut postorder = Vec::with_capacity(topology.successors.len());
     let node_indices = sorted_node_indices(topology);
@@ -201,7 +204,7 @@ fn reverse_postorder_indices(topology: &FlowNodeTopology) -> Vec<usize> {
     postorder
 }
 
-fn strongly_connected_components(topology: &FlowNodeTopology) -> Vec<Vec<usize>> {
+fn strongly_connected_components<TKey: Ord>(topology: &FlowNodeTopology<TKey>) -> Vec<Vec<usize>> {
     let mut visited = vec![false; topology.successors.len()];
     let mut postorder = Vec::with_capacity(topology.successors.len());
     for node_index in sorted_node_indices(topology) {
@@ -246,11 +249,33 @@ pub fn analyze_bounded_join_fixpoint<TValue, TTransfer>(
     max_iterations: usize,
     bottom_value: TValue,
     top_value: TValue,
-    mut join_values: impl FnMut(&TValue, &TValue) -> TValue,
-    mut apply_transfer: impl FnMut(&TValue, &TTransfer) -> TValue,
+    join_values: impl FnMut(&TValue, &TValue) -> TValue,
+    apply_transfer: impl FnMut(&TValue, &TTransfer) -> TValue,
 ) -> BoundedJoinFixpointResultV0<TValue>
 where
     TValue: Clone + PartialEq,
+{
+    analyze_bounded_join_fixpoint_with_keys(
+        nodes,
+        max_iterations,
+        bottom_value,
+        top_value,
+        join_values,
+        apply_transfer,
+    )
+}
+
+pub fn analyze_bounded_join_fixpoint_with_keys<TValue, TTransfer, TKey>(
+    nodes: &[BoundedJoinFixpointNodeV0<TTransfer, TKey>],
+    max_iterations: usize,
+    bottom_value: TValue,
+    top_value: TValue,
+    mut join_values: impl FnMut(&TValue, &TValue) -> TValue,
+    mut apply_transfer: impl FnMut(&TValue, &TTransfer) -> TValue,
+) -> BoundedJoinFixpointResultV0<TValue, TKey>
+where
+    TValue: Clone + PartialEq,
+    TKey: Clone + Ord + std::fmt::Debug,
 {
     let node_ids = nodes.iter().map(|node| node.id.clone()).collect::<Vec<_>>();
     let predecessor_ids = nodes
@@ -274,7 +299,7 @@ where
         let mut round_worklist = VecDeque::from(schedule.clone());
         while let Some(node_index) = round_worklist.pop_front() {
             let node = &nodes[node_index];
-            let input_value = canonical_string_ids(&node.predecessor_ids)
+            let input_value = canonical_flow_keys(&node.predecessor_ids)
                 .into_iter()
                 .map(|id| {
                     output_values
@@ -320,6 +345,13 @@ where
             })
             .collect(),
     }
+}
+
+fn canonical_flow_keys<TKey: Ord>(ids: &[TKey]) -> Vec<&TKey> {
+    let mut ids = ids.iter().collect::<Vec<_>>();
+    ids.sort();
+    ids.dedup();
+    ids
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -309,6 +309,9 @@ pub enum TransformBlockedReasonV0 {
     ClosedWorldAdmission {
         reasons: Vec<TransformStrictPolicyReasonV0>,
     },
+    NodeKeyIssuance {
+        error: omena_transform_cst::StableNodeKeyCollisionErrorV0,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -324,6 +327,9 @@ pub enum TransformRejectionReasonV0 {
     ModuleExportPreservation {
         pass: TransformPassKind,
         reason: String,
+    },
+    NodeKeyIssuance {
+        error: omena_transform_cst::StableNodeKeyCollisionErrorV0,
     },
 }
 
@@ -1490,6 +1496,10 @@ pub struct TransformExecutionContextV0 {
     pub reachable_keyframe_names: Vec<String>,
     pub reachable_value_names: Vec<String>,
     pub reachable_custom_property_names: Vec<AuthoredPropertyTextV0>,
+    /// Failed identity issuance invalidates derived evaluation before any pass can mutate.
+    /// Deserializing this refusal data cannot issue a node identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_key_issuance_error: Option<omena_transform_cst::StableNodeKeyCollisionErrorV0>,
     pub scss_module_evaluation: Option<TransformModuleEvaluationV0>,
     pub less_module_evaluation: Option<TransformModuleEvaluationV0>,
     pub import_inlines: Vec<TransformImportInlineV0>,
@@ -1538,6 +1548,7 @@ impl PartialEq for TransformExecutionContextV0 {
                 &self.reachable_custom_property_names,
                 &other.reachable_custom_property_names,
             )
+            && self.node_key_issuance_error == other.node_key_issuance_error
             && self.scss_module_evaluation == other.scss_module_evaluation
             && self.less_module_evaluation == other.less_module_evaluation
             && self.emit_module_css == other.emit_module_css

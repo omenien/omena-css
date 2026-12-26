@@ -1,3 +1,4 @@
+use omena_transform_cst::StableNodeKeyU64V0;
 use std::collections::BTreeMap;
 
 use omena_parser::{StyleDialect, parse};
@@ -86,37 +87,36 @@ pub(super) fn max_call_stack_depth_observed(
 pub(super) fn declaration_call_graph(
     nodes: &[OmenaScssEvalCallReturnNodeV0],
     edges: &[OmenaScssEvalCallReturnEdgeV0],
-) -> BTreeMap<u64, Vec<u64>> {
+) -> BTreeMap<StableNodeKeyU64V0, Vec<StableNodeKeyU64V0>> {
     let containing_declarations = nodes
         .iter()
         .filter_map(|node| {
             Some((
-                node.node_key.as_u64(),
-                node.containing_declaration_node_key.as_ref()?.as_u64(),
+                node.node_key.clone(),
+                node.containing_declaration_node_key.as_ref()?.clone(),
             ))
         })
         .collect::<BTreeMap<_, _>>();
-    let mut graph = BTreeMap::<u64, Vec<u64>>::new();
+    let mut graph = BTreeMap::<StableNodeKeyU64V0, Vec<StableNodeKeyU64V0>>::new();
     for edge in edges {
         if !matches!(edge.kind, "mixinCall" | "functionCall") {
             continue;
         }
-        let Some(source_declaration) = containing_declarations.get(&edge.source_node_key.as_u64())
-        else {
+        let Some(source_declaration) = containing_declarations.get(&edge.source_node_key) else {
             continue;
         };
         graph
-            .entry(*source_declaration)
+            .entry(source_declaration.clone())
             .or_default()
-            .push(edge.target_node_key.as_u64());
+            .push(edge.target_node_key.clone());
     }
     graph
 }
 
 pub(super) fn call_stack_depth_from(
-    node_key: &u64,
-    graph: &BTreeMap<u64, Vec<u64>>,
-    stack: &mut Vec<u64>,
+    node_key: &StableNodeKeyU64V0,
+    graph: &BTreeMap<StableNodeKeyU64V0, Vec<StableNodeKeyU64V0>>,
+    stack: &mut Vec<StableNodeKeyU64V0>,
 ) -> usize {
     if stack.iter().any(|entry| entry == node_key) {
         return SCSS_CALL_RETURN_RECURSION_LIMIT;
@@ -124,7 +124,7 @@ pub(super) fn call_stack_depth_from(
     if stack.len() >= SCSS_CALL_RETURN_RECURSION_LIMIT {
         return SCSS_CALL_RETURN_RECURSION_LIMIT;
     }
-    stack.push(*node_key);
+    stack.push(node_key.clone());
     let depth = graph
         .get(node_key)
         .into_iter()

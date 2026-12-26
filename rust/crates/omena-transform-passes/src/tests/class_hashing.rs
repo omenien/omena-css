@@ -108,7 +108,8 @@ fn execution_runtime_rewrites_css_module_class_names_with_identity_map() {
 }
 
 #[test]
-fn execution_runtime_preserves_global_composes_during_css_module_class_hashing() {
+fn execution_runtime_preserves_global_composes_during_css_module_class_hashing()
+-> Result<(), Box<dyn std::error::Error>> {
     let source = r#".button { composes: global(reset); color: red; }"#;
     let context = TransformExecutionContextV0 {
         class_name_rewrites: vec![
@@ -152,20 +153,29 @@ fn execution_runtime_preserves_global_composes_during_css_module_class_hashing()
         "missing css-modules-class-hashing provenance node"
     );
     if let Some(hash_node) = hash_node {
+        let original_ir = omena_transform_cst::build_stable_transform_ir_from_source(
+            source,
+            StyleDialect::Css,
+            "omena-transform-passes.execution",
+        );
+        let expected_key = original_ir
+            .nodes
+            .iter()
+            .find(|node| node.semantic_key == "class-selector:button")
+            .ok_or("original class selector")?
+            .additive_node_key_u64()
+            .map_err(Box::new)?
+            .ok_or("source-issued selector key")?;
         assert!(
-            hash_node.mutation_spans.iter().any(|span| {
-                span.node_key
-                    == Some(
-                        omena_transform_cst::StableNodeKeyU64V0::from_semantic_key_and_ordinal(
-                            "class-selector:button",
-                            0,
-                        ),
-                    )
-            }),
+            hash_node
+                .mutation_spans
+                .iter()
+                .any(|span| span.node_key.as_ref() == Some(&expected_key)),
             "{:?}",
             hash_node.mutation_spans
         );
     }
+    Ok(())
 }
 
 #[test]

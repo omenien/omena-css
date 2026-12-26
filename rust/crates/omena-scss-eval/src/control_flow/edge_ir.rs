@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use omena_abstract_value::ControlFlowEdgeGraphV0;
-use omena_parser::{StyleDialect, parse};
-use omena_transform_cst::STABLE_NODE_KEY_TYPE_LABEL_V0;
+use omena_parser::StyleDialect;
+use omena_transform_cst::{ParsedNodeKeyCatalogV0, STABLE_NODE_KEY_TYPE_LABEL_V0};
 
 use super::{
     blocks::{control_flow_blocks_from_cst, scss_else_if_header_condition},
@@ -21,25 +21,27 @@ use super::{
 pub fn build_scss_control_flow_graph(
     source: &str,
     dialect: StyleDialect,
-) -> Option<OmenaScssEvalControlFlowGraphV0> {
+) -> Result<
+    Option<OmenaScssEvalControlFlowGraphV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     if !matches!(
         dialect,
         StyleDialect::Css | StyleDialect::Scss | StyleDialect::Sass
     ) {
-        return None;
+        return Ok(None);
     }
-    let parsed = parse(source, dialect);
-    let syntax = parsed.syntax();
-    let blocks = control_flow_blocks_from_cst(source, &syntax, dialect);
+    let catalog = ParsedNodeKeyCatalogV0::parse(source, dialect);
+    let blocks = control_flow_blocks_from_cst(&catalog)?;
     if dialect == StyleDialect::Css && blocks.is_empty() {
-        return None;
+        return Ok(None);
     }
     let graph_blocks = blocks
         .iter()
         .enumerate()
         .map(|(index, block)| OmenaScssEvalControlFlowGraphBlockV0 {
             id: OmenaScssEvalControlFlowBlockIdV0(index as u32),
-            node_key: block.node_key,
+            node_key: block.node_key.clone(),
             block: block.clone(),
         })
         .collect::<Vec<_>>();
@@ -59,8 +61,8 @@ pub fn build_scss_control_flow_graph(
         .filter(|edge| edge.target_block_id.is_some())
         .count();
 
-    Some(OmenaScssEvalControlFlowGraphV0 {
-        schema_version: "1",
+    Ok(Some(OmenaScssEvalControlFlowGraphV0 {
+        schema_version: "0",
         product: "omena-scss-eval.control-flow-edge-ir",
         mode: "oracleOnly",
         dialect: dialect_label(dialect),
@@ -73,7 +75,7 @@ pub fn build_scss_control_flow_graph(
         outcome_count: edges.len(),
         blocks: graph_blocks,
         edges,
-    })
+    }))
 }
 
 fn block_control_flow_edges(

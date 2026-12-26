@@ -1,3 +1,4 @@
+use omena_transform_cst::StableNodeKeyU64V0;
 use std::collections::BTreeMap;
 
 use omena_abstract_value::AbstractCssValueV0;
@@ -9,6 +10,7 @@ use super::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ScssCallReturnCandidate {
+    pub(super) node_key: StableNodeKeyU64V0,
     pub(super) kind: &'static str,
     pub(super) symbol_kind: &'static str,
     pub(super) role: &'static str,
@@ -47,8 +49,8 @@ pub(super) enum ScssLoopReturnResolution {
 
 pub(super) struct ScssCallReturnResolutionContext<'a> {
     pub(super) nodes: &'a [OmenaScssEvalCallReturnNodeV0],
-    pub(super) call_graph: &'a BTreeMap<u64, Vec<u64>>,
-    pub(super) active_stack: &'a [u64],
+    pub(super) call_graph: &'a BTreeMap<StableNodeKeyU64V0, Vec<StableNodeKeyU64V0>>,
+    pub(super) active_stack: &'a [StableNodeKeyU64V0],
     pub(super) global_variable_declarations: &'a [ScssGlobalVariableDeclaration],
 }
 

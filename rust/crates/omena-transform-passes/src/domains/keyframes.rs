@@ -174,7 +174,7 @@ fn keyframe_removal_node_id(
     ir: &TransformIrV0,
     removal: &TransformSemanticRemovalCandidate,
 ) -> Result<IrNodeIdV0, TransformIrSourceReplacementErrorV0> {
-    ir.nodes
+    ir.nodes()
         .iter()
         .find(|node| {
             !node.deleted
@@ -182,13 +182,13 @@ fn keyframe_removal_node_id(
                 && node.source_span_start == removal.source_span_start
                 && node.source_span_end == removal.source_span_end
         })
-        .map(|node| node.node_id)
+        .map(|node| node.node_id.clone())
         .ok_or_else(|| TransformIrSourceReplacementErrorV0::MissingNode {
             source_span_start: removal.source_span_start,
             source_span_end: removal.source_span_end,
             kind: TransformIrReplacementKindV0::AtRule,
             candidate_spans: ir
-                .nodes
+                .nodes()
                 .iter()
                 .filter(|node| !node.deleted && node.kind == IrNodeKindV0::AtRule)
                 .map(|node| (node.source_span_start, node.source_span_end))
@@ -219,7 +219,7 @@ pub(crate) fn collect_keyframes_rules(
 
 pub(crate) fn collect_keyframes_rules_from_ir(ir: &TransformIrV0) -> Vec<KeyframesRuleSlice> {
     let mut rules = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::AtRule)
         .filter_map(|node| keyframes_rule_from_ir(ir, node))
@@ -445,7 +445,7 @@ pub(crate) fn collect_referenced_keyframe_names_from_ir(
 
 fn collect_css_module_scope_blocks_from_ir(ir: &TransformIrV0) -> Vec<CssModuleScopeBlock> {
     let mut blocks = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::StyleRule)
         .filter_map(|node| css_module_scope_block_from_ir(ir, node))
@@ -478,7 +478,7 @@ fn css_module_scope_block_from_ir(
 
 fn collect_declaration_ordinary_rule_slices_from_ir(ir: &TransformIrV0) -> Vec<SimpleRuleSlice> {
     let mut rules = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::StyleRule)
         .filter_map(|node| declaration_ordinary_rule_slice_from_ir(ir, node))
@@ -492,7 +492,7 @@ fn declaration_ordinary_rule_slice_from_ir(
     node: &IrNodeV0,
 ) -> Option<SimpleRuleSlice> {
     if node.children.iter().any(|child_id| {
-        ir.nodes.get(child_id.index()).is_some_and(|child| {
+        ir.nodes().get(child_id.index()).is_some_and(|child| {
             !child.deleted && matches!(child.kind, IrNodeKindV0::StyleRule | IrNodeKindV0::AtRule)
         })
     }) {
@@ -519,10 +519,10 @@ fn declaration_ordinary_rule_slice_from_ir(
 }
 
 fn style_rule_context_from_ir(ir: &TransformIrV0, node: &IrNodeV0) -> (usize, usize) {
-    let Some(parent_id) = node.parent else {
+    let Some(parent_id) = node.parent.as_ref() else {
         return (0, ir.source_text().len());
     };
-    let Some(parent) = ir.nodes.get(parent_id.index()) else {
+    let Some(parent) = ir.nodes().get(parent_id.index()) else {
         return (0, ir.source_text().len());
     };
     let Some((body_start, body_end)) = style_rule_body_bounds_from_ir(ir.source_text(), parent)
@@ -543,7 +543,7 @@ fn collect_simple_declarations_from_ir(
     rule: &SimpleRuleSlice,
 ) -> Vec<KeyframeDeclarationIrViewV0> {
     let mut declarations = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| {
             !node.deleted

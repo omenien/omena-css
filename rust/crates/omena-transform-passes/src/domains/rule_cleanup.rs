@@ -140,7 +140,7 @@ fn collect_overridden_same_property_declaration_replacements_from_ir(
         if css_keyword(selector).equals(":export") || selector.starts_with(":import") {
             continue;
         }
-        let Some(rule_node) = ir.nodes.iter().find(|node| {
+        let Some(rule_node) = ir.nodes().iter().find(|node| {
             !node.deleted
                 && node.kind == IrNodeKindV0::StyleRule
                 && node.source_span_start == rule.start
@@ -249,7 +249,7 @@ impl Eq for RuleDedupDeclarationV0 {}
 
 fn collect_declaration_ordinary_rule_slices_from_ir(ir: &TransformIrV0) -> Vec<SimpleRuleSlice> {
     let mut rules = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| !node.deleted && node.kind == IrNodeKindV0::StyleRule)
         .filter_map(|node| simple_rule_slice_from_ir(ir, node))
@@ -289,7 +289,8 @@ fn simple_rule_slice_from_ir(ir: &TransformIrV0, node: &IrNodeV0) -> Option<Simp
 fn rule_context_from_ir(ir: &TransformIrV0, node: &IrNodeV0) -> (usize, usize) {
     let Some(parent) = node
         .parent
-        .and_then(|parent_id| ir.nodes.get(parent_id.index()))
+        .clone()
+        .and_then(|parent_id| ir.nodes().get(parent_id.index()))
     else {
         return (0, ir.source_text().len());
     };
@@ -349,7 +350,7 @@ fn collect_simple_declarations_from_ir(
     let mut declarations = rule_node
         .children
         .iter()
-        .filter_map(|child_id| ir.nodes.get(child_id.index()))
+        .filter_map(|child_id| ir.nodes().get(child_id.index()))
         .filter(|child| !child.deleted && child.kind == IrNodeKindV0::Declaration)
         .filter_map(|child| simple_declaration_from_ir(ir, child))
         .collect::<Vec<_>>();
@@ -458,7 +459,7 @@ fn rule_dedup_deletion_node_id(
             candidate_spans: Vec::new(),
         });
     };
-    ir.nodes
+    ir.nodes()
         .iter()
         .find(|node| {
             !node.deleted
@@ -466,13 +467,13 @@ fn rule_dedup_deletion_node_id(
                 && node.source_span_start == replacement.source_span_start
                 && node.source_span_end == replacement.source_span_end
         })
-        .map(|node| node.node_id)
+        .map(|node| node.node_id.clone())
         .ok_or_else(|| TransformIrSourceReplacementErrorV0::MissingNode {
             source_span_start: replacement.source_span_start,
             source_span_end: replacement.source_span_end,
             kind: replacement.kind,
             candidate_spans: ir
-                .nodes
+                .nodes()
                 .iter()
                 .filter(|node| !node.deleted && node.kind == expected_kind)
                 .map(|node| (node.source_span_start, node.source_span_end))
@@ -540,7 +541,7 @@ pub(crate) fn remove_empty_css_rules_with_ir_transaction_on_ir(
 fn collect_empty_rule_node_ids_from_ir(ir: &TransformIrV0) -> Vec<IrNodeIdV0> {
     let source = ir.source_text();
     let mut candidates = ir
-        .nodes
+        .nodes()
         .iter()
         .filter(|node| {
             !node.deleted
@@ -552,16 +553,25 @@ fn collect_empty_rule_node_ids_from_ir(ir: &TransformIrV0) -> Vec<IrNodeIdV0> {
             let (prelude, body) = rule_prelude_and_body(slice)?;
             match node.kind {
                 IrNodeKindV0::StyleRule
-                    if !has_keyframes_ancestor(ir, node.parent) && rule_body_is_empty(body) =>
+                    if !has_keyframes_ancestor(ir, node.parent.clone())
+                        && rule_body_is_empty(body) =>
                 {
-                    Some((node.source_span_start, node.source_span_end, node.node_id))
+                    Some((
+                        node.source_span_start,
+                        node.source_span_end,
+                        node.node_id.clone(),
+                    ))
                 }
                 IrNodeKindV0::AtRule
                     if rule_body_is_empty(body)
                         && first_significant_at_keyword(prelude)
                             .is_some_and(is_empty_removable_group_at_keyword) =>
                 {
-                    Some((node.source_span_start, node.source_span_end, node.node_id))
+                    Some((
+                        node.source_span_start,
+                        node.source_span_end,
+                        node.node_id.clone(),
+                    ))
                 }
                 _ => None,
             }
@@ -586,7 +596,7 @@ fn has_keyframes_ancestor(
     mut parent: Option<omena_transform_cst::IrNodeIdV0>,
 ) -> bool {
     while let Some(parent_id) = parent {
-        let Some(node) = ir.nodes.get(parent_id.index()) else {
+        let Some(node) = ir.nodes().get(parent_id.index()) else {
             return false;
         };
         if node.kind == IrNodeKindV0::AtRule
@@ -597,7 +607,7 @@ fn has_keyframes_ancestor(
         {
             return true;
         }
-        parent = node.parent;
+        parent = node.parent.clone();
     }
     false
 }

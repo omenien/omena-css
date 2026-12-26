@@ -4,19 +4,13 @@ use omena_syntax::SyntaxKind;
 use crate::abstract_css_value_kind;
 
 use super::analysis_model::ScssCallReturnCandidate;
-use super::blocks::scss_eval_stable_node_key;
 use super::model::OmenaScssEvalCallReturnNodeV0;
 
 pub(super) fn call_return_node_from_candidate(
     candidate: ScssCallReturnCandidate,
 ) -> OmenaScssEvalCallReturnNodeV0 {
     OmenaScssEvalCallReturnNodeV0 {
-        node_key: scss_eval_stable_node_key(
-            "scss-call-return",
-            candidate.kind,
-            candidate.source_span_start,
-            candidate.source_span_end,
-        ),
+        node_key: candidate.node_key,
         kind: candidate.kind,
         symbol_kind: candidate.symbol_kind,
         role: candidate.role,
@@ -63,7 +57,7 @@ pub(super) fn stamp_containing_declarations_from_cst(
             let body_end = cst_call_return_declaration_body_end(root, node)
                 .unwrap_or(next_declaration_start)
                 .min(next_declaration_start);
-            (node.node_key, node.source_span_start, body_end)
+            (node.node_key.clone(), node.source_span_start, body_end)
         })
         .collect::<Vec<_>>();
 
@@ -77,7 +71,7 @@ pub(super) fn stamp_containing_declarations_from_cst(
             .find(|(_, start, end)| {
                 node.source_span_start >= *start && node.source_span_start < *end
             })
-            .map(|(node_key, _, _)| *node_key);
+            .map(|(node_key, _, _)| node_key.clone());
     }
 }
 

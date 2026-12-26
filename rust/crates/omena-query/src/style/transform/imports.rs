@@ -11,32 +11,15 @@ pub(super) fn derive_import_inlines_for_transform_context(
     available_style_paths: &BTreeSet<&str>,
     source_by_path: &BTreeMap<String, String>,
     resolution_context: TransformResolutionContext<'_>,
-) -> Vec<TransformImportInlineV0> {
-    entry
-        .facts
-        .sass_module_edges
-        .iter()
-        .filter(|edge| edge.kind == "sassImport")
-        .filter_map(|edge| {
-            let resolved = resolution_context.resolve_style_module_source(
-                entry.style_path.as_str(),
-                edge.source.as_str(),
-                available_style_paths,
-            )?;
-            let replacement_css = resolve_import_inline_replacement_for_transform_context(
-                resolved.as_str(),
-                entries_by_path,
-                available_style_paths,
-                source_by_path,
-                resolution_context,
-                &mut BTreeSet::new(),
-            )?;
-            Some(TransformImportInlineV0 {
-                import_source: edge.source.clone(),
-                replacement_css,
-            })
-        })
-        .collect()
+) -> Result<Vec<TransformImportInlineV0>, omena_scss_eval::StableNodeKeyCollisionErrorV0> {
+    derive_import_inlines_for_transform_context_entry(
+        entry,
+        entries_by_path,
+        available_style_paths,
+        source_by_path,
+        resolution_context,
+        &mut BTreeSet::new(),
+    )
 }
 
 pub(super) fn resolve_import_inline_replacement_for_transform_context(
@@ -46,18 +29,18 @@ pub(super) fn resolve_import_inline_replacement_for_transform_context(
     source_by_path: &BTreeMap<String, String>,
     resolution_context: TransformResolutionContext<'_>,
     visiting: &mut BTreeSet<String>,
-) -> Option<String> {
-    let mut source = rewrite_omena_transform_bundle_asset_urls_in_source(
-        style_path,
-        source_by_path.get(style_path)?,
-    )
-    .output_css;
+) -> Result<Option<String>, omena_scss_eval::StableNodeKeyCollisionErrorV0> {
+    let Some(original) = source_by_path.get(style_path) else {
+        return Ok(None);
+    };
+    let mut source =
+        rewrite_omena_transform_bundle_asset_urls_in_source(style_path, original).output_css;
     if !visiting.insert(style_path.to_string()) {
-        return Some(source);
+        return Ok(Some(source));
     }
     let Some(entry) = entries_by_path.get(style_path) else {
         visiting.remove(style_path);
-        return Some(source);
+        return Ok(Some(source));
     };
     let nested_inlines = derive_import_inlines_for_transform_context_entry(
         entry,
@@ -68,6 +51,7 @@ pub(super) fn resolve_import_inline_replacement_for_transform_context(
         visiting,
     );
     visiting.remove(style_path);
+    let nested_inlines = nested_inlines?;
 
     let dialect = input_dialect(style_path, resolution_context.preprocessed_css_paths);
     if !nested_inlines.is_empty() {
@@ -83,14 +67,14 @@ pub(super) fn resolve_import_inline_replacement_for_transform_context(
             available_style_paths,
             source_by_path,
             resolution_context,
-        );
+        )?;
     let source =
         super::static_stylesheet::derive_scss_use_aware_static_stylesheet_module_evaluation_source(
             source.as_str(),
             dialect,
             &scss_module_uses,
         );
-    Some(source.into_owned())
+    Ok(Some(source.into_owned()))
 }
 
 fn derive_import_inlines_for_transform_context_entry(
@@ -100,30 +84,31 @@ fn derive_import_inlines_for_transform_context_entry(
     source_by_path: &BTreeMap<String, String>,
     resolution_context: TransformResolutionContext<'_>,
     visiting: &mut BTreeSet<String>,
-) -> Vec<TransformImportInlineV0> {
-    entry
+) -> Result<Vec<TransformImportInlineV0>, omena_scss_eval::StableNodeKeyCollisionErrorV0> {
+    let mut inlines = Vec::new();
+    for edge in entry
         .facts
         .sass_module_edges
         .iter()
-        .filter(|edge| edge.kind == "sassImport")
-        .filter_map(|edge| {
-            let resolved = resolution_context.resolve_style_module_source(
-                entry.style_path.as_str(),
-                edge.source.as_str(),
-                available_style_paths,
-            )?;
-            let replacement_css = resolve_import_inline_replacement_for_transform_context(
-                resolved.as_str(),
-                entries_by_path,
-                available_style_paths,
-                source_by_path,
-                resolution_context,
-                visiting,
-            )?;
-            Some(TransformImportInlineV0 {
+        .filter(|e| e.kind == "sassImport")
+    {
+        if let Some(resolved) = resolution_context.resolve_style_module_source(
+            &entry.style_path,
+            &edge.source,
+            available_style_paths,
+        ) && let Some(replacement_css) = resolve_import_inline_replacement_for_transform_context(
+            &resolved,
+            entries_by_path,
+            available_style_paths,
+            source_by_path,
+            resolution_context,
+            visiting,
+        )? {
+            inlines.push(TransformImportInlineV0 {
                 import_source: edge.source.clone(),
                 replacement_css,
-            })
-        })
-        .collect()
+            });
+        }
+    }
+    Ok(inlines)
 }

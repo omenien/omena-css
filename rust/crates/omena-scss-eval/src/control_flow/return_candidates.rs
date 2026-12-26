@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use cstree::syntax::SyntaxNode;
 use omena_abstract_value::{AbstractCssValueV0, abstract_css_value_from_text};
-use omena_parser::StyleDialect;
 use omena_syntax::SyntaxKind;
+use omena_transform_cst::ParsedNodeKeyCatalogV0;
 
 use crate::{
     scss_metadata::reduce_static_scss_metadata_with_context, value_eval::reduce_static_scss_value,
@@ -40,19 +40,20 @@ struct ScssCstLoopBlock {
 }
 
 pub(super) fn collect_scss_return_candidates_from_cst(
-    source: &str,
-    root: &SyntaxNode<SyntaxKind>,
-    dialect: StyleDialect,
-) -> Vec<ScssCallReturnCandidate> {
-    let blocks = control_flow_blocks_from_cst(source, root, dialect);
+    catalog: &ParsedNodeKeyCatalogV0<'_>,
+) -> Result<Vec<ScssCallReturnCandidate>, omena_transform_cst::StableNodeKeyCollisionErrorV0> {
+    let source = catalog.source();
+    let blocks = control_flow_blocks_from_cst(catalog)?;
     let branch_blocks = cst_branch_blocks(blocks.as_slice());
     let loop_blocks = cst_loop_blocks(source, blocks.as_slice());
-    root.descendants()
-        .filter(|node| node.kind() == SyntaxKind::ScssReturnRule)
-        .filter_map(|node| {
-            let at_keyword = cst_first_at_keyword_token(node)?;
-            let source_span_start = u32::from(at_keyword.text_range().start()) as usize;
-            let source_span_end = u32::from(at_keyword.text_range().end()) as usize;
+    catalog
+        .return_sites()
+        .iter()
+        .map(|site| {
+            let node = site.node();
+            let root = site.syntax();
+            let source_span_start = site.source_span().start;
+            let source_span_end = site.source_span().end;
             let return_text = cst_return_text(source, node, source_span_end);
             let return_loop_contexts = cst_return_loop_contexts(&loop_blocks, source_span_start);
             let return_loop_header_texts = return_loop_contexts
@@ -73,7 +74,8 @@ pub(super) fn collect_scss_return_candidates_from_cst(
                     .map(static_scss_return_abstract_value)
             };
             let return_condition = cst_return_condition(root, &branch_blocks, source_span_start);
-            Some(ScssCallReturnCandidate {
+            Ok(ScssCallReturnCandidate {
+                node_key: site.node_key()?.clone(),
                 kind: "functionReturn",
                 symbol_kind: "return",
                 role: "return",
@@ -248,15 +250,6 @@ fn cst_token_is_trivia(kind: SyntaxKind) -> bool {
             | SyntaxKind::SassIndentedNewline
             | SyntaxKind::SassDedent
     )
-}
-
-fn cst_first_at_keyword_token(
-    node: &SyntaxNode<SyntaxKind>,
-) -> Option<cstree::syntax::SyntaxToken<SyntaxKind>> {
-    node.descendants_with_tokens()
-        .filter_map(|element| element.into_token())
-        .find(|token| token.kind() == SyntaxKind::AtKeyword)
-        .cloned()
 }
 
 fn cst_return_text(

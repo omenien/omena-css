@@ -24,7 +24,10 @@ use super::{
 pub fn summarize_scss_control_flow_prune_reachability(
     source: &str,
     dialect: StyleDialect,
-) -> Option<OmenaScssEvalControlFlowPruneReachabilityV0> {
+) -> Result<
+    Option<OmenaScssEvalControlFlowPruneReachabilityV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     summarize_scss_control_flow_prune_reachability_with_initial_bindings(
         source,
         dialect,
@@ -36,8 +39,13 @@ pub(crate) fn summarize_scss_control_flow_prune_reachability_with_initial_bindin
     source: &str,
     dialect: StyleDialect,
     initial_bindings: &BTreeMap<String, AbstractCssValueV0>,
-) -> Option<OmenaScssEvalControlFlowPruneReachabilityV0> {
-    let graph = build_scss_control_flow_graph(source, dialect)?;
+) -> Result<
+    Option<OmenaScssEvalControlFlowPruneReachabilityV0>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
+    let Some(graph) = build_scss_control_flow_graph(source, dialect)? else {
+        return Ok(None);
+    };
     let block_ids = graph
         .blocks
         .iter()
@@ -51,8 +59,8 @@ pub(crate) fn summarize_scss_control_flow_prune_reachability_with_initial_bindin
         .count();
 
     if graph.blocks.is_empty() {
-        return Some(OmenaScssEvalControlFlowPruneReachabilityV0 {
-            schema_version: "1",
+        return Ok(Some(OmenaScssEvalControlFlowPruneReachabilityV0 {
+            schema_version: "0",
             product: "omena-scss-eval.control-flow-prune-reachability",
             mode: "oracleOnlyPrunedReachability",
             dialect: dialect_label(dialect),
@@ -71,11 +79,11 @@ pub(crate) fn summarize_scss_control_flow_prune_reachability_with_initial_bindin
             have_terminals_changed: false,
             reachable_block_ids: Vec::new(),
             unreachable_block_ids: Vec::new(),
-        });
+        }));
     }
 
     let truthiness_by_block_id =
-        control_flow_truthiness_by_block_id(source, dialect, initial_bindings)?;
+        control_flow_truthiness_by_block_id(source, dialect, initial_bindings)?.unwrap_or_default();
     let mut reachable_block_ids = original_reachable_block_ids.clone();
     let mut pruned_edge_count = 0usize;
     let mut iteration_count = 0usize;
@@ -105,8 +113,8 @@ pub(crate) fn summarize_scss_control_flow_prune_reachability_with_initial_bindin
     let have_terminals_changed = pruned_edge_count > 0
         || reachable_block_ids != sorted_block_ids(&original_reachable_block_ids);
 
-    Some(OmenaScssEvalControlFlowPruneReachabilityV0 {
-        schema_version: "1",
+    Ok(Some(OmenaScssEvalControlFlowPruneReachabilityV0 {
+        schema_version: "0",
         product: "omena-scss-eval.control-flow-prune-reachability",
         mode: "oracleOnlyPrunedReachability",
         dialect: dialect_label(dialect),
@@ -125,24 +133,32 @@ pub(crate) fn summarize_scss_control_flow_prune_reachability_with_initial_bindin
         have_terminals_changed,
         reachable_block_ids,
         unreachable_block_ids,
-    })
+    }))
 }
 
 fn control_flow_truthiness_by_block_id(
     source: &str,
     dialect: StyleDialect,
     initial_bindings: &BTreeMap<String, AbstractCssValueV0>,
-) -> Option<BTreeMap<OmenaScssEvalControlFlowBlockIdV0, bool>> {
-    let graph = build_scss_control_flow_graph(source, dialect)?;
-    let analysis =
-        analyze_scss_control_flow_values_with_initial_bindings(source, dialect, initial_bindings)?;
+) -> Result<
+    Option<BTreeMap<OmenaScssEvalControlFlowBlockIdV0, bool>>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
+    let Some(graph) = build_scss_control_flow_graph(source, dialect)? else {
+        return Ok(None);
+    };
+    let Some(analysis) =
+        analyze_scss_control_flow_values_with_initial_bindings(source, dialect, initial_bindings)?
+    else {
+        return Ok(None);
+    };
     let block_id_by_node_key = graph
         .blocks
         .iter()
-        .map(|block| (block.node_key.as_u64(), block.id))
+        .map(|block| (block.node_key.clone(), block.id))
         .collect::<BTreeMap<_, _>>();
 
-    Some(
+    Ok(Some(
         analysis
             .blocks
             .iter()
@@ -153,12 +169,12 @@ fn control_flow_truthiness_by_block_id(
                     _ => return None,
                 };
                 block_id_by_node_key
-                    .get(&block.node_key.as_u64())
+                    .get(&block.node_key)
                     .copied()
                     .map(|block_id| (block_id, truthy))
             })
             .collect(),
-    )
+    ))
 }
 
 fn sorted_block_ids(

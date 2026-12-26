@@ -4887,3 +4887,147 @@ impl ExternalFactsTestExt for ExternalStringTypeFactsV0 {
         self
     }
 }
+
+#[test]
+fn typed_join_solver_preserves_string_api_schedule_lattice_and_output_order() {
+    use crate::analyze_bounded_join_fixpoint_with_keys;
+    #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+    struct Key(&'static str);
+    let specification = [
+        ("z", vec!["a", "a"], None),
+        ("a", vec![], Some(2_u8)),
+        ("u", vec!["missing"], None),
+        ("b", vec![], None),
+    ];
+    let string_nodes = specification
+        .iter()
+        .map(|(id, predecessors, transfer)| BoundedJoinFixpointNodeV0 {
+            id: id.to_string(),
+            predecessor_ids: predecessors.iter().map(|id| id.to_string()).collect(),
+            transfer: (*id, *transfer),
+        })
+        .collect::<Vec<_>>();
+    let typed_nodes = specification
+        .iter()
+        .map(|(id, predecessors, transfer)| BoundedJoinFixpointNodeV0 {
+            id: Key(id),
+            predecessor_ids: predecessors.iter().map(|id| Key(id)).collect(),
+            transfer: (*id, *transfer),
+        })
+        .collect::<Vec<_>>();
+    let mut string_schedule = Vec::new();
+    // The original two-parameter turbofish is part of the compatibility control.
+    let string = analyze_bounded_join_fixpoint::<u8, (&str, Option<u8>)>(
+        &string_nodes,
+        8,
+        0,
+        255,
+        |a, b| (*a).max(*b),
+        |input, (id, value)| {
+            string_schedule.push(*id);
+            value.unwrap_or(*input)
+        },
+    );
+    let mut typed_schedule = Vec::new();
+    let typed = analyze_bounded_join_fixpoint_with_keys(
+        &typed_nodes,
+        8,
+        0,
+        255,
+        |a, b| (*a).max(*b),
+        |input, (id, value)| {
+            typed_schedule.push(*id);
+            value.unwrap_or(*input)
+        },
+    );
+    assert_eq!(typed_schedule, string_schedule);
+    assert_eq!(typed.iteration_count, string.iteration_count);
+    assert!(typed.converged && string.converged);
+    assert_eq!(
+        typed
+            .nodes
+            .iter()
+            .map(|node| (node.id.0, node.input_value, node.output_value))
+            .collect::<Vec<_>>(),
+        vec![("z", 2, 2), ("a", 0, 2), ("u", 255, 255), ("b", 0, 0)]
+    );
+    assert_eq!(
+        typed
+            .nodes
+            .iter()
+            .map(|node| (node.id.0, node.input_value, node.output_value))
+            .collect::<Vec<_>>(),
+        string
+            .nodes
+            .iter()
+            .map(|node| (node.id.as_str(), node.input_value, node.output_value))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn typed_join_solver_keeps_cycle_bound_and_empty_bottom_contract() {
+    use crate::analyze_bounded_join_fixpoint_with_keys;
+    let empty: Vec<BoundedJoinFixpointNodeV0<(), u32>> = Vec::new();
+    let result = analyze_bounded_join_fixpoint_with_keys(
+        &empty,
+        0,
+        0_u8,
+        255,
+        |a, b| (*a).max(*b),
+        |a, _| *a,
+    );
+    assert!(result.converged);
+    assert_eq!(result.iteration_count, 0);
+    assert!(result.nodes.is_empty());
+    let typed = vec![BoundedJoinFixpointNodeV0 {
+        id: 7_u32,
+        predecessor_ids: vec![7],
+        transfer: (),
+    }];
+    let string = vec![BoundedJoinFixpointNodeV0 {
+        id: "7".to_string(),
+        predecessor_ids: vec!["7".to_string()],
+        transfer: (),
+    }];
+    let typed = analyze_bounded_join_fixpoint_with_keys(
+        &typed,
+        3,
+        0_u8,
+        255,
+        |a, b| (*a).max(*b),
+        |a, _| a + 1,
+    );
+    let string =
+        analyze_bounded_join_fixpoint(&string, 3, 0_u8, 255, |a, b| (*a).max(*b), |a, _| a + 1);
+    assert!(!typed.converged && !string.converged);
+    assert_eq!(typed.iteration_count, 3);
+    assert_eq!(typed.iteration_count, string.iteration_count);
+    assert_eq!(typed.nodes[0].output_value, 3);
+    assert_eq!(typed.nodes[0].output_value, string.nodes[0].output_value);
+}
+
+#[test]
+#[should_panic(expected = "flow graph node ids must be unique; duplicate id 4")]
+fn typed_join_solver_refuses_duplicate_typed_keys() {
+    let nodes = vec![
+        BoundedJoinFixpointNodeV0 {
+            id: 4_u32,
+            predecessor_ids: vec![],
+            transfer: (),
+        },
+        BoundedJoinFixpointNodeV0 {
+            id: 4_u32,
+            predecessor_ids: vec![],
+            transfer: (),
+        },
+    ];
+    crate::analyze_bounded_join_fixpoint_with_keys(
+        &nodes,
+        2,
+        0_u8,
+        255,
+        |a, b| (*a).max(*b),
+        |a, _| *a,
+    );
+}

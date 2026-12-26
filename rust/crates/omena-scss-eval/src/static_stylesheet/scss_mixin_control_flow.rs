@@ -30,14 +30,17 @@ pub(super) fn render_static_scss_mixin_control_flow_body(
     body: &str,
     dialect: StyleDialect,
     argument_values: &BTreeMap<String, String>,
-) -> Option<StaticScssControlFlowBodyRender> {
+) -> Result<
+    Option<StaticScssControlFlowBodyRender>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     if !static_scss_control_flow_dialect_is_supported(dialect)
         || !body.to_ascii_lowercase().contains("@if")
     {
-        return Some(StaticScssControlFlowBodyRender {
+        return Ok(Some(StaticScssControlFlowBodyRender {
             body: body.to_string(),
             prune_evidence_counts: StaticScssControlFlowPruneEvidenceCounts::default(),
-        });
+        }));
     }
     render_static_scss_mixin_control_flow_body_with_fuel(
         body,
@@ -53,16 +56,19 @@ pub(super) fn collect_static_scss_control_flow_evaluation_edits(
     tokens: &[LexedToken],
     excluded_ranges: &[(usize, usize)],
     context: StaticScssFunctionResolutionContext<'_>,
-) -> Option<StaticScssControlFlowEvaluationEdits> {
+) -> Result<
+    Option<StaticScssControlFlowEvaluationEdits>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     if !static_scss_control_flow_dialect_is_supported(dialect)
         || !source.to_ascii_lowercase().contains("@if")
     {
-        return Some(StaticScssControlFlowEvaluationEdits {
+        return Ok(Some(StaticScssControlFlowEvaluationEdits {
             edits: Vec::new(),
             replacements: Vec::new(),
             preserved_dynamic_branch_count: 0,
             prune_evidence_counts: StaticScssControlFlowPruneEvidenceCounts::default(),
-        });
+        }));
     }
 
     let argument_values = BTreeMap::new();
@@ -84,9 +90,12 @@ pub(super) fn collect_static_scss_control_flow_evaluation_edits(
             continue;
         }
 
-        let chain = static_scss_mixin_control_flow_chain(source, dialect, tokens, index)?;
+        let Some(chain) = static_scss_mixin_control_flow_chain(source, dialect, tokens, index)
+        else {
+            return Ok(None);
+        };
         let value_prune_plan =
-            static_scss_control_flow_value_prune_plan(source, dialect, &argument_values);
+            static_scss_control_flow_value_prune_plan(source, dialect, &argument_values)?;
         prune_evidence_counts.add_assign(value_prune_plan.evidence_counts);
         let Some(replacement) =
             static_scss_mixin_selected_control_flow_body(&chain, Some(&value_prune_plan))
@@ -96,20 +105,26 @@ pub(super) fn collect_static_scss_control_flow_evaluation_edits(
             continue;
         };
         let selected = replacement.unwrap_or_else(StaticScssSelectedControlFlowBody::empty);
-        let StaticScssControlFlowReplacementRender {
+        let Some(StaticScssControlFlowReplacementRender {
             replacement,
             replacements: branch_replacements,
             used_function_declaration_names: branch_used_function_declaration_names,
-        } = render_static_scss_control_flow_replacement_values(
+        }) = render_static_scss_control_flow_replacement_values(
             selected.body.as_str(),
             selected.body_start,
             context,
-        )?;
-        let rendered_control_flow = render_static_scss_mixin_control_flow_body(
+        )
+        else {
+            return Ok(None);
+        };
+        let Some(rendered_control_flow) = render_static_scss_mixin_control_flow_body(
             replacement.as_str(),
             dialect,
             &argument_values,
-        )?;
+        )?
+        else {
+            return Ok(None);
+        };
         prune_evidence_counts.add_assign(rendered_control_flow.prune_evidence_counts);
         let replacement = rendered_control_flow.body;
         if !static_scss_control_flow_replacement_is_static_css_subset(replacement.as_str()) {
@@ -145,12 +160,12 @@ pub(super) fn collect_static_scss_control_flow_evaluation_edits(
         }
     }
 
-    Some(StaticScssControlFlowEvaluationEdits {
+    Ok(Some(StaticScssControlFlowEvaluationEdits {
         edits,
         replacements,
         preserved_dynamic_branch_count,
         prune_evidence_counts,
-    })
+    }))
 }
 
 pub(super) struct StaticScssControlFlowEvaluationEdits {
@@ -170,9 +185,12 @@ fn render_static_scss_mixin_control_flow_body_with_fuel(
     dialect: StyleDialect,
     argument_values: &BTreeMap<String, String>,
     fuel: usize,
-) -> Option<StaticScssControlFlowBodyRender> {
+) -> Result<
+    Option<StaticScssControlFlowBodyRender>,
+    omena_transform_cst::StableNodeKeyCollisionErrorV0,
+> {
     if fuel == 0 {
-        return None;
+        return Ok(None);
     }
     let lexed = lex(body, dialect);
     let tokens = lexed.tokens();
@@ -185,14 +203,18 @@ fn render_static_scss_mixin_control_flow_body_with_fuel(
             index += 1;
             continue;
         }
-        let chain = static_scss_mixin_control_flow_chain(body, dialect, tokens, index)?;
+        let Some(chain) = static_scss_mixin_control_flow_chain(body, dialect, tokens, index) else {
+            return Ok(None);
+        };
         let value_prune_plan =
-            static_scss_control_flow_value_prune_plan(body, dialect, argument_values);
+            static_scss_control_flow_value_prune_plan(body, dialect, argument_values)?;
         prune_evidence_counts.add_assign(value_prune_plan.evidence_counts);
-        let replacement =
-            static_scss_mixin_selected_control_flow_body(&chain, Some(&value_prune_plan))?
-                .map(|selected| selected.body)
-                .unwrap_or_default();
+        let Some(selected) =
+            static_scss_mixin_selected_control_flow_body(&chain, Some(&value_prune_plan))
+        else {
+            return Ok(None);
+        };
+        let replacement = selected.map(|selected| selected.body).unwrap_or_default();
         edits.push(StaticStylesheetEvaluationEdit {
             start: chain.start,
             end: chain.end,
@@ -202,27 +224,32 @@ fn render_static_scss_mixin_control_flow_body_with_fuel(
     }
 
     if edits.is_empty() {
-        return Some(StaticScssControlFlowBodyRender {
+        return Ok(Some(StaticScssControlFlowBodyRender {
             body: body.to_string(),
             prune_evidence_counts,
-        });
+        }));
     }
-    let rendered = apply_static_stylesheet_evaluation_edits(body, edits)?;
+    let Some(rendered) = apply_static_stylesheet_evaluation_edits(body, edits) else {
+        return Ok(None);
+    };
     if rendered.to_ascii_lowercase().contains("@if") {
-        let mut nested = render_static_scss_mixin_control_flow_body_with_fuel(
+        let Some(mut nested) = render_static_scss_mixin_control_flow_body_with_fuel(
             rendered.as_str(),
             dialect,
             argument_values,
             fuel - 1,
-        )?;
+        )?
+        else {
+            return Ok(None);
+        };
         prune_evidence_counts.add_assign(nested.prune_evidence_counts);
         nested.prune_evidence_counts = prune_evidence_counts;
-        return Some(nested);
+        return Ok(Some(nested));
     }
-    Some(StaticScssControlFlowBodyRender {
+    Ok(Some(StaticScssControlFlowBodyRender {
         body: rendered,
         prune_evidence_counts,
-    })
+    }))
 }
 
 #[derive(Debug, Clone)]
@@ -415,26 +442,27 @@ fn static_scss_control_flow_value_prune_plan(
     source: &str,
     dialect: StyleDialect,
     argument_values: &BTreeMap<String, String>,
-) -> StaticScssControlFlowValuePrunePlan {
+) -> Result<StaticScssControlFlowValuePrunePlan, omena_transform_cst::StableNodeKeyCollisionErrorV0>
+{
     // Product pruning consumes value-flow truthiness and the edge-IR reachability
     // witness. It deliberately preserves branches when the value lattice has no
     // proof, rather than re-deriving local contextual truthiness here.
     let initial_bindings = static_scss_control_flow_initial_bindings(argument_values);
     let truthiness_by_start =
-        static_scss_control_flow_value_truthiness_by_start(source, dialect, &initial_bindings);
+        static_scss_control_flow_value_truthiness_by_start(source, dialect, &initial_bindings)?;
     let evidence_counts = StaticScssControlFlowPruneEvidenceCounts {
         value_truthiness_count: truthiness_by_start.len(),
         ..Default::default()
     };
-    StaticScssControlFlowValuePrunePlan {
+    Ok(StaticScssControlFlowValuePrunePlan {
         truthiness_by_start,
         reachable_control_starts: static_scss_control_flow_reachable_starts_after_prune(
             source,
             dialect,
             &initial_bindings,
-        ),
+        )?,
         evidence_counts,
-    }
+    })
 }
 
 fn static_scss_control_flow_initial_bindings(
@@ -450,22 +478,22 @@ fn static_scss_control_flow_value_truthiness_by_start(
     source: &str,
     dialect: StyleDialect,
     initial_bindings: &BTreeMap<String, AbstractCssValueV0>,
-) -> BTreeMap<usize, bool> {
-    let Some(graph) = build_scss_control_flow_graph(source, dialect) else {
-        return BTreeMap::new();
+) -> Result<BTreeMap<usize, bool>, omena_transform_cst::StableNodeKeyCollisionErrorV0> {
+    let Some(graph) = build_scss_control_flow_graph(source, dialect)? else {
+        return Ok(BTreeMap::new());
     };
     let Some(analysis) =
-        analyze_scss_control_flow_values_with_initial_bindings(source, dialect, initial_bindings)
+        analyze_scss_control_flow_values_with_initial_bindings(source, dialect, initial_bindings)?
     else {
-        return BTreeMap::new();
+        return Ok(BTreeMap::new());
     };
     let source_start_by_node_key = graph
         .blocks
         .iter()
-        .map(|block| (block.node_key.as_u64(), block.block.source_span_start))
+        .map(|block| (block.node_key.clone(), block.block.source_span_start))
         .collect::<BTreeMap<_, _>>();
 
-    analysis
+    Ok(analysis
         .blocks
         .iter()
         .filter_map(|block| {
@@ -475,39 +503,44 @@ fn static_scss_control_flow_value_truthiness_by_start(
                 _ => return None,
             };
             source_start_by_node_key
-                .get(&block.node_key.as_u64())
+                .get(&block.node_key)
                 .copied()
                 .map(|source_span_start| (source_span_start, truthy))
         })
-        .collect()
+        .collect())
 }
 
 fn static_scss_control_flow_reachable_starts_after_prune(
     source: &str,
     dialect: StyleDialect,
     initial_bindings: &BTreeMap<String, AbstractCssValueV0>,
-) -> Option<BTreeSet<usize>> {
-    let graph = build_scss_control_flow_graph(source, dialect)?;
-    let report = summarize_scss_control_flow_prune_reachability_with_initial_bindings(
+) -> Result<Option<BTreeSet<usize>>, omena_transform_cst::StableNodeKeyCollisionErrorV0> {
+    let Some(graph) = build_scss_control_flow_graph(source, dialect)? else {
+        return Ok(None);
+    };
+    let Some(report) = summarize_scss_control_flow_prune_reachability_with_initial_bindings(
         source,
         dialect,
         initial_bindings,
-    )?;
+    )?
+    else {
+        return Ok(None);
+    };
     if !report.converged {
-        return None;
+        return Ok(None);
     }
     let reachable_block_ids = report
         .reachable_block_ids
         .into_iter()
         .collect::<BTreeSet<_>>();
-    Some(
+    Ok(Some(
         graph
             .blocks
             .iter()
             .filter(|block| reachable_block_ids.contains(&block.id))
             .map(|block| block.block.source_span_start)
             .collect(),
-    )
+    ))
 }
 
 fn render_static_scss_control_flow_replacement_values(
