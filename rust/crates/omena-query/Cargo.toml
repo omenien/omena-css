@@ -38,7 +38,7 @@ test-support = [
 [dependencies]
 # Match tsrs_core 7.1.0's identifier tables in both native and standalone builds.
 # Advance with the TypeScript scanner after comparing generated JS and TS bindings.
-unicode-id-start = "=1.1.2"
+unicode-id-start = "=1.5.0"
 omena-bridge = { path = "../omena-bridge", version = "=0.5.0" }
 omena-cascade = { path = "../omena-cascade", version = "=0.5.0" }
 omena-cross-file-summary = { path = "../omena-cross-file-summary", version = "=0.5.0" }
