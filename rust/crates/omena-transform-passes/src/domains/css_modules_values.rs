@@ -20,7 +20,7 @@ use crate::{
         color::parse_static_srgb_color,
         css_module_global::{CssModuleScopeBlock, collect_css_module_scope_blocks},
         keyframes::{
-            KeyframesRuleSlice, collect_keyframes_rules, collect_keyframes_rules_from_ir,
+            collect_keyframes_rules, collect_keyframes_rules_from_ir,
             collect_referenced_keyframe_names, collect_referenced_keyframe_names_from_ir,
         },
         number::parse_numeric_value_with_unit,
@@ -1283,50 +1283,46 @@ fn collect_reachable_css_modules_value_names(
             }
         }
     }
-    for name in collect_css_modules_value_roots_from_reachable_keyframes(
-        input.source,
-        input.tokens,
-        input.dialect,
-        input.value_names,
-        input.external_keyframe_roots,
-        input.reachable_class_names,
-    ) {
-        push_unique_string(&mut root_names, name);
-    }
-    for name in collect_css_modules_value_roots_from_descriptor_at_rules(
-        input.tokens,
-        input.dialect,
-        input.value_names,
-    ) {
-        push_unique_string(&mut root_names, name);
-    }
-
-    for rule in collect_declaration_ordinary_rule_slices(input.source, input.tokens) {
-        if rule.selector.trim().eq_ignore_ascii_case(":export") {
-            continue;
-        }
-        if !rule_slice_matches_reachable_class_context(
-            &rule,
-            &scope_blocks,
+    let keyframes = collect_keyframes_rules(input.tokens);
+    let reachable = if keyframes.is_empty() {
+        None
+    } else {
+        collect_referenced_keyframe_names(
+            input.source,
+            input.dialect,
+            input.tokens,
             input.reachable_class_names,
-        ) {
+        )
+        .map(|mut names| {
+            names.extend_from_slice(input.external_keyframe_roots);
+            names
+        })
+    };
+    let declarations = crate::runtime::lex_cache::declaration_reads(input.source, input.dialect);
+    for d in declarations.iter() {
+        if input
+            .export_rules
+            .iter()
+            .any(|r| (r.start..r.end).contains(&d.byte_span.start))
+            || !super::reachability::declaration_is_live(
+                d,
+                &scope_blocks,
+                input.reachable_class_names,
+            )
+            || super::keyframes::in_unreachable_keyframe(
+                d.byte_span.start,
+                &keyframes,
+                reachable.as_deref(),
+            )
+        {
             continue;
         }
-        let Some((block_start_index, block_end_index)) =
-            rule_block_token_indexes(input.tokens, rule.block_start, rule.block_end)
-        else {
-            continue;
-        };
-        for declaration in
-            collect_simple_declarations_in_block(input.tokens, block_start_index, block_end_index)
-        {
-            for reference_name in collect_css_modules_value_references_in_value(
-                &declaration.value,
-                input.dialect,
-                input.value_names,
-            ) {
-                push_unique_string(&mut root_names, reference_name);
-            }
+        for name in collect_css_modules_value_references_in_value(
+            &d.value_text,
+            input.dialect,
+            input.value_names,
+        ) {
+            push_unique_string(&mut root_names, name);
         }
     }
     collect_css_modules_value_references_in_at_rule_preludes(
@@ -1392,42 +1388,43 @@ fn collect_reachable_css_modules_value_names_from_ir(
             }
         }
     }
-    for name in collect_css_modules_value_roots_from_reachable_keyframes_from_ir(
-        input.ir,
-        input.dialect,
-        input.value_names,
-        input.external_keyframe_roots,
-        input.reachable_class_names,
-    ) {
-        push_unique_string(&mut root_names, name);
-    }
-    for name in collect_css_modules_value_roots_from_descriptor_at_rules_from_ir(
-        input.ir,
-        input.dialect,
-        input.value_names,
-    ) {
-        push_unique_string(&mut root_names, name);
-    }
-
-    for rule in collect_declaration_ordinary_rule_slices_from_ir(input.ir) {
-        if rule.selector.trim().eq_ignore_ascii_case(":export") {
+    let keyframes = collect_keyframes_rules_from_ir(input.ir);
+    let reachable = if keyframes.is_empty() {
+        None
+    } else {
+        collect_referenced_keyframe_names_from_ir(input.ir, input.reachable_class_names).map(
+            |mut names| {
+                names.extend_from_slice(input.external_keyframe_roots);
+                names
+            },
+        )
+    };
+    let declarations =
+        crate::runtime::lex_cache::declaration_reads(input.ir.source_text(), input.dialect);
+    for d in declarations.iter() {
+        if input
+            .export_rules
+            .iter()
+            .any(|r| (r.start..r.end).contains(&d.byte_span.start))
+            || !super::reachability::declaration_is_live(
+                d,
+                &scope_blocks,
+                input.reachable_class_names,
+            )
+            || super::keyframes::in_unreachable_keyframe(
+                d.byte_span.start,
+                &keyframes,
+                reachable.as_deref(),
+            )
+        {
             continue;
         }
-        if !rule_slice_matches_reachable_class_context(
-            &rule,
-            &scope_blocks,
-            input.reachable_class_names,
+        for name in collect_css_modules_value_references_in_value(
+            &d.value_text,
+            input.dialect,
+            input.value_names,
         ) {
-            continue;
-        }
-        for declaration in collect_simple_declarations_from_ir(input.ir, &rule) {
-            for reference_name in collect_css_modules_value_references_in_value(
-                &declaration.value,
-                input.dialect,
-                input.value_names,
-            ) {
-                push_unique_string(&mut root_names, reference_name);
-            }
+            push_unique_string(&mut root_names, name);
         }
     }
     collect_css_modules_value_references_in_at_rule_preludes_from_ir(
@@ -1440,246 +1437,6 @@ fn collect_reachable_css_modules_value_names_from_ir(
     );
 
     close_css_modules_value_dependency_graph(root_names, &dependencies_by_name)
-}
-
-fn collect_css_modules_value_roots_from_reachable_keyframes(
-    source: &str,
-    tokens: &[omena_parser::LexedToken],
-    dialect: StyleDialect,
-    value_names: &[String],
-    external_keyframe_roots: &[String],
-    reachable_class_names: &[String],
-) -> Vec<String> {
-    let keyframes = collect_keyframes_rules(tokens);
-    if keyframes.is_empty() {
-        return Vec::new();
-    }
-
-    let referenced_keyframe_names =
-        collect_referenced_keyframe_names(source, tokens, reachable_class_names);
-    let dynamic_keyframe_reachability = referenced_keyframe_names.is_none();
-    let mut reachable_keyframe_names = referenced_keyframe_names.unwrap_or_default();
-    for name in external_keyframe_roots {
-        push_unique_string(&mut reachable_keyframe_names, name.clone());
-    }
-
-    let mut roots = Vec::new();
-    for rule in collect_declaration_ordinary_rule_slices(source, tokens) {
-        let Some(keyframe) = enclosing_keyframe_for_value_rule(&rule, &keyframes) else {
-            continue;
-        };
-        if !dynamic_keyframe_reachability
-            && !reachable_keyframe_names
-                .iter()
-                .any(|name| name == &keyframe.name)
-        {
-            continue;
-        }
-        let Some((block_start_index, block_end_index)) =
-            rule_block_token_indexes(tokens, rule.block_start, rule.block_end)
-        else {
-            continue;
-        };
-        for declaration in
-            collect_simple_declarations_in_block(tokens, block_start_index, block_end_index)
-        {
-            for reference_name in collect_css_modules_value_references_in_value(
-                &declaration.value,
-                dialect,
-                value_names,
-            ) {
-                push_unique_string(&mut roots, reference_name);
-            }
-        }
-    }
-    roots
-}
-
-fn collect_css_modules_value_roots_from_reachable_keyframes_from_ir(
-    ir: &TransformIrV0,
-    dialect: StyleDialect,
-    value_names: &[String],
-    external_keyframe_roots: &[String],
-    reachable_class_names: &[String],
-) -> Vec<String> {
-    let keyframes = collect_keyframes_rules_from_ir(ir);
-    if keyframes.is_empty() {
-        return Vec::new();
-    }
-
-    let referenced_keyframe_names =
-        collect_referenced_keyframe_names_from_ir(ir, reachable_class_names);
-    let dynamic_keyframe_reachability = referenced_keyframe_names.is_none();
-    let mut reachable_keyframe_names = referenced_keyframe_names.unwrap_or_default();
-    for name in external_keyframe_roots {
-        push_unique_string(&mut reachable_keyframe_names, name.clone());
-    }
-
-    let mut roots = Vec::new();
-    for keyframe in &keyframes {
-        if !dynamic_keyframe_reachability
-            && !reachable_keyframe_names
-                .iter()
-                .any(|name| name == &keyframe.name)
-        {
-            continue;
-        }
-        for rule in collect_keyframe_declaration_rule_slices_from_ir(ir, dialect, keyframe) {
-            for declaration in
-                collect_simple_declarations_from_keyframe_slice(ir.source_text(), dialect, &rule)
-            {
-                for reference_name in collect_css_modules_value_references_in_value(
-                    &declaration.value,
-                    dialect,
-                    value_names,
-                ) {
-                    push_unique_string(&mut roots, reference_name);
-                }
-            }
-        }
-    }
-    roots
-}
-
-fn collect_keyframe_declaration_rule_slices_from_ir(
-    ir: &TransformIrV0,
-    dialect: StyleDialect,
-    keyframe: &KeyframesRuleSlice,
-) -> Vec<SimpleRuleSlice> {
-    let Some(tokens) =
-        lex_ir_source_slice_with_offset(ir.source_text(), dialect, keyframe.start, keyframe.end)
-    else {
-        return Vec::new();
-    };
-    collect_declaration_ordinary_rule_slices(ir.source_text(), &tokens)
-        .into_iter()
-        .filter(|rule| {
-            enclosing_keyframe_for_value_rule(rule, std::slice::from_ref(keyframe)).is_some()
-        })
-        .collect()
-}
-
-fn collect_simple_declarations_from_keyframe_slice(
-    source: &str,
-    dialect: StyleDialect,
-    rule: &SimpleRuleSlice,
-) -> Vec<CssModulesValueDeclarationIrViewV0> {
-    let Some(tokens) = lex_ir_source_slice_with_offset(source, dialect, rule.start, rule.end)
-    else {
-        return Vec::new();
-    };
-    let Some((block_start_index, block_end_index)) =
-        rule_block_token_indexes(&tokens, rule.block_start, rule.block_end)
-    else {
-        return Vec::new();
-    };
-    collect_simple_declarations_in_block(&tokens, block_start_index, block_end_index)
-        .into_iter()
-        .map(|declaration| CssModulesValueDeclarationIrViewV0 {
-            property: declaration.property,
-            value: declaration.value,
-            start: declaration.start,
-            end: declaration.end,
-        })
-        .collect()
-}
-
-fn collect_css_modules_value_roots_from_descriptor_at_rules(
-    tokens: &[omena_parser::LexedToken],
-    dialect: StyleDialect,
-    value_names: &[String],
-) -> Vec<String> {
-    let mut roots = Vec::new();
-    let mut index = 0usize;
-
-    while index < tokens.len() {
-        if tokens[index].kind != SyntaxKind::AtKeyword
-            || !descriptor_at_rule_can_reference_css_modules_values(&tokens[index].text)
-        {
-            index += 1;
-            continue;
-        }
-        let Some(block_start_index) = at_rule_prelude_end_index(tokens, index + 1) else {
-            break;
-        };
-        if tokens[block_start_index].kind != SyntaxKind::LeftBrace {
-            index = block_start_index.saturating_add(1);
-            continue;
-        }
-        let Some(block_end_index) = matching_right_brace_index(tokens, block_start_index) else {
-            break;
-        };
-
-        for declaration in
-            collect_simple_declarations_in_block(tokens, block_start_index, block_end_index)
-        {
-            for name in collect_css_modules_value_references_in_value(
-                &declaration.value,
-                dialect,
-                value_names,
-            ) {
-                push_unique_string(&mut roots, name);
-            }
-        }
-        index = block_end_index + 1;
-    }
-
-    roots
-}
-
-fn collect_css_modules_value_roots_from_descriptor_at_rules_from_ir(
-    ir: &TransformIrV0,
-    dialect: StyleDialect,
-    value_names: &[String],
-) -> Vec<String> {
-    let mut roots = Vec::new();
-    for node in ir
-        .nodes()
-        .iter()
-        .filter(|node| !node.deleted && node.kind == IrNodeKindV0::AtRule)
-    {
-        let Some(keyword) = ir_at_rule_keyword(ir.source_text(), node) else {
-            continue;
-        };
-        if !descriptor_at_rule_can_reference_css_modules_values(keyword) {
-            continue;
-        }
-        let Some((block_start, block_end)) = at_rule_body_bounds_from_ir(ir.source_text(), node)
-        else {
-            continue;
-        };
-        for declaration in collect_simple_declarations_between_from_ir(ir, block_start, block_end) {
-            for name in collect_css_modules_value_references_in_value(
-                &declaration.value,
-                dialect,
-                value_names,
-            ) {
-                push_unique_string(&mut roots, name);
-            }
-        }
-    }
-    roots
-}
-
-fn descriptor_at_rule_can_reference_css_modules_values(text: &str) -> bool {
-    matches!(
-        text.to_ascii_lowercase().as_str(),
-        "@color-profile"
-            | "@counter-style"
-            | "@font-face"
-            | "@font-palette-values"
-            | "@page"
-            | "@property"
-    )
-}
-
-fn enclosing_keyframe_for_value_rule<'a>(
-    rule: &crate::helpers::rules::SimpleRuleSlice,
-    keyframes: &'a [KeyframesRuleSlice],
-) -> Option<&'a KeyframesRuleSlice> {
-    keyframes
-        .iter()
-        .find(|keyframe| rule.start >= keyframe.start && rule.end <= keyframe.end)
 }
 
 fn collect_css_modules_value_references_in_at_rule_preludes(
@@ -2100,19 +1857,6 @@ fn style_rule_body_bounds_from_ir(source: &str, node: &IrNodeV0) -> Option<(usiz
     let rule_source = source.get(node.source_span_start..node.source_span_end)?;
     let open = rule_source.find('{')?;
     let close = rule_source.rfind('}')?;
-    if open >= close {
-        return None;
-    }
-    Some((
-        node.source_span_start.checked_add(open + 1)?,
-        node.source_span_start.checked_add(close)?,
-    ))
-}
-
-fn at_rule_body_bounds_from_ir(source: &str, node: &IrNodeV0) -> Option<(usize, usize)> {
-    let node_source = source.get(node.source_span_start..node.source_span_end)?;
-    let open = node_source.find('{')?;
-    let close = node_source.rfind('}')?;
     if open >= close {
         return None;
     }

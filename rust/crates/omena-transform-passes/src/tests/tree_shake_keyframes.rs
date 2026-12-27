@@ -228,3 +228,49 @@ fn an_opaque_substitution_is_not_a_negative_keyframe_read() {
         assert_eq!(out.output_css, source);
     }
 }
+
+#[test]
+fn at_root_live_reads_are_not_owned_by_a_discarded_lexical_parent() {
+    let context = TransformExecutionContextV0 {
+        reachable_class_names: vec!["live".into()],
+        ..TransformExecutionContextV0::default()
+    };
+    let mut failures = Vec::new();
+    for body in [
+        "@at-root .live{animation:1s spin;color:var(--direct);background:ink}",
+        "@at-root{.live{animation:1s spin;color:var(--direct);background:ink}}",
+        "@at-root (without: rule){.live{animation:1s spin;color:var(--direct);background:ink}}",
+    ] {
+        let source = format!(
+            "@value ink:red;@value other:blue;:root{{--live:red;--direct:white;--unused:blue}}@keyframes spin{{to{{opacity:var(--live)}}}}@keyframes lost{{to{{opacity:0}}}} .dead{{{body}}}"
+        );
+        for pass in [
+            TransformPassKind::TreeShakeKeyframes,
+            TransformPassKind::TreeShakeCustomProperty,
+            TransformPassKind::TreeShakeClass,
+            TransformPassKind::TreeShakeValue,
+        ] {
+            let execution = execute_transform_passes_on_source_with_closed_world_context(
+                &source,
+                StyleDialect::Scss,
+                &[pass, TransformPassKind::PrintCss],
+                &context,
+            );
+            if (pass == TransformPassKind::TreeShakeKeyframes
+                && execution.output_css.contains("@keyframes lost"))
+                || (pass == TransformPassKind::TreeShakeCustomProperty
+                    && execution.output_css.contains("--unused:blue"))
+                || !execution.output_css.contains("@keyframes spin")
+                || !execution.output_css.contains("--live:red")
+                || !execution.output_css.contains("--direct:white")
+                || !execution.output_css.contains("@value ink:red")
+                || (pass == TransformPassKind::TreeShakeValue
+                    && execution.output_css.contains("@value other:blue"))
+                || !execution.output_css.contains("animation:1s spin")
+            {
+                failures.push((pass, execution.output_css));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}

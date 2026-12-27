@@ -446,6 +446,7 @@ fn collect_tree_shake_css_custom_property_replacements(
     let tokens = lexed.tokens();
     let Some(referenced_names) = collect_reachable_custom_property_names(
         source,
+        dialect,
         tokens,
         reachable_custom_property_names,
         reachable_keyframe_names,
@@ -478,6 +479,7 @@ fn collect_tree_shake_css_custom_property_replacements(
     let keyframes = collect_keyframes_rules(tokens);
     let reachable_keyframe_names = collect_reachable_keyframe_names(
         source,
+        dialect,
         tokens,
         reachable_keyframe_names,
         reachable_class_names,
@@ -854,6 +856,7 @@ fn custom_property_rule_is_reachable(
 
 fn collect_reachable_custom_property_names(
     source: &str,
+    dialect: StyleDialect,
     tokens: &[omena_parser::LexedToken],
     external_roots: &[AuthoredPropertyTextV0],
     external_keyframe_roots: &[String],
@@ -866,6 +869,7 @@ fn collect_reachable_custom_property_names(
     let keyframes = collect_keyframes_rules(tokens);
     let reachable_keyframe_names = collect_reachable_keyframe_names(
         source,
+        dialect,
         tokens,
         external_keyframe_roots,
         reachable_class_names,
@@ -906,10 +910,9 @@ fn collect_reachable_custom_property_names(
     ) {
         push_unique_custom_property_key(&mut root_names, name);
     }
-    for name in collect_custom_property_roots_from_descriptor_at_rules(tokens) {
-        push_unique_custom_property_key(&mut root_names, name);
-    }
+    let mut specialized = Vec::new();
     for rule in collect_static_custom_property_icss_export_rules(source, tokens) {
+        specialized.push(rule.start..rule.end);
         for declaration in rule.declarations {
             if !custom_property_icss_export_is_reachable(&declaration.export_name, external_roots) {
                 continue;
@@ -921,6 +924,7 @@ fn collect_reachable_custom_property_names(
     }
 
     for registration in collect_custom_property_registration_rules(tokens) {
+        specialized.push(registration.start..registration.end);
         let Some(initial_value) = registration.initial_value else {
             continue;
         };
@@ -932,44 +936,20 @@ fn collect_reachable_custom_property_names(
         }
     }
 
-    for rule in collect_declaration_ordinary_rule_slices(source, tokens) {
-        if rule.selector.trim().eq_ignore_ascii_case(":export") {
-            continue;
-        }
-        if let Some(keyframe_name) = enclosing_keyframe_name_for_rule(&rule, &keyframes)
-            && let Some(reachable_keyframe_names) = reachable_keyframe_names.as_ref()
-            && !keyframe_name_is_reachable(keyframe_name, reachable_keyframe_names)
+    let declarations = crate::runtime::lex_cache::declaration_reads(source, dialect);
+    for d in declarations.iter() {
+        if !d.value_text.contains('(')
+            || specialized.iter().any(|r| r.contains(&d.byte_span.start))
+            || !super::reachability::declaration_is_live(d, &scope_blocks, reachable_class_names)
+            || super::keyframes::in_unreachable_keyframe(
+                d.byte_span.start,
+                &keyframes,
+                reachable_keyframe_names.as_deref(),
+            )
         {
             continue;
         }
-        let rule_is_reachable =
-            rule_slice_matches_reachable_class_context(&rule, &scope_blocks, reachable_class_names);
-        let Some((block_start_index, block_end_index)) =
-            rule_block_token_indexes(tokens, rule.block_start, rule.block_end)
-        else {
-            continue;
-        };
-        for declaration in
-            collect_simple_declarations_in_block(tokens, block_start_index, block_end_index)
-        {
-            if let Some(property_key) = declaration.property_key.as_custom().cloned() {
-                if !rule_is_reachable {
-                    continue;
-                }
-                let referenced_names =
-                    collect_custom_property_references_in_value(&declaration.value);
-                let dependencies = dependencies_by_name.entry(property_key).or_default();
-                for name in referenced_names {
-                    push_unique_custom_property_key(dependencies, name);
-                }
-            } else if rule_is_reachable {
-                let referenced_names =
-                    collect_custom_property_references_in_value(&declaration.value);
-                for name in referenced_names {
-                    push_unique_custom_property_key(&mut root_names, name);
-                }
-            }
-        }
+        add_custom_property_reads(d, &mut root_names, &mut dependencies_by_name);
     }
 
     Some(close_custom_property_dependency_graph(
@@ -1027,10 +1007,9 @@ fn collect_reachable_custom_property_names_from_ir(
     ) {
         push_unique_custom_property_key(&mut root_names, name);
     }
-    for name in collect_custom_property_roots_from_descriptor_at_rules_from_ir(ir) {
-        push_unique_custom_property_key(&mut root_names, name);
-    }
+    let mut specialized = Vec::new();
     for rule in collect_static_custom_property_icss_export_rules_from_ir(ir) {
+        specialized.push(rule.start..rule.end);
         for declaration in rule.declarations {
             if !custom_property_icss_export_is_reachable(&declaration.export_name, external_roots) {
                 continue;
@@ -1042,6 +1021,7 @@ fn collect_reachable_custom_property_names_from_ir(
     }
 
     for registration in collect_custom_property_registration_rules_from_ir(ir) {
+        specialized.push(registration.start..registration.end);
         let Some(initial_value) = registration.initial_value else {
             continue;
         };
@@ -1053,50 +1033,21 @@ fn collect_reachable_custom_property_names_from_ir(
         }
     }
 
-    for rule in collect_declaration_ordinary_rule_slices_from_ir(ir) {
-        if rule.selector.trim().eq_ignore_ascii_case(":export") {
-            continue;
-        }
-        if let Some(keyframe_name) = enclosing_keyframe_name_for_rule(&rule, &keyframes)
-            && let Some(reachable_keyframe_names) = reachable_keyframe_names.as_ref()
-            && !keyframe_name_is_reachable(keyframe_name, reachable_keyframe_names)
+    let declarations = crate::runtime::lex_cache::declaration_reads(ir.source_text(), dialect);
+    for d in declarations.iter() {
+        if !d.value_text.contains('(')
+            || specialized.iter().any(|r| r.contains(&d.byte_span.start))
+            || !super::reachability::declaration_is_live(d, &scope_blocks, reachable_class_names)
+            || super::keyframes::in_unreachable_keyframe(
+                d.byte_span.start,
+                &keyframes,
+                reachable_keyframe_names.as_deref(),
+            )
         {
             continue;
         }
-        let rule_is_reachable =
-            rule_slice_matches_reachable_class_context(&rule, &scope_blocks, reachable_class_names);
-        for declaration in collect_simple_declarations_from_ir(ir, &rule) {
-            if let Some(property_key) = declaration.property_key.as_custom().cloned() {
-                if !rule_is_reachable {
-                    continue;
-                }
-                let referenced_names =
-                    collect_custom_property_references_in_value(&declaration.value);
-                let dependencies = dependencies_by_name.entry(property_key).or_default();
-                for name in referenced_names {
-                    push_unique_custom_property_key(dependencies, name);
-                }
-            } else if rule_is_reachable {
-                let referenced_names =
-                    collect_custom_property_references_in_value(&declaration.value);
-                for name in referenced_names {
-                    push_unique_custom_property_key(&mut root_names, name);
-                }
-            }
-        }
+        add_custom_property_reads(d, &mut root_names, &mut dependencies_by_name);
     }
-    collect_reachable_custom_property_names_from_keyframes_from_ir(
-        CustomPropertyKeyframeReachabilityInputV0 {
-            ir,
-            dialect,
-            keyframes: &keyframes,
-            reachable_keyframe_names: reachable_keyframe_names.as_deref(),
-            reachable_class_names,
-            scope_blocks: &scope_blocks,
-            root_names: &mut root_names,
-            dependencies_by_name: &mut dependencies_by_name,
-        },
-    );
 
     Some(close_custom_property_dependency_graph(
         root_names,
@@ -1104,71 +1055,29 @@ fn collect_reachable_custom_property_names_from_ir(
     ))
 }
 
-struct CustomPropertyKeyframeReachabilityInputV0<'a> {
-    ir: &'a TransformIrV0,
-    dialect: StyleDialect,
-    keyframes: &'a [KeyframesRuleSlice],
-    reachable_keyframe_names: Option<&'a [String]>,
-    reachable_class_names: &'a [String],
-    scope_blocks: &'a [CssModuleScopeBlock],
-    root_names: &'a mut Vec<CanonicalCustomPropertyNameV0>,
-    dependencies_by_name:
-        &'a mut BTreeMap<CanonicalCustomPropertyNameV0, Vec<CanonicalCustomPropertyNameV0>>,
-}
-
-fn collect_reachable_custom_property_names_from_keyframes_from_ir(
-    input: CustomPropertyKeyframeReachabilityInputV0<'_>,
+fn add_custom_property_reads(
+    d: &omena_parser::ParserDeclarationSyntaxFactV0,
+    roots: &mut Vec<CanonicalCustomPropertyNameV0>,
+    dependencies: &mut BTreeMap<CanonicalCustomPropertyNameV0, Vec<CanonicalCustomPropertyNameV0>>,
 ) {
-    for keyframe in input.keyframes {
-        if let Some(reachable_keyframe_names) = input.reachable_keyframe_names
-            && !keyframe_name_is_reachable(&keyframe.name, reachable_keyframe_names)
-        {
-            continue;
-        }
-        for rule in collect_keyframe_declaration_rule_slices_from_ir(
-            input.ir,
-            input.dialect,
-            std::slice::from_ref(keyframe),
-        ) {
-            let rule_is_reachable = rule_slice_matches_reachable_class_context(
-                &rule,
-                input.scope_blocks,
-                input.reachable_class_names,
-            );
-            for declaration in collect_simple_declarations_from_keyframe_slice(
-                input.ir.source_text(),
-                input.dialect,
-                &rule,
-            ) {
-                if let Some(property_key) = declaration.property_key.as_custom().cloned() {
-                    if !rule_is_reachable {
-                        continue;
-                    }
-                    let referenced_names =
-                        collect_custom_property_references_in_value(&declaration.value);
-                    let dependencies = input.dependencies_by_name.entry(property_key).or_default();
-                    for name in referenced_names {
-                        push_unique_custom_property_key(dependencies, name);
-                    }
-                } else if rule_is_reachable {
-                    let referenced_names =
-                        collect_custom_property_references_in_value(&declaration.value);
-                    for name in referenced_names {
-                        push_unique_custom_property_key(input.root_names, name);
-                    }
-                }
-            }
-        }
+    let target = match d.property_key.as_custom() {
+        Some(key) => dependencies.entry(key.clone()).or_default(),
+        None => roots,
+    };
+    for name in collect_custom_property_references_in_value(&d.value_text) {
+        push_unique_custom_property_key(target, name);
     }
 }
 
 fn collect_reachable_keyframe_names(
     source: &str,
+    dialect: StyleDialect,
     tokens: &[omena_parser::LexedToken],
     external_roots: &[String],
     reachable_class_names: &[String],
 ) -> Option<Vec<String>> {
-    let mut names = collect_referenced_keyframe_names(source, tokens, reachable_class_names)?;
+    let mut names =
+        collect_referenced_keyframe_names(source, dialect, tokens, reachable_class_names)?;
     for name in external_roots {
         push_unique_string(&mut names, name.clone());
     }
@@ -1260,78 +1169,6 @@ fn collect_custom_property_roots_from_reachable_at_rule_preludes_from_ir(
         }
     }
     roots
-}
-
-fn collect_custom_property_roots_from_descriptor_at_rules(
-    tokens: &[omena_parser::LexedToken],
-) -> Vec<CanonicalCustomPropertyNameV0> {
-    let mut roots = Vec::new();
-    let mut index = 0usize;
-
-    while index < tokens.len() {
-        if tokens[index].kind != SyntaxKind::AtKeyword
-            || !descriptor_at_rule_can_reference_custom_properties(&tokens[index].text)
-        {
-            index += 1;
-            continue;
-        }
-        let Some(block_start_index) = at_rule_prelude_end_index(tokens, index + 1) else {
-            break;
-        };
-        if tokens[block_start_index].kind != SyntaxKind::LeftBrace {
-            index = block_start_index.saturating_add(1);
-            continue;
-        }
-        let Some(block_end_index) = matching_right_brace_index(tokens, block_start_index) else {
-            break;
-        };
-
-        for declaration in
-            collect_simple_declarations_in_block(tokens, block_start_index, block_end_index)
-        {
-            for name in collect_custom_property_references_in_value(&declaration.value) {
-                push_unique_custom_property_key(&mut roots, name);
-            }
-        }
-        index = block_end_index + 1;
-    }
-
-    roots
-}
-
-fn collect_custom_property_roots_from_descriptor_at_rules_from_ir(
-    ir: &TransformIrV0,
-) -> Vec<CanonicalCustomPropertyNameV0> {
-    let mut roots = Vec::new();
-    for node in ir
-        .nodes()
-        .iter()
-        .filter(|node| !node.deleted && node.kind == IrNodeKindV0::AtRule)
-    {
-        let Some((keyword, _, _)) = ir_at_rule_keyword_bounds(ir.source_text(), node) else {
-            continue;
-        };
-        if !descriptor_at_rule_can_reference_custom_properties(keyword) {
-            continue;
-        }
-        let Some((block_start, block_end)) = at_rule_body_bounds_from_ir(ir.source_text(), node)
-        else {
-            continue;
-        };
-        for declaration in collect_simple_declarations_between_from_ir(ir, block_start, block_end) {
-            for name in collect_custom_property_references_in_value(&declaration.value) {
-                push_unique_custom_property_key(&mut roots, name);
-            }
-        }
-    }
-    roots
-}
-
-fn descriptor_at_rule_can_reference_custom_properties(text: &str) -> bool {
-    matches!(
-        text.to_ascii_lowercase().as_str(),
-        "@color-profile" | "@counter-style" | "@font-face" | "@font-palette-values" | "@page"
-    )
 }
 
 fn at_rule_prelude_can_reference_custom_properties(text: &str) -> bool {
@@ -1709,19 +1546,6 @@ fn style_rule_body_bounds_from_ir(source: &str, node: &IrNodeV0) -> Option<(usiz
     let rule_source = source.get(node.source_span_start..node.source_span_end)?;
     let open = rule_source.find('{')?;
     let close = rule_source.rfind('}')?;
-    if open >= close {
-        return None;
-    }
-    Some((
-        node.source_span_start.checked_add(open + 1)?,
-        node.source_span_start.checked_add(close)?,
-    ))
-}
-
-fn at_rule_body_bounds_from_ir(source: &str, node: &IrNodeV0) -> Option<(usize, usize)> {
-    let node_source = source.get(node.source_span_start..node.source_span_end)?;
-    let open = node_source.find('{')?;
-    let close = node_source.rfind('}')?;
     if open >= close {
         return None;
     }

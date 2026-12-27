@@ -118,3 +118,30 @@ mod tests {
         assert!(!class_name_is_reachable("_card_0", &author_spelling));
     }
 }
+
+/// A declaration can be live even where the enclosing text is not a
+/// replaceable simple rule (nested rules, comments, Sass escape, etc.).
+/// Use the innermost effective selector provided by the CST. Do not walk
+/// through an unresolved escape to claim an unrelated lexical owner.
+pub(crate) fn declaration_is_live(
+    declaration: &omena_parser::ParserDeclarationSyntaxFactV0,
+    scope_blocks: &[CssModuleScopeBlock],
+    reachable: &[String],
+) -> bool {
+    let span = &declaration.byte_span;
+    if declaration.unresolved_at_root.is_some()
+        || reachable.is_empty()
+        || css_module_scope_kind_for_range(span.start, span.end, scope_blocks)
+            == Some(CssModuleScopeBlockKind::Global)
+    {
+        return true;
+    }
+    let Some(context) = declaration.selector_contexts.last() else {
+        return true;
+    };
+    context.selector_members.is_empty()
+        || context
+            .selector_members
+            .iter()
+            .any(|selector| rule_matches_reachable_class_context(selector, reachable))
+}

@@ -5,12 +5,7 @@ use omena_transform_cst::{IrNodeIdV0, IrNodeKindV0, IrNodeV0, TransformIrV0};
 use crate::runtime::lex_cache::lex_cached as lex;
 
 use crate::{
-    domains::{
-        css_module_global::{CssModuleScopeBlock, CssModuleScopeBlockKind},
-        reachability::{
-            rule_matches_reachable_class_context, rule_slice_matches_reachable_class_context,
-        },
-    },
+    domains::css_module_global::{CssModuleScopeBlock, CssModuleScopeBlockKind},
     helpers::{
         collections::push_unique_string,
         identifiers::css_identifier_names_match,
@@ -18,14 +13,13 @@ use crate::{
             TransformIrReplacementKindV0, TransformIrSourceReplacementErrorV0,
             TransformIrSourceReplacementV0, delete_ir_nodes_in_ir,
         },
-        rules::collect_declaration_ordinary_rule_slices,
         source_rewrite::remove_source_ranges,
         tokens::{matching_right_brace_index, skip_whitespace_tokens, token_end, token_start},
     },
     model::TransformSemanticRemovalCandidate,
 };
 
-use super::css_module_global::{collect_css_module_scope_blocks, css_module_scope_kind_for_range};
+use super::css_module_global::collect_css_module_scope_blocks;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct KeyframesRuleSlice {
@@ -85,7 +79,7 @@ fn collect_tree_shake_css_keyframe_removals(
     }
 
     let Some(mut referenced_names) =
-        collect_referenced_keyframe_names(source, tokens, reachable_class_names)
+        collect_referenced_keyframe_names(source, dialect, tokens, reachable_class_names)
     else {
         return Vec::new();
     };
@@ -329,115 +323,54 @@ fn parse_keyframes_rule(
     None
 }
 
-/// Lexer shadow. A missing ordinary-rule slice (comments, nesting, or an
-/// incomplete selector) cannot establish that the declaration is dead.
 pub(crate) fn collect_referenced_keyframe_names(
     source: &str,
+    dialect: StyleDialect,
     tokens: &[omena_parser::LexedToken],
     reachable_class_names: &[String],
 ) -> Option<Vec<String>> {
-    let mut names = Vec::new();
-    let scope_blocks = collect_css_module_scope_blocks(source, tokens);
-    let dead = collect_declaration_ordinary_rule_slices(source, tokens)
-        .into_iter()
-        .filter(|rule| {
-            !rule_slice_matches_reachable_class_context(rule, &scope_blocks, reachable_class_names)
-        })
-        .map(|r| r.block_start..r.block_end)
-        .collect::<Vec<_>>();
-    for (index, property) in tokens.iter().enumerate() {
-        if property.kind != SyntaxKind::Ident || !may_read_animation(&property.text) {
-            continue;
-        }
-        let Some((colon, _)) = tokens
-            .iter()
-            .enumerate()
-            .skip(index + 1)
-            .find(|(_, t)| !t.kind.is_trivia())
-            .filter(|(_, t)| t.kind == SyntaxKind::Colon)
-        else {
-            continue;
-        };
-        let start = token_start(property);
-        if dead.iter().any(|r| r.contains(&start)) {
-            continue;
-        }
-        let end = tokens[colon + 1..]
-            .iter()
-            .find(|t| matches!(t.kind, SyntaxKind::RightBrace | SyntaxKind::Semicolon))
-            .map_or(source.len(), token_start);
-        for name in static_animation_reads(source.get(start..end)?)? {
-            push_unique_string(&mut names, name);
-        }
-    }
-    Some(names)
-}
-
-// This is a negative fast path only. Escapes and comments go to the parser.
-fn may_read_animation(source: &str) -> bool {
-    source
-        .as_bytes()
-        .windows(9)
-        .any(|w| w.eq_ignore_ascii_case(b"animation"))
-        || source.contains('\\')
+    referenced_keyframes(
+        source,
+        dialect,
+        &collect_css_module_scope_blocks(source, tokens),
+        reachable_class_names,
+    )
 }
 
 pub(crate) fn collect_referenced_keyframe_names_from_ir(
     ir: &TransformIrV0,
     reachable_class_names: &[String],
 ) -> Option<Vec<String>> {
+    referenced_keyframes(
+        ir.source_text(),
+        crate::helpers::dialect_from_ir_label(ir.dialect)?,
+        &collect_css_module_scope_blocks_from_ir(ir),
+        reachable_class_names,
+    )
+}
+
+fn referenced_keyframes(
+    source: &str,
+    dialect: StyleDialect,
+    scopes: &[CssModuleScopeBlock],
+    reachable: &[String],
+) -> Option<Vec<String>> {
     let mut names = Vec::new();
-    let scope_blocks = collect_css_module_scope_blocks_from_ir(ir);
-    for declaration in ir
-        .nodes()
-        .iter()
-        .filter(|n| !n.deleted && n.kind == IrNodeKindV0::Declaration)
-    {
-        let source = ir
-            .source_text()
-            .get(declaration.source_span_start..declaration.source_span_end)?;
-        if !may_read_animation(source) {
-            continue;
-        }
-        let Some(reads) = static_animation_reads(source) else {
-            if !is_unreachable_declaration(ir, declaration, &scope_blocks, reachable_class_names) {
-                return None;
-            }
-            continue;
-        };
-        if !reads.is_empty()
-            && !is_unreachable_declaration(ir, declaration, &scope_blocks, reachable_class_names)
+    for fact in crate::runtime::lex_cache::declaration_reads(source, dialect).iter() {
+        let declaration = source.get(fact.byte_span.start..fact.byte_span.end)?;
+        if (declaration
+            .as_bytes()
+            .windows(9)
+            .any(|w| w.eq_ignore_ascii_case(b"animation"))
+            || declaration.contains('\\'))
+            && super::reachability::declaration_is_live(fact, scopes, reachable)
         {
-            for name in reads {
+            for name in static_animation_reads(declaration)? {
                 push_unique_string(&mut names, name);
             }
         }
     }
     Some(names)
-}
-
-fn is_unreachable_declaration(
-    ir: &TransformIrV0,
-    node: &IrNodeV0,
-    scopes: &[CssModuleScopeBlock],
-    reachable: &[String],
-) -> bool {
-    if reachable.is_empty()
-        || css_module_scope_kind_for_range(node.source_span_start, node.source_span_end, scopes)
-            == Some(CssModuleScopeBlockKind::Global)
-    {
-        return false;
-    }
-    let mut parent = node.parent.as_ref();
-    while let Some(owner) = parent.and_then(|id| ir.nodes().get(id.index())) {
-        if owner.kind == IrNodeKindV0::StyleRule {
-            return style_rule_selector_from_ir(ir, owner).is_some_and(|selector| {
-                !rule_matches_reachable_class_context(selector, reachable)
-            });
-        }
-        parent = owner.parent.as_ref();
-    }
-    false
 }
 
 fn collect_css_module_scope_blocks_from_ir(ir: &TransformIrV0) -> Vec<CssModuleScopeBlock> {
@@ -483,6 +416,20 @@ fn style_rule_selector_from_ir<'source>(
     source
         .get(span.prelude_start..span.open_brace_start)
         .map(|s| s.trim_matches(|c: char| c.is_ascii_whitespace()))
+}
+
+pub(crate) fn in_unreachable_keyframe(
+    position: usize,
+    keyframes: &[KeyframesRuleSlice],
+    reachable: Option<&[String]>,
+) -> bool {
+    let Some(names) = reachable else {
+        return false;
+    };
+    keyframes.iter().any(|frame| {
+        (frame.start..frame.end).contains(&position)
+            && !keyframe_name_is_reachable(&frame.name, names)
+    })
 }
 
 pub(crate) fn keyframe_name_is_reachable(name: &str, reachable_keyframe_names: &[String]) -> bool {

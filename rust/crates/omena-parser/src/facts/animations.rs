@@ -476,6 +476,10 @@ mod browser_controls {
             ("1s 2 infinite", "infinite"),
             ("1s linear(0,1) ease", "ease"),
             ("auto 1s foo", "foo"),
+            ("1s none forwards", "forwards"),
+            ("1s none both paused", "both"),
+            ("1s auto", "auto"),
+            ("1s none backwards", "backwards"),
             ("1s 2s auto", "auto"),
             ("1s --time", "--time"),
             ("add 2s", "add"),
@@ -511,5 +515,26 @@ mod browser_controls {
             assert!(f.animations.is_empty(), "{declaration}");
             assert_eq!(static_animation_reads(declaration), None);
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn ambiguous_animation_slots_match_cssom_and_do_not_manufacture_names() {
+    assert_eq!(
+        static_animation_reads("animation:1s forwards none"),
+        Some(Vec::new())
+    );
+    for value in [
+        "1s accumulate spin",
+        "1s add spin",
+        "1s replace spin",
+        "1s -0.5s auto spin",
+        "1s none forwards spin",
+    ] {
+        assert!(
+            static_animation_reads(&format!("animation:{value}")).is_none(),
+            "{value}"
+        );
     }
 }

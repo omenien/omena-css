@@ -18,7 +18,43 @@ impl CachedLexResultV0 {
 
 #[derive(Default)]
 struct TransformLexCacheV0 {
+    declarations: Option<DeclarationReadSet>,
     entries: BTreeMap<(StyleDialect, String), Rc<Vec<LexedToken>>>,
+}
+
+// One immutable projection, bounded to the last source in this execution.
+// A splice changes the bytes and can never inherit the old declaration owners.
+struct DeclarationReadSet {
+    dialect: StyleDialect,
+    source: String,
+    facts: Rc<[omena_parser::ParserDeclarationSyntaxFactV0]>,
+}
+
+pub(crate) fn declaration_reads(
+    source: &str,
+    dialect: StyleDialect,
+) -> Rc<[omena_parser::ParserDeclarationSyntaxFactV0]> {
+    let cached = ACTIVE_TRANSFORM_LEX_CACHES.with(|caches| {
+        let caches = caches.borrow();
+        let prev = caches.last()?.declarations.as_ref()?;
+        (prev.dialect == dialect && prev.source == source).then(|| Rc::clone(&prev.facts))
+    });
+    if let Some(facts) = cached {
+        return facts;
+    }
+    let facts = Rc::from(omena_parser::collect_parser_declaration_syntax_facts(
+        source, dialect,
+    ));
+    ACTIVE_TRANSFORM_LEX_CACHES.with(|caches| {
+        if let Some(cache) = caches.borrow_mut().last_mut() {
+            cache.declarations = Some(DeclarationReadSet {
+                dialect,
+                source: source.to_owned(),
+                facts: Rc::clone(&facts),
+            });
+        }
+    });
+    facts
 }
 
 thread_local! {
