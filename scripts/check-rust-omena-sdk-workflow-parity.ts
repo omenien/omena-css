@@ -81,11 +81,11 @@ assert.equal(
 const targetDir = selectTargetDir(repoRoot, process.env.CARGO_TARGET_DIR);
 // A nonexistent root has incomplete coverage and cannot prove a missing
 // property. Use one real, isolated workspace on all four surfaces.
-const fixture = path.join(workDir, "workspace");
+const fixture = path.join(repoRoot, "rust/crates/omena-query/tests/fixtures/sdk-workflow-parity");
 const styleFile = path.join(fixture, "src", "card.module.scss");
 const workspaceRoot = pathToFileURL(fixture).href;
 const stylePath = pathToFileURL(styleFile).href;
-const styleSource = ":root { --known: red; } .card { color: var(--missing); }";
+const styleSource = fs.readFileSync(styleFile, "utf8");
 const styleSources = [{ stylePath, styleSource }];
 const snapshotId = { value: 1 };
 const workflows = ["snapshot", "query", "diagnostics", "build", "explain"] as const;
@@ -93,14 +93,14 @@ const surfaces = ["napi", "wasm", "cli", "lsp"] as const;
 const errorCases = ["input", "workspace", "resolution", "unsupported"] as const;
 const writeMode = process.argv.includes("--write");
 
-void main().catch((error: unknown) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+void main()
+  .finally(() => fs.rmSync(workDir, { recursive: true, force: true }))
+  .catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 
 async function main(): Promise<void> {
-  fs.mkdirSync(path.dirname(styleFile), { recursive: true });
-  fs.writeFileSync(styleFile, styleSource);
   assertGeneratedResponseAuthority();
   const cliBinary = buildRustBinary("omena-cli", "omena");
   const lspBinary = buildRustBinary("omena-lsp-server", "omena-lsp-server");

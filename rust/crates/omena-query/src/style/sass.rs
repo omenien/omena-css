@@ -1,5 +1,29 @@
 use super::*;
 
+/// Validate a single unqualified member at the edit boundary. Re-tokenize
+/// only the proposed replacement, never a reconstructed declaration.
+pub fn is_sass_member_identifier(name: &str, variable: bool) -> bool {
+    if name.is_empty() || name.starts_with('$') {
+        return false;
+    }
+    let spelling = if variable {
+        format!("${name}")
+    } else {
+        name.to_owned()
+    };
+    let lexed = omena_parser::lex(&spelling, OmenaParserStyleDialect::Scss);
+    let [token] = lexed.tokens() else {
+        return false;
+    };
+    lexed.errors().is_empty()
+        && token.text == spelling
+        && if variable {
+            token.kind == omena_syntax::SyntaxKind::ScssVariable
+        } else {
+            token.kind == omena_syntax::SyntaxKind::Ident
+        }
+}
+
 pub fn is_omena_query_sass_symbol_candidate_kind(kind: &str) -> bool {
     omena_query_sass_symbol_kind_from_candidate_kind(kind).is_some()
 }
@@ -46,7 +70,9 @@ pub fn omena_query_sass_symbol_target_matches(
     target_name: &str,
     target_namespace: Option<&str>,
 ) -> bool {
-    candidate_name == target_name
+    is_omena_query_sass_symbol_candidate_kind(candidate_kind)
+        && omena_semantic::fold_sass_symbol_name(candidate_name)
+            == omena_semantic::fold_sass_symbol_name(target_name)
         && candidate_namespace == target_namespace
         && omena_query_sass_symbol_kind_from_candidate_kind(candidate_kind)
             == omena_query_sass_symbol_kind_from_candidate_kind(target_kind)
@@ -57,14 +83,15 @@ pub fn resolve_omena_query_sass_symbol_declarations(
     symbol_kind: &str,
     name: &str,
 ) -> Vec<OmenaQueryStyleHoverCandidateV0> {
-    let target_key = PropertyNameV0::canonical_custom_key(name);
+    let target_key = omena_semantic::fold_sass_symbol_name(name);
     candidates
         .iter()
         .filter(|target| {
             is_omena_query_sass_symbol_declaration_kind(target.kind)
                 && omena_query_sass_symbol_kind_from_candidate_kind(target.kind)
                     == Some(symbol_kind)
-                && target.name.to_custom_key() == target_key
+                && omena_semantic::fold_sass_symbol_name(target.name.to_custom_key().as_str())
+                    == target_key
         })
         .cloned()
         .collect()
@@ -114,33 +141,43 @@ pub fn summarize_omena_query_sass_module_sources(
         style_source,
         omena_parser_dialect_for_style_path(style_path),
     );
+    Some(sass_module_sources(style_source, &facts))
+}
+
+pub(super) fn sass_module_sources(
+    style_source: &str,
+    facts: &ParsedStyleFacts,
+) -> OmenaQuerySassModuleSourcesV0 {
     let mut module_use_edges = Vec::new();
     let mut module_forward_sources = BTreeSet::new();
-    for edge in facts.sass_module_edges {
+    for edge in &facts.sass_module_edges {
+        if edge.is_plain_css_import(style_source) {
+            continue;
+        }
         match edge.kind {
             ParsedSassModuleEdgeFactKind::Use => {
                 module_use_edges.push(OmenaQuerySassModuleUseEdgeV0 {
-                    source: edge.source,
+                    source: edge.source.clone(),
                     namespace_kind: edge.namespace_kind.unwrap_or("default"),
-                    namespace: edge.namespace,
+                    namespace: edge.namespace.clone(),
                 });
             }
             ParsedSassModuleEdgeFactKind::Forward => {
-                module_forward_sources.insert(edge.source);
+                module_forward_sources.insert(edge.source.clone());
             }
             ParsedSassModuleEdgeFactKind::Import => {
                 module_use_edges.push(OmenaQuerySassModuleUseEdgeV0 {
-                    source: edge.source,
+                    source: edge.source.clone(),
                     namespace_kind: "wildcard",
                     namespace: None,
                 });
             }
         }
     }
-    Some(OmenaQuerySassModuleSourcesV0 {
+    OmenaQuerySassModuleSourcesV0 {
         schema_version: "0",
         product: "omena-query.sass-module-sources",
         module_use_edges,
         module_forward_sources: module_forward_sources.into_iter().collect(),
-    })
+    }
 }

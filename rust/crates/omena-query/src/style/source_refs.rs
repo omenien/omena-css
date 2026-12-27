@@ -53,7 +53,10 @@ pub fn omena_workspace_moniker(input: OmenaWorkspaceMonikerInput<'_>) -> String 
             definition_uri,
             family,
             name,
-        } => format!("sass-symbol:{definition_uri}#{family}:{name}"),
+        } => format!(
+            "sass-symbol:{definition_uri}#{family}:{}",
+            omena_semantic::fold_sass_symbol_name(name)
+        ),
         OmenaWorkspaceMonikerInput::SassUnresolvedSymbol {
             workspace_folder_uri,
             family,

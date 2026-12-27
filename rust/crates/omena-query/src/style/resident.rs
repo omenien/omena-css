@@ -12,6 +12,7 @@ pub(crate) struct ResidentStyleV0 {
     summary: OnceLock<OmenaQueryStyleDocumentSummaryV0>,
     line_index: OnceLock<OmenaLineIndexV0>,
     hover: OnceLock<OmenaQueryStyleHoverCandidatesV0>,
+    sass_ranges: OnceLock<std::sync::Arc<OmenaSassBindingRangesV0>>,
     entry: OnceLock<OmenaQueryStyleFactEntry>,
     check: OnceLock<OmenaQueryConsumerCheckSummaryV0>,
 }
@@ -31,6 +32,7 @@ impl ResidentStyleV0 {
             summary: OnceLock::new(),
             line_index: OnceLock::new(),
             hover: OnceLock::new(),
+            sass_ranges: OnceLock::new(),
             entry: OnceLock::new(),
             check: OnceLock::new(),
         }
@@ -64,6 +66,57 @@ impl ResidentStyleV0 {
                 self.line_index(),
             )
         })
+    }
+
+    fn sass_ranges(&self) -> std::sync::Arc<OmenaSassBindingRangesV0> {
+        self.sass_ranges
+            .get_or_init(|| {
+                let facts = self.document.facts();
+                let mut result = OmenaSassBindingRangesV0 {
+                    sources: sass::sass_module_sources(self.document.text(), facts),
+                    forwards: facts
+                        .sass_module_edges
+                        .iter()
+                        .filter(|e| e.kind == omena_parser::ParsedSassModuleEdgeFactKind::Forward)
+                        .cloned()
+                        .collect(),
+                    origins: BTreeMap::new(),
+                    public: BTreeMap::new(),
+                    deferred: BTreeSet::new(),
+                };
+                let bindings = self.document.sass_bindings();
+                let symbols = &self.document.facts().sass_symbols;
+                let range = |order: usize| {
+                    let span = symbols[order].range;
+                    parser_range_for_byte_span_with_line_index(
+                        self.document.text(),
+                        self.line_index(),
+                        ParserByteSpanV0 {
+                            start: usize::from(span.start()),
+                            end: usize::from(span.end()),
+                        },
+                    )
+                };
+                for (order, symbol) in symbols.iter().enumerate() {
+                    let occurrence = range(order);
+                    if bindings.possible_capture_for_read(order) {
+                        result.deferred.insert(occurrence);
+                    }
+                    let declaration = bindings.declaration_for_read(order).unwrap_or(order);
+                    let Some(origin) = bindings.binding_origin(declaration) else {
+                        continue;
+                    };
+                    let definition = range(origin);
+                    result.origins.insert(occurrence, definition);
+                    if bindings.is_module_declaration(order)
+                        && let Some(name) = canonical_public_sass_member_name(&symbol.name)
+                    {
+                        result.public.insert((symbol.symbol_kind, name), definition);
+                    }
+                }
+                std::sync::Arc::new(result)
+            })
+            .clone()
     }
 
     pub(crate) fn definitions(&self) -> Vec<OmenaQueryStyleSelectorDefinitionV0> {
@@ -265,6 +318,23 @@ impl ResidentStyleV0 {
 }
 
 impl crate::OmenaWorkspaceEngineV0 {
+    /// Read scope-resolved Sass locations from the resident CST. Only hosts
+    /// doing Sass navigation need this view. The wire hover shape is unchanged.
+    pub fn sass_binding_ranges(
+        &self,
+        path: &str,
+        text: &str,
+    ) -> std::sync::Arc<OmenaSassBindingRangesV0> {
+        self.document(
+            0,
+            path,
+            crate::workspace_engine::fnv64_source_content(text),
+            text,
+            omena_parser_dialect_for_style_path(path),
+        )
+        .sass_ranges()
+    }
+
     /// Borrow only external composition requests from the resident parse.
     /// Hosts own membership and resolution. Reading an edge never loads its target.
     pub fn composition_imports(&self, path: &str, text: &str) -> Vec<String> {

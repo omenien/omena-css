@@ -133,11 +133,9 @@ use omena_query::{
     occurrences_for_monikers,
     omena_query_sass_symbol_kind_from_candidate_kind as sass_symbol_kind_from_candidate_kind,
     read_omena_query_cascade_at_position_with_categorical_evidence,
-    read_omena_query_style_context_index, resolve_omena_query_sass_forward_sources,
+    read_omena_query_style_context_index,
     resolve_omena_query_sass_module_use_sources_for_candidate,
-    resolve_omena_query_sass_symbol_declarations,
     resolve_omena_query_source_candidate_selector_names,
-    summarize_omena_query_omena_parser_style_facts,
     summarize_omena_query_refs_for_class_from_occurrence_index,
     summarize_omena_query_rename_plan_from_occurrence_index,
     summarize_omena_query_source_completion_at_position,
@@ -245,13 +243,12 @@ use style_symbol_monikers::render_external_sif_sass_symbol_hover_markdown;
 pub(crate) use style_symbol_provider::{
     external_document_uri_for_query_uri, reference_lens_title,
     render_style_hover_candidate_markdown_for_workspace, resolve_selector_rename,
-    resolve_style_symbol_rename, sass_forward_edges_for_document,
-    sass_symbol_definitions_for_candidate,
+    resolve_style_symbol_rename, sass_binding_ranges, sass_symbol_definitions_for_candidate,
     selector_reference_locations_by_name_from_open_documents,
     selector_reference_locations_from_open_documents, source_candidate_selector_names,
     style_symbol_definition_locations_from_documents,
     style_symbol_reference_locations_from_documents,
-    style_symbol_workspace_occurrences_for_document, unapply_sass_forward_prefix,
+    style_symbol_workspace_occurrences_for_document,
 };
 #[cfg(feature = "parallel-style-diagnostics")]
 pub use tide_republish::{

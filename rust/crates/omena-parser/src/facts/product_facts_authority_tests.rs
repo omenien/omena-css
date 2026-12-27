@@ -52,7 +52,22 @@ fn product_fact_projection_uses_one_full_fact_authority() {
     };
     let body = body.split_once("\n}").map_or(body, |(body, _)| body);
 
-    assert_eq!(body.matches("facts_from_cst(").count(), 1);
+    assert_eq!(body.matches("bound_facts_from_cst(").count(), 1);
+    let authority = source
+        .split_once("pub fn bound_facts_from_cst")
+        .expect("bound projection")
+        .1
+        .split_once("\n}")
+        .expect("body")
+        .0;
+    assert_eq!(authority.matches("StyleFactSink::from_cst(").count(), 1);
+    assert_eq!(authority.matches("facts_from_sink(").count(), 1);
+    assert_eq!(
+        authority
+            .matches("SassLexicalBindingsV0::from_sink(")
+            .count(),
+        1
+    );
     assert_eq!(body.matches("ProductFacts::from").count(), 1);
     assert_eq!(body.matches("collect_").count(), 0);
 }
@@ -63,7 +78,7 @@ fn product_fact_corpus_snapshot() -> String {
     snapshot.push_str(&format!("caseCount={}\n", corpus.len()));
     for input in corpus {
         let parsed = parse(&input.source, input.dialect);
-        let facts = product_facts_from_cst(&input.source, &parsed);
+        let facts = product_facts_from_cst(&input.source, &parsed).0;
         snapshot.push_str(&format!(
             "case dialect={:?} sourceFingerprint={:016x}",
             input.dialect,
@@ -92,7 +107,7 @@ fn product_fact_collectors_preserve_the_checked_in_corpus() {
 
     for input in corpus {
         let parsed = parse(&input.source, input.dialect);
-        let actual = product_facts_from_cst(&input.source, &parsed);
+        let actual = product_facts_from_cst(&input.source, &parsed).0;
         let guarded = source_spelling_guarded_facts(&input.source, input.dialect, actual.clone());
         assert_eq!(actual, guarded, "product-fact drift for {}", input.label);
     }
@@ -123,7 +138,7 @@ fn product_fact_collectors_follow_case_insensitive_syntax() {
 
     for (label, dialect, source, expected_counts) in cases {
         let parsed = parse(source, dialect);
-        let actual = product_facts_from_cst(source, &parsed);
+        let actual = product_facts_from_cst(source, &parsed).0;
         let guarded = source_spelling_guarded_facts(source, dialect, actual.clone());
         assert_eq!(
             actual, guarded,
@@ -162,7 +177,7 @@ fn product_fact_projection_keeps_excluded_categories_empty() {
     assert!(full_scss.icss_export_edge_count > 0);
     assert!(full_scss.at_rule_count > 0);
 
-    let product_scss = product_facts_from_cst(scss_source, &scss_parsed);
+    let product_scss = product_facts_from_cst(scss_source, &scss_parsed).0;
     assert_product_exclusions(&product_scss);
 
     let css_source = "@mixin tone() {} @use \"theme\"; %base {}";
@@ -174,7 +189,7 @@ fn product_fact_projection_keeps_excluded_categories_empty() {
             || full_css.sass_placeholder_definition_count > 0,
         "fixture must exercise the non-Sass projection gate"
     );
-    let product_css = product_facts_from_cst(css_source, &css_parsed);
+    let product_css = product_facts_from_cst(css_source, &css_parsed).0;
     assert_eq!(product_css.sass_symbol_count, 0);
     assert!(product_css.sass_symbols.is_empty());
     assert_eq!(product_css.sass_module_edge_count, 0);

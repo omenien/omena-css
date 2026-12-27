@@ -1339,10 +1339,9 @@ pub fn summarize_omena_query_consumer_check_style_source(
 ) -> OmenaQueryConsumerCheckSummaryV0 {
     let dialect = omena_parser_dialect_for_style_path(style_path);
     let parsed = parse_omena_query_omena_parser_style_source(style_source, dialect);
-    let facts = summarize_omena_query_omena_parser_style_facts_from_facts(
-        omena_parser::facts_from_cst(style_source, &parsed),
-        dialect,
-    );
+    let (facts, bindings) = omena_parser::bound_facts_from_cst(style_source, &parsed);
+    let facts =
+        summarize_omena_query_omena_parser_style_facts_from_facts(facts, dialect, &bindings);
     let index = semantic_runtime_index_from_query_style_facts(style_path, &facts);
     consumer_check_from_facts(
         style_path,

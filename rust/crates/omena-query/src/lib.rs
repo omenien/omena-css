@@ -43,6 +43,7 @@ pub use omena_cascade::{
 #[allow(unused_imports)]
 pub(crate) use omena_query_core::{GuardedTokenLanguageV0, GuardedTokenMapV0};
 pub use omena_resolver::file_uri;
+pub use omena_semantic::{fold_sass_symbol_name, sass_forward_original_name};
 
 mod build_snapshot;
 pub use build_snapshot::{
@@ -548,7 +549,7 @@ mod sdk_workspace;
 mod source;
 mod source_provider_snapshot;
 mod style;
-pub use style::project_omena_query_module_references;
+pub use style::{project_omena_query_module_references, style_diagnostic_strictness_label};
 #[cfg(test)]
 #[expect(
     clippy::expect_used,
@@ -811,9 +812,10 @@ pub use style::{
     execute_omena_query_transform_passes_from_source,
     execute_omena_query_transform_passes_from_source_with_context,
     is_omena_query_sass_symbol_candidate_kind, is_omena_query_sass_symbol_declaration_kind,
-    is_omena_query_sass_symbol_reference_kind, list_omena_query_transform_pass_summaries,
-    occurrences_for_monikers, omena_query_sass_symbol_kind_from_candidate_kind,
-    omena_workspace_moniker, read_omena_query_cascade_at_position,
+    is_omena_query_sass_symbol_reference_kind, is_sass_member_identifier,
+    list_omena_query_transform_pass_summaries, occurrences_for_monikers,
+    omena_query_sass_symbol_kind_from_candidate_kind, omena_workspace_moniker,
+    read_omena_query_cascade_at_position,
     read_omena_query_cascade_at_position_with_categorical_evidence,
     read_omena_query_style_context_index, render_omena_query_css_module_typescript_declaration,
     render_omena_query_css_modules_interface_json, resolve_omena_query_sass_forward_sources,
@@ -1068,7 +1070,7 @@ pub use types::{
     OmenaQueryStyleSelectorDefinitionV0, OmenaQueryStyleSemanticGraphBatchOutputV0,
     OmenaQueryStyleSourceInputV0, OmenaQueryTransformContextFromEngineInputSummaryV0,
     OmenaQueryTransformExecuteSummaryV0, OmenaQueryTransformPassSummaryV0,
-    OmenaQueryWorkspaceTextEditV0, OmenaWorkspaceOccurrenceFamilyV0,
+    OmenaQueryWorkspaceTextEditV0, OmenaSassBindingRangesV0, OmenaWorkspaceOccurrenceFamilyV0,
     OmenaWorkspaceOccurrenceIndexV0, OmenaWorkspaceOccurrenceKindV0,
     OmenaWorkspaceOccurrenceRoleV0, OmenaWorkspaceOccurrenceSurfaceV0, OmenaWorkspaceOccurrenceV0,
 };

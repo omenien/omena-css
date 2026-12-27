@@ -163,6 +163,7 @@ pub(crate) fn refresh_document_reusable_indexes(
     view: &crate::document_state::DocumentReadView,
 ) {
     document.optimizing_tier_feedback = None;
+    document.sass_bindings = None;
     document.text_hash = compute_omena_sif_leaf_hash_v1(document.text.as_bytes())
         .as_str()
         .to_string();
@@ -183,6 +184,16 @@ pub(crate) fn refresh_document_reusable_indexes(
                             .collect(),
                     )
                 });
+        if document
+            .style_candidates
+            .iter()
+            .any(|c| omena_query::is_omena_query_sass_symbol_candidate_kind(c.kind))
+        {
+            document.sass_bindings = Some(
+                view.engine
+                    .sass_binding_ranges(&document.uri, &document.text),
+            );
+        }
         document.has_unresolved_style_import = false;
         document.source_selector_candidates.clear();
         document.source_syntax_index = Default::default();

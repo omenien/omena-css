@@ -686,7 +686,7 @@ impl OmenaQueryStyleRevisionSelectorV0 {
             .iter()
             .map(|entry| StyleCascadeNarrowingSubstrateEntry {
                 style_path: entry.style_path.clone(),
-                facts: entry.facts.clone(),
+                facts: entry.clone(),
                 declarations: self
                     .committed_graph
                     .cascade_declarations_by_style

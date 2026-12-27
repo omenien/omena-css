@@ -1405,7 +1405,7 @@
     {
       "fingerprint": "25b477fecc83a67b4b52a1f8f2694ea801ba15f9455ddaf937a48e12a96d3137",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.selftest.mjs",
-      "line": 1376,
+      "line": 1388,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "outside-registry-writer"
@@ -1413,7 +1413,7 @@
     {
       "fingerprint": "dd864a5508bac85b6461fd70ed5de2162d3c7ffb4443556c319db3517852dc01",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.selftest.mjs",
-      "line": 1552,
+      "line": 1564,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "outside-registry-writer"
@@ -1421,7 +1421,7 @@
     {
       "fingerprint": "a96e7b0d11ec96c71f24aab616cbfbb06927db03abdb200ad09cf312557f9f56",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.selftest.mjs",
-      "line": 1630,
+      "line": 1642,
       "writeApi": "writeFileSync",
       "writeExpression": "generatedManifestPath",
       "disposition": "outside-registry-writer"
@@ -1429,7 +1429,7 @@
     {
       "fingerprint": "a48acbc63088f31f0c7e83f3cbeec5b0690fd00aa18d6b70da2057717796bae2",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.ts",
-      "line": 2307,
+      "line": 2319,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "declared-writer-sweep"
@@ -1981,7 +1981,7 @@
     {
       "fingerprint": "bccce75498bce0ce82f50825593344a55fe23f48543d49045b174dbfa2ded84b",
       "writerScript": "scripts/check-rust-omena-sdk-workflow-parity.ts",
-      "line": 195,
+      "line": 216,
       "writeApi": "writeFileSync",
       "writeExpression": "matrixPath",
       "disposition": "unswept-registry-writer"
@@ -1989,7 +1989,7 @@
     {
       "fingerprint": "4784111a1b0936cc6303d3d282d47494a4a29264f105b6393a2e3fcebe121072",
       "writerScript": "scripts/check-rust-omena-sdk-workflow-parity.ts",
-      "line": 285,
+      "line": 333,
       "writeApi": "copyFileSync",
       "writeExpression": "path.join(targetDir, \"release\", libraryName)",
       "disposition": "unswept-registry-writer"
@@ -1997,7 +1997,7 @@
     {
       "fingerprint": "2b5db4685f33baa345f6a34f62715ca61f7642ce5ba4d84f5593047065b937c3",
       "writerScript": "scripts/check-rust-omena-sdk-workflow-parity.ts",
-      "line": 305,
+      "line": 353,
       "writeApi": "writeFileSync",
       "writeExpression": "inputPath",
       "disposition": "unswept-registry-writer"
@@ -2005,7 +2005,7 @@
     {
       "fingerprint": "770f925690f6627e3bc4d2110af4b4c59f56282b034cacbebd77e5064a11a15e",
       "writerScript": "scripts/check-rust-omena-sdk-workflow-parity.ts",
-      "line": 431,
+      "line": 489,
       "writeApi": "writeFileSync",
       "writeExpression": "requestPath",
       "disposition": "unswept-registry-writer"

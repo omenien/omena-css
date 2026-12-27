@@ -628,8 +628,10 @@ pub fn summarize_omena_parser_style_facts(
     style_source: &str,
     dialect: StyleDialect,
 ) -> OmenaParserStyleFactsSummaryV0 {
-    let facts = collect_style_facts(style_source, dialect);
-    let sass_symbol_resolution = summarize_omena_parser_sass_symbol_resolution(&facts.sass_symbols);
+    let parsed = crate::parse(style_source, dialect);
+    let (facts, bindings) = crate::bound_facts_from_cst(style_source, &parsed);
+    let sass_symbol_resolution =
+        summarize_omena_parser_sass_symbol_resolution(&facts.sass_symbols, &bindings);
     let mut class_selector_names = Vec::new();
     let mut id_selector_names = Vec::new();
     let mut placeholder_selector_names = Vec::new();
@@ -1326,11 +1328,8 @@ fn sass_module_edge_fact_kind_label(kind: ParsedSassModuleEdgeFactKind) -> &'sta
 
 fn summarize_omena_parser_sass_symbol_resolution(
     symbols: &[ParsedSassSymbolFact],
+    bindings: &crate::SassLexicalBindingsV0,
 ) -> OmenaParserSassSymbolResolutionV0 {
-    let mut declaration_by_symbol: BTreeMap<
-        (&'static str, Option<String>, String),
-        (usize, &'static str),
-    > = BTreeMap::new();
     let mut declaration_count = 0usize;
     let mut reference_count = 0usize;
     let mut edges = Vec::new();
@@ -1339,14 +1338,6 @@ fn summarize_omena_parser_sass_symbol_resolution(
         let kind = sass_symbol_fact_kind_label(symbol.kind);
         if sass_symbol_fact_kind_is_declaration(symbol.kind) {
             declaration_count += 1;
-            declaration_by_symbol.insert(
-                (
-                    symbol.symbol_kind,
-                    symbol.namespace.clone(),
-                    symbol.name.clone(),
-                ),
-                (source_order, kind),
-            );
             continue;
         }
         if !sass_symbol_fact_kind_is_reference(symbol.kind) {
@@ -1354,11 +1345,7 @@ fn summarize_omena_parser_sass_symbol_resolution(
         }
 
         reference_count += 1;
-        let declaration = declaration_by_symbol.get(&(
-            symbol.symbol_kind,
-            symbol.namespace.clone(),
-            symbol.name.clone(),
-        ));
+        let declaration = bindings.declaration_for_read(source_order);
         edges.push(OmenaParserSassSymbolResolutionEdgeV0 {
             symbol_kind: symbol.symbol_kind,
             name: symbol.name.clone(),
@@ -1366,8 +1353,8 @@ fn summarize_omena_parser_sass_symbol_resolution(
             reference_kind: kind,
             reference_role: symbol.role,
             reference_source_order: source_order,
-            declaration_kind: declaration.map(|(_, declaration_kind)| *declaration_kind),
-            declaration_source_order: declaration.map(|(declaration_order, _)| *declaration_order),
+            declaration_kind: declaration.map(|i| sass_symbol_fact_kind_label(symbols[i].kind)),
+            declaration_source_order: declaration,
             status: if declaration.is_some() {
                 "resolved"
             } else {

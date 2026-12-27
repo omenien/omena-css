@@ -114,8 +114,6 @@ use external_sif::{
     target_has_auto_external_boundary_edges,
 };
 use replica_ensemble::summarize_omena_query_replica_ensemble_inconsistency_diagnostics_for_workspace;
-#[cfg(test)]
-use sass::sass_import_is_plain_css;
 pub(super) use sass::sass_module_source_is_workspace_local;
 pub use sass::{
     summarize_omena_query_missing_extend_target_diagnostics,
@@ -130,8 +128,6 @@ use sass::{
     summarize_omena_query_sass_use_cycle_diagnostics_for_workspace,
     summarize_omena_query_unresolved_sass_import_diagnostics_for_workspace,
 };
-#[cfg(test)]
-use sass_builtins::{sass_builtin_module_function_names, sass_builtin_module_mixin_names};
 pub use sass_resolution::summarize_omena_query_sass_module_resolution_identity_diagnostics_for_workspace;
 pub(in crate::style) use sass_resolution::summarize_omena_query_sass_module_resolution_identity_diagnostics_for_workspace_from_resolution;
 pub(crate) use sass_symbols::SassSymbolKey;
@@ -833,7 +829,8 @@ pub(in crate::style) fn summarize_omena_query_style_diagnostics_for_workspace_fi
         // The file-scoped `@omena-strict: <level>` sigil controls external-boundary
         // lattice behaviour. An absent or malformed sigil selects `Standard`, which
         // keeps every branch below a no-op (byte-for-byte identical to the un-sigiled flow).
-        let strictness = parse_omena_query_style_strictness_level(&target.style_source);
+        let strictness =
+            parse_omena_query_style_strictness_level(target_style_path, &target.style_source);
         let top_any_external_symbol_ranges =
             collect_omena_query_external_top_any_sass_symbol_ranges(
                 target_style_path,
@@ -929,25 +926,36 @@ mod tests {
     }
 
     #[test]
-    fn sass_import_is_plain_css_classifies_css_forms() {
-        // CSS-form imports Sass explicitly KEEPS (must NOT be flagged).
-        assert!(sass_import_is_plain_css("url(theme.css)"));
-        assert!(sass_import_is_plain_css("url(theme.scss)")); // unquoted url is always CSS
-        assert!(sass_import_is_plain_css("vendor.css"));
-        assert!(sass_import_is_plain_css("VENDOR.CSS")); // case-insensitive
-        assert!(sass_import_is_plain_css("//cdn.example/x.css"));
-        assert!(sass_import_is_plain_css("https://x.com/y.css"));
-        assert!(sass_import_is_plain_css("http://x.com/y")); // protocol URL, no .css
-    }
-
-    #[test]
-    fn sass_import_is_plain_css_keeps_partials_flaggable() {
-        // Over-correction guard: genuine Sass-form partials must STILL be classified
-        // as Sass imports (i.e. NOT plain CSS), so the deprecation hint still fires.
-        assert!(!sass_import_is_plain_css("partial"));
-        assert!(!sass_import_is_plain_css("./legacy"));
-        assert!(!sass_import_is_plain_css("foundation/buttons"));
-        assert!(!sass_import_is_plain_css("legacy")); // bare partial name
+    fn sass_import_uses_request_syntax_and_preserves_each_peer() {
+        for (item, plain) in [
+            ("url(theme.scss)", true),
+            (r#"url("theme")"#, true),
+            (r#""url(theme.scss)""#, false),
+            (r#""vendor.css""#, true),
+            (r#""VENDOR.CSS""#, false),
+            (r#""//cdn.example/x""#, true),
+            (r#""https://x.com/y""#, true),
+            (r#""http://x.com/y""#, true),
+            (r#""ftp://x""#, false),
+            (r#""a" screen and (example: "x")"#, true),
+            ("'partial'", false),
+            ("'./legacy'", false),
+            ("'foundation/buttons'", false),
+            ("'legacy'", false),
+        ] {
+            let source = format!("@import {item};");
+            let edges = super::super::summarize_omena_query_sass_module_source_edges(
+                &source,
+                OmenaParserStyleDialect::Scss,
+            );
+            assert_eq!(edges.len(), 1, "{source}");
+            assert_eq!(edges[0].is_plain_css_import(&source), plain, "{source}");
+            assert_eq!(
+                summarize_omena_query_sass_import_deprecation_hints("a.scss", &source).is_empty(),
+                plain,
+                "{source}"
+            );
+        }
     }
 
     #[test]
@@ -998,61 +1006,6 @@ mod tests {
             diagnostics.len(),
             1,
             "exactly the bare partial peer must warn, got {diagnostics:?}"
-        );
-    }
-
-    /// Durable CI drift check: pin the full `sass:meta` module surface against a
-    /// known-good Sass 1.77 member set. If a future edit adds or removes a member
-    /// (or the upstream module surface changes and we update one site but not the
-    /// pinned set), this fails loudly instead of silently rotting. (#44 D2)
-    ///
-    /// Functions and mixins are tracked separately because Sass distinguishes them
-    /// (`meta.get-mixin` is a function returning a mixin reference; `meta.apply` is a
-    /// mixin invoked via `@include`).
-    #[test]
-    fn sass_meta_allowlist_matches_pinned_1_77_surface() {
-        let pinned_functions: BTreeSet<&str> = [
-            "accepts-content",
-            "calc-args",
-            "calc-name",
-            "call",
-            "content-exists",
-            "feature-exists",
-            "function-exists",
-            "get-function",
-            "get-mixin",
-            "global-variable-exists",
-            "inspect",
-            "keywords",
-            "mixin-exists",
-            "module-functions",
-            "module-mixins",
-            "module-variables",
-            "type-of",
-            "variable-exists",
-        ]
-        .into_iter()
-        .collect();
-        let pinned_mixins: BTreeSet<&str> = ["apply", "load-css"].into_iter().collect();
-
-        let actual_functions: BTreeSet<&str> = sass_builtin_module_function_names("meta")
-            .iter()
-            .copied()
-            .collect();
-        let actual_mixins: BTreeSet<&str> = sass_builtin_module_mixin_names("meta")
-            .iter()
-            .copied()
-            .collect();
-
-        assert_eq!(
-            actual_functions, pinned_functions,
-            "sass:meta function allowlist drifted from pinned Sass 1.77 surface; \
-             update both the allowlist and this pinned set together"
-        );
-        assert_eq!(
-            actual_mixins, pinned_mixins,
-            "sass:meta mixin allowlist drifted from pinned Sass 1.77 surface; \
-             update both the allowlist and this pinned set together"
         );
     }
 

@@ -1,0 +1,169 @@
+{
+  "color": {
+    "functions": [
+      "adjust",
+      "adjust-hue",
+      "alpha",
+      "blackness",
+      "blue",
+      "change",
+      "channel",
+      "complement",
+      "darken",
+      "desaturate",
+      "fade-in",
+      "fade-out",
+      "grayscale",
+      "green",
+      "hue",
+      "hwb",
+      "ie-hex-str",
+      "invert",
+      "is-in-gamut",
+      "is-legacy",
+      "is-missing",
+      "is-powerless",
+      "lighten",
+      "lightness",
+      "mix",
+      "opacify",
+      "opacity",
+      "red",
+      "same",
+      "saturate",
+      "saturation",
+      "scale",
+      "space",
+      "to-gamut",
+      "to-space",
+      "transparentize",
+      "whiteness"
+    ],
+    "variables": [],
+    "mixins": []
+  },
+  "list": {
+    "functions": [
+      "append",
+      "index",
+      "is-bracketed",
+      "join",
+      "length",
+      "nth",
+      "separator",
+      "set-nth",
+      "slash",
+      "zip"
+    ],
+    "variables": [],
+    "mixins": []
+  },
+  "map": {
+    "functions": [
+      "deep-merge",
+      "deep-remove",
+      "get",
+      "has-key",
+      "keys",
+      "merge",
+      "remove",
+      "set",
+      "values"
+    ],
+    "variables": [],
+    "mixins": []
+  },
+  "math": {
+    "functions": [
+      "abs",
+      "acos",
+      "asin",
+      "atan",
+      "atan2",
+      "ceil",
+      "clamp",
+      "compatible",
+      "cos",
+      "div",
+      "floor",
+      "hypot",
+      "is-unitless",
+      "log",
+      "max",
+      "min",
+      "percentage",
+      "pow",
+      "random",
+      "round",
+      "sin",
+      "sqrt",
+      "tan",
+      "unit"
+    ],
+    "variables": [
+      "e",
+      "epsilon",
+      "max-number",
+      "max-safe-integer",
+      "min-number",
+      "min-safe-integer",
+      "pi"
+    ],
+    "mixins": []
+  },
+  "meta": {
+    "functions": [
+      "accepts-content",
+      "calc-args",
+      "calc-name",
+      "call",
+      "content-exists",
+      "function-exists",
+      "get-function",
+      "get-mixin",
+      "get-module",
+      "global-variable-exists",
+      "inspect",
+      "keywords",
+      "load",
+      "mixin-exists",
+      "module-functions",
+      "module-mixins",
+      "module-variables",
+      "type-of",
+      "variable-exists"
+    ],
+    "variables": [],
+    "mixins": ["apply", "css", "load-css"]
+  },
+  "selector": {
+    "functions": [
+      "append",
+      "extend",
+      "is-superselector",
+      "nest",
+      "parse",
+      "replace",
+      "simple-selectors",
+      "unify"
+    ],
+    "variables": [],
+    "mixins": []
+  },
+  "string": {
+    "functions": [
+      "index",
+      "insert",
+      "length",
+      "quote",
+      "slice",
+      "split",
+      "to-lower-case",
+      "to-upper-case",
+      "unique-id",
+      "unquote"
+    ],
+    "variables": [],
+    "mixins": []
+  }
+}

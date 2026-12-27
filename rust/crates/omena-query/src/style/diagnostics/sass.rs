@@ -11,7 +11,7 @@ use super::external_sif::{
 };
 use super::render::{canonical_sass_module_cycle, render_sass_module_cycle_from};
 use super::sass_builtins::is_omena_query_sass_builtin_symbol_reference_resolved;
-use super::sass_symbols::{SassSymbolKey, collect_visible_sass_symbol_keys, sass_symbol_key};
+use super::sass_symbols::{collect_visible_sass_symbol_keys, sass_symbol_key};
 use super::shared::*;
 use super::substrate::OmenaQueryWorkspaceDiagnosticsSubstrateV0;
 use super::substrate::collect_sass_module_graph_reachable_style_paths;
@@ -22,26 +22,17 @@ pub fn summarize_omena_query_missing_sass_symbol_diagnostics(
     source: &str,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
     let dialect = omena_parser_dialect_for_style_path(style_uri);
-    let facts = collect_omena_query_omena_parser_style_facts_raw(source, dialect);
+    let parsed = omena_parser::parse(source, dialect);
+    let (facts, bindings) = omena_parser::bound_facts_from_cst(source, &parsed);
     let line_index = omena_query_line_index(source);
-    let mut declarations = BTreeSet::<SassSymbolKey>::new();
     let mut emitted = BTreeSet::new();
     let mut diagnostics = Vec::new();
 
-    for symbol in facts.sass_symbols {
-        let key = sass_symbol_key(
-            symbol.symbol_kind,
-            symbol.namespace.clone(),
-            symbol.name.clone(),
-        );
-        if omena_query_sass_symbol_fact_kind_is_declaration(symbol.kind) {
-            declarations.insert(key);
-            continue;
-        }
-        if !omena_query_sass_symbol_fact_kind_is_reference(symbol.kind) {
-            continue;
-        }
-        if declarations.contains(&key) {
+    for (order, symbol) in facts.sass_symbols.iter().enumerate() {
+        if !omena_query_sass_symbol_fact_kind_is_reference(symbol.kind)
+            || bindings.declaration_for_read(order).is_some()
+            || bindings.possible_capture_for_read(order)
+        {
             continue;
         }
         if is_omena_query_sass_builtin_symbol_reference_resolved(
@@ -301,7 +292,7 @@ pub fn summarize_omena_query_sass_import_deprecation_hints(
         .sass_module_edges
         .into_iter()
         .filter(|edge| edge.kind == ParsedSassModuleEdgeFactKind::Import)
-        .filter(|edge| !edge.media_qualified && !sass_import_is_plain_css(edge.source.as_str()))
+        .filter(|edge| !edge.is_plain_css_import(source))
         .map(|edge| {
             let start: u32 = edge.range.start().into();
             let end: u32 = edge.range.end().into();
@@ -330,21 +321,6 @@ pub fn summarize_omena_query_sass_import_deprecation_hints(
             }
         })
         .collect()
-}
-
-pub(super) fn sass_import_is_plain_css(source: &str) -> bool {
-    let trimmed = source.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("url(") {
-        return true;
-    }
-    if lower.starts_with("//") || lower.contains("://") {
-        return true;
-    }
-    if lower.ends_with(".css") {
-        return true;
-    }
-    false
 }
 
 pub fn summarize_omena_query_missing_sass_symbol_diagnostics_for_workspace(
@@ -417,23 +393,24 @@ pub(super) fn summarize_omena_query_missing_sass_symbol_diagnostics_for_workspac
     else {
         return Vec::new();
     };
-    let facts = collect_omena_query_omena_parser_style_facts_raw(
-        target.style_source.as_str(),
-        omena_parser_dialect_for_style_path(target_style_path),
-    );
-    let mut has_sass_symbol_reference = false;
-    for symbol in &facts.sass_symbols {
-        if omena_query_sass_symbol_fact_kind_is_reference(symbol.kind) {
-            has_sass_symbol_reference = true;
-            break;
-        }
-    }
-    if !has_sass_symbol_reference {
+    let Some(entry) = style_fact_entries
+        .iter()
+        .find(|e| e.style_path == target_style_path && e.style_source == target.style_source)
+    else {
+        return Vec::new();
+    };
+    let facts = entry.document().facts();
+    if !facts
+        .sass_symbols
+        .iter()
+        .any(|symbol| omena_query_sass_symbol_fact_kind_is_reference(symbol.kind))
+    {
         return Vec::new();
     }
+    let bindings = entry.document().sass_bindings();
     let facts_by_path = style_fact_entries
         .iter()
-        .map(|entry| (entry.style_path.as_str(), &entry.facts))
+        .map(|entry| (entry.style_path.as_str(), entry))
         .collect::<BTreeMap<_, _>>();
     let external_sif_context = OmenaQueryExternalSifResolutionContext {
         package_manifests,
@@ -451,8 +428,11 @@ pub(super) fn summarize_omena_query_missing_sass_symbol_diagnostics_for_workspac
     let mut emitted = BTreeSet::new();
     let mut diagnostics = Vec::new();
 
-    for symbol in facts.sass_symbols {
-        if !omena_query_sass_symbol_fact_kind_is_reference(symbol.kind) {
+    for (order, symbol) in facts.sass_symbols.iter().enumerate() {
+        if !omena_query_sass_symbol_fact_kind_is_reference(symbol.kind)
+            || bindings.declaration_for_read(order).is_some()
+            || bindings.possible_capture_for_read(order)
+        {
             continue;
         }
         let key = sass_symbol_key(
@@ -711,7 +691,7 @@ struct ResolvedSassImportEdgeForDiagnostic<'a> {
 }
 
 fn unresolved_sass_import_diagnostics_from_edges<'a>(
-    _target_style_path: &str,
+    target_style_path: &str,
     target_style_source: &str,
     target_facts: &omena_parser::ParsedStyleFacts,
     edges: impl IntoIterator<Item = ResolvedSassImportEdgeForDiagnostic<'a>>,
@@ -726,6 +706,10 @@ fn unresolved_sass_import_diagnostics_from_edges<'a>(
         }
         let Some(fact) = target_facts.sass_module_edges.iter().find(|fact| {
             fact.source == edge.source
+                && !(matches!(
+                    omena_parser_dialect_for_style_path(target_style_path),
+                    OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass
+                ) && fact.is_plain_css_import(target_style_source))
                 && parsed_sass_module_edge_fact_kind_matches(fact.kind, edge.edge_kind)
         }) else {
             continue;

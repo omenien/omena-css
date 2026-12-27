@@ -68,7 +68,6 @@ pub struct ProductSyntaxIndexV0 {
     scss_forward_rules: Vec<ParserByteSpanV0>,
     keyframes_rules: Vec<ParserByteSpanV0>,
     declarations: Vec<ParserDeclarationSyntaxFactV0>,
-    sass_parameter_lists: Vec<ParserByteSpanV0>,
 }
 
 impl ProductSyntaxIndexV0 {
@@ -100,11 +99,6 @@ impl ProductSyntaxIndexV0 {
                     ) {
                         index.declarations.push(declaration);
                         declaration_source_order = declaration_source_order.saturating_add(1);
-                    }
-                }
-                SyntaxKind::ScssMixinDeclaration | SyntaxKind::ScssFunctionDeclaration => {
-                    if let Some(span) = parameter_list_span(node) {
-                        index.sass_parameter_lists.push(span);
                     }
                 }
                 _ => {}
@@ -198,12 +192,6 @@ impl ProductSyntaxIndexV0 {
             .map(ToString::to_string)
     }
 
-    pub(super) fn sass_parameter_list_contains(&self, offset: usize) -> bool {
-        self.sass_parameter_lists
-            .iter()
-            .any(|span| span_contains_offset(*span, offset))
-    }
-
     fn declaration_for_offset(&self, offset: usize) -> Option<&ParserDeclarationSyntaxFactV0> {
         self.declarations
             .iter()
@@ -221,35 +209,6 @@ pub fn collect_parser_declaration_syntax_facts(
 ) -> Vec<ParserDeclarationSyntaxFactV0> {
     let parsed = parse(source, dialect);
     ProductSyntaxIndexV0::declarations_from_parse(source, &parsed)
-}
-
-fn parameter_list_span(node: &SyntaxNode<SyntaxKind>) -> Option<ParserByteSpanV0> {
-    let mut depth = 0usize;
-    let mut start = None;
-    for token in node
-        .descendants_with_tokens()
-        .filter_map(|element| element.into_token())
-    {
-        let span = byte_span(token.text_range());
-        match token.kind() {
-            SyntaxKind::LeftParen => {
-                depth = depth.saturating_add(1);
-                if depth == 1 {
-                    start = Some(span.end);
-                }
-            }
-            SyntaxKind::RightParen if depth == 1 => {
-                return start.map(|start| ParserByteSpanV0 {
-                    start,
-                    end: span.start,
-                });
-            }
-            SyntaxKind::RightParen => depth = depth.saturating_sub(1),
-            SyntaxKind::LeftBrace if depth == 0 => return None,
-            _ => {}
-        }
-    }
-    None
 }
 
 fn declaration_syntax(

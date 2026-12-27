@@ -46,6 +46,8 @@ pub(super) fn builtin_sass_symbol_exports(module: &str) -> BTreeSet<(&'static st
 }
 
 fn sass_builtin_module_has_symbol(module: &str, symbol_kind: &'static str, name: &str) -> bool {
+    let canonical = omena_semantic::fold_sass_symbol_name(name);
+    let name = canonical.as_str();
     match symbol_kind {
         "function" => sass_builtin_module_function_names(module).contains(&name),
         "mixin" => sass_builtin_module_mixin_names(module).contains(&name),
@@ -54,25 +56,28 @@ fn sass_builtin_module_has_symbol(module: &str, symbol_kind: &'static str, name:
     }
 }
 
-pub(super) fn sass_builtin_module_function_names(module: &str) -> &'static [&'static str] {
+fn sass_builtin_module_function_names(module: &str) -> &'static [&'static str] {
     match module {
         "color" => &[
             "adjust",
+            "adjust-hue",
             "alpha",
+            "blackness",
             "blue",
             "channel",
             "change",
             "complement",
+            "darken",
             "desaturate",
             "fade-in",
             "fade-out",
             "grayscale",
             "green",
-            "hsl",
-            "hsla",
             "hue",
+            "hwb",
             "ie-hex-str",
             "invert",
+            "is-in-gamut",
             "is-legacy",
             "is-missing",
             "is-powerless",
@@ -90,6 +95,7 @@ pub(super) fn sass_builtin_module_function_names(module: &str) -> &'static [&'st
             "to-gamut",
             "to-space",
             "transparentize",
+            "whiteness",
         ],
         "math" => &[
             "abs",
@@ -168,14 +174,15 @@ pub(super) fn sass_builtin_module_function_names(module: &str) -> &'static [&'st
             "calc-name",
             "call",
             "content-exists",
-            "feature-exists",
             "function-exists",
             "get-function",
             // `meta.get-mixin` is a real `sass:meta` function added in Sass 1.77.
             "get-mixin",
+            "get-module",
             "global-variable-exists",
             "inspect",
             "keywords",
+            "load",
             "mixin-exists",
             "module-functions",
             "module-mixins",
@@ -187,17 +194,60 @@ pub(super) fn sass_builtin_module_function_names(module: &str) -> &'static [&'st
     }
 }
 
-pub(super) fn sass_builtin_module_mixin_names(module: &str) -> &'static [&'static str] {
+fn sass_builtin_module_mixin_names(module: &str) -> &'static [&'static str] {
     match module {
         // `meta.apply` is a real `sass:meta` mixin added in Sass 1.77.
-        "meta" => &["apply", "load-css"],
+        "meta" => &["apply", "css", "load-css"],
         _ => &[],
     }
 }
 
 fn sass_builtin_module_variable_names(module: &str) -> &'static [&'static str] {
     match module {
-        "math" => &["e", "epsilon", "max-safe-integer", "min-safe-integer", "pi"],
+        "math" => &[
+            "e",
+            "epsilon",
+            "max-number",
+            "max-safe-integer",
+            "min-number",
+            "min-safe-integer",
+            "pi",
+        ],
         _ => &[],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_sass_exports_match_independent_compiler_inventory() -> Result<(), serde_json::Error>
+    {
+        type Groups = BTreeMap<String, Vec<String>>;
+        use std::collections::BTreeMap;
+        let modules: BTreeMap<String, Groups> =
+            serde_json::from_str(include_str!("sass_builtins.fixture.json"))?;
+        assert_eq!(modules.len(), 7);
+        for (module, sets) in modules {
+            let mut expected = BTreeSet::new();
+            for (group, kind) in [
+                ("functions", "function"),
+                ("variables", "variable"),
+                ("mixins", "mixin"),
+            ] {
+                for name in &sets[group] {
+                    assert!(sass_builtin_module_has_symbol(&module, kind, name));
+                    expected.insert((kind, name.clone()));
+                }
+            }
+            assert_eq!(
+                builtin_sass_symbol_exports(&module),
+                expected,
+                "sass:{module}"
+            );
+        }
+        assert!(builtin_sass_symbol_exports("no-such-module").is_empty());
+        Ok(())
     }
 }

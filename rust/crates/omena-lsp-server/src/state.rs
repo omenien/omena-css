@@ -61,6 +61,8 @@ pub struct LspTextDocumentState {
     #[serde(skip)]
     pub style_candidates: Vec<LspStyleHoverCandidate>,
     #[serde(skip)]
+    pub(crate) sass_bindings: Option<std::sync::Arc<omena_query::OmenaSassBindingRangesV0>>,
+    #[serde(skip)]
     pub(crate) source_syntax_index: SourceSyntaxIndex,
     #[serde(skip)]
     pub(crate) type_fact_project: Option<crate::source_type_facts::TypeFactProject>,

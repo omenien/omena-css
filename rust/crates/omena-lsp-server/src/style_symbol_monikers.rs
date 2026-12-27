@@ -84,7 +84,20 @@ pub(super) fn style_sass_symbol_moniker_for_uri(
     if let Some(moniker) = style_foreign_sass_symbol_moniker(state, uri, candidate) {
         return moniker;
     }
-    style_sass_symbol_moniker(uri, candidate)
+    // Distinguish local declarations that have the same spelling. A write
+    // in a Sass flow scope shares the original declaration's identity.
+    let binding = state
+        .document(uri)
+        .and_then(|doc| doc.sass_bindings.as_ref());
+    let origin = binding
+        .and_then(|b| b.origin(candidate.range))
+        .unwrap_or(candidate.range);
+    format!(
+        "{}@{}:{}",
+        style_sass_symbol_moniker(uri, candidate),
+        origin.start.line,
+        origin.start.character
+    )
 }
 
 pub(super) fn style_unresolved_sass_symbol_moniker(

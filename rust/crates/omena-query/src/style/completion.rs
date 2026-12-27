@@ -151,6 +151,7 @@ pub fn summarize_omena_query_style_completion_for_workspace_file_with_substrate(
     );
     let visible_symbols = substrate.visible_sass_symbol_keys_for_workspace_file(
         target_style_path,
+        position,
         package_manifests,
         external_sifs,
         resolution_inputs,

@@ -4,19 +4,17 @@ use std::{
 };
 
 use omena_query::{
-    OmenaQueryExternalSifInputV0, ParserPositionV0, ParserRangeV0,
+    OmenaQueryExternalSifInputV0, ParserPositionV0, ParserRangeV0, fold_sass_symbol_name,
     is_omena_query_sass_symbol_declaration_kind as is_sass_symbol_declaration_kind,
     omena_query_sass_symbol_kind_from_candidate_kind as sass_symbol_kind_from_candidate_kind,
-    resolve_omena_query_sass_module_use_sources_for_candidate,
-    summarize_omena_query_sass_module_sources,
+    resolve_omena_query_sass_module_use_sources_for_candidate, sass_forward_original_name,
 };
 use serde_json::{Value, json};
 
 use crate::{
-    LspQueryReadView, normalize_path, resolve_lsp_style_uri_for_specifier,
-    sass_forward_edges_for_document,
+    LspQueryReadView, normalize_path, resolve_lsp_style_uri_for_specifier, sass_binding_ranges,
     state::{LspStyleHoverCandidate, LspTextDocumentState},
-    style_hover_candidates_for_uri, style_text_for_uri, unapply_sass_forward_prefix,
+    style_hover_candidates_for_uri, style_text_for_uri,
 };
 
 pub(super) fn external_sif_forward_canonical_url_candidates(
@@ -43,23 +41,6 @@ pub(super) fn external_sif_forward_canonical_url_candidates(
         push_external_sif_file_uri_candidates(&mut candidates, joined.as_path());
     }
     candidates.into_iter().collect()
-}
-
-pub(super) fn external_sif_forward_visibility_allows(
-    forward: &omena_sif::OmenaSifForwardExportV1,
-    family: &'static str,
-    name: &str,
-) -> bool {
-    let matches_filter = |filter_name: &String| {
-        let exposed_name = apply_sass_forward_prefix(forward.prefix.as_deref(), name);
-        filter_name == &exposed_name
-            || filter_name.trim_start_matches('$') == exposed_name
-            || (family != "variable" && filter_name.trim_start_matches('@') == exposed_name)
-    };
-    if !forward.show.is_empty() {
-        return forward.show.iter().any(matches_filter);
-    }
-    !forward.hide.iter().any(matches_filter)
 }
 
 pub(super) fn external_sif_canonical_urls_match(left: &str, right: &str) -> bool {
@@ -98,13 +79,17 @@ pub(crate) fn external_sif_sass_symbol_target_for_candidate(
         return None;
     }
     let family = sass_symbol_kind_from_candidate_kind(candidate.kind)?;
-    let sources =
-        summarize_omena_query_sass_module_sources(document.uri.as_str(), document.text.as_str())?;
+    let bindings = sass_binding_ranges(state, document);
+    if candidate.namespace.is_none()
+        && (bindings.origin(candidate.range).is_some() || bindings.is_deferred(candidate.range))
+    {
+        return None;
+    }
     let mut visiting = BTreeSet::new();
     let mut candidate_name = String::new();
     let _ = omena_syntax::ident::render_authored(&candidate.name, &mut candidate_name);
     for source in resolve_omena_query_sass_module_use_sources_for_candidate(
-        &sources,
+        bindings.sources(),
         candidate.namespace.as_deref(),
     ) {
         if let Some(target) = external_sif_sass_symbol_target_for_module_source(
@@ -115,29 +100,6 @@ pub(crate) fn external_sif_sass_symbol_target_for_candidate(
             candidate_name.as_str(),
             &mut visiting,
         ) {
-            return Some(target);
-        }
-    }
-    if candidate.namespace.is_some() {
-        return None;
-    }
-    for forward_edge in sass_forward_edges_for_document(document) {
-        let Some(private_candidate) =
-            forward_edge.private_candidate_for_forwarded_public_candidate(candidate)
-        else {
-            continue;
-        };
-        let mut private_name = String::new();
-        let _ = omena_syntax::ident::render_authored(&private_candidate.name, &mut private_name);
-        if let Some(mut target) = external_sif_sass_symbol_target_for_module_source(
-            state,
-            document,
-            forward_edge.source.as_str(),
-            family,
-            private_name.as_str(),
-            &mut visiting,
-        ) {
-            target.name = candidate_name.clone();
             return Some(target);
         }
     }
@@ -214,25 +176,26 @@ fn external_sif_exported_sass_symbol_target(
         return direct;
     }
     for forward in &external_sif.sif.exports.forwards {
-        let Some(private_name) = unapply_sass_forward_prefix(forward.prefix.as_deref(), name)
-        else {
+        let Some(private_name) = sass_forward_original_name(
+            forward.prefix.as_deref(),
+            &forward.show,
+            &forward.hide,
+            family,
+            name,
+        ) else {
             continue;
         };
-        if !external_sif_forward_visibility_allows(forward, family, private_name.as_str()) {
-            continue;
-        }
         let Some(forwarded_sif) = external_sif_for_forward(external_sif, forward, external_sifs)
         else {
             continue;
         };
-        if let Some(mut target) = external_sif_exported_sass_symbol_target(
+        if let Some(target) = external_sif_exported_sass_symbol_target(
             forwarded_sif,
             external_sifs,
             family,
             private_name.as_str(),
             visiting,
         ) {
-            target.name = name.to_string();
             visiting.remove(external_sif.sif.canonical_url.as_str());
             return Some(target);
         }
@@ -315,30 +278,7 @@ pub(crate) fn external_sif_sass_symbol_definition_location(
     document: &LspTextDocumentState,
     candidate: &LspStyleHoverCandidate,
 ) -> Option<Value> {
-    let family = sass_symbol_kind_from_candidate_kind(candidate.kind)?;
-    let sources =
-        summarize_omena_query_sass_module_sources(document.uri.as_str(), document.text.as_str())?;
-    let mut visiting = BTreeSet::new();
-    let mut target = None;
-    let mut candidate_name = String::new();
-    let _ = omena_syntax::ident::render_authored(&candidate.name, &mut candidate_name);
-    for source in resolve_omena_query_sass_module_use_sources_for_candidate(
-        &sources,
-        candidate.namespace.as_deref(),
-    ) {
-        target = external_sif_sass_symbol_target_for_module_source(
-            state,
-            document,
-            source.as_str(),
-            family,
-            candidate_name.as_str(),
-            &mut visiting,
-        );
-        if target.is_some() {
-            break;
-        }
-    }
-    let target = target?;
+    let target = external_sif_sass_symbol_target_for_candidate(state, document, candidate)?;
     let range = external_sif_sass_symbol_definition_range(state, &target).or_else(|| {
         style_text_for_uri(state, target.canonical_url.as_str()).map(|_| {
             let start = ParserPositionV0 {
@@ -401,14 +341,6 @@ fn push_external_sif_file_uri_candidates(candidates: &mut BTreeSet<String>, path
     }
 }
 
-fn apply_sass_forward_prefix(prefix: Option<&str>, name: &str) -> String {
-    match prefix {
-        Some(prefix) if prefix.contains('*') => prefix.replace('*', name),
-        Some(prefix) => format!("{prefix}{name}"),
-        None => name.to_string(),
-    }
-}
-
 fn external_sif_canonical_url_path(canonical_url: &str) -> Option<String> {
     if let Some(path) = canonical_url.strip_prefix("file://") {
         return Some(path.to_string());
@@ -416,8 +348,4 @@ fn external_sif_canonical_url_path(canonical_url: &str) -> Option<String> {
     Path::new(canonical_url)
         .is_absolute()
         .then(|| canonical_url.to_string())
-}
-
-fn fold_sass_symbol_name(name: &str) -> String {
-    name.replace('_', "-")
 }

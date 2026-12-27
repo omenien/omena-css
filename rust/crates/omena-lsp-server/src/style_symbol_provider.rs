@@ -16,7 +16,7 @@ use crate::workspace_occurrences::{
     source_selector_occurrence_index_from_open_documents,
     workspace_occurrence_indexes_from_documents,
 };
-use omena_query::{StyleLanguage, summarize_omena_query_sass_module_sources};
+use omena_query::StyleLanguage;
 use std::collections::BTreeMap;
 pub(crate) use workspace_occurrence_read_set::{
     OccurrenceExternalReads, extract_fresh_style_symbol_workspace_occurrences_for_document,
@@ -166,6 +166,11 @@ pub(crate) fn resolve_style_symbol_rename(
     candidate: &LspStyleHoverCandidate,
     new_name: &str,
 ) -> Value {
+    if is_sass_symbol_reference_kind(candidate.kind)
+        && sass_symbol_definitions_for_candidate(state, document, candidate).len() != 1
+    {
+        return Value::Null;
+    }
     let monikers = style_symbol_monikers_for_candidate(state, document, candidate);
     let indexes = workspace_occurrence_indexes_from_documents(
         state,
@@ -177,6 +182,17 @@ pub(crate) fn resolve_style_symbol_rename(
     let occurrence_index = indexes.workspace_index;
     let mut seen = BTreeSet::new();
     let mut changes: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let variable = sass_symbol_kind_from_candidate_kind(candidate.kind) == Some("variable");
+    let new_name = if variable {
+        new_name.strip_prefix('$').unwrap_or(new_name)
+    } else {
+        new_name
+    };
+    if is_sass_symbol_candidate_kind(candidate.kind)
+        && !omena_query::is_sass_member_identifier(new_name, variable)
+    {
+        return Value::Null;
+    }
     for occurrence in occurrences_for_monikers(&occurrence_index, &monikers) {
         if !occurrence.rename_target {
             continue;
@@ -192,9 +208,18 @@ pub(crate) fn resolve_style_symbol_rename(
             continue;
         }
         let edit_uri = external_document_uri_for_query_uri(state, occurrence.uri.as_str());
+        // Parser declaration ranges exclude the sigil. A reference owns its
+        // complete variable token, including the sigil after a namespace.
+        let replacement = if occurrence.kind
+            == omena_query::OmenaWorkspaceOccurrenceKindV0::SassVariableReference
+        {
+            format!("${new_name}")
+        } else {
+            new_name.to_owned()
+        };
         changes.entry(edit_uri).or_default().push(json!({
             "range": occurrence.range,
-            "newText": new_name,
+            "newText": replacement,
         }));
     }
 
@@ -339,7 +364,16 @@ pub(crate) fn sass_symbol_definitions_for_candidate(
     }
 
     let mut definitions = if candidate.namespace.is_none() {
-        sass_symbol_declarations_in_document(state, document, symbol_kind, candidate)
+        let bindings = sass_binding_ranges(state, document);
+        if bindings.is_deferred(candidate.range) {
+            return Vec::new();
+        }
+        sass_symbol_declarations_in_document(
+            state,
+            document,
+            symbol_kind,
+            bindings.origin(candidate.range),
+        )
     } else {
         Vec::new()
     };
@@ -374,7 +408,7 @@ pub(crate) fn sass_symbol_definitions_for_candidate(
 fn sass_symbol_declarations_for_uri(
     state: &dyn LspQueryReadView,
     target_uri: &str,
-    symbol_kind: &str,
+    symbol_kind: &'static str,
     candidate: &LspStyleHoverCandidate,
 ) -> Vec<(String, LspStyleHoverCandidate)> {
     sass_symbol_declarations_for_uri_with_visited(
@@ -389,7 +423,7 @@ fn sass_symbol_declarations_for_uri(
 fn sass_symbol_declarations_for_uri_with_visited(
     state: &dyn LspQueryReadView,
     target_uri: &str,
-    symbol_kind: &str,
+    symbol_kind: &'static str,
     candidate: &LspStyleHoverCandidate,
     visited: &mut BTreeSet<String>,
 ) -> Vec<(String, LspStyleHoverCandidate)> {
@@ -434,102 +468,78 @@ pub(crate) fn style_document_from_disk_for_uri(
     ))
 }
 
+pub(crate) fn sass_binding_ranges(
+    state: &dyn LspQueryReadView,
+    document: &LspTextDocumentState,
+) -> std::sync::Arc<omena_query::OmenaSassBindingRangesV0> {
+    document.sass_bindings.clone().unwrap_or_else(|| {
+        state
+            .query_workspace_engine()
+            .sass_binding_ranges(&document.uri, &document.text)
+    })
+}
+
 fn sass_symbol_declarations_in_document(
     state: &dyn LspQueryReadView,
     document: &LspTextDocumentState,
-    symbol_kind: &str,
-    candidate: &LspStyleHoverCandidate,
+    symbol_kind: &'static str,
+    definition: Option<omena_query::ParserRangeV0>,
 ) -> Vec<(String, LspStyleHoverCandidate)> {
-    let query_candidates = symbol_candidates(state, document)
+    let Some(range) = definition else {
+        return Vec::new();
+    };
+    symbol_candidates(state, document)
         .iter()
-        .map(query_style_hover_candidate_from_lsp)
-        .collect::<Vec<_>>();
-    resolve_omena_query_sass_symbol_declarations(
-        query_candidates.as_slice(),
-        symbol_kind,
-        candidate.identity_name().as_str(),
-    )
-    .into_iter()
-    .map(lsp_style_hover_candidate_from_query)
-    .map(|target| (document.uri.clone(), target))
-    .collect()
+        .filter(|c| {
+            c.range == range
+                && is_sass_symbol_declaration_kind(c.kind)
+                && sass_symbol_kind_from_candidate_kind(c.kind) == Some(symbol_kind)
+        })
+        .map(|c| (document.uri.clone(), c.clone()))
+        .collect()
 }
 
-pub(crate) fn sass_module_target_uris_for_candidate(
+fn sass_module_target_uris_for_candidate(
     state: &dyn LspQueryReadView,
     document: &LspTextDocumentState,
     candidate: &LspStyleHoverCandidate,
 ) -> Vec<String> {
-    let mut uris = Vec::new();
-    for (source, forward) in sass_sources_for_candidate(document, candidate) {
-        if let Some(uri) = resolve_lsp_style_uri_for_specifier(state, document, &source) {
-            if forward && let Some(target) = state.document(&uri) {
-                uris.extend(sass_forward_module_target_uris(
-                    state,
-                    target,
-                    &mut BTreeSet::new(),
-                ));
-            }
-            uris.push(uri);
-        }
-    }
-    uris.sort();
-    uris.dedup();
-    uris
-}
-
-// Preserve the distinction between direct uses and forwarded module routes.
-fn sass_sources_for_candidate(
-    document: &LspTextDocumentState,
-    candidate: &LspStyleHoverCandidate,
-) -> Vec<(String, bool)> {
-    let Some(sources) =
-        summarize_omena_query_sass_module_sources(document.uri.as_str(), document.text.as_str())
-    else {
-        return Vec::new();
-    };
+    // @forward alone does not bring the forwarded module into local scope.
+    let bindings = sass_binding_ranges(state, document);
     resolve_omena_query_sass_module_use_sources_for_candidate(
-        &sources,
+        bindings.sources(),
         candidate.namespace.as_deref(),
     )
     .into_iter()
-    .map(|s| (s, false))
-    .chain(
-        resolve_omena_query_sass_forward_sources(&sources)
-            .into_iter()
-            .map(|s| (s, true)),
-    )
+    .filter_map(|source| resolve_lsp_style_uri_for_specifier(state, document, &source))
+    .collect::<BTreeSet<_>>()
+    .into_iter()
     .collect()
 }
 
 fn sass_symbol_declarations_with_forwards(
     state: &dyn LspQueryReadView,
     document: &LspTextDocumentState,
-    symbol_kind: &str,
+    symbol_kind: &'static str,
     candidate: &LspStyleHoverCandidate,
     visited: &mut BTreeSet<String>,
 ) -> Vec<(String, LspStyleHoverCandidate)> {
     if !visited.insert(document.uri.clone()) {
         return Vec::new();
     }
+    let bindings = sass_binding_ranges(state, document);
+    let name = candidate.identity_name();
+    let binding = bindings.exported(symbol_kind, &name);
     let mut definitions =
-        sass_symbol_declarations_in_document(state, document, symbol_kind, candidate);
-    if summarize_omena_query_sass_module_sources(document.uri.as_str(), document.text.as_str())
-        .is_none()
-    {
-        return definitions;
-    }
-    for forward_edge in sass_forward_edges_for_document(document) {
-        let Some(uri) =
-            resolve_lsp_style_uri_for_specifier(state, document, forward_edge.source.as_str())
-        else {
+        sass_symbol_declarations_in_document(state, document, symbol_kind, binding);
+    for (source, original) in bindings.forwarded_member_sources(symbol_kind, &name) {
+        let Some(uri) = resolve_lsp_style_uri_for_specifier(state, document, source) else {
             continue;
         };
-        let Some(target_candidate) =
-            forward_edge.private_candidate_for_forwarded_public_candidate(candidate)
-        else {
-            continue;
-        };
+        let mut target_candidate = candidate.clone();
+        target_candidate.name = omena_syntax::ident::AuthoredPropertyTextV0::new(original);
+        target_candidate.property_key = None;
+        target_candidate.namespace = None;
         definitions.extend(sass_symbol_declarations_for_uri_with_visited(
             state,
             uri.as_str(),
@@ -538,100 +548,10 @@ fn sass_symbol_declarations_with_forwards(
             visited,
         ));
     }
+    // Path-local cycle guard. A sibling forward may expose a different
+    // upstream member of this same module under another prefix.
+    visited.remove(&document.uri);
     definitions
-}
-
-pub(crate) fn sass_forward_module_target_uris(
-    state: &dyn LspQueryReadView,
-    document: &LspTextDocumentState,
-    visited: &mut BTreeSet<String>,
-) -> Vec<String> {
-    if !visited.insert(document.uri.clone()) {
-        return Vec::new();
-    }
-    let Some(sources) =
-        summarize_omena_query_sass_module_sources(document.uri.as_str(), document.text.as_str())
-    else {
-        return Vec::new();
-    };
-    let mut uris = Vec::new();
-    for forward_source in resolve_omena_query_sass_forward_sources(&sources) {
-        if let Some(uri) =
-            resolve_lsp_style_uri_for_specifier(state, document, forward_source.as_str())
-        {
-            uris.push(uri.clone());
-        }
-    }
-    uris.sort();
-    uris.dedup();
-    uris
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SassForwardEdgeForLsp {
-    pub(crate) source: String,
-    forward_prefix: Option<String>,
-}
-
-impl SassForwardEdgeForLsp {
-    pub(crate) fn private_candidate_for_forwarded_public_candidate(
-        &self,
-        candidate: &LspStyleHoverCandidate,
-    ) -> Option<LspStyleHoverCandidate> {
-        let private_name = unapply_sass_forward_prefix(
-            self.forward_prefix.as_deref(),
-            candidate.identity_name().as_str(),
-        )?;
-        let mut target = candidate.clone();
-        target.name = omena_syntax::ident::AuthoredPropertyTextV0::new(private_name);
-        target.property_key = None;
-        target.namespace = None;
-        Some(target)
-    }
-}
-
-pub(crate) fn sass_forward_edges_for_document(
-    document: &LspTextDocumentState,
-) -> Vec<SassForwardEdgeForLsp> {
-    let facts = summarize_omena_query_omena_parser_style_facts(
-        document.text.as_str(),
-        query_style_dialect_for_uri(document.uri.as_str()),
-    );
-    facts
-        .sass_module_edges
-        .into_iter()
-        .filter(|edge| edge.kind == "sassForward")
-        .map(|edge| SassForwardEdgeForLsp {
-            source: edge.source,
-            forward_prefix: edge.forward_prefix,
-        })
-        .collect()
-}
-
-pub(crate) fn unapply_sass_forward_prefix(
-    prefix: Option<&str>,
-    exposed_name: &str,
-) -> Option<String> {
-    let Some(prefix) = prefix else {
-        return Some(exposed_name.to_string());
-    };
-    if let Some(star_offset) = prefix.find('*') {
-        let before = prefix.get(..star_offset).unwrap_or_default();
-        let after = prefix
-            .get(star_offset + '*'.len_utf8()..)
-            .unwrap_or_default();
-        let without_before = exposed_name.strip_prefix(before)?;
-        let without_after = if after.is_empty() {
-            without_before
-        } else {
-            without_before.strip_suffix(after)?
-        };
-        return Some(without_after.to_string());
-    }
-    exposed_name
-        .strip_prefix(prefix)
-        .map(str::to_string)
-        .filter(|name| !name.is_empty())
 }
 
 pub(crate) fn reference_lens_title(count: usize) -> String {

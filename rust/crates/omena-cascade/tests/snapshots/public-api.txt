@@ -109,6 +109,7 @@ impl omena_cascade::ModuleRank
 impl omena_cascade::OpenWorldTieEvidence
 impl omena_cascade::OrderedTokenWordV0
 impl omena_cascade::OrderedTokenWordV0
+impl omena_cascade::PreparedSelectorV0
 impl omena_cascade::ScopeProximityV0
 impl omena_cascade::SelectorContextWitness
 impl omena_cascade::SelectorSignature
@@ -412,6 +413,10 @@ pub fn omena_cascade::OrderedTokenWordV0::serialize<S>(&self, S) -> core::result
 pub fn omena_cascade::OrderedTokenWordV0::serialize<S>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error> where S: serde_core::ser::Serializer
 pub fn omena_cascade::OrderedTokenWordV0::tokens(&self) -> &[omena_syntax::ident::CanonicalClassKeyV0]
 pub fn omena_cascade::OrderedTokenWordV0::tokens(&self) -> &[omena_syntax::ident::CanonicalClassKeyV0]
+pub fn omena_cascade::PreparedSelectorV0::match_witness(&self, &omena_cascade::ElementSignature) -> omena_cascade::SelectorMatchWitness
+pub fn omena_cascade::PreparedSelectorV0::new(&str) -> Self
+pub fn omena_cascade::PreparedSelectorV0::required_class_for_exact_match(&self) -> core::option::Option<&omena_syntax::ident::CanonicalClassKeyV0>
+pub fn omena_cascade::PreparedSelectorV0::simple_signature(&self) -> core::option::Option<&omena_cascade::SelectorSignature>
 pub fn omena_cascade::SelectorContextWitness::no_match() -> Self
 pub fn omena_cascade::SelectorSignature::requires_class(&self, &str) -> bool
 pub fn omena_cascade::ShorthandCombinationProofV0::eq(&self, &Self) -> bool
@@ -1628,6 +1633,7 @@ pub struct omena_cascade::ModuleFootprintV0
 pub struct omena_cascade::ModuleRank
 pub struct omena_cascade::OrderedTokenWordV0
 pub struct omena_cascade::OutcomeConjunctionWitnessV0
+pub struct omena_cascade::PreparedSelectorV0
 pub struct omena_cascade::RecheckSelectionV0
 pub struct omena_cascade::ResolverEvidenceV0
 pub struct omena_cascade::ScopeFlattenInputV0

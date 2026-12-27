@@ -5471,6 +5471,7 @@
       "inputPaths": [
         "packages/check-orchestrator/src/evidence/scan-surface-manifest.ts",
         "rust/Cargo.toml",
+        "rust/crates/omena-query/tests/fixtures/sdk-workflow-parity/src/card.module.scss",
         "scripts/lib/native-rust-toolchain.ts"
       ],
       "inputScannerPaths": ["scripts/check-rust-omena-sdk-workflow-parity.ts"],

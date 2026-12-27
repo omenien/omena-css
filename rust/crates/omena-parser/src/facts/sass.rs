@@ -15,7 +15,7 @@ use crate::{
     skip_trivia_tokens, top_level_token_text_index,
 };
 
-use super::scss_variable_token_is_declaration;
+use super::variables::{SassVariableRole, scss_variable_role};
 use super::{StyleFactNodeEvent, StyleFactSink};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,12 +115,12 @@ fn sass_symbol_facts_from_token_view_with_declared_functions(
     for (index, token) in tokens.iter().enumerate() {
         match token.kind {
             SyntaxKind::ScssVariable => {
-                let kind = if scss_variable_token_is_declaration(tokens, index) {
-                    ParsedSassSymbolFactKind::VariableDeclaration
-                } else {
-                    ParsedSassSymbolFactKind::VariableReference
+                let kind = match scss_variable_role(tokens, index) {
+                    SassVariableRole::Label => continue,
+                    SassVariableRole::Reference => ParsedSassSymbolFactKind::VariableReference,
+                    _ => ParsedSassSymbolFactKind::VariableDeclaration,
                 };
-                let namespace = (!scss_variable_token_is_declaration(tokens, index))
+                let namespace = (kind == ParsedSassSymbolFactKind::VariableReference)
                     .then(|| sass_member_namespace_before(tokens, index))
                     .flatten();
                 symbols.push(ParsedSassSymbolFact {
@@ -402,7 +402,7 @@ fn collect_sass_callable_declaration_names(
 }
 
 fn canonical_sass_callable_name(name: &str) -> String {
-    name.trim().replace('_', "-")
+    super::fold_sass_symbol_name(name.trim())
 }
 
 fn sass_callable_name_after_at_rule<'text>(
@@ -598,6 +598,71 @@ fn css_import_request(
     }
 }
 
+/// Sass distinguishes a quoted path whose *contents* look like url()
+/// from URL syntax. Keep the actual lexeme, including quotes or wrapper.
+pub fn sass_import_is_plain_css(lexeme: &str, media_qualified: bool) -> bool {
+    if media_qualified {
+        return true;
+    }
+    let Some(quote) = lexeme.chars().next().filter(|c| matches!(c, '\'' | '"')) else {
+        return true;
+    };
+    let Some(path) = lexeme[1..].strip_suffix(quote) else {
+        return true;
+    };
+    path.ends_with(".css")
+        || path.starts_with("http://")
+        || path.starts_with("https://")
+        || path.starts_with("//")
+}
+
+impl ParsedSassModuleEdgeFact {
+    pub fn is_plain_css_import(&self, text: &str) -> bool {
+        self.kind == ParsedSassModuleEdgeFactKind::Import
+            && text
+                .get(usize::from(self.range.start())..usize::from(self.range.end()))
+                .is_none_or(|s| sass_import_is_plain_css(s, self.media_qualified))
+    }
+}
+
+struct SassImportItem {
+    source: String,
+    range: TextRange,
+    after: usize,
+    end: usize,
+    plain: bool,
+}
+
+/// Stop after a media list begins. Strings inside supports(), layer() or
+/// a media feature are not more files. Each preceding peer is independent.
+fn sass_import_items(tokens: &[Token<'_>], start: usize, end: usize) -> Vec<SassImportItem> {
+    let mut items = Vec::new();
+    let mut cursor = start;
+    while let Some(first) = next_non_trivia_token_index_until(tokens, cursor, end) {
+        let Some((_, after, source)) = css_import_request(tokens, first, end) else {
+            break;
+        };
+        let next = next_non_trivia_token_index_until(tokens, after, end);
+        let peer = next.filter(|i| tokens[*i].kind == SyntaxKind::Comma);
+        let item_end = peer.unwrap_or(end);
+        let media = next.is_some() && peer.is_none();
+        let plain = tokens[first].kind != SyntaxKind::String
+            || sass_import_is_plain_css(tokens[first].text, media);
+        items.push(SassImportItem {
+            source,
+            range: TextRange::new(tokens[first].range.start(), tokens[after - 1].range.end()),
+            after,
+            end: item_end,
+            plain,
+        });
+        let Some(comma) = peer else {
+            break;
+        };
+        cursor = comma + 1;
+    }
+    items
+}
+
 pub fn collect_import_occurrence_facts_from_cst(
     text: &str,
     parsed: &ParseResult,
@@ -681,6 +746,36 @@ pub fn collect_import_occurrence_facts_from_cst(
                             ordinal = ordinal.saturating_add(1);
                             facts.push(ParsedImportOccurrenceFactV0 {
                                 source,
+                                occurrence,
+                                is_top_level: import_is_top_level(&sink, node),
+                            });
+                        }
+                        continue;
+                    }
+                    if matches!(dialect, StyleDialect::Scss | StyleDialect::Sass) {
+                        for item in sass_import_items(tokens, start, end) {
+                            use crate::closed_world::ImportOccurrenceDialectV0 as D;
+                            let context = parse_import_occurrence_context_tokens(
+                                tokens,
+                                item.after,
+                                item.end,
+                                Vec::new(),
+                            );
+                            let occurrence = crate::closed_world::ImportOccurrenceIdV0::new(
+                                importer.clone(),
+                                u32::from(item.range.start()),
+                                u32::from(item.range.end()),
+                                ordinal,
+                                if item.plain {
+                                    D::SassPlainCssImport
+                                } else {
+                                    D::SassImport
+                                },
+                                context,
+                            );
+                            ordinal = ordinal.saturating_add(1);
+                            facts.push(ParsedImportOccurrenceFactV0 {
+                                source: item.source,
                                 occurrence,
                                 is_top_level: import_is_top_level(&sink, node),
                             });
@@ -819,15 +914,7 @@ fn classify_import_occurrence_dialect(
             }
         }
         crate::StyleDialect::Scss | crate::StyleDialect::Sass => {
-            if context.layer.is_some()
-                || context.anonymous_layer
-                || context.supports.is_some()
-                || context.media.is_some()
-            {
-                crate::closed_world::ImportOccurrenceDialectV0::SassPlainCssImport
-            } else {
-                crate::closed_world::ImportOccurrenceDialectV0::SassImport
-            }
+            unreachable!("Sass import items already classified")
         }
     }
 }
@@ -1013,7 +1100,15 @@ fn collect_sass_module_edge_facts_from_rule_tokens(
                     );
                 }
             } else {
-                collect_sass_import_module_edges(tokens, start, end, is_top_level, edges, seen);
+                collect_sass_import_module_edges(
+                    dialect,
+                    tokens,
+                    start,
+                    end,
+                    is_top_level,
+                    edges,
+                    seen,
+                );
             }
             continue;
         }
@@ -1074,6 +1169,7 @@ fn sass_module_edge_kind(text: &str) -> Option<ParsedSassModuleEdgeFactKind> {
 }
 
 fn collect_sass_import_module_edges(
+    dialect: StyleDialect,
     tokens: &[Token<'_>],
     start: usize,
     end: usize,
@@ -1081,6 +1177,32 @@ fn collect_sass_import_module_edges(
     edges: &mut Vec<ParsedSassModuleEdgeFact>,
     seen: &mut BTreeSet<(ParsedSassModuleEdgeFactKind, String, u32, u32)>,
 ) {
+    if matches!(dialect, StyleDialect::Scss | StyleDialect::Sass) {
+        for item in sass_import_items(tokens, start, end) {
+            push_sass_module_edge_fact(
+                edges,
+                seen,
+                ParsedSassModuleEdgeFact {
+                    kind: ParsedSassModuleEdgeFactKind::Import,
+                    source: item.source,
+                    namespace_kind: None,
+                    namespace: None,
+                    forward_prefix: None,
+                    visibility_filter_kind: None,
+                    visibility_filter_names: Vec::new(),
+                    visibility_filter_export_names: Vec::new(),
+                    media_qualified: next_non_trivia_token_index_until(
+                        tokens, item.after, item.end,
+                    )
+                    .is_some(),
+                    range: item.range,
+                    is_top_level,
+                },
+            );
+        }
+        return;
+    }
+    // Less retains its option-list grammar.
     for index in start..end {
         let token = tokens[index];
         if !matches!(token.kind, SyntaxKind::String | SyntaxKind::Url) {

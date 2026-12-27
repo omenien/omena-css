@@ -9,6 +9,10 @@ mod css_modules;
 mod emission_selectors;
 mod icss;
 mod sass;
+mod sass_bindings;
+pub use sass_bindings::{
+    SassLexicalBindingsV0, SassSymbolKeyV0, fold_sass_symbol_name, sass_symbol_key,
+};
 mod selectors;
 mod variables;
 
@@ -251,6 +255,7 @@ pub use sass::{
     ParsedSassCallableParameterFact, ParsedSassCallableSignatureFact, ParsedSassIncludeFact,
     ParsedSassModuleEdgeFact, ParsedSassModuleEdgeFactKind, ParsedSassPlaceholderDefinitionFact,
     ParsedSassSymbolFact, ParsedSassSymbolFactKind, collect_import_occurrence_facts_from_cst,
+    sass_import_is_plain_css,
 };
 pub(crate) use sass::{
     collect_extend_target_facts_from_sink, collect_sass_include_facts_from_sink,
@@ -267,8 +272,8 @@ pub(crate) use selectors::{
     css_module_block_scope_marker_in_header, css_module_header_is_global_only,
     resolve_selector_header, split_selector_groups,
 };
+pub(crate) use variables::collect_variable_facts_from_sink;
 pub use variables::{ParsedVariableFact, ParsedVariableFactKind, ParsedVariableFactNameV0};
-pub(crate) use variables::{collect_variable_facts_from_sink, scss_variable_token_is_declaration};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedStyleFacts {
@@ -478,18 +483,30 @@ pub fn css_module_facts_from_cst(text: &str, parsed: &ParseResult) -> ParsedStyl
     facts_from_sink(&StyleFactSink::from_cst(text, parsed), true, None)
 }
 
-pub(crate) fn document_facts(
+#[derive(Debug)]
+pub(crate) struct DocumentFacts {
+    pub facts: ParsedStyleFacts,
+    pub sites: Vec<CssClassSiteV0>,
+    pub sass: SassLexicalBindingsV0,
+}
+
+pub(crate) fn document_facts(text: &str, parsed: &ParseResult, module: bool) -> DocumentFacts {
+    let sink = StyleFactSink::from_cst(text, parsed);
+    let mut sites = Vec::new();
+    let facts = facts_from_sink(&sink, module, Some(&mut sites));
+    let sass = SassLexicalBindingsV0::from_sink(&sink, &facts.sass_symbols);
+    DocumentFacts { facts, sites, sass }
+}
+
+/// One-shot projection for consumers that already own the parse.
+pub fn bound_facts_from_cst(
     text: &str,
     parsed: &ParseResult,
-    module: bool,
-) -> (ParsedStyleFacts, Vec<CssClassSiteV0>) {
-    let mut sites = Vec::new();
-    let facts = facts_from_sink(
-        &StyleFactSink::from_cst(text, parsed),
-        module,
-        Some(&mut sites),
-    );
-    (facts, sites)
+) -> (ParsedStyleFacts, SassLexicalBindingsV0) {
+    let sink = StyleFactSink::from_cst(text, parsed);
+    let facts = facts_from_sink(&sink, false, None);
+    let bindings = SassLexicalBindingsV0::from_sink(&sink, &facts.sass_symbols);
+    (facts, bindings)
 }
 
 fn facts_from_sink(
@@ -557,8 +574,12 @@ fn facts_from_sink(
     }
 }
 
-pub(crate) fn product_facts_from_cst(text: &str, parsed: &ParseResult) -> ParsedStyleFacts {
-    ProductFacts::from(facts_from_cst(text, parsed)).into()
+pub(crate) fn product_facts_from_cst(
+    text: &str,
+    parsed: &ParseResult,
+) -> (ParsedStyleFacts, SassLexicalBindingsV0) {
+    let (facts, bindings) = bound_facts_from_cst(text, parsed);
+    (ProductFacts::from(facts).into(), bindings)
 }
 
 #[cfg(test)]

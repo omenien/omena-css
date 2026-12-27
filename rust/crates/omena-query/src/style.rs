@@ -7,8 +7,7 @@ use omena_syntax::{
     OmenaLineIndexV0, css_keyword,
     ident::{
         AuthoredPropertyTextV0, CanonicalClassKeyV0, CanonicalCustomPropertyNameV0,
-        CanonicalPropertyKeyV0, ClassNameV0, PropertyNameV0, is_ascii_word_continue,
-        is_css_name_continue,
+        CanonicalPropertyKeyV0, ClassNameV0, is_ascii_word_continue, is_css_name_continue,
     },
 };
 use std::cell::RefCell;
@@ -34,6 +33,7 @@ mod completion;
 mod cross_file_hypergraph;
 mod cross_file_summary;
 mod diagnostic_suppressions;
+pub use diagnostic_suppressions::style_diagnostic_strictness_label;
 mod diagnostics;
 mod dynamic_classname;
 mod insights;
@@ -186,8 +186,7 @@ pub use origin_inputs::{
 pub(crate) use parser_facade::style_facts_collect_probe;
 use parser_facade::{
     collect_omena_query_omena_parser_style_facts_raw, omena_parser_dialect_for_style_path,
-    omena_parser_style_dialect_label, omena_query_sass_symbol_fact_kind_is_declaration,
-    omena_query_sass_symbol_fact_kind_is_reference,
+    omena_parser_style_dialect_label, omena_query_sass_symbol_fact_kind_is_reference,
     summarize_omena_query_omena_parser_style_facts_from_facts,
 };
 pub use parser_facade::{
@@ -254,8 +253,9 @@ pub use salsa_memo::{
 };
 pub use sass::{
     is_omena_query_sass_symbol_candidate_kind, is_omena_query_sass_symbol_declaration_kind,
-    is_omena_query_sass_symbol_reference_kind, omena_query_sass_symbol_kind_from_candidate_kind,
-    omena_query_sass_symbol_target_matches, resolve_omena_query_sass_forward_sources,
+    is_omena_query_sass_symbol_reference_kind, is_sass_member_identifier,
+    omena_query_sass_symbol_kind_from_candidate_kind, omena_query_sass_symbol_target_matches,
+    resolve_omena_query_sass_forward_sources,
     resolve_omena_query_sass_module_use_sources_for_candidate,
     resolve_omena_query_sass_symbol_declarations, summarize_omena_query_sass_module_sources,
 };
@@ -982,7 +982,7 @@ pub struct OmenaQueryStyleCascadeNarrowingSubstrateV0 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct StyleCascadeNarrowingSubstrateEntry {
     style_path: String,
-    facts: OmenaQueryOmenaParserStyleFactsV0,
+    facts: OmenaQueryStyleFactEntry,
     declarations: Vec<cascade_checker::QueryCheckerCascadeDeclaration>,
     line_index: OmenaLineIndexV0,
 }
@@ -1008,6 +1008,7 @@ impl OmenaQueryStyleCascadeNarrowingSubstrateV0 {
     pub(crate) fn visible_sass_symbol_keys_for_workspace_file(
         &self,
         target_style_path: &str,
+        position: ParserPositionV0,
         package_manifests: &[OmenaQueryStylePackageManifestV0],
         external_sifs: &[OmenaQueryExternalSifInputV0],
         resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
@@ -1017,7 +1018,7 @@ impl OmenaQueryStyleCascadeNarrowingSubstrateV0 {
             .iter()
             .map(|entry| (entry.style_path.as_str(), &entry.facts))
             .collect::<BTreeMap<_, _>>();
-        diagnostics::collect_visible_sass_symbol_keys(
+        let mut visible = diagnostics::collect_visible_sass_symbol_keys(
             target_style_path,
             &facts_by_path,
             &self.resolution,
@@ -1027,7 +1028,33 @@ impl OmenaQueryStyleCascadeNarrowingSubstrateV0 {
                 tsconfig_path_mappings: resolution_inputs.tsconfig_path_mappings.as_slice(),
                 external_sifs,
             },
-        )
+        );
+        if let Some(entry) = self
+            .entries
+            .iter()
+            .find(|e| e.style_path == target_style_path)
+        {
+            let doc = entry.facts.document();
+            if let Some(offset) = byte_offset_for_parser_position_with_line_index(
+                doc.text(),
+                &entry.line_index,
+                position,
+            ) {
+                visible.extend(
+                    doc.sass_bindings()
+                        .visible_declarations(offset)
+                        .map(|order| {
+                            let decl = &doc.facts().sass_symbols[order];
+                            (
+                                decl.symbol_kind,
+                                None,
+                                omena_semantic::fold_sass_symbol_name(&decl.name),
+                            )
+                        }),
+                );
+            }
+        }
+        visible
     }
 }
 
@@ -1090,7 +1117,7 @@ pub fn collect_omena_query_style_cascade_narrowing_substrate_with_external_sifs(
             let facts = style_fact_entries
                 .iter()
                 .find(|entry| entry.style_path == source.style_path)
-                .map(|entry| entry.facts.clone())?;
+                .cloned()?;
             Some(StyleCascadeNarrowingSubstrateEntry {
                 style_path: source.style_path.clone(),
                 facts,
@@ -2089,7 +2116,11 @@ fn collect_omena_query_style_fact_entry_from_raw(
         sass_module_public_function_names,
     ) = sass_module_public_member_names_from_parser_facts(&raw_facts);
     let compositions_complete = parser_facade::composition_occurrences_bound(&raw_facts);
-    let facts = summarize_omena_query_omena_parser_style_facts_from_facts(raw_facts, dialect);
+    let facts = summarize_omena_query_omena_parser_style_facts_from_facts(
+        raw_facts,
+        dialect,
+        parser_materialization.0.sass_bindings(),
+    );
     let semantic_runtime_index = semantic_runtime_index_from_query_style_facts(style_path, &facts);
     OmenaQueryStyleFactEntry(std::sync::Arc::new(StyleFactData {
         module_id: omena_resolver::SnapshotModuleV0::from_source(style_path, style_source)
@@ -2368,7 +2399,7 @@ fn sass_module_public_member_names_from_parser_facts(
 fn canonical_public_sass_member_name(name: &str) -> Option<String> {
     let name = name.trim().strip_prefix('$').unwrap_or_else(|| name.trim());
     (!name.is_empty() && !name.starts_with('-') && !name.starts_with('_'))
-        .then(|| name.replace('_', "-"))
+        .then(|| omena_semantic::fold_sass_symbol_name(name))
 }
 
 fn style_selector_definitions_for_query(

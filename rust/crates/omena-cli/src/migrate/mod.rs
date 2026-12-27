@@ -466,7 +466,7 @@ fn build_sass_import_to_use_plan_with_oracle(
         for edge in source_edges.iter().filter(|edge| edge.kind == "sassImport") {
             let oracle_evidence_id =
                 stable_evidence_id("dart-sass-oracle", style.style_path.as_str());
-            if edge.media_qualified || sass_import_is_plain_css(edge.source.as_str()) {
+            if edge.is_plain_css_import(&style.style_source) {
                 blockers.push(MigrationBlockerV0 {
                     code: "plainCssImport".to_string(),
                     uri: Some(style.style_path.clone()),
@@ -806,14 +806,6 @@ fn sass_import_statement_edit(
         ""
     };
     Ok((start, end, format!("@use {source_token} as *{terminator}")))
-}
-
-fn sass_import_is_plain_css(source: &str) -> bool {
-    let source = source.to_ascii_lowercase();
-    source.ends_with(".css")
-        || source.starts_with("http://")
-        || source.starts_with("https://")
-        || source.starts_with("url(")
 }
 
 fn sass_dialect_for_path(path: &Path) -> Option<OmenaParserStyleDialect> {

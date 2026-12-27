@@ -366,7 +366,7 @@ pub struct ParsedStyleDocumentV0 {
     text: std::sync::Arc<String>,
     dialect: StyleDialect,
     parse: OnceLock<ParseResult>,
-    facts: OnceLock<(ParsedStyleFacts, Vec<crate::CssClassSiteV0>)>,
+    facts: OnceLock<crate::facts::DocumentFacts>,
     module: bool,
 }
 
@@ -395,19 +395,22 @@ impl ParsedStyleDocumentV0 {
     pub fn parsed(&self) -> &ParseResult {
         self.parse.get_or_init(|| parse(&self.text, self.dialect))
     }
-    fn document_facts(&self) -> &(ParsedStyleFacts, Vec<crate::CssClassSiteV0>) {
+    fn document_facts(&self) -> &crate::facts::DocumentFacts {
         self.facts
             .get_or_init(|| crate::facts::document_facts(&self.text, self.parsed(), self.module))
     }
     pub fn facts(&self) -> &ParsedStyleFacts {
-        &self.document_facts().0
+        &self.document_facts().facts
     }
     /// Retain the exact revision across projection and emission without copying source bytes.
     pub fn shared_text(&self) -> std::sync::Arc<String> {
         self.text.clone()
     }
     pub fn class_sites(&self) -> &[crate::CssClassSiteV0] {
-        &self.document_facts().1
+        &self.document_facts().sites
+    }
+    pub fn sass_bindings(&self) -> &crate::SassLexicalBindingsV0 {
+        &self.document_facts().sass
     }
 }
 

@@ -64,9 +64,9 @@
     "rust/crates/omena-value-lattice/"
   ],
   "baselineSiteCount": 144,
-  "currentSiteCount": 118,
+  "currentSiteCount": 117,
   "baselineNamedExemptSiteCount": 143,
-  "currentNamedExemptSiteCount": 118,
+  "currentNamedExemptSiteCount": 117,
   "sites": [
     {
       "path": "rust/crates/omena-bridge/src/source_syntax.rs",
@@ -97,7 +97,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/summaries.rs",
-      "line": 1016,
+      "line": 1018,
       "idiom": "matching-brace-helper",
       "family": "parser-owned-syntax",
       "disposition": "named-exempt",
@@ -151,7 +151,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 1543,
+      "line": 1578,
       "idiom": "brace-list-search",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -160,7 +160,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4736,
+      "line": 4775,
       "idiom": "brace-find",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -169,7 +169,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4792,
+      "line": 4831,
       "idiom": "brace-find",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -178,7 +178,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4878,
+      "line": 4917,
       "idiom": "brace-contains",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -219,15 +219,6 @@
       "family": "query-surface",
       "disposition": "named-exempt",
       "evidence": "fn matching_close_brace(source: &str, open_brace: usize) -> Option<usize> {",
-      "reason": "Query-layer source editing and diagnostics are outside the four authority migration families."
-    },
-    {
-      "path": "rust/crates/omena-query/src/style/diagnostic_suppressions.rs",
-      "line": 438,
-      "idiom": "brace-find",
-      "family": "query-surface",
-      "disposition": "named-exempt",
-      "evidence": ".find('{')",
       "reason": "Query-layer source editing and diagnostics are outside the four authority migration families."
     },
     {
@@ -1033,7 +1024,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/unit.rs",
-      "line": 176,
+      "line": 194,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -1042,7 +1033,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/unit.rs",
-      "line": 215,
+      "line": 254,
       "idiom": "matching-brace-helper",
       "family": "transform-domain",
       "disposition": "named-exempt",
@@ -1131,7 +1122,7 @@
       "reason": "Shared transform helpers remain visible until their callers consume typed CST spans."
     }
   ],
-  "siteDigest": "sha256:aabc98bb019ec3e629252c8701fbecab8d246b17eba057a80b2568477a73b1b9",
+  "siteDigest": "sha256:5c3c2461d79f125ddcaf4956811b08fac8ab0d2b7fbe49167c74418977d81274",
   "classSelectorScanner": {
     "policy": "decrease-only",
     "baselineSiteCount": 3,

@@ -289,7 +289,10 @@ fn summarize_soundiness_report(
             })?;
         let file_line_count = source.style_source.lines().count().max(1);
         line_count += file_line_count;
-        strictness_distribution.add(parse_report_strictness_label(&source.style_source));
+        strictness_distribution.add(omena_query::style_diagnostic_strictness_label(
+            &source.style_path,
+            &source.style_source,
+        ));
         boundary_diagnostics.add_summary(&summary);
         let suppression = summary.suppression_summary.as_ref();
         let original = suppression
@@ -420,29 +423,6 @@ impl SoundinessStrictnessDistributionV0 {
             _ => self.standard += 1,
         }
     }
-}
-
-fn parse_report_strictness_label(source: &str) -> &'static str {
-    let mut level = "standard";
-    for line in source.lines() {
-        let Some(offset) = line.find("@omena-strict") else {
-            continue;
-        };
-        let tail = &line[offset + "@omena-strict".len()..];
-        for token in tail
-            .split(|character: char| !character.is_ascii_alphanumeric() && character != '-')
-            .filter(|token| !token.is_empty())
-        {
-            match token {
-                "relaxed" => level = "relaxed",
-                "standard" => level = "standard",
-                "strict" => level = "strict",
-                "closed" => level = "closed",
-                _ => {}
-            }
-        }
-    }
-    level
 }
 
 fn noise_budget_check(

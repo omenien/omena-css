@@ -2141,6 +2141,15 @@ pub struct OmenaQuerySassModuleSourceEdgeV0 {
     pub media_qualified: bool,
 }
 
+impl OmenaQuerySassModuleSourceEdgeV0 {
+    pub fn is_plain_css_import(&self, source: &str) -> bool {
+        self.kind == "sassImport"
+            && source
+                .get(self.byte_span.start..self.byte_span.end)
+                .is_none_or(|s| omena_parser::sass_import_is_plain_css(s, self.media_qualified))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OmenaQueryCssModuleValueImportEdgeFactV0 {
@@ -2178,6 +2187,57 @@ pub struct OmenaQueryIcssImportEdgeFactV0 {
 pub struct OmenaQueryIcssExportEdgeFactV0 {
     pub export_name: String,
     pub reference_names: Vec<String>,
+}
+
+/// Position-only Sass projection. Its keys and values live in one document
+/// revision. It has no authority over names in a different document.
+#[derive(Debug, PartialEq, Eq)]
+pub struct OmenaSassBindingRangesV0 {
+    pub(crate) sources: OmenaQuerySassModuleSourcesV0,
+    pub(crate) forwards: Vec<omena_parser::ParsedSassModuleEdgeFact>,
+    pub(crate) origins: BTreeMap<ParserRangeV0, ParserRangeV0>,
+    pub(crate) public: BTreeMap<(&'static str, String), ParserRangeV0>,
+    pub(crate) deferred: BTreeSet<ParserRangeV0>,
+}
+
+impl OmenaSassBindingRangesV0 {
+    pub fn sources(&self) -> &OmenaQuerySassModuleSourcesV0 {
+        &self.sources
+    }
+    /// Only routes exporting this member, with the upstream name.
+    pub fn forwarded_member_sources(&self, kind: &'static str, name: &str) -> Vec<(&str, String)> {
+        self.forwards
+            .iter()
+            .filter_map(|edge| {
+                let filters = edge.visibility_filter_export_names.as_slice();
+                let (show, hide): (&[String], &[String]) = match edge.visibility_filter_kind {
+                    Some("show") if filters.is_empty() => return None,
+                    Some("show") => (filters, &[]),
+                    Some("hide") => (&[], filters),
+                    _ => (&[], &[]),
+                };
+                let original = omena_semantic::sass_forward_original_name(
+                    edge.forward_prefix.as_deref(),
+                    show,
+                    hide,
+                    kind,
+                    name,
+                )?;
+                Some((edge.source.as_str(), original))
+            })
+            .collect()
+    }
+    pub fn origin(&self, occurrence: ParserRangeV0) -> Option<ParserRangeV0> {
+        self.origins.get(&occurrence).copied()
+    }
+    pub fn is_deferred(&self, occurrence: ParserRangeV0) -> bool {
+        self.deferred.contains(&occurrence)
+    }
+    pub fn exported(&self, kind: &str, name: &str) -> Option<ParserRangeV0> {
+        self.public
+            .get(&(kind, omena_semantic::fold_sass_symbol_name(name)))
+            .copied()
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

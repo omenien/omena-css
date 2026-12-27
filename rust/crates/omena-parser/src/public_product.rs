@@ -620,12 +620,6 @@ struct SelectorBranch {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct SassVariableDeclScope {
-    name: String,
-    selector_names: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 struct StyleBlock {
     names: Vec<String>,
     context_text: Option<String>,
@@ -656,14 +650,21 @@ pub fn summarize_css_modules_intermediate(
 ) -> ParserIndexSummaryV0 {
     let line_index = SourceLineIndex::new(source);
     let parsed = parse(source, dialect);
-    let facts = product_facts_from_cst(source, &parsed);
+    let (facts, bindings) = product_facts_from_cst(source, &parsed);
     let blocks = style_blocks::collect_style_blocks_from_cst(source, &line_index, &parsed);
     let syntax_index = ProductSyntaxIndexV0::new(source, &parsed);
     let selectors = summarize_selectors(source, &line_index, &facts, &blocks);
     let values = summarize_values(source, &line_index, &facts, &blocks, &syntax_index);
     let custom_properties =
         summarize_custom_properties(source, &line_index, &facts, &blocks, &syntax_index);
-    let sass = summarize_sass(source, &line_index, &facts, &blocks, &syntax_index);
+    let sass = summarize_sass(
+        source,
+        &line_index,
+        &facts,
+        &blocks,
+        &syntax_index,
+        &bindings,
+    );
     let keyframes = summarize_keyframes(source, &line_index, &facts, &blocks, &syntax_index);
     let composes = summarize_composes(source, &line_index, &facts, &blocks);
     let wrappers = summarize_wrappers(&blocks);
@@ -1372,6 +1373,7 @@ fn summarize_sass(
     facts: &ParsedStyleFacts,
     blocks: &[StyleBlock],
     syntax_index: &ProductSyntaxIndexV0,
+    bindings: &crate::SassLexicalBindingsV0,
 ) -> ParserIndexSassFactsV0 {
     let mut variable_decl_names = BTreeSet::new();
     let mut variable_parameter_names = BTreeSet::new();
@@ -1382,28 +1384,16 @@ fn summarize_sass(
     let mut function_call_names = BTreeSet::new();
     let mut symbol_decl_facts = Vec::new();
     let mut selector_symbol_facts = Vec::new();
-    let mut global_variable_decl_names = BTreeSet::new();
-    let mut variable_decl_scopes = Vec::new();
 
-    for symbol in &facts.sass_symbols {
+    for (order, symbol) in facts.sass_symbols.iter().enumerate() {
         let byte_span = byte_span_for_range(symbol.range);
         let range = parser_range_for_byte_span(source, line_index, byte_span);
         match symbol.kind {
             ParsedSassSymbolFactKind::VariableDeclaration => {
-                if symbol.role == "parameter"
-                    || syntax_index.sass_parameter_list_contains(byte_span.start)
-                {
+                if bindings.is_parameter(order) {
                     variable_parameter_names.insert(symbol.name.clone());
                 } else {
                     variable_decl_names.insert(symbol.name.clone());
-                    let selector_names = selector_names_for_offset(blocks, byte_span.start);
-                    if selector_names.is_empty() {
-                        global_variable_decl_names.insert(symbol.name.clone());
-                    }
-                    variable_decl_scopes.push(SassVariableDeclScope {
-                        name: symbol.name.clone(),
-                        selector_names,
-                    });
                 }
                 symbol_decl_facts.push(ParserIndexSassSymbolDeclFactV0 {
                     symbol_kind: symbol.symbol_kind,
@@ -1449,54 +1439,29 @@ fn summarize_sass(
         }
     }
 
-    let mut resolved_variable_ref_names = BTreeSet::new();
-    let mut unresolved_variable_ref_names = BTreeSet::new();
-    for symbol in &facts.sass_symbols {
-        if symbol.kind != ParsedSassSymbolFactKind::VariableReference || symbol.namespace.is_some()
-        {
-            continue;
-        }
-        if is_sass_variable_reference_resolved(
-            &symbol.name,
-            range_start(symbol.range),
-            blocks,
-            &global_variable_decl_names,
-            &variable_parameter_names,
-            &variable_decl_scopes,
-        ) {
-            resolved_variable_ref_names.insert(symbol.name.clone());
-        } else {
-            unresolved_variable_ref_names.insert(symbol.name.clone());
-        }
-    }
-
-    let same_file_resolution = ParserIndexSassSameFileResolutionFactsV0 {
-        resolved_variable_ref_names: sorted(resolved_variable_ref_names),
-        unresolved_variable_ref_names: sorted(unresolved_variable_ref_names),
-        resolved_mixin_include_names: sorted(
-            mixin_include_names
+    let names = |kind, resolved| {
+        sorted(
+            facts
+                .sass_symbols
                 .iter()
-                .filter(|name| mixin_decl_names.contains(*name))
-                .cloned()
+                .enumerate()
+                .filter(|(order, symbol)| {
+                    symbol.kind == kind
+                        && symbol.namespace.is_none()
+                        && bindings.declaration_for_read(*order).is_some() == resolved
+                })
+                .map(|(_, symbol)| symbol.name.clone())
                 .collect(),
-        ),
-        unresolved_mixin_include_names: sorted(
-            mixin_include_names
-                .iter()
-                .filter(|name| !mixin_decl_names.contains(*name))
-                .cloned()
-                .collect(),
-        ),
-        resolved_function_call_names: sorted(
-            function_call_names
-                .iter()
-                .filter(|name| function_decl_names.contains(*name))
-                .cloned()
-                .collect(),
-        ),
+        )
     };
-
-    for symbol in &facts.sass_symbols {
+    let same_file_resolution = ParserIndexSassSameFileResolutionFactsV0 {
+        resolved_variable_ref_names: names(ParsedSassSymbolFactKind::VariableReference, true),
+        unresolved_variable_ref_names: names(ParsedSassSymbolFactKind::VariableReference, false),
+        resolved_mixin_include_names: names(ParsedSassSymbolFactKind::MixinInclude, true),
+        unresolved_mixin_include_names: names(ParsedSassSymbolFactKind::MixinInclude, false),
+        resolved_function_call_names: names(ParsedSassSymbolFactKind::FunctionCall, true),
+    };
+    for (order, symbol) in facts.sass_symbols.iter().enumerate() {
         if matches!(
             symbol.kind,
             ParsedSassSymbolFactKind::VariableDeclaration
@@ -1508,39 +1473,12 @@ fn summarize_sass(
         let offset = range_start(symbol.range);
         let byte_span = byte_span_for_range(symbol.range);
         for selector_name in selector_names_for_offset(blocks, offset) {
-            let resolution = match symbol.kind {
-                ParsedSassSymbolFactKind::VariableReference if symbol.namespace.is_some() => {
-                    "external"
-                }
-                ParsedSassSymbolFactKind::VariableReference
-                    if is_sass_variable_reference_resolved(
-                        &symbol.name,
-                        offset,
-                        blocks,
-                        &global_variable_decl_names,
-                        &variable_parameter_names,
-                        &variable_decl_scopes,
-                    ) =>
-                {
-                    "resolved"
-                }
-                ParsedSassSymbolFactKind::MixinInclude if symbol.namespace.is_some() => "external",
-                ParsedSassSymbolFactKind::MixinInclude
-                    if same_file_resolution
-                        .resolved_mixin_include_names
-                        .contains(&symbol.name) =>
-                {
-                    "resolved"
-                }
-                ParsedSassSymbolFactKind::FunctionCall if symbol.namespace.is_some() => "external",
-                ParsedSassSymbolFactKind::FunctionCall
-                    if same_file_resolution
-                        .resolved_function_call_names
-                        .contains(&symbol.name) =>
-                {
-                    "resolved"
-                }
-                _ => "unresolved",
+            let resolution = if symbol.namespace.is_some() {
+                "external"
+            } else if bindings.declaration_for_read(order).is_some() {
+                "resolved"
+            } else {
+                "unresolved"
             };
             selector_symbol_facts.push(ParserIndexSassSelectorSymbolFactV0 {
                 selector_name,
@@ -1628,27 +1566,18 @@ fn summarize_sass(
         variable_parameter_names: sorted(variable_parameter_names.clone()),
         variable_ref_names: sorted(variable_ref_names),
         selectors_with_variable_refs_names: selector_names_for_variable_symbols(
-            blocks,
-            facts,
-            &global_variable_decl_names,
-            &variable_parameter_names,
-            &variable_decl_scopes,
-            None,
+            blocks, facts, bindings, None,
         ),
         selectors_with_resolved_variable_refs_names: selector_names_for_variable_symbols(
             blocks,
             facts,
-            &global_variable_decl_names,
-            &variable_parameter_names,
-            &variable_decl_scopes,
+            bindings,
             Some(true),
         ),
         selectors_with_unresolved_variable_refs_names: selector_names_for_variable_symbols(
             blocks,
             facts,
-            &global_variable_decl_names,
-            &variable_parameter_names,
-            &variable_decl_scopes,
+            bindings,
             Some(false),
         ),
         mixin_decl_names: sorted(mixin_decl_names),
@@ -2325,58 +2254,24 @@ fn selector_names_from_contexts(contexts: &[String]) -> Vec<String> {
 fn selector_names_for_variable_symbols(
     blocks: &[StyleBlock],
     facts: &ParsedStyleFacts,
-    global_variable_decl_names: &BTreeSet<String>,
-    variable_parameter_names: &BTreeSet<String>,
-    variable_decl_scopes: &[SassVariableDeclScope],
+    bindings: &crate::SassLexicalBindingsV0,
     resolved_filter: Option<bool>,
 ) -> Vec<String> {
     facts
         .sass_symbols
         .iter()
-        .filter(|symbol| symbol.kind == ParsedSassSymbolFactKind::VariableReference)
-        .filter(|symbol| {
-            let Some(expected_resolved) = resolved_filter else {
-                return true;
-            };
-            if symbol.namespace.is_some() {
-                return false;
-            }
-            is_sass_variable_reference_resolved(
-                &symbol.name,
-                range_start(symbol.range),
-                blocks,
-                global_variable_decl_names,
-                variable_parameter_names,
-                variable_decl_scopes,
-            ) == expected_resolved
+        .enumerate()
+        .filter(|(order, symbol)| {
+            symbol.kind == ParsedSassSymbolFactKind::VariableReference
+                && resolved_filter.is_none_or(|expected| {
+                    symbol.namespace.is_none()
+                        && bindings.declaration_for_read(*order).is_some() == expected
+                })
         })
-        .flat_map(|symbol| selector_names_for_offset(blocks, range_start(symbol.range)))
+        .flat_map(|(_, symbol)| selector_names_for_offset(blocks, range_start(symbol.range)))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()
-}
-
-fn is_sass_variable_reference_resolved(
-    name: &str,
-    offset: usize,
-    blocks: &[StyleBlock],
-    global_variable_decl_names: &BTreeSet<String>,
-    variable_parameter_names: &BTreeSet<String>,
-    variable_decl_scopes: &[SassVariableDeclScope],
-) -> bool {
-    if global_variable_decl_names.contains(name) || variable_parameter_names.contains(name) {
-        return true;
-    }
-    let reference_selectors = selector_names_for_offset(blocks, offset);
-    !reference_selectors.is_empty()
-        && variable_decl_scopes.iter().any(|scope| {
-            scope.name == name
-                && !scope.selector_names.is_empty()
-                && scope
-                    .selector_names
-                    .iter()
-                    .any(|selector| reference_selectors.contains(selector))
-        })
 }
 
 fn selector_names_for_symbols(

@@ -126,16 +126,20 @@ pub fn summarize_omena_query_omena_parser_style_facts(
     style_source: &str,
     dialect: OmenaParserStyleDialect,
 ) -> OmenaQueryOmenaParserStyleFactsV0 {
-    let facts = collect_omena_query_omena_parser_style_facts_raw(style_source, dialect);
-    summarize_omena_query_omena_parser_style_facts_from_facts(facts, dialect)
+    #[cfg(test)]
+    style_facts_collect_probe::record();
+    let parsed = parse_omena_query_omena_parser_style_source(style_source, dialect);
+    let (facts, bindings) = omena_parser::bound_facts_from_cst(style_source, &parsed);
+    summarize_omena_query_omena_parser_style_facts_from_facts(facts, dialect, &bindings)
 }
 
 pub(super) fn summarize_omena_query_omena_parser_style_facts_from_facts(
     facts: ParsedStyleFacts,
     dialect: OmenaParserStyleDialect,
+    bindings: &omena_parser::SassLexicalBindingsV0,
 ) -> OmenaQueryOmenaParserStyleFactsV0 {
     let sass_symbol_resolution =
-        summarize_omena_query_sass_symbol_resolution(facts.sass_symbols.as_slice());
+        summarize_omena_query_sass_symbol_resolution(facts.sass_symbols.as_slice(), bindings);
     let mut class_selector_names = Vec::new();
     let mut id_selector_names = Vec::new();
     let mut placeholder_selector_names = Vec::new();
@@ -459,11 +463,8 @@ pub(super) fn omena_query_sass_module_edge_fact_kind_label(
 
 fn summarize_omena_query_sass_symbol_resolution(
     symbols: &[omena_parser::ParsedSassSymbolFact],
+    bindings: &omena_parser::SassLexicalBindingsV0,
 ) -> OmenaQuerySassSymbolResolutionV0 {
-    let mut declaration_by_symbol: BTreeMap<
-        (&'static str, Option<String>, String),
-        (usize, &'static str),
-    > = BTreeMap::new();
     let mut declaration_count = 0usize;
     let mut reference_count = 0usize;
     let mut edges = Vec::new();
@@ -472,14 +473,6 @@ fn summarize_omena_query_sass_symbol_resolution(
         let kind = omena_query_sass_symbol_fact_kind_label(symbol.kind);
         if omena_query_sass_symbol_fact_kind_is_declaration(symbol.kind) {
             declaration_count += 1;
-            declaration_by_symbol.insert(
-                (
-                    symbol.symbol_kind,
-                    symbol.namespace.clone(),
-                    symbol.name.clone(),
-                ),
-                (source_order, kind),
-            );
             continue;
         }
         if !omena_query_sass_symbol_fact_kind_is_reference(symbol.kind) {
@@ -487,11 +480,7 @@ fn summarize_omena_query_sass_symbol_resolution(
         }
 
         reference_count += 1;
-        let declaration = declaration_by_symbol.get(&(
-            symbol.symbol_kind,
-            symbol.namespace.clone(),
-            symbol.name.clone(),
-        ));
+        let declaration = bindings.declaration_for_read(source_order);
         edges.push(OmenaQuerySassSymbolResolutionEdgeV0 {
             symbol_kind: symbol.symbol_kind,
             name: symbol.name.clone(),
@@ -499,8 +488,9 @@ fn summarize_omena_query_sass_symbol_resolution(
             reference_kind: kind,
             reference_role: symbol.role,
             reference_source_order: source_order,
-            declaration_kind: declaration.map(|(_, declaration_kind)| *declaration_kind),
-            declaration_source_order: declaration.map(|(declaration_order, _)| *declaration_order),
+            declaration_kind: declaration
+                .map(|i| omena_query_sass_symbol_fact_kind_label(symbols[i].kind)),
+            declaration_source_order: declaration,
             status: if declaration.is_some() {
                 "resolved"
             } else {

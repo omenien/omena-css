@@ -314,6 +314,9 @@ pub(super) fn summarize_omena_query_external_sif_boundary_diagnostics(
     let mut emitted = BTreeSet::new();
     let mut diagnostics = Vec::new();
     for edge in &facts.sass_module_edges {
+        if edge.is_plain_css_import(&target.style_source) {
+            continue;
+        }
         if !emitted.insert((edge.kind, edge.source.clone())) {
             continue;
         }

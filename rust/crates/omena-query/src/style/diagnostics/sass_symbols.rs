@@ -30,7 +30,7 @@ pub(super) fn sass_symbol_key(
 }
 
 struct QueryVisibleSassSymbolsResolver<'a> {
-    facts_by_path: &'a BTreeMap<&'a str, &'a OmenaQueryOmenaParserStyleFactsV0>,
+    facts_by_path: &'a BTreeMap<&'a str, &'a OmenaQueryStyleFactEntry>,
     resolution: &'a OmenaQuerySassModuleCrossFileResolutionV0,
     external_sif_context: OmenaQueryExternalSifResolutionContext<'a>,
 }
@@ -72,17 +72,18 @@ impl omena_semantic::SassModuleVisibleSymbolsResolverV0 for QueryVisibleSassSymb
 
 pub(in crate::style) fn collect_visible_sass_symbol_keys(
     target_style_path: &str,
-    facts_by_path: &BTreeMap<&str, &OmenaQueryOmenaParserStyleFactsV0>,
+    facts_by_path: &BTreeMap<&str, &OmenaQueryStyleFactEntry>,
     resolution: &OmenaQuerySassModuleCrossFileResolutionV0,
     external_sif_context: OmenaQueryExternalSifResolutionContext<'_>,
 ) -> BTreeSet<SassSymbolKey> {
-    let semantic_edges = semantic_sass_module_edges_from_query_resolution(resolution);
+    let semantic_edges =
+        semantic_sass_module_edges_from_query_resolution(resolution, facts_by_path);
     let resolver = QueryVisibleSassSymbolsResolver {
         facts_by_path,
         resolution,
         external_sif_context,
     };
-    omena_semantic::collect_visible_sass_symbol_keys(
+    omena_semantic::collect_imported_sass_symbol_keys(
         target_style_path,
         semantic_edges.as_slice(),
         &resolver,
@@ -107,7 +108,7 @@ pub(crate) fn collect_omena_query_visible_sass_symbol_keys_for_workspace_file(
     let style_fact_entries = collect_omena_query_style_fact_entries(style_source_refs.as_slice());
     let facts_by_path = style_fact_entries
         .iter()
-        .map(|entry| (entry.style_path.as_str(), &entry.facts))
+        .map(|entry| (entry.style_path.as_str(), entry))
         .collect::<BTreeMap<_, _>>();
     let resolution = summarize_sass_module_cross_file_resolution_with_external_sifs(
         &style_fact_entries,
@@ -129,15 +130,19 @@ pub(crate) fn collect_omena_query_visible_sass_symbol_keys_for_workspace_file(
     )
 }
 
+// Cross-module visibility is limited to the module interface, even when
+// the local document contains additional loop bindings or private members.
 fn own_sass_symbol_declaration_keys(
-    facts: &OmenaQueryOmenaParserStyleFactsV0,
+    entry: &OmenaQueryStyleFactEntry,
 ) -> BTreeSet<(&'static str, String)> {
-    facts
-        .sass_symbol_facts
-        .iter()
-        .filter(|fact| is_omena_query_sass_symbol_declaration_kind(fact.kind))
-        .map(|fact| (fact.symbol_kind, fact.name.clone()))
-        .collect()
+    [
+        ("variable", &entry.sass_module_public_variable_names),
+        ("mixin", &entry.sass_module_public_mixin_names),
+        ("function", &entry.sass_module_public_function_names),
+    ]
+    .into_iter()
+    .flat_map(|(kind, names)| names.iter().map(move |name| (kind, name.clone())))
+    .collect()
 }
 
 pub(super) fn sass_forward_filter_name_matches_symbol(
@@ -155,7 +160,23 @@ pub(super) fn apply_sass_forward_prefix(prefix: Option<&str>, name: &str) -> Str
 
 fn semantic_sass_module_edges_from_query_resolution(
     resolution: &OmenaQuerySassModuleCrossFileResolutionV0,
+    facts_by_path: &BTreeMap<&str, &OmenaQueryStyleFactEntry>,
 ) -> Vec<omena_semantic::SassModuleGraphEdgeFactV0> {
+    // The public V0 summary projects bare names for display. Recover the
+    // typed filter from the very same input, keyed by forward occurrence.
+    let mut forwards = BTreeMap::new();
+    for (&path, entry) in facts_by_path {
+        for (ordinal, edge) in entry
+            .document()
+            .facts()
+            .sass_module_edges
+            .iter()
+            .filter(|edge| edge.kind == omena_parser::ParsedSassModuleEdgeFactKind::Forward)
+            .enumerate()
+        {
+            forwards.insert((path, ordinal, edge.source.as_str()), edge);
+        }
+    }
     resolution
         .edges
         .iter()
@@ -168,7 +189,18 @@ fn semantic_sass_module_edges_from_query_resolution(
             namespace: edge.namespace.clone(),
             forward_prefix: edge.forward_prefix.clone(),
             visibility_filter_kind: edge.visibility_filter_kind,
-            visibility_filter_names: edge.visibility_filter_names.clone(),
+            visibility_filter_names: if edge.edge_kind == "sassForward" {
+                forwards
+                    .get(&(
+                        edge.from_style_path.as_str(),
+                        edge.rule_ordinal,
+                        edge.source.as_str(),
+                    ))
+                    .map(|e| e.visibility_filter_export_names.clone())
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            },
             resolved_style_path: edge.resolved_style_path.clone(),
             status: edge.status,
             configuration_signature: edge.configuration_signature.clone(),

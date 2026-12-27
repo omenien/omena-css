@@ -160,13 +160,11 @@ fn variable_facts_from_token_view(tokens: &[Token<'_>]) -> Vec<ParsedVariableFac
     let mut variables = Vec::new();
     for (index, token) in tokens.iter().enumerate() {
         let kind = match token.kind {
-            SyntaxKind::ScssVariable => {
-                if scss_variable_token_is_declaration(tokens, index) {
-                    ParsedVariableFactKind::ScssDeclaration
-                } else {
-                    ParsedVariableFactKind::ScssReference
-                }
-            }
+            SyntaxKind::ScssVariable => match scss_variable_role(tokens, index) {
+                SassVariableRole::Label => continue,
+                SassVariableRole::Reference => ParsedVariableFactKind::ScssReference,
+                _ => ParsedVariableFactKind::ScssDeclaration,
+            },
             SyntaxKind::LessVariable => {
                 if next_non_trivia_token(tokens, index + 1)
                     .is_some_and(|candidate| candidate.kind == SyntaxKind::Colon)
@@ -362,16 +360,92 @@ fn custom_property_reference_has_var_fallback(tokens: &[Token<'_>], index: usize
     false
 }
 
-pub(crate) fn scss_variable_token_is_declaration(tokens: &[Token<'_>], index: usize) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SassVariableRole {
+    Declaration,
+    Parameter,
+    Loop,
+    Label,
+    Reference,
+}
+
+/// A keyword argument or a `with` key names a parameter in another scope.
+/// In a callable header only the first token of each top-level argument binds.
+/// In particular the last token of a default value is still a read.
+pub(super) fn scss_variable_role(tokens: &[Token<'_>], index: usize) -> SassVariableRole {
+    use SassVariableRole as R;
+    use SyntaxKind as K;
     if scss_loop_variable_token_is_binding(tokens, index) {
-        return true;
+        return R::Loop;
     }
-    next_non_trivia_token(tokens, index + 1).is_some_and(|candidate| {
-        candidate.kind == SyntaxKind::Colon
-            || (matches!(candidate.kind, SyntaxKind::Comma | SyntaxKind::RightParen)
-                && containing_at_rule_header_name(tokens, index)
-                    .is_some_and(|name| matches_ignore_ascii_case(name, &["@mixin", "@function"])))
-    })
+    let colon = next_non_trivia_token(tokens, index + 1).is_some_and(|t| t.kind == K::Colon);
+    let previous = previous_non_trivia_token(tokens, 0, index);
+    if previous.is_some_and(|t| matches!(t.kind, K::LeftParen | K::Comma)) {
+        if let Some(header) = containing_at_rule_header_index(tokens, index) {
+            let mut depth = 0usize;
+            let mut open = None;
+            for (pos, t) in tokens.iter().enumerate().take(index).skip(header + 1) {
+                match t.kind {
+                    K::LeftParen => {
+                        if depth == 0 {
+                            open = Some(pos);
+                        }
+                        depth += 1;
+                    }
+                    K::RightParen => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+            }
+            let rule = tokens[header].text;
+            if depth == 1
+                && (matches_ignore_ascii_case(rule, &["@mixin", "@function"])
+                    || (matches_ignore_ascii_case(rule, &["@include"])
+                        && open
+                            .and_then(|pos| previous_non_trivia_token(tokens, header, pos))
+                            .is_some_and(|t| matches_ignore_ascii_case(t.text, &["using"]))))
+            {
+                return R::Parameter;
+            }
+        }
+        if colon {
+            // In a Sass map literal the key is an expression. Only a call,
+            // module configuration or inclusion can take a keyword argument.
+            let mut nested = 0usize;
+            for i in (0..index).rev() {
+                match tokens[i].kind {
+                    K::RightParen => nested += 1,
+                    K::LeftParen if nested == 0 => {
+                        if previous_non_trivia_token(tokens, 0, i)
+                            .is_some_and(|t| t.kind == K::Ident)
+                        {
+                            return R::Label;
+                        }
+                        break;
+                    }
+                    K::LeftParen => nested -= 1,
+                    K::LeftBrace | K::Semicolon | K::SassIndent => break,
+                    _ => {}
+                }
+            }
+        }
+        return R::Reference;
+    }
+    if colon
+        && previous.is_none_or(|t| {
+            matches!(
+                t.kind,
+                K::LeftBrace
+                    | K::RightBrace
+                    | K::Semicolon
+                    | K::SassIndent
+                    | K::SassDedent
+                    | K::SassOptionalSemicolon
+            )
+        })
+    {
+        return R::Declaration;
+    }
+    R::Reference
 }
 
 /// Positional guard for `@each` / `@for` loop bindings.

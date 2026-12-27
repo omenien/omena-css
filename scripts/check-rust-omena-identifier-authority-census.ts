@@ -2172,6 +2172,12 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
   {
+    from: "sha256:3b76a71ca9f2aa25b7f728811939cb6bb8e0bff314f395aba06a935f6e757a72",
+    to: "sha256:863af5fe71c0766bb9116f7b3fa247bb8a156f8deb90a4e265c7d6ca588914a1",
+    reason:
+      "Reviewed the forward traversal stack insert and removal, both keyed by the document URI, plus twelve moved LSP comparisons with the same non-property inputs. Lexical Sass scopes index typed members and occurrence ranges. The forward lookup uses path, ordinal and specifier. Removed the duplicate per-file lookup and raw forward walk. No new unresolved calls, bindings or dispatch.",
+  },
+  {
     from: "sha256:716d06ad49302c7cce5ca500ea070d8264ed4c94c8ff2a5378d13c0574b2b677",
     to: "sha256:3b76a71ca9f2aa25b7f728811939cb6bb8e0bff314f395aba06a935f6e757a72",
     reason:

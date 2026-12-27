@@ -114,13 +114,7 @@ pub struct SassModuleCycleV0 {
     pub path: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SassSymbolKeyV0 {
-    pub symbol_kind: &'static str,
-    pub namespace: Option<String>,
-    pub name: String,
-}
+pub use omena_parser::{SassSymbolKeyV0, fold_sass_symbol_name, sass_symbol_key};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -230,6 +224,22 @@ pub fn collect_visible_sass_symbol_keys(
         .map(|(symbol_kind, name)| sass_symbol_key(symbol_kind, None, name))
         .collect::<BTreeSet<_>>();
 
+    visible.extend(collect_imported_sass_symbol_keys(
+        target_style_path,
+        edges,
+        resolver,
+    ));
+    visible
+}
+
+/// Imported names form a separate lookup tier. Same-file declarations must
+/// first be checked at the read position, not added to every lookup.
+pub fn collect_imported_sass_symbol_keys(
+    target_style_path: &str,
+    edges: &[SassModuleGraphEdgeFactV0],
+    resolver: &impl SassModuleVisibleSymbolsResolverV0,
+) -> BTreeSet<SassSymbolKeyV0> {
+    let mut visible = BTreeSet::new();
     for edge in edges
         .iter()
         .filter(|edge| edge.from_style_path == target_style_path)
@@ -403,22 +413,6 @@ fn derive_sass_module_configurable_variable_names_inner(
     names
 }
 
-pub fn fold_sass_symbol_name(name: &str) -> String {
-    name.replace('_', "-")
-}
-
-pub fn sass_symbol_key(
-    symbol_kind: &'static str,
-    namespace: Option<String>,
-    name: String,
-) -> SassSymbolKeyV0 {
-    SassSymbolKeyV0 {
-        symbol_kind,
-        namespace,
-        name: fold_sass_symbol_name(&name),
-    }
-}
-
 fn sass_forward_visibility_allows(
     edge: &SassModuleGraphEdgeFactV0,
     symbol_kind: &'static str,
@@ -445,10 +439,36 @@ pub fn sass_forward_filter_name_matches_symbol(
     symbol_kind: &'static str,
     name: &str,
 ) -> bool {
-    let exposed_name = apply_sass_forward_prefix(prefix, name);
-    filter_name == exposed_name
-        || filter_name.trim_start_matches('$') == exposed_name
-        || (symbol_kind != "variable" && filter_name.trim_start_matches('@') == exposed_name)
+    // Sass filters address the exposed spelling. A sigil selects the
+    // variable namespace, a bare name selects functions and mixins.
+    let filter = match (symbol_kind, filter_name.strip_prefix('$')) {
+        ("variable", Some(variable)) => variable,
+        ("variable", None) | (_, Some(_)) => return false,
+        (_, None) => filter_name,
+    };
+    fold_sass_symbol_name(filter) == fold_sass_symbol_name(&apply_sass_forward_prefix(prefix, name))
+}
+
+/// Resolve one exposed member back across one forward edge. Fold only
+/// member spellings, never module URLs, namespace aliases or CSS names.
+pub fn sass_forward_original_name(
+    prefix: Option<&str>,
+    show: &[String],
+    hide: &[String],
+    kind: &'static str,
+    exposed: &str,
+) -> Option<String> {
+    let exposed = fold_sass_symbol_name(exposed);
+    let prefix = fold_sass_symbol_name(prefix.unwrap_or_default());
+    let (before, after) = prefix.split_once('*').unwrap_or((&prefix, ""));
+    let member = exposed.strip_prefix(before)?.strip_suffix(after)?;
+    if member.is_empty() {
+        return None;
+    }
+    let matches =
+        |filter: &String| sass_forward_filter_name_matches_symbol(filter, None, kind, &exposed);
+    ((show.is_empty() || show.iter().any(matches)) && !hide.iter().any(matches))
+        .then(|| member.to_owned())
 }
 
 pub fn apply_sass_forward_prefix(prefix: Option<&str>, name: &str) -> String {

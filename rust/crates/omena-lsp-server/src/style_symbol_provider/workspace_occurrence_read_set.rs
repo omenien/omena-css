@@ -127,8 +127,11 @@ impl OccurrenceExternalReads {
             foreign_package_identity: foreign_identity(state, &uri),
         });
         if let Some(doc) = doc {
-            for edge in sass_forward_edges_for_document(doc) {
-                self.visit(state, doc, edge.source, visited);
+            for source in &sass_binding_ranges(state, doc)
+                .sources()
+                .module_forward_sources
+            {
+                self.visit(state, doc, source.clone(), visited);
             }
         }
     }
@@ -257,11 +260,10 @@ pub(crate) fn style_symbol_occurrence_read_set(
     // a host evicts its hover projection before rehydrating a disk shard.
     // Include imports not yet consumed by a successfully resolved symbol.
     let mut specifiers = BTreeSet::new();
-    if let Some(sources) = summarize_omena_query_sass_module_sources(&document.uri, &document.text)
-    {
-        specifiers.extend(sources.module_use_edges.into_iter().map(|e| e.source));
-        specifiers.extend(sources.module_forward_sources);
-    }
+    let bindings = sass_binding_ranges(state, document);
+    let sources = bindings.sources();
+    specifiers.extend(sources.module_use_edges.iter().map(|e| e.source.clone()));
+    specifiers.extend(sources.module_forward_sources.iter().cloned());
     for specifier in specifiers {
         external.visit(state, document, specifier, &mut visited);
     }

@@ -5839,3 +5839,145 @@ fn module_flow_keys_use_reaching_values_without_authorizing_partial_rename()
     }
     Ok(())
 }
+
+#[test]
+fn sass_lexical_scopes_preserve_shadow_capture_and_actual_unbound_spans() {
+    for (src, absent) in [
+        (".a{$x:red;color:$x}.b{color:$x}", vec!["$x"]),
+        ("$x:red;.a{$x:blue;color:$x}.b{color:$x}", vec![]),
+        (".a{color:$x}$x:red", vec!["$x"]),
+        ("$x:$x;", vec!["$x"]),
+        (
+            "$x:1;@for $x from $x through 2 {.a{color:$x}} .b{color:$x}",
+            vec![],
+        ),
+        (
+            "@for $x from $x through 2 {.a{color:$x}} .b{color:$x}",
+            vec!["$x", "$x"],
+        ),
+        (
+            "@each $x,$y in ((1,2),){.a{top:$x;left:$y}}.b{left:$y}",
+            vec!["$y"],
+        ),
+        ("@if true {$x:red;} .b{color:$x}", vec!["$x"]),
+        ("$x:null;@if true {$x:red;} .b{color:$x}", vec![]),
+        ("@mixin a($x){.a{color:$x}} .b{color:$x}", vec!["$x"]),
+        ("@mixin a(){.a{color:$x}} $x:red; @include a();", vec![]),
+        (
+            "@mixin a($x: $missing, $y: $x){color:$y;} .b{@include a();}",
+            vec!["$missing"],
+        ),
+        (
+            "@mixin a($x){} @include a($x: 42); .b{color:$x}",
+            vec!["$x"],
+        ),
+        (
+            "@mixin a($v...){@content;} @include a() using ($a){color:$a;} .b{top:$a}",
+            vec!["$a"],
+        ),
+        ("@mixin a($x){} @include a($x: $ghost);", vec!["$ghost"]),
+        (
+            "@use 'sass:color' as c; .b{color:c.is_in_gamut(blue)}",
+            vec![],
+        ),
+        (
+            "@use 'sass:color'; .b{color:color.hsl(0,0%,50%)}",
+            vec!["hsl"],
+        ),
+    ] {
+        let path = "/tmp/app.scss";
+        let file = OmenaQueryStyleSourceInputV0 {
+            style_path: path.to_string(),
+            style_source: src.to_string(),
+        };
+        for diagnostics in [
+            crate::summarize_omena_query_missing_sass_symbol_diagnostics(path, src),
+            crate::summarize_omena_query_missing_sass_symbol_diagnostics_for_workspace(
+                path,
+                &[file],
+                &[],
+            ),
+        ] {
+            let actual = diagnostics
+                .iter()
+                .map(|d| &src[d.range.start.character as usize..d.range.end.character as usize])
+                .collect::<Vec<_>>();
+            assert_eq!(actual, absent, "{src} => {diagnostics:?}");
+            if absent.len() == 1 {
+                assert_eq!(
+                    diagnostics[0].range.start.character as usize,
+                    if src == ".a{color:$x}$x:red" {
+                        src.find(absent[0])
+                    } else {
+                        src.rfind(absent[0])
+                    }
+                    .unwrap_or_default(),
+                    "{src}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn sass_graph_exports_do_not_include_private_members_or_lexical_locals() {
+    let target = "/tmp/app.scss";
+    let files = [
+        OmenaQueryStyleSourceInputV0 {
+            style_path: target.into(),
+            style_source: "@use './lib' as l;.a{color:l.$foo_bar;top:l.$hidden;left:l.$_private}"
+                .into(),
+        },
+        OmenaQueryStyleSourceInputV0 {
+            style_path: "/tmp/_lib.scss".into(),
+            style_source: "$foo-bar:red; $_private:0; .s{$hidden:1px;}".into(),
+        },
+    ];
+    let ds = crate::summarize_omena_query_missing_sass_symbol_diagnostics_for_workspace(
+        target,
+        &files,
+        &[],
+    );
+    assert_eq!(ds.len(), 2, "{ds:?}");
+    assert!(ds[0].message.contains("hidden"));
+    assert!(ds[1].message.contains("_private"));
+}
+
+#[test]
+fn sass_forward_filters_match_the_exposed_kind_and_fold_only_members() {
+    let target = "/tmp/app.scss";
+    for (selector, missing) in [
+        ("show $ui-x-t_ink", vec![2, 3]),
+        ("hide ui_x-t_ink", vec![2, 3]),
+        ("show ui_x-t-ink", vec![1]),
+        ("hide $ui-x-t-ink", vec![1]),
+        ("show t-ink", vec![1, 2, 3]),
+        ("show $t-ink", vec![1, 2, 3]),
+        ("show $ui_x-t-ink, ui-x-t_ink", vec![]),
+    ] {
+        let files = [
+            OmenaQueryStyleSourceInputV0 {
+                style_path: target.into(),
+                style_source: "@use './index' as theme_a; .a {\ncolor:theme_a.$ui_x-t-ink;\n@include theme_a.ui-x-t_ink;\nbackground: theme_a.ui-x-t-ink();\n}".into(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "/tmp/_index.scss".into(),
+                style_source: format!("@forward './lib' as ui_x-* {selector};"),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "/tmp/_lib.scss".into(),
+                style_source: "$t_ink:red; @mixin t_ink {color:red;} @function t_ink(){@return blue;}".into(),
+            },
+        ];
+        let ds = crate::summarize_omena_query_missing_sass_symbol_diagnostics_for_workspace(
+            target,
+            &files,
+            &[],
+        );
+        assert_eq!(
+            ds.iter().map(|d| d.range.start.line).collect::<Vec<_>>(),
+            missing,
+            "{selector}: {ds:?}"
+        );
+    }
+}
