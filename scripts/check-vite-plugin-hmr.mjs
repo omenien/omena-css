@@ -2187,6 +2187,14 @@ async function runHookConvergenceGate() {
   }
 }
 
+// These two files are immutable for the lifetime of each generated app.
+// Delayed setup events can queue a full reload of index.html before Chrome
+// connects. Keep the real watcher for styles, imports, config and new files.
+function staticShellWatch(root, entry) {
+  const base = fs.realpathSync(root);
+  return { ignored: [path.join(base, "index.html"), path.join(base, entry)] };
+}
+
 async function runBrowserDevHmrGate() {
   const chromePath = findChromeBinary();
   if (!chromePath) {
@@ -2255,6 +2263,7 @@ async function runBrowserDevHmrGate() {
         }),
       ],
       server: {
+        watch: staticShellWatch(tempRoot, "src/main.js"),
         host: "127.0.0.1",
         port: 0,
       },
@@ -2381,7 +2390,12 @@ async function runResourceHmrGate() {
       configFile: false,
       envDir: false,
       plugins: [omenaCss({ importAttributes: ["css", "text", "bytes"] })],
-      server: { host: "127.0.0.1", port: 0, hmr: { overlay: false } },
+      server: {
+        watch: staticShellWatch(root, "main.ts"),
+        host: "127.0.0.1",
+        port: 0,
+        hmr: { overlay: false },
+      },
       logLevel: "silent",
     });
     server.ws.on("test:hello", (_, client) => client.send("test:ready", {}));
@@ -2463,7 +2477,7 @@ async function runOpaqueResolutionGate() {
       configFile: false,
       envDir: false,
       plugins: [resolver, plugin],
-      server: { host: "127.0.0.1", port: 0 },
+      server: { watch: staticShellWatch(root, "main.js"), host: "127.0.0.1", port: 0 },
       logLevel: "silent",
     });
     server.ws.on("test:hello", (_, client) => client.send("test:ready", {}));
@@ -2530,7 +2544,12 @@ async function runAtomicRepairGate() {
       configFile: false,
       envDir: false,
       plugins: [plugin],
-      server: { host: "127.0.0.1", port: 0, hmr: { overlay: false } },
+      server: {
+        watch: staticShellWatch(root, "main.js"),
+        host: "127.0.0.1",
+        port: 0,
+        hmr: { overlay: false },
+      },
       logLevel: "silent",
     });
     server.ws.on("test:hello", (_, client) => client.send("test:ready", {}));
@@ -2636,7 +2655,12 @@ async function runComposedHmrGate() {
       configFile: false,
       envDir: false,
       plugins: [plugin],
-      server: { host: "127.0.0.1", port: 0, hmr: { overlay: false } },
+      server: {
+        watch: staticShellWatch(root, "main.js"),
+        host: "127.0.0.1",
+        port: 0,
+        hmr: { overlay: false },
+      },
       logLevel: "silent",
     });
     server.ws.on("test:hello", (_, client) => client.send("test:ready", {}));
