@@ -71,7 +71,7 @@
     "omena-lawvere": 32,
     "omena-parser": 210,
     "omena-product-hints": 45,
-    "omena-query": 442,
+    "omena-query": 443,
     "omena-query-checker-orchestrator": 11,
     "omena-query-core": 10,
     "omena-query-transform-runner": 15,
@@ -8304,7 +8304,7 @@
       "crate": "omena-query",
       "typeName": "AccessTarget",
       "sourcePath": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 2109
+      "line": 2258
     },
     {
       "crate": "omena-query",
@@ -9916,6 +9916,12 @@
     },
     {
       "crate": "omena-query",
+      "typeName": "OmenaQuerySelectorRenameReviewV0",
+      "sourcePath": "rust/crates/omena-query/src/style/source_refs.rs",
+      "line": 592
+    },
+    {
+      "crate": "omena-query",
       "typeName": "OmenaQuerySemanticReachabilitySourceV0",
       "sourcePath": "rust/crates/omena-query/src/types.rs",
       "line": 1322
@@ -9930,7 +9936,7 @@
       "crate": "omena-query",
       "typeName": "OmenaQuerySourceDiagnosticsAssemblyOptions",
       "sourcePath": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 1411
+      "line": 1556
     },
     {
       "crate": "omena-query",
@@ -9942,7 +9948,7 @@
       "crate": "omena-query",
       "typeName": "OmenaQuerySourceDiagnosticsWorkspaceFacts",
       "sourcePath": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 1406
+      "line": 1551
     },
     {
       "crate": "omena-query",
@@ -10284,7 +10290,7 @@
       "crate": "omena-query",
       "typeName": "OmenaQueryTargetStyleInsertionContext",
       "sourcePath": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 1418
+      "line": 1563
     },
     {
       "crate": "omena-query",
@@ -10356,7 +10362,7 @@
       "crate": "omena-query",
       "typeName": "OmenaQueryWorkspaceSourceReferenceCandidateV0",
       "sourcePath": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 2104
+      "line": 2253
     },
     {
       "crate": "omena-query",

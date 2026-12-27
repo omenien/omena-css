@@ -151,7 +151,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 1609,
+      "line": 1610,
       "idiom": "brace-list-search",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -160,7 +160,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4878,
+      "line": 4879,
       "idiom": "brace-find",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -169,7 +169,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4934,
+      "line": 4935,
       "idiom": "brace-find",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -178,7 +178,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 5025,
+      "line": 5026,
       "idiom": "brace-contains",
       "family": "query-surface",
       "disposition": "named-exempt",
@@ -942,7 +942,7 @@
       "reason": "Shared transform helpers remain visible until their callers consume typed CST spans."
     }
   ],
-  "siteDigest": "sha256:878b9b17752ab887f484efaf46418afb5efd8022d0a61c4440793bef182b6ccf",
+  "siteDigest": "sha256:ec23709b673d6fe81d15bc8bb8a201b66a0f3046426dd9b3e76aa9893ac08c6b",
   "classSelectorScanner": {
     "policy": "decrease-only",
     "baselineSiteCount": 3,
