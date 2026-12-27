@@ -15,8 +15,9 @@ Current versions are crate/npm `0.5.0` and extension `5.4.0`; verify live state 
 
 ## Release-note authority
 
-Every GitHub Release must follow the [release-note contract](docs/releases/README.md)
-and use the manifest plus reviewed notes, including reruns and tag workflows.
+Every GitHub Release follows the [release-note contract](docs/releases/README.md)
+and is rendered from the manifest plus reviewed notes. Maintainers, agents,
+reruns, and tag workflows have no exception.
 
 Before creating either release tag:
 

@@ -5387,7 +5387,14 @@ mod tests {
     #[test]
     fn ir_transaction_allows_parent_rewrite_when_parse_error_source_is_preserved()
     -> Result<(), String> {
-        let source = ".card { color: tokens.$accent; }";
+        let qualified = lower_transform_ir_from_source(
+            ".card { color: tokens.$accent; }",
+            StyleDialect::Scss,
+            "qualified-variable",
+        );
+        assert_eq!(qualified.parser_error_count, 0);
+        assert!(qualified.parse_error_spans.is_empty());
+        let source = ".card { color: tokens.; }";
         let mut ir =
             lower_transform_ir_from_source(source, StyleDialect::Scss, "preserved-parse-error");
         if ir.parser_error_count == 0 {
@@ -5395,7 +5402,7 @@ mod tests {
         }
         let rule = first_node_id(&ir, IrNodeKindV0::StyleRule)?;
         let region = IrEditRegionV0::full(ir.source_byte_len);
-        let canonical_text = ".card { color: tokens.$accent; background: red; }";
+        let canonical_text = ".card { color: tokens.; background: red; }";
 
         let mut transaction = IrTransactionV0::new(&mut ir, "preserve-parse-error", region);
         transaction
@@ -5425,7 +5432,7 @@ mod tests {
     #[test]
     fn ir_transaction_rejects_parent_rewrite_when_parse_error_source_is_removed()
     -> Result<(), String> {
-        let source = ".card { color: tokens.$accent; }";
+        let source = ".card { color: tokens.; }";
         let mut ir =
             lower_transform_ir_from_source(source, StyleDialect::Scss, "removed-parse-error");
         let parse_error_span = ir
@@ -5460,7 +5467,7 @@ mod tests {
     #[test]
     fn ir_transaction_allows_structural_rule_deletion_with_parse_error_region() -> Result<(), String>
     {
-        let source = ".dead { color: tokens.$accent; }\n.used { color: blue; }";
+        let source = ".dead { color: tokens.; }\n.used { color: blue; }";
         let mut ir =
             lower_transform_ir_from_source(source, StyleDialect::Scss, "delete-parse-error");
         let parse_error_span = ir

@@ -19,7 +19,6 @@ env:
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
   census-instrument:
@@ -37,8 +36,12 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.compare }}
         env:
           OMENA_CENSUS_READ_LANE: "1"
+          # The all-features Clippy control builds z3-sys, which fetches a pinned release.
+          READ_ONLY_GITHUB_TOKEN: ${{ github.token }}
       - name: Measure both schedules with fresh and reused local targets
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.compare }}
+        env:
+          READ_ONLY_GITHUB_TOKEN: ${{ github.token }}
         run: python3 tools/ci/paired-census.py
       - name: Preserve complete replay evidence
         if: always()
@@ -53,8 +56,21 @@ jobs:
           include-hidden-files: true
           retention-days: 14
           if-no-files-found: error
+
+  report-census-instrument:
+    needs: census-instrument
+    if: ${{ failure() && github.event_name == 'schedule' && needs.census-instrument.result == 'failure' }}
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/escalate-ci-failure
       - name: Escalate scheduled failure
-        if: ${{ failure() && github.event_name == 'schedule' }}
         uses: ./.github/actions/escalate-ci-failure
         with:
           title: "CI failure: census instrument proofs"
