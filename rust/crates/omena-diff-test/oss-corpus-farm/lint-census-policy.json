@@ -10,8 +10,14 @@
           "ruleId": "missing-composed-module",
           "filePath": "src/scenarios/16-diagnostics-recovery/BrokenComposes.module.scss",
           "range": {
-            "start": { "line": 1, "character": 2 },
-            "end": { "line": 1, "character": 64 }
+            "start": {
+              "line": 1,
+              "character": 2
+            },
+            "end": {
+              "line": 1,
+              "character": 64
+            }
           },
           "messageSha256": "1eb0be218d076aec05a4ed9e5b8a9e550a9082229c6e85fd5847fd4bf1a4bf05"
         },
@@ -19,8 +25,14 @@
           "ruleId": "missing-composed-selector",
           "filePath": "src/scenarios/16-diagnostics-recovery/BrokenComposes.module.scss",
           "range": {
-            "start": { "line": 5, "character": 2 },
-            "end": { "line": 5, "character": 81 }
+            "start": {
+              "line": 5,
+              "character": 2
+            },
+            "end": {
+              "line": 5,
+              "character": 81
+            }
           },
           "messageSha256": "5028c89d9619141e36537932295084643a82c857d2a1d8dd3b6b1485fcfb37b5"
         },
@@ -28,64 +40,19 @@
           "ruleId": "missing-static-class",
           "filePath": "src/scenarios/02-multi-binding/StyleAccessDemo.tsx",
           "range": {
-            "start": { "line": 18, "character": 46 },
-            "end": { "line": 18, "character": 59 }
+            "start": {
+              "line": 18,
+              "character": 46
+            },
+            "end": {
+              "line": 18,
+              "character": 59
+            }
           },
           "messageSha256": "210cb372f9166d73b1b156f0f0bb76dc3c322265c249af25c29f7de61f0dc9b7"
         }
       ],
-      "knownFalsePositivePins": [
-        {
-          "ruleId": "invalid-property-value",
-          "causeClass": "icss-value-references-not-expanded",
-          "filePath": "plugin-consumers/src/App.module.scss",
-          "range": {
-            "start": { "line": 13, "character": 2 },
-            "end": { "line": 13, "character": 14 }
-          },
-          "messageSha256": "506229c3b2dcae73c2eb24722dcdeb2827f61c3a4e66ff9f2a864bcae101e068"
-        },
-        {
-          "ruleId": "invalid-property-value",
-          "causeClass": "icss-value-references-not-expanded",
-          "filePath": "src/scenarios/20-value/Value.module.scss",
-          "range": {
-            "start": { "line": 16, "character": 2 },
-            "end": { "line": 16, "character": 34 }
-          },
-          "messageSha256": "506229c3b2dcae73c2eb24722dcdeb2827f61c3a4e66ff9f2a864bcae101e068"
-        },
-        {
-          "ruleId": "invalid-property-value",
-          "causeClass": "icss-value-references-not-expanded",
-          "filePath": "src/scenarios/20-value/Value.module.scss",
-          "range": {
-            "start": { "line": 19, "character": 2 },
-            "end": { "line": 19, "character": 23 }
-          },
-          "messageSha256": "506229c3b2dcae73c2eb24722dcdeb2827f61c3a4e66ff9f2a864bcae101e068"
-        },
-        {
-          "ruleId": "invalid-property-value",
-          "causeClass": "icss-value-references-not-expanded",
-          "filePath": "src/scenarios/20-value/Value.module.scss",
-          "range": {
-            "start": { "line": 28, "character": 2 },
-            "end": { "line": 28, "character": 36 }
-          },
-          "messageSha256": "506229c3b2dcae73c2eb24722dcdeb2827f61c3a4e66ff9f2a864bcae101e068"
-        },
-        {
-          "ruleId": "invalid-property-value",
-          "causeClass": "icss-value-references-not-expanded",
-          "filePath": "src/scenarios/20-value/Value.module.scss",
-          "range": {
-            "start": { "line": 37, "character": 2 },
-            "end": { "line": 37, "character": 23 }
-          },
-          "messageSha256": "506229c3b2dcae73c2eb24722dcdeb2827f61c3a4e66ff9f2a864bcae101e068"
-        }
-      ]
+      "knownFalsePositivePins": []
     },
     {
       "id": "local-real-workspace-lint-census",
@@ -94,8 +61,14 @@
           "ruleId": "invalid-property-value",
           "filePath": "src/styles/Card.module.scss",
           "range": {
-            "start": { "line": 11, "character": 2 },
-            "end": { "line": 11, "character": 31 }
+            "start": {
+              "line": 11,
+              "character": 2
+            },
+            "end": {
+              "line": 11,
+              "character": 31
+            }
           },
           "messageSha256": "506229c3b2dcae73c2eb24722dcdeb2827f61c3a4e66ff9f2a864bcae101e068"
         },
@@ -103,8 +76,14 @@
           "ruleId": "missing-module",
           "filePath": "src/BrokenImport.tsx",
           "range": {
-            "start": { "line": 0, "character": 20 },
-            "end": { "line": 0, "character": 41 }
+            "start": {
+              "line": 0,
+              "character": 20
+            },
+            "end": {
+              "line": 0,
+              "character": 41
+            }
           },
           "messageSha256": "2e4f2c34d544db519e4a4aec64fd5fff04d4d3bed65c0df44cb1e2eb533edd64"
         }
@@ -118,8 +97,14 @@
           "ruleId": "missing-static-class",
           "filePath": "src/Component000.tsx",
           "range": {
-            "start": { "line": 122, "character": 9 },
-            "end": { "line": 122, "character": 19 }
+            "start": {
+              "line": 122,
+              "character": 9
+            },
+            "end": {
+              "line": 122,
+              "character": 19
+            }
           },
           "messageSha256": "3d1c163b07782a052af325fcbcd7844d992d9b3b5652bfcdb0769e711fab8027"
         }
@@ -135,14 +120,6 @@
       "firstSeen": "2026-07-22",
       "owner": "follow-up:less-function-evaluation",
       "adjudicationNote": "Less fade() remains unevaluated, but an open function-name token domain now keeps that uncertainty non-definite. Keep this class at zero until Less function evaluation reaches the product path."
-    },
-    {
-      "ruleId": "invalid-property-value",
-      "causeClass": "icss-value-references-not-expanded",
-      "baselineCount": 5,
-      "firstSeen": "2026-07-22",
-      "owner": "follow-up:icss-value-reference-evaluation",
-      "adjudicationNote": "The lint surface validates ICSS @value references before substituting their declarations. The exact findings remain reviewed data until the value-resolution path is integrated."
     }
   ],
   "zeroBudgetClasses": [
@@ -183,6 +160,24 @@
       "matcher": {
         "kind": "specifier-prefixes",
         "prefixes": ["$scenarios/", "$styles/"]
+      }
+    },
+    {
+      "ruleId": "invalid-property-value",
+      "causeClass": "icss-value-references-not-expanded",
+      "ownerCommits": [
+        "d4c5b41ff8497d385c4681ec137dd19a04b5fadb",
+        "8adcd2c44abe0af50b58f0f3781ff1a040653712",
+        "950c71e718b02c3e68bf8849c47c600d97a5c16f"
+      ],
+      "matcher": {
+        "kind": "declaration-pairs",
+        "values": [
+          "border-left:6px solid accentLocal",
+          "border:1px solid accentImported",
+          "color:accentImported",
+          "color:brand"
+        ]
       }
     }
   ]

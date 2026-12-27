@@ -12,7 +12,7 @@
   ],
   "entryCount": 3,
   "captureStateRecoveryCount": 0,
-  "measurementInvocationCount": 26,
+  "measurementInvocationCount": 21,
   "rankedSetOutcomeCount": 5,
   "recoveredDefiniteOutcomeCount": 4,
   "multiCandidateInexactRankedSetCount": 4,
@@ -61,7 +61,7 @@
     {
       "id": "local-examples-lint-census",
       "captureStateRecoveryCount": 0,
-      "measurementInvocationCount": 5,
+      "measurementInvocationCount": 0,
       "rankedSetOutcomeCount": 0,
       "recoveredDefiniteOutcomeCount": 0,
       "multiCandidateInexactRankedSetCount": 0,

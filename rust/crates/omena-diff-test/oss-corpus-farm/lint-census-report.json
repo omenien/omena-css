@@ -3,11 +3,11 @@
   "product": "omena-diff-test.real-workspace-lint-census",
   "generatedBy": "scripts/oss-corpus-farm.ts",
   "coverageDigest": "3b5f821de0f1dadebbf463d3aba45c6b4a1e42da1c339f61985d1ce5441b2db4",
-  "policyDigest": "cfbf5a67c15264711fe017b4f53a6bc51a5f133c97a3d2fe272be117261a24cb",
+  "policyDigest": "347d44affa25435c057c961105451f24c05b1ec686b012205e80e215903d0a6b",
   "entryCount": 3,
-  "totalFindingCount": 11,
+  "totalFindingCount": 6,
   "truePositiveCount": 6,
-  "knownFalsePositiveCount": 5,
+  "knownFalsePositiveCount": 0,
   "unclassifiedCount": 0,
   "zeroBudgetViolationCount": 0,
   "entries": [
@@ -16,20 +16,17 @@
       "corpusDigest": "cb777a350e9d75b6da3b7ef1ece93964987ae635b910e7d08a6017228a6912cb",
       "styleFileCount": 27,
       "sourceFileCount": 30,
-      "findingCount": 8,
+      "findingCount": 3,
       "truePositiveCount": 3,
-      "knownFalsePositiveCount": 5,
+      "knownFalsePositiveCount": 0,
       "unclassifiedCount": 0,
       "zeroBudgetViolationCount": 0,
       "findingCountsByRule": {
-        "invalid-property-value": 5,
         "missing-composed-module": 1,
         "missing-composed-selector": 1,
         "missing-static-class": 1
       },
-      "knownFalsePositiveCountsByClass": {
-        "invalid-property-value/icss-value-references-not-expanded": 5
-      }
+      "knownFalsePositiveCountsByClass": {}
     },
     {
       "id": "local-real-workspace-lint-census",
