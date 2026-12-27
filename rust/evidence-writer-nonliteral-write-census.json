@@ -3,7 +3,7 @@
   "generatedBy": "pnpm omena-check evidence-writers --write",
   "scope": {
     "pathspecs": ["scripts/**", "packages/check-orchestrator/src/**"],
-    "scannedScriptCount": 487,
+    "scannedScriptCount": 488,
     "registryWriterScriptCount": 70,
     "declaredWriterScriptCount": 26,
     "broadWriterScriptCountWithNonLiteralSites": 113,
@@ -485,7 +485,7 @@
     {
       "fingerprint": "213d56a9c89af1c261290b43a8bb64ed5f1196be4445977863fc1ac825f351d6",
       "writerScript": "scripts/check-packaged-omena-napi-crossplatform.mjs",
-      "line": 143,
+      "line": 145,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(consumerDir, \"package.json\")",
       "disposition": "outside-registry-writer"
@@ -1429,7 +1429,7 @@
     {
       "fingerprint": "a48acbc63088f31f0c7e83f3cbeec5b0690fd00aa18d6b70da2057717796bae2",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.ts",
-      "line": 2353,
+      "line": 2365,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "declared-writer-sweep"
@@ -1829,7 +1829,7 @@
     {
       "fingerprint": "ca2db2917f0b1c0b0bcab25bbd741bd4c3ba077439aade5bc1f57fceeb718fd3",
       "writerScript": "scripts/check-rust-omena-lsp-server-type-fact-protocol.ts",
-      "line": 94,
+      "line": 101,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(workspaceRoot, \"tsconfig.json\")",
       "disposition": "outside-registry-writer"
@@ -1837,7 +1837,7 @@
     {
       "fingerprint": "a1790d550436b744488b7a5b93fa671b40590f9b65f762669787e7d61b0d3793",
       "writerScript": "scripts/check-rust-omena-lsp-server-type-fact-protocol.ts",
-      "line": 112,
+      "line": 119,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(srcDir, \"global.d.ts\")",
       "disposition": "outside-registry-writer"
@@ -1845,7 +1845,7 @@
     {
       "fingerprint": "66d65a26274d47b09c9db6598eaf0fce158dbf51f9ea40dba5a52f2b3bff6a23",
       "writerScript": "scripts/check-rust-omena-lsp-server-type-fact-protocol.ts",
-      "line": 123,
+      "line": 130,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(srcDir, \"App.tsx\")",
       "disposition": "outside-registry-writer"
@@ -1853,7 +1853,7 @@
     {
       "fingerprint": "c450a1a22e2aa934353613f21b46390d99f6bcfdd9c79e94473cd21c795aeb24",
       "writerScript": "scripts/check-rust-omena-lsp-server-type-fact-protocol.ts",
-      "line": 124,
+      "line": 131,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(srcDir, \"App.module.scss\")",
       "disposition": "outside-registry-writer"
@@ -1861,7 +1861,7 @@
     {
       "fingerprint": "7a6f519c422ce1a047a1099d6a27dd37b229b61ab9603d365f18a32b9a26c6ab",
       "writerScript": "scripts/check-rust-omena-lsp-server-type-fact-protocol.ts",
-      "line": 125,
+      "line": 132,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(srcDir, \"Late.tsx\")",
       "disposition": "outside-registry-writer"
@@ -1869,7 +1869,7 @@
     {
       "fingerprint": "b3966c48d5e0e714a49f61c048f750f507550b172054225202ec8d631a7e36c9",
       "writerScript": "scripts/check-rust-omena-lsp-server-type-fact-protocol.ts",
-      "line": 127,
+      "line": 134,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(srcDir, `Synthetic${index}.tsx`)",
       "disposition": "outside-registry-writer"
@@ -1877,7 +1877,7 @@
     {
       "fingerprint": "02b9f89b457e0414a2d4527f419494bafd05c196e4c1d139c173f89951369cf5",
       "writerScript": "scripts/check-rust-omena-lsp-server-type-fact-protocol.ts",
-      "line": 350,
+      "line": 393,
       "writeApi": "writeFileSync",
       "writeExpression": "lateStylePath",
       "disposition": "outside-registry-writer"
@@ -2221,7 +2221,7 @@
     {
       "fingerprint": "c603f72f03fe1d4cabc02d162e3c81d15f31220d068c9785fb5ae4100cf0340c",
       "writerScript": "scripts/finalize-omena-napi-pkg.mjs",
-      "line": 132,
+      "line": 130,
       "writeApi": "writeFileSync",
       "writeExpression": "loaderPath",
       "disposition": "outside-registry-writer"
@@ -2229,7 +2229,7 @@
     {
       "fingerprint": "c85e8aad8aa0d28ff833637344acf983988b0a3904902bd270778847157d7d9c",
       "writerScript": "scripts/finalize-omena-napi-pkg.mjs",
-      "line": 190,
+      "line": 188,
       "writeApi": "writeFileSync",
       "writeExpression": "pkgJsonPath",
       "disposition": "outside-registry-writer"
@@ -2237,7 +2237,7 @@
     {
       "fingerprint": "8baac0e62d9a9ad364cf01283f13a41eec3d5aba2575d9f8e2a8828a19e7d245",
       "writerScript": "scripts/finalize-omena-napi-pkg.mjs",
-      "line": 206,
+      "line": 204,
       "writeApi": "copyFileSync",
       "writeExpression": "sourceBinary",
       "disposition": "outside-registry-writer"
@@ -2245,7 +2245,7 @@
     {
       "fingerprint": "7635c2b0a3c0fd5e5d13295456c80ad4f84aba19496e970c7f0e81dea63ba867",
       "writerScript": "scripts/finalize-omena-napi-pkg.mjs",
-      "line": 223,
+      "line": 221,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(platformDir, \"package.json\")",
       "disposition": "outside-registry-writer"

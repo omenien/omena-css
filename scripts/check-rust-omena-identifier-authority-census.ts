@@ -2194,6 +2194,12 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
   {
+    from: "sha256:e3d6ed9be9044f9740526115baf5d1f271d9c27d610e91e21129ac9e64457f72",
+    to: "sha256:4143af90d9a8276752da12695d1fb2d8da5a467bd7036d985613b12b7b8da599",
+    reason:
+      "The selector edit guard collects unresolved module reads and decoded key prefixes separately from navigation. The SDK and occurrence cache retain all four byte comparisons. Two provider-local edit maps and their deduplication moved to range-based projection in workspace_edit. The flow-only comparison now includes observations. No new unmodeled, unresolved, or dispatch edges.",
+  },
+  {
     from: "sha256:d10c6638bdb0cfd0fde803b31061acaf874845c144155c916cab2a436e0921eb",
     to: "sha256:e3d6ed9be9044f9740526115baf5d1f271d9c27d610e91e21129ac9e64457f72",
     reason:

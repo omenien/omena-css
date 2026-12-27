@@ -23,12 +23,12 @@
   "sites": [
     {
       "path": "rust/crates/omena-query/src/style/cross_file_summary.rs",
-      "line": 720,
+      "line": 721,
       "function": "summarize_omena_query_workspace_cross_file_summary",
       "authority": "summarize_omena_query_workspace_cross_file_summary_with_resolution_inputs",
       "callOrdinal": 0,
       "evidence": "summarize_omena_query_workspace_cross_file_summary_with_resolution_inputs("
     }
   ],
-  "siteDigest": "sha256:8368471b5155b7a4d98eb42bb308ab7bba56af22d71bb69b040efa01362c5976"
+  "siteDigest": "sha256:9decbe85a350769dbad599394b2463ab486497eb30aee0df7a85ef2ee5d1c140"
 }
