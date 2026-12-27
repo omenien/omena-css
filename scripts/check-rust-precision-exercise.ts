@@ -88,7 +88,19 @@ const selected =
   requested[0] === "--all"
     ? inventory.pairs
     : inventory.pairs.filter(({ id }) => id === requested[0]);
-for (const pair of selected) runPair(pair);
+// Compile each crate's clean input once. Every probe still runs its own exact
+// baseline and single mutation. Running the clean probes together avoids a
+// full rebuild of the same original after each byte-for-byte restoration.
+const groups = new Map<string, PrecisionExerciseCase[]>();
+for (const pair of selected) {
+  const group = groups.get(pair.owningCrate) ?? [];
+  group.push(pair);
+  groups.set(pair.owningCrate, group);
+}
+for (const group of groups.values()) {
+  const controls = group.map(baseline);
+  for (const control of controls) runMutation(control);
+}
 process.stdout.write(
   `${JSON.stringify({ product: "rust.precision-exercise-summary", n: inventory.pairs.length, executed: selected.length, durationMs: Math.round(performance.now() - started), perCrate: inventory.perCrate })}\n`,
 );
@@ -140,7 +152,7 @@ function execute(pair: PrecisionExerciseCase, phase: string) {
   return { status: result.status, transcript, vector: readPrecisionVector(transcript, pair) };
 }
 
-function runPair(pair: PrecisionExerciseCase): void {
+function baseline(pair: PrecisionExerciseCase) {
   const before = execute(pair, "baseline");
   assert.deepEqual(
     before.vector.actualAxes,
@@ -154,6 +166,15 @@ function runPair(pair: PrecisionExerciseCase): void {
     1,
     `probe span not resolvable ${pair.id}`,
   );
+  return { pair, before: before.vector, file, original };
+}
+
+function runMutation({ pair, before, file, original }: ReturnType<typeof baseline>): void {
+  assert.equal(
+    readFileSync(file, "utf8"),
+    original,
+    `precision input changed after baseline ${pair.id}`,
+  );
   const mutated = original.replace(pair.mutation.from, pair.mutation.to);
   assert.notEqual(mutated, original, `probe does not mutate source ${pair.id}`);
   const patch = unifiedPatch(pair.mutation.sourcePath, original, mutated);
@@ -165,13 +186,7 @@ function runPair(pair: PrecisionExerciseCase): void {
   });
   try {
     const after = execute(pair, "mutation");
-    changed = assertPrecisionFlip(
-      pair,
-      before.vector,
-      after.vector,
-      after.status,
-      after.transcript,
-    );
+    changed = assertPrecisionFlip(pair, before, after.vector, after.status, after.transcript);
   } finally {
     execFileSync("git", ["apply", "--reverse", "--whitespace=nowarn", "-"], {
       cwd: root,
