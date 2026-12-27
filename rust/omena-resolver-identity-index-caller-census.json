@@ -14,6 +14,7 @@
     "pubCrateAdapterPropagation": "direct-sites-only; transitive-private-adapters-only"
   },
   "acceptingFunctions": [
+    "rust/crates/omena-query/src/source.rs#select_css_dependency",
     "rust/crates/omena-query/src/style.rs#collect_omena_query_import_reachable_style_path_metadata",
     "rust/crates/omena-query/src/style.rs#filter_import_reachable_design_token_workspace_declarations",
     "rust/crates/omena-query/src/style.rs#resolve_css_modules_import_edge_for_query",
@@ -182,11 +183,21 @@
     },
     {
       "path": "rust/crates/omena-query/src/source.rs",
+      "line": 641,
+      "caller": "resolve_local_style_diagnostic_inputs",
+      "callee": "select_css_dependency",
+      "callOrdinal": 0,
+      "identityArgument": "&index",
+      "identityFlow": "local-build",
+      "disposition": "threaded"
+    },
+    {
+      "path": "rust/crates/omena-query/src/source.rs",
       "line": 793,
-      "caller": "request",
+      "caller": "select_css_dependency",
       "callee": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
-      "identityArgument": "Some(self.index.deref())",
+      "identityArgument": "Some(index)",
       "identityFlow": "shared",
       "disposition": "threaded"
     },
@@ -1439,14 +1450,14 @@
     }
   ],
   "summary": {
-    "acceptingFunctionCount": 54,
-    "callSiteCount": 128,
-    "threadedCount": 111,
+    "acceptingFunctionCount": 55,
+    "callSiteCount": 129,
+    "threadedCount": 112,
     "sharedReuseCount": 84,
-    "localBuildCount": 27,
+    "localBuildCount": 28,
     "freshBuildViolationCount": 0,
     "justifiedNoneCount": 17,
     "violationCount": 0
   },
-  "siteDigest": "sha256:d8454eb1ff3b62f0562ad7e697f41defeed3102716c53a1848cf6ea168fc3348"
+  "siteDigest": "sha256:2cd6c5f9fdbf04b5271c6d944dfb1173c0f41843cdea1045e5d02b38bdb650a0"
 }

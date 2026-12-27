@@ -612,7 +612,6 @@ pub fn resolve_local_style_diagnostic_inputs(
     let mut css = SelectedCssInputs {
         available: &available,
         disk: disk.iter().map(|d| (d.style_path.as_str(), d)).collect(),
-        index: &index,
         requested: BTreeSet::new(),
     };
     // An explicit interface takes precedence over Sass document promotion.
@@ -637,7 +636,11 @@ pub fn resolve_local_style_diagnostic_inputs(
         } else {
             &extra[unread..]
         };
-        state.visit_documents(batch, Some(&mut css));
+        state.visit_documents(batch, |importer, specifier| {
+            if !css.disk.is_empty() {
+                css.select_css_dependency(importer, specifier, inputs, &index);
+            }
+        });
         unread = extra.len();
         // Each selected document becomes an importer in its own right.
         // Reuse admitted Sass bytes and verify CSS stat identities at read.
@@ -775,20 +778,17 @@ fn query_trust_from_bridge(
 struct SelectedCssInputs<'a> {
     available: &'a BTreeSet<&'a str>,
     disk: BTreeMap<&'a str, &'a OmenaQueryStyleModuleDiskCandidateIdentityV0>,
-    index: &'a dyn std::ops::Deref<Target = OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     requested: BTreeSet<String>,
 }
 
 impl SelectedCssInputs<'_> {
-    fn request(
+    fn select_css_dependency(
         &mut self,
         importer: &str,
         specifier: &str,
         inputs: &OmenaQueryStyleResolutionInputsV0,
+        index: &OmenaResolverStyleModuleConfirmationIdentityIndexV0,
     ) {
-        if self.disk.is_empty() {
-            return;
-        }
         if let Some(path) =
             crate::style::resolve_style_module_source_with_resolution_inputs_and_identity_index(
                 importer,
@@ -796,7 +796,7 @@ impl SelectedCssInputs<'_> {
                 self.available,
                 &inputs.package_manifests,
                 inputs,
-                Some(self.index.deref()),
+                Some(index),
             )
             && self.disk.contains_key(path.as_str())
             && !self.available.contains(path.as_str())
@@ -924,35 +924,32 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
     }
 
     fn visit_sources(&mut self, style_sources: &[OmenaQueryStyleSourceInputV0]) {
-        self.visit_documents(style_sources, None);
+        self.visit_documents(style_sources, |_, _| {});
     }
     fn visit_documents(
         &mut self,
         style_sources: &[OmenaQueryStyleSourceInputV0],
-        mut css: Option<&mut SelectedCssInputs<'_>>,
+        mut css: impl FnMut(&str, &str),
     ) {
-        let inputs = self.resolution_inputs;
         for source in style_sources {
             let dialect = crate::style::omena_parser_dialect_for_style_path(&source.style_path);
             let facts = crate::style::collect_omena_query_omena_parser_style_facts_raw(
                 &source.style_source,
                 dialect,
             );
-            if let Some(selected) = css.as_deref_mut() {
-                for specifier in facts
-                    .css_module_composes_edges
-                    .into_iter()
-                    .filter_map(|e| e.import_source)
-                    .chain(
-                        facts
-                            .css_module_value_import_edges
-                            .into_iter()
-                            .map(|e| e.import_source),
-                    )
-                    .chain(facts.icss_import_edges.into_iter().map(|e| e.import_source))
-                {
-                    selected.request(&source.style_path, &specifier, inputs);
-                }
+            for specifier in facts
+                .css_module_composes_edges
+                .into_iter()
+                .filter_map(|e| e.import_source)
+                .chain(
+                    facts
+                        .css_module_value_import_edges
+                        .into_iter()
+                        .map(|e| e.import_source),
+                )
+                .chain(facts.icss_import_edges.into_iter().map(|e| e.import_source))
+            {
+                css(&source.style_path, &specifier);
             }
             let base = style_source_path_as_file_uri(&source.style_path);
             for (specifier, directive) in
