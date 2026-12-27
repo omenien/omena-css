@@ -38,28 +38,22 @@ fn update_product_fact_legacy_corpus_snapshot() -> std::io::Result<()> {
 }
 
 #[test]
-fn product_fact_projection_uses_one_full_fact_authority() {
+fn product_fact_projection_uses_one_full_fact_authority() -> Result<(), &'static str> {
     let source = include_str!("mod.rs");
-    let function = source.split_once("pub(crate) fn product_facts_from_cst");
-    assert!(function.is_some(), "product fact projection entry point");
-    let Some((_, function)) = function else {
-        return;
+    let body_of = |signature: &str| {
+        let (_, function) = source
+            .split_once(signature)
+            .ok_or("missing product projection")?;
+        let (_, block) = function.split_once('{').ok_or("missing projection body")?;
+        block
+            .split_once("\n}")
+            .map(|(body, _)| body)
+            .ok_or("unclosed projection")
     };
-    let body = function.split_once('{');
-    assert!(body.is_some(), "product fact projection body");
-    let Some((_, body)) = body else {
-        return;
-    };
-    let body = body.split_once("\n}").map_or(body, |(body, _)| body);
+    let body = body_of("pub(crate) fn product_facts_from_cst")?;
 
     assert_eq!(body.matches("bound_facts_from_cst(").count(), 1);
-    let authority = source
-        .split_once("pub fn bound_facts_from_cst")
-        .expect("bound projection")
-        .1
-        .split_once("\n}")
-        .expect("body")
-        .0;
+    let authority = body_of("pub fn bound_facts_from_cst")?;
     assert_eq!(authority.matches("StyleFactSink::from_cst(").count(), 1);
     assert_eq!(authority.matches("facts_from_sink(").count(), 1);
     assert_eq!(
@@ -70,6 +64,7 @@ fn product_fact_projection_uses_one_full_fact_authority() {
     );
     assert_eq!(body.matches("ProductFacts::from").count(), 1);
     assert_eq!(body.matches("collect_").count(), 0);
+    Ok(())
 }
 
 fn product_fact_corpus_snapshot() -> String {

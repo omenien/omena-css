@@ -5900,12 +5900,12 @@ fn sass_lexical_scopes_preserve_shadow_capture_and_actual_unbound_spans() {
         ] {
             let actual = diagnostics
                 .iter()
-                .map(|d| &src[d.range.start.character as usize..d.range.end.character as usize])
+                .map(|d| &src[d.range.start.character..d.range.end.character])
                 .collect::<Vec<_>>();
             assert_eq!(actual, absent, "{src} => {diagnostics:?}");
             if absent.len() == 1 {
                 assert_eq!(
-                    diagnostics[0].range.start.character as usize,
+                    diagnostics[0].range.start.character,
                     if src == ".a{color:$x}$x:red" {
                         src.find(absent[0])
                     } else {
