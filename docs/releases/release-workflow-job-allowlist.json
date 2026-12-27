@@ -257,7 +257,7 @@
     {
       "workflow": "precision-floor-mutations.yml",
       "job": "mutation-suite",
-      "semanticDigest": "d79cf2d8d87949901ca7213801a30539354f3ee9c6826c6f49c0e89f89b6e0e5"
+      "semanticDigest": "d0fa8f8aae22bca5221aff25d4a92e530f0dd056f073cba2e2c94d2b742bbc7b"
     },
     {
       "workflow": "publish-extension.yml",
