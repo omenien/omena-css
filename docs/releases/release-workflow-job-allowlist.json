@@ -2,7 +2,7 @@
   "schemaVersion": "0",
   "product": "release.non-publishing-workflow-jobs",
   "expectedEnvironmentProtection": true,
-  "entryCount": 62,
+  "entryCount": 63,
   "entries": [
     {
       "workflow": "_build-native-binaries.yml",
@@ -211,8 +211,13 @@
     },
     {
       "workflow": "nightly-soak.yml",
+      "job": "native-api-windows",
+      "semanticDigest": "3c8ea111c06db1062b85c67f598688c50e002c14db8ea64591281452c881dd8c"
+    },
+    {
+      "workflow": "nightly-soak.yml",
       "job": "protocol-windows",
-      "semanticDigest": "db7a62cd37148e9437593fed3c56b0d72be5e73c88f25a739464a9a6e4e13ba9"
+      "semanticDigest": "853321d5c1b917aa6c83786a817e4495e12d30737c304cbc01e11c6c886ceb7f"
     },
     {
       "workflow": "nightly-soak.yml",
