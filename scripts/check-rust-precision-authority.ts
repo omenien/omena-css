@@ -384,7 +384,8 @@ function assertCfgDecidable(entry: RustSource, expression: CfgExpr, offset: numb
       standardAtoms.has(atom.name) ||
       entry.runnerCfg.atoms.has(atom.name) ||
       entry.runnerCfg.values.has(atom.name);
-    assert.ok(known, `cfg predicate undecidable ${entry.file}:${lineNumber(entry.source, offset)}`);
+    if (!known)
+      assert.fail(`cfg predicate undecidable ${entry.file}:${lineNumber(entry.source, offset)}`);
   }
 }
 
@@ -732,8 +733,20 @@ function moduleKey(crateName: string, targetRoot: string, modulePath: string): s
   return `${crateName}|${targetRoot}|${modulePath}`;
 }
 
-function deriveDeserializationContainers(sources: readonly RustSource[]): string[] {
-  const { definitions, aliases } = parseTypes(sources);
+// Each source belongs to one immutable target and module for this replay.
+const parsedFunctions = new WeakMap<RustSource, ReturnType<typeof rustNamedFunctions>>();
+function functionsFor(entry: RustSource) {
+  const known = parsedFunctions.get(entry);
+  if (known) return known;
+  const parsed = rustNamedFunctions(entry.source, entry.modulePath);
+  parsedFunctions.set(entry, parsed);
+  return parsed;
+}
+
+function deriveDeserializationContainers(
+  sources: readonly RustSource[],
+  { definitions, aliases }: ReturnType<typeof parseTypes>,
+): string[] {
   const symbols = [...definitions, ...aliases];
   const symbolsByKey = new Map(symbols.map((symbol) => [symbol.symbolKey, symbol]));
   const packageByRustName = new Map(
@@ -946,6 +959,10 @@ function deriveDeserializationContainers(sources: readonly RustSource[]): string
     }
     return false;
   };
+  // The graph is fixed while reachability grows. Cache only top-level
+  // resolutions. A recursive call can be cut off by the current import path.
+  const resolvedReferences = new Map<string, string | undefined>();
+  const fieldReferences = new Map<string, string[]>();
   let changed = true;
   while (changed) {
     changed = false;
@@ -957,10 +974,17 @@ function deriveDeserializationContainers(sources: readonly RustSource[]): string
           ? symbol.fieldTypes
           : [{ field: "alias", type: symbol.target, offset: 0 }];
       for (const field of fields) {
-        for (const reference of typeReferences(field.type)) {
+        let references = fieldReferences.get(field.type);
+        if (!references) {
+          references = typeReferences(field.type);
+          fieldReferences.set(field.type, references);
+        }
+        for (const reference of references) {
           const first = reference.split("::")[0]!;
           if ("genericParameters" in symbol && symbol.genericParameters.has(first)) continue;
-          const resolved = resolve(reference, symbol);
+          const key = rustSymbolKey(symbol.crate, symbol.targetRoot, symbol.modulePath, reference);
+          if (!resolvedReferences.has(key)) resolvedReferences.set(key, resolve(reference, symbol));
+          const resolved = resolvedReferences.get(key);
           if (resolved && reached.has(resolved)) {
             containsReached = true;
             break;
@@ -1037,7 +1061,7 @@ function familyMembers(leaf: RustSource): Set<string> {
     "with_world_assumption",
     "with_revision",
   ]);
-  const functions = rustNamedFunctions(leaf.source, leaf.modulePath);
+  const functions = functionsFor(leaf);
   for (const match of leaf.code.matchAll(/\b(?:Self|AnalysisPrecisionV1)\s*\{/gu)) {
     const offset = match.index ?? 0;
     if (/(?:\b(?:struct|impl)|->)\s*$/u.test(leaf.code.slice(Math.max(0, offset - 32), offset)))
@@ -1113,9 +1137,7 @@ function functionVariableTypes(
 function deriveFunctionReturnTypes(sources: readonly RustSource[]): ReadonlyMap<string, string> {
   const candidates = new Map<string, Set<string>>();
   for (const entry of sources) {
-    const functions = rustNamedFunctions(entry.source, entry.modulePath).filter(({ start }) =>
-      nodeIsActive(entry, start),
-    );
+    const functions = functionsFor(entry).filter(({ start }) => nodeIsActive(entry, start));
     for (const fn of functions) {
       const header = entry.code.slice(fn.start, fn.bodyStart);
       const returnType = header.match(
@@ -1340,6 +1362,7 @@ interface DerivedPrecisionPoint extends PrecisionPoint {
 
 function deriveFamilyCalls(
   sources: readonly RustSource[],
+  definitions: readonly TypeDefinition[],
   emissionPoints: DerivedPrecisionPoint[] = [],
 ): RegisteredCallSite[] {
   const leaf = sources.find(({ file }) =>
@@ -1351,7 +1374,6 @@ function deriveFamilyCalls(
     "leaf module has child module",
   );
   const members = familyMembers(leaf);
-  const { definitions } = parseTypes(sources);
   const returnTypes = deriveFunctionReturnTypes(sources);
   const rows: RegisteredCallSite[] = [];
   for (const entry of sources) {
@@ -1371,9 +1393,7 @@ function deriveFamilyCalls(
       `\\b(?:${[...typeAliases].join("|")})\\s*::\\s*(${[...members].join("|")})\\b`,
       "gu",
     );
-    const functions = rustNamedFunctions(entry.source, entry.modulePath).filter(({ start }) =>
-      nodeIsActive(entry, start),
-    );
+    const functions = functionsFor(entry).filter(({ start }) => nodeIsActive(entry, start));
     for (const match of entry.code.matchAll(staticFamilyReference)) {
       const offset = match.index ?? 0;
       if (!nodeIsActive(entry, offset)) continue;
@@ -1491,7 +1511,7 @@ function deriveDiagnosticEmissionPoints(sources: readonly RustSource[]): Derived
     ))
       aliases.add(match[1]!);
     const references = new RegExp(`\\b(?:${[...aliases].join("|")})\\b`, "gu");
-    for (const fn of rustNamedFunctions(entry.source, entry.modulePath)) {
+    for (const fn of functionsFor(entry)) {
       if (!nodeIsActive(entry, fn.start)) continue;
       const item = fn.name.replace(entry.modulePath, modulePathAt(entry, fn.start));
       const body = entry.code.slice(fn.bodyStart + 1, fn.end - 1);
@@ -1523,8 +1543,9 @@ const metadata = readMetadata();
 const scope = precisionScope(metadata);
 const sources = precisionSources(scope);
 const derivedPoints = deriveDiagnosticEmissionPoints(sources);
-const derivedCalls = deriveFamilyCalls(sources, derivedPoints);
-const derivedContainers = deriveDeserializationContainers(sources);
+const types = parseTypes(sources);
+const derivedCalls = deriveFamilyCalls(sources, types.definitions, derivedPoints);
+const derivedContainers = deriveDeserializationContainers(sources, types);
 const precisionAuthority = JSON.parse(
   readFileSync(precisionAuthorityPath, "utf8"),
 ) as PrecisionAuthority;
@@ -1623,7 +1644,7 @@ for (const pair of exerciseInventory.pairs) {
     sources
       .filter(({ crate, file }) => crate === pair.owningCrate && file === point.sourcePath)
       .flatMap((entry) =>
-        rustNamedFunctions(entry.source, entry.modulePath)
+        functionsFor(entry)
           .filter(
             ({ shortName, start }) => shortName === point.function && nodeIsActive(entry, start),
           )

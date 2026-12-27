@@ -450,6 +450,24 @@ function createSurfaceReaders(
     }
   }
 
+  // Membership is immutable for this scan. A tree walk needs only direct
+  // children, without rescanning every tracked file for each directory.
+  let children: Map<string, string[]> | undefined;
+  function directChildren(directory: string): readonly string[] {
+    if (!children) {
+      children = new Map();
+      for (const entries of [allowedPathSet, allowedDirectorySet]) {
+        for (const candidate of entries) {
+          const parent = path.posix.dirname(candidate);
+          const siblings = children.get(parent);
+          if (siblings) siblings.push(candidate);
+          else children.set(parent, [candidate]);
+        }
+      }
+    }
+    return children.get(directory) ?? [];
+  }
+
   function surfaceReaddirSync(
     directory: string,
     options?:
@@ -481,11 +499,14 @@ function createSurfaceReaders(
     const withFileTypes =
       typeof options === "object" && options !== null && options.withFileTypes === true;
     const names = new Map<string, { readonly path: string; readonly directory: boolean }>();
-    for (const candidate of [...allowedPathSet, ...allowedDirectorySet]) {
+    const candidates = recursive
+      ? [...allowedPathSet, ...allowedDirectorySet]
+      : directChildren(normalizedDirectory);
+    for (const candidate of candidates) {
       if (!candidate.startsWith(prefix)) continue;
       const remainder = candidate.slice(prefix.length);
       if (!remainder) continue;
-      const name = recursive ? remainder : remainder.split("/")[0];
+      const name = remainder;
       if (!name) continue;
       const childPath = prefix ? `${prefix}${name}` : name;
       names.set(name, {

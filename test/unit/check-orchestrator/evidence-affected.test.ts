@@ -1274,6 +1274,52 @@ describe("scan surface falsifiers", () => {
     expect(residue.tertiaryExecFamilySites).toHaveLength(1);
   });
 
+  it("indexes direct children within one snapshot and preserves recursive enumeration", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "omena-surface-tree-"));
+    try {
+      for (const file of [
+        "z/mod.rs",
+        "a.rs",
+        "z/again/mod.rs",
+        "z/other.rs",
+        "zz/only.rs",
+        "z/again/debug.txt",
+      ]) {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        writeFileSync(path.join(root, file), "");
+      }
+      const surface = resolveScanSurface(
+        defineScanSurface({
+          scannerPath: "scripts/check.ts",
+          mode: "workingTree",
+          pathspecs: ["**/*.rs"],
+          includeUntracked: false,
+          excludes: [],
+        }),
+        { repoRoot: root },
+      );
+      const dir = path.join(root, "z");
+      const direct = surface.readdirSync(dir, { withFileTypes: true });
+      expect(direct.map((e) => [e.name, e.isDirectory(), e.isFile()])).toEqual([
+        ["again", true, false],
+        ["mod.rs", false, true],
+        ["other.rs", false, true],
+      ]);
+      expect(surface.readdirSync(dir, { recursive: true })).toEqual([
+        "again",
+        "again/mod.rs",
+        "mod.rs",
+        "other.rs",
+      ]);
+      writeFileSync(path.join(dir, "late.rs"), "");
+      expect(surface.readdirSync(root)).toEqual(["a.rs", "z", "zz"]);
+      expect(surface.readdirSync(dir)).toEqual(["again", "mod.rs", "other.rs"]);
+      expect(surface.readdirSync(path.join(root, "zz"))).toEqual(["only.rs"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("keeps index and working-tree dialects distinct and refuses outside-root enumeration", () => {
     expect(() =>
       defineScanSurface({

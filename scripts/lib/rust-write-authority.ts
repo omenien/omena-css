@@ -283,7 +283,9 @@ export function maskRustCommentsAndLiterals(source: string, preserveLiterals = f
       blank(start, cursor);
       continue;
     }
-    const raw = source.slice(cursor).match(/^(?:br|r)(#*)"/u);
+    const raw =
+      (source[cursor] === "r" || source.startsWith("br", cursor)) &&
+      source.slice(cursor).match(/^(?:br|r)(#*)"/u);
     if (raw) {
       const start = cursor;
       const terminator = `"${raw[1] ?? ""}`;
@@ -306,9 +308,11 @@ export function maskRustCommentsAndLiterals(source: string, preserveLiterals = f
       if (!preserveLiterals) blank(start, cursor);
       continue;
     }
-    const character = source
-      .slice(cursor)
-      .match(/^'(?:\\(?:x[0-9A-Fa-f]{2}|u\{[0-9A-Fa-f_]{1,6}\}|.)|[^'\\\r\n])'/u);
+    const character =
+      source[cursor] === "'" &&
+      source
+        .slice(cursor)
+        .match(/^'(?:\\(?:x[0-9A-Fa-f]{2}|u\{[0-9A-Fa-f_]{1,6}\}|.)|[^'\\\r\n])'/u);
     if (character) {
       const start = cursor;
       cursor += character[0].length;
