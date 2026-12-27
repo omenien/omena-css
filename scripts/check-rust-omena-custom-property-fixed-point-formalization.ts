@@ -459,9 +459,13 @@ assert.ok(
 );
 
 const currentDiagnosticPin = diagnosticCensus.pins.find(
-  (pin) => pin.sourcePin === "8e428938120b905e80bbe8de091e58af687cf864",
+  (pin) => pin.sourcePin === "8adcd2c44abe0af50b58f0f3781ff1a040653712",
 );
-assert.ok(currentDiagnosticPin, "the current implementation diagnostic pin is absent");
+assert.ok(
+  currentDiagnosticPin?.corpus,
+  "the current diagnostic measurement and corpus are required",
+);
+const currentCorpus = currentDiagnosticPin.corpus;
 
 if (injection) {
   // Script-only faults are asserted above. Reaching this branch for them means the mutation survived.
@@ -541,13 +545,13 @@ if (injection) {
 
   assert.equal(
     trackedStyleDiagnosticsFileCount,
-    diagnosticCensus.corpus.styleFileCount,
-    "the query diagnostic corpus size diverged from the five-pin census",
+    currentCorpus.styleFileCount,
+    "the query diagnostic corpus size diverged from the current census",
   );
   assert.deepEqual(
     trackedStyleDiagnosticCounts,
     currentDiagnosticPin.measurements.queryStyleDiagnostics.countsByRule,
-    "the query diagnostic counts diverged from the current five-pin measurement",
+    "the query diagnostic counts diverged from the current measurement",
   );
 
   const cli = skipHeavyMutations ? null : checkCliCensus();
@@ -624,6 +628,8 @@ if (injection) {
       trackedStyleDiagnosticsCliFileCount: cli?.trackedStyleDiagnosticsCliFileCount ?? null,
       trackedStyleDiagnosticsCliCounts: cli?.trackedStyleDiagnosticsCliCounts ?? null,
       diagnosticFivePinCensus: "GREEN",
+      diagnosticPinCount: diagnosticCensus.pins.length,
+      diagnosticSourcePin: currentDiagnosticPin.sourcePin,
       diagnosticTransitionAttribution:
         history?.attribution ?? "measured-two-pin-diff:DEFERRED-TO-NIGHTLY",
       diagnosticLocationSubstitutionMutation:
@@ -669,13 +675,13 @@ function checkCliCensus() {
   >;
   assert.equal(
     trackedStyleDiagnosticsCliFileCount,
-    diagnosticCensus.corpus.styleFileCount,
-    "the default CLI diagnostic corpus size diverged from the five-pin census",
+    currentCorpus.styleFileCount,
+    "the default CLI diagnostic corpus size diverged from the current census",
   );
   assert.deepEqual(
     trackedStyleDiagnosticsCliCounts,
     currentDiagnosticPin.measurements.defaultStyleDiagnosticsCli.countsByRule,
-    "the default CLI diagnostic counts diverged from the current five-pin measurement",
+    "the default CLI diagnostic counts diverged from the current measurement",
   );
   return { trackedStyleDiagnosticsCliFileCount, trackedStyleDiagnosticsCliCounts };
 }
@@ -1299,6 +1305,7 @@ function validateDiagnosticCensus(census: DiagnosticCensus, lintSource: string):
     ["type-expanded-keyword-closure", "76574230a2e807f243f04e09944f6696d51541b8"],
     ["accepted-keyword-rejection-authority", "26450dbf146807be958b14547393dd57852dbc45"],
     ["admitted-external-sif-sass-resolution", "8e428938120b905e80bbe8de091e58af687cf864"],
+    ["style-module-bindings-and-selected-dependencies", "8adcd2c44abe0af50b58f0f3781ff1a040653712"],
   ];
   const surfaceIds: DiagnosticSurfaceId[] = [
     "recommendedLint",
@@ -1314,7 +1321,7 @@ function validateDiagnosticCensus(census: DiagnosticCensus, lintSource: string):
   assert.deepEqual(
     census.pins.map(({ id, sourcePin }) => [id, sourcePin]),
     expectedPins,
-    "the five diagnostic pins changed",
+    "the historical or current diagnostic pins changed",
   );
 
   for (const pin of census.pins) {
@@ -1336,8 +1343,11 @@ function validateDiagnosticCensus(census: DiagnosticCensus, lintSource: string):
     closedWorldCertificate,
     typeExpandedClosure,
     acceptedKeywordAuthority,
+    admittedExternal,
     current,
   ] = census.pins;
+  assert.deepEqual(current.corpus, { styleFileCount: 201, recommendedLintSourceFileCount: 815 });
+  assert.equal(current.measuredAt, "2026-12-27");
   assert.deepEqual(
     baseline.measurements,
     structuralPort.measurements,
@@ -1375,10 +1385,25 @@ function validateDiagnosticCensus(census: DiagnosticCensus, lintSource: string):
     },
     {
       from: acceptedKeywordAuthority,
-      to: current,
+      to: admittedExternal,
       expected: [
         "defaultStyleDiagnosticsCli\u0000missing-module\u0000-6",
         "defaultStyleDiagnosticsCli\u0000missingSassSymbol\u0000-2",
+      ].sort(),
+    },
+    {
+      from: admittedExternal,
+      to: current,
+      expected: [
+        "defaultStyleDiagnosticsCli\u0000invalidPropertyValue\u0000-12",
+        "defaultStyleDiagnosticsCli\u0000missingComposedSelector\u0000-8",
+        "defaultStyleDiagnosticsCli\u0000missingCustomProperty\u00001",
+        "defaultStyleDiagnosticsCli\u0000missingImportedValue\u0000-7",
+        "defaultStyleDiagnosticsCli\u0000sassModuleSymlinkResolution\u0000-4",
+        "defaultStyleDiagnosticsCli\u0000unresolvedExternalReference\u0000-2",
+        "queryStyleDiagnostics\u0000invalidPropertyValue\u0000-12",
+        "queryStyleDiagnostics\u0000missingCustomProperty\u00001",
+        "recommendedLint\u0000invalid-property-value\u0000-12",
       ].sort(),
     },
   ];
@@ -1397,8 +1422,8 @@ function validateDiagnosticCensus(census: DiagnosticCensus, lintSource: string):
   }
   assert.equal(
     census.declaredDeltas.length,
-    5,
-    "only the four measured transitions may own diagnostic deltas",
+    6,
+    "only the measured transitions may own diagnostic deltas",
   );
 
   const certificateDelta = census.declaredDeltas.find(
@@ -1470,8 +1495,8 @@ function validateDiagnosticCensus(census: DiagnosticCensus, lintSource: string):
     lintSource.includes("fn tracked_workspace_recommended_lint_preserves_the_pinned_rule_census()"),
     "the full recommended-lint receipt arm is absent",
   );
-  assert.ok(lintSource.includes("assert_eq!(report.style_file_count, 200);"));
-  assert.ok(lintSource.includes("assert_eq!(report.source_file_count, 1_021);"));
+  assert.ok(lintSource.includes("assert_eq!(report.style_file_count, 201);"));
+  assert.ok(lintSource.includes("assert_eq!(report.source_file_count, 815);"));
   assert.ok(
     lintSource.includes(
       `assert_eq!(report.finding_count, ${current.measurements.recommendedLint.findingCount});`,
@@ -1559,6 +1584,8 @@ type DiagnosticMeasurement = {
 };
 
 type DiagnosticPin = {
+  measuredAt?: string;
+  corpus?: DiagnosticCensus["corpus"];
   id: string;
   sourcePin: string;
   measurements: Record<DiagnosticSurfaceId, DiagnosticMeasurement>;

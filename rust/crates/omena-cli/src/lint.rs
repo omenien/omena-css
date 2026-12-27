@@ -776,19 +776,31 @@ mod tests {
         let report = measurement?;
         let mut counts = BTreeMap::<String, usize>::new();
         for finding in report.tiers.iter().flat_map(|tier| &tier.findings) {
+            if finding.rule_id == "invalid-property-value" {
+                assert!(std::path::Path::new(&finding.file_path).ends_with(
+                    "scripts/fixtures/real-workspace-lint-corpus/src/styles/Card.module.scss"
+                ));
+                assert_eq!(
+                    (
+                        finding.range.start.line + 1,
+                        finding.range.start.character + 1
+                    ),
+                    (12, 3)
+                );
+            }
             *counts.entry(finding.rule_id.clone()).or_default() += 1;
         }
         println!(
             "trackedLintStyleFileCount={} trackedLintSourceFileCount={} trackedLintFindingCount={} ruleCounts={counts:?}",
             report.style_file_count, report.source_file_count, report.finding_count
         );
-        assert_eq!(report.style_file_count, 200);
-        assert_eq!(report.source_file_count, 1_021);
-        assert_eq!(report.finding_count, 37);
+        assert_eq!(report.style_file_count, 201);
+        assert_eq!(report.source_file_count, 815);
+        assert_eq!(report.finding_count, 25);
         assert_eq!(
             counts,
             BTreeMap::from([
-                ("invalid-property-value".to_string(), 13),
+                ("invalid-property-value".to_string(), 1),
                 ("missing-composed-module".to_string(), 2),
                 ("missing-composed-selector".to_string(), 3),
                 ("missing-imported-value".to_string(), 1),

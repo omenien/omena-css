@@ -339,6 +339,63 @@
           }
         }
       }
+    },
+    {
+      "id": "style-module-bindings-and-selected-dependencies",
+      "sourcePin": "8adcd2c44abe0af50b58f0f3781ff1a040653712",
+      "measuredAt": "2026-12-27",
+      "corpus": {
+        "styleFileCount": 201,
+        "recommendedLintSourceFileCount": 815
+      },
+      "measurements": {
+        "recommendedLint": {
+          "findingCount": 25,
+          "countsByRule": {
+            "invalid-property-value": 1,
+            "missing-composed-module": 2,
+            "missing-composed-selector": 3,
+            "missing-imported-value": 1,
+            "missing-keyframes": 1,
+            "missing-module": 5,
+            "missing-resolved-class-domain": 1,
+            "missing-resolved-class-values": 2,
+            "missing-sass-symbol": 3,
+            "missing-static-class": 4,
+            "missing-template-prefix": 1,
+            "missing-value-module": 1
+          }
+        },
+        "defaultStyleDiagnosticsCli": {
+          "findingCount": 44,
+          "countsByRule": {
+            "deprecatedSassImport": 1,
+            "invalidPropertyValue": 1,
+            "missing-module": 1,
+            "missingComposedModule": 2,
+            "missingComposedSelector": 3,
+            "missingCustomProperty": 14,
+            "missingImportedValue": 1,
+            "missingKeyframes": 1,
+            "missingSassSymbol": 3,
+            "missingValueModule": 1,
+            "unreachableDeclaration": 9,
+            "unspecifiedCascadeTie": 7
+          }
+        },
+        "queryStyleDiagnostics": {
+          "findingCount": 38,
+          "countsByRule": {
+            "deprecatedSassImport": 1,
+            "invalidPropertyValue": 1,
+            "missingCustomProperty": 14,
+            "missingKeyframes": 1,
+            "missingSassSymbol": 5,
+            "unreachableDeclaration": 9,
+            "unspecifiedCascadeTie": 7
+          }
+        }
+      }
     }
   ],
   "declaredDeltas": [
@@ -347,13 +404,21 @@
       "fromPin": "caa53005e4414c7c0d89bb12f1a42427e91b8407",
       "toPin": "ceb18cd8a723b5153a86ce932d6a88528b76e781",
       "ruleDeltas": [
-        { "surface": "recommendedLint", "ruleId": "invalid-property-value", "delta": -3 },
+        {
+          "surface": "recommendedLint",
+          "ruleId": "invalid-property-value",
+          "delta": -3
+        },
         {
           "surface": "defaultStyleDiagnosticsCli",
           "ruleId": "invalidPropertyValue",
           "delta": -3
         },
-        { "surface": "queryStyleDiagnostics", "ruleId": "invalidPropertyValue", "delta": -3 }
+        {
+          "surface": "queryStyleDiagnostics",
+          "ruleId": "invalidPropertyValue",
+          "delta": -3
+        }
       ],
       "locations": [
         {
@@ -404,13 +469,21 @@
       "fromPin": "ceb18cd8a723b5153a86ce932d6a88528b76e781",
       "toPin": "76574230a2e807f243f04e09944f6696d51541b8",
       "ruleDeltas": [
-        { "surface": "recommendedLint", "ruleId": "invalid-property-value", "delta": -12 },
+        {
+          "surface": "recommendedLint",
+          "ruleId": "invalid-property-value",
+          "delta": -12
+        },
         {
           "surface": "defaultStyleDiagnosticsCli",
           "ruleId": "invalidPropertyValue",
           "delta": -12
         },
-        { "surface": "queryStyleDiagnostics", "ruleId": "invalidPropertyValue", "delta": -12 }
+        {
+          "surface": "queryStyleDiagnostics",
+          "ruleId": "invalidPropertyValue",
+          "delta": -12
+        }
       ],
       "locations": [
         {
@@ -517,9 +590,21 @@
       "fromPin": "76574230a2e807f243f04e09944f6696d51541b8",
       "toPin": "26450dbf146807be958b14547393dd57852dbc45",
       "ruleDeltas": [
-        { "surface": "recommendedLint", "ruleId": "invalid-property-value", "delta": 12 },
-        { "surface": "defaultStyleDiagnosticsCli", "ruleId": "invalidPropertyValue", "delta": 12 },
-        { "surface": "queryStyleDiagnostics", "ruleId": "invalidPropertyValue", "delta": 12 }
+        {
+          "surface": "recommendedLint",
+          "ruleId": "invalid-property-value",
+          "delta": 12
+        },
+        {
+          "surface": "defaultStyleDiagnosticsCli",
+          "ruleId": "invalidPropertyValue",
+          "delta": 12
+        },
+        {
+          "surface": "queryStyleDiagnostics",
+          "ruleId": "invalidPropertyValue",
+          "delta": 12
+        }
       ],
       "locationSetOwner": "type-expanded-keyword-closure",
       "disposition": "Identifier rejection now uses the expanded grammar's open-ident fact and the certificate's accepted-keyword set. Eleven ICSS references remain explicitly classified known false positives, while the oracle-invalid Card color is restored as a true positive."
@@ -529,10 +614,71 @@
       "fromPin": "26450dbf146807be958b14547393dd57852dbc45",
       "toPin": "8e428938120b905e80bbe8de091e58af687cf864",
       "ruleDeltas": [
-        { "surface": "defaultStyleDiagnosticsCli", "ruleId": "missing-module", "delta": -6 },
-        { "surface": "defaultStyleDiagnosticsCli", "ruleId": "missingSassSymbol", "delta": -2 }
+        {
+          "surface": "defaultStyleDiagnosticsCli",
+          "ruleId": "missing-module",
+          "delta": -6
+        },
+        {
+          "surface": "defaultStyleDiagnosticsCli",
+          "ruleId": "missingSassSymbol",
+          "delta": -2
+        }
       ],
       "disposition": "Admitted external SIF edges suppress false-positive unresolved Sass module diagnostics and expose SIF-exported Sass symbols on the default CLI diagnostics path."
+    },
+    {
+      "owner": "style-module-bindings-and-selected-dependencies",
+      "fromPin": "8e428938120b905e80bbe8de091e58af687cf864",
+      "toPin": "8adcd2c44abe0af50b58f0f3781ff1a040653712",
+      "ruleDeltas": [
+        {
+          "surface": "recommendedLint",
+          "ruleId": "invalid-property-value",
+          "delta": -12
+        },
+        {
+          "surface": "defaultStyleDiagnosticsCli",
+          "ruleId": "invalidPropertyValue",
+          "delta": -12
+        },
+        {
+          "surface": "defaultStyleDiagnosticsCli",
+          "ruleId": "missingComposedSelector",
+          "delta": -8
+        },
+        {
+          "surface": "defaultStyleDiagnosticsCli",
+          "ruleId": "missingCustomProperty",
+          "delta": 1
+        },
+        {
+          "surface": "defaultStyleDiagnosticsCli",
+          "ruleId": "missingImportedValue",
+          "delta": -7
+        },
+        {
+          "surface": "defaultStyleDiagnosticsCli",
+          "ruleId": "sassModuleSymlinkResolution",
+          "delta": -4
+        },
+        {
+          "surface": "defaultStyleDiagnosticsCli",
+          "ruleId": "unresolvedExternalReference",
+          "delta": -2
+        },
+        {
+          "surface": "queryStyleDiagnostics",
+          "ruleId": "invalidPropertyValue",
+          "delta": -12
+        },
+        {
+          "surface": "queryStyleDiagnostics",
+          "ruleId": "missingCustomProperty",
+          "delta": 1
+        }
+      ],
+      "disposition": "Compare complete surfaces at their own tracked corpora. The new SDK parity fixture reads --missing. The property checks use resolved module tokens and defer unavailable values. The invalid Card color remains at line 12, column 3. Local composition and ICSS imports use their selected providers. Ordinary CSS imports do not establish Sass package or symlink diagnostics. The CLI baseline includes the intervening reclassification of external references. See the per-rule deltas for the net change."
     }
   ]
 }

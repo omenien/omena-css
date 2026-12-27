@@ -3634,6 +3634,40 @@ fn tracked_style_diagnostics_default_cli_preserves_the_pinned_rule_census() -> R
         )?;
         analyzed_file_count += 1;
         for diagnostic in summary.diagnostics {
+            // Keep the genuine failures pinned even when swapped locations
+            // would leave all aggregate counts unchanged.
+            let at = (
+                relative_path,
+                diagnostic.range.start.line + 1,
+                diagnostic.range.start.character + 1,
+            );
+            match diagnostic.code {
+                "invalidPropertyValue" => assert_eq!(
+                    at,
+                    (
+                        "scripts/fixtures/real-workspace-lint-corpus/src/styles/Card.module.scss",
+                        12,
+                        3
+                    )
+                ),
+                "missingImportedValue" => assert_eq!(
+                    at,
+                    (
+                        "test/_fixtures/stylelint-plugin-smoke/src/ValueMissingImported.module.css",
+                        1,
+                        8
+                    )
+                ),
+                "missing-module" => assert_eq!(
+                    at,
+                    (
+                        "rust/crates/omena-diff-test/sass-differential/fixtures/sass-error-missing-symbol/app.module.scss",
+                        1,
+                        6
+                    )
+                ),
+                _ => {}
+            }
             *counts.entry(diagnostic.code.to_string()).or_default() += 1;
         }
     }
@@ -3641,23 +3675,21 @@ fn tracked_style_diagnostics_default_cli_preserves_the_pinned_rule_census() -> R
     println!(
         "trackedStyleDiagnosticsDefaultCliFileCount={analyzed_file_count} ruleCounts={counts:?}"
     );
-    assert_eq!(analyzed_file_count, 200);
+    assert_eq!(analyzed_file_count, 201);
     assert_eq!(
         counts,
         BTreeMap::from([
             ("deprecatedSassImport".to_string(), 1),
-            ("invalidPropertyValue".to_string(), 13),
+            ("invalidPropertyValue".to_string(), 1),
             ("missing-module".to_string(), 1),
             ("missingComposedModule".to_string(), 2),
-            ("missingComposedSelector".to_string(), 11),
-            ("missingCustomProperty".to_string(), 13),
-            ("missingImportedValue".to_string(), 8),
+            ("missingComposedSelector".to_string(), 3),
+            ("missingCustomProperty".to_string(), 14),
+            ("missingImportedValue".to_string(), 1),
             ("missingKeyframes".to_string(), 1),
             ("missingSassSymbol".to_string(), 3),
             ("missingValueModule".to_string(), 1),
-            ("sassModuleSymlinkResolution".to_string(), 4),
             ("unreachableDeclaration".to_string(), 9),
-            ("unresolvedExternalReference".to_string(), 2),
             ("unspecifiedCascadeTie".to_string(), 7),
         ])
     );
