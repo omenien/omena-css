@@ -214,8 +214,12 @@ pub const fn minify_pass_profile_classification(
             MinifyPassClassificationDerivationV0::Policy,
             "requires cascade, value, or semantic evidence beyond a local representation rewrite",
         ),
-        TransformPassKind::LayerFlatten
-        | TransformPassKind::TreeShakeClass
+        TransformPassKind::LayerFlatten => (
+            MinifyPassProfileClassV0::Excluded,
+            MinifyPassClassificationDerivationV0::ClosedWorldRequirement,
+            "linked-bundle only: source usage does not prove the full set of competing author sheets",
+        ),
+        TransformPassKind::TreeShakeClass
         | TransformPassKind::TreeShakeKeyframes
         | TransformPassKind::TreeShakeValue
         | TransformPassKind::TreeShakeCustomProperty => (
@@ -350,10 +354,6 @@ fn minify_build_profile(
         .filter(|entry| {
             entry.profile_class != MinifyPassProfileClassV0::Excluded
                 && entry.profile_class <= maximum_class
-                // The single-source profile can prove symbol usage but has
-                // no census of competing author sheets. Flattening remains an
-                // explicit linked-bundle operation with a cascade proof.
-                && entry.kind != TransformPassKind::LayerFlatten
         })
         .map(|entry| entry.pass_id)
         .collect();
@@ -927,21 +927,21 @@ mod tests {
         for entry in default_minify_pass_classifications() {
             let requires_closed_world = transform_pass_requires_closed_world_bundle(entry.kind);
             let classified_closed_world =
-                entry.profile_class == MinifyPassProfileClassV0::ClosedWorldOnly;
+                entry.derivation == MinifyPassClassificationDerivationV0::ClosedWorldRequirement;
             assert_eq!(
                 classified_closed_world, requires_closed_world,
                 "{}",
                 entry.pass_id
             );
-            if classified_closed_world {
-                assert_eq!(
-                    entry.derivation,
-                    MinifyPassClassificationDerivationV0::ClosedWorldRequirement
-                );
+            if requires_closed_world {
+                assert!(matches!(
+                    entry.profile_class,
+                    MinifyPassProfileClassV0::ClosedWorldOnly | MinifyPassProfileClassV0::Excluded
+                ));
             } else {
-                assert_eq!(
-                    entry.derivation,
-                    MinifyPassClassificationDerivationV0::Policy
+                assert_ne!(
+                    entry.profile_class,
+                    MinifyPassProfileClassV0::ClosedWorldOnly
                 );
             }
         }
@@ -968,11 +968,13 @@ mod tests {
         assert!(!closed_world_passes.contains(TransformPassKind::LayerFlatten.id()));
         assert!(closed_world_passes.contains(TransformPassKind::TreeShakeClass.id()));
 
-        for entry in default_minify_pass_classifications()
-            .into_iter()
-            .filter(|entry| entry.profile_class == MinifyPassProfileClassV0::Excluded)
-        {
-            assert!(!closed_world_passes.contains(entry.pass_id));
+        for entry in default_minify_pass_classifications() {
+            assert_eq!(
+                closed_world_passes.contains(entry.pass_id),
+                entry.profile_class != MinifyPassProfileClassV0::Excluded,
+                "{}",
+                entry.pass_id
+            );
         }
     }
 

@@ -309,6 +309,7 @@ pub(crate) fn selector_component_can_start(kind: SyntaxKind) -> bool {
         SyntaxKind::Dot
             | SyntaxKind::Hash
             | SyntaxKind::Ident
+            | SyntaxKind::CustomPropertyName
             | SyntaxKind::Star
             | SyntaxKind::Ampersand
             | SyntaxKind::ScssPlaceholder

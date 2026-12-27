@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import resource
 import shutil
 import subprocess
@@ -13,6 +14,31 @@ import time
 def require(ok, reason):
     if not ok:
         raise ValueError(reason)
+
+
+def observed_output(command):
+    """Compare actual assertions, diagnostics (including all spans) and doctest failures."""
+    stdout, stderr = command["stdout"], command["stderr"]
+    if command["argv"][0] != "cargo":
+        # The executor has already replaced worker-specific paths.
+        return stdout, stderr
+    # Ignore Cargo progress, never a diagnostic. Parallel builds can emit the
+    # waiting notice even with identical rustc output and return code.
+    messages = sorted(line for line in stderr.splitlines()
+                      if not re.match(r"^ +(Checking|Compiling|Blocking|Finished|Downloading|Downloaded|Updating) ", line)
+                      and line != "warning: build failed, waiting for other jobs to finish...")
+    if "--message-format=json" in command["argv"]:
+        # Artifact and build-script records include target paths and freshness.
+        # Preserve multiplicity, children, source, spans, error codes and text.
+        diagnostics = []
+        for event in map(json.loads, stdout.splitlines()):
+            if event["reason"] not in {"compiler-artifact", "build-script-executed"}:
+                diagnostics.append(json.dumps(event, sort_keys=True))
+        return sorted(diagnostics), messages
+    require(command["argv"][1] == "test", "unrecognized Cargo stream")
+    return sorted(re.sub(r"(?<= )\d+(?:\.\d+)?s(?=;|$)", "<duration>", line)
+                  if line.startswith(("test result: ", "all doctests ran ")) else line
+                  for line in stdout.splitlines()), messages
 
 
 def semantic(value):
@@ -50,7 +76,9 @@ def compare(receipt, head, lanes, seen):
     for stream in ("stdout", "stderr"):
         require(hashlib.sha256(precision[stream].encode()).hexdigest() == precision[stream + "Sha256"],
                 "precision preflight output mismatch")
-    return hashlib.sha256(json.dumps(semantic(receipt), sort_keys=True).encode()).hexdigest()
+    projection = semantic(receipt)
+    projection["observations"] = [observed_output(row["command"]) for row in controls + rows]
+    return hashlib.sha256(json.dumps(projection, sort_keys=True).encode()).hexdigest()
 
 
 def linux_sample():

@@ -1035,7 +1035,9 @@ impl<'text> Parser<'text> {
                 Some(kind) if self.current_starts_namespace_qualified_selector(kind) => {
                     self.parse_namespace_qualified_selector()
                 }
-                Some(SyntaxKind::Ident) => self.parse_type_selector(),
+                Some(SyntaxKind::Ident | SyntaxKind::CustomPropertyName) => {
+                    self.parse_type_selector()
+                }
                 Some(SyntaxKind::Star) => self.parse_universal_selector(),
                 Some(SyntaxKind::Ampersand) => self.parse_nesting_selector(),
                 Some(SyntaxKind::ScssPlaceholder) => self.parse_scss_placeholder_selector(),
@@ -5392,7 +5394,7 @@ impl<'text> Parser<'text> {
 
     fn current_starts_namespace_qualified_selector(&self, kind: SyntaxKind) -> bool {
         match kind {
-            SyntaxKind::Ident | SyntaxKind::Star => {
+            SyntaxKind::Ident | SyntaxKind::CustomPropertyName | SyntaxKind::Star => {
                 self.next_kind() == Some(SyntaxKind::Pipe)
                     && self
                         .tokens

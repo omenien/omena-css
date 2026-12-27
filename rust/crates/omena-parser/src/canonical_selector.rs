@@ -71,7 +71,6 @@ fn first_top_level_selector_list(root: &SyntaxNode) -> Option<SyntaxNode> {
 /// a syntactic admission boundary for comparisons, not a browser support test.
 /// In particular a recoverable CST and a relative selector are insufficient.
 pub fn is_expanded_selector_branch(selector: &str) -> bool {
-    use SyntaxKind as K;
     if selector.is_empty() || selector.contains('\0') || selector.trim_ascii() != selector {
         return false;
     }
@@ -83,6 +82,11 @@ pub fn is_expanded_selector_branch(selector: &str) -> bool {
     {
         return true;
     }
+    parsed_expanded_selector_branch(selector)
+}
+
+fn parsed_expanded_selector_branch(selector: &str) -> bool {
+    use SyntaxKind as K;
     let wrapper = format!("{selector}{{}}");
     let parsed = parse_only(&wrapper, StyleDialect::Css);
     if !parsed.errors().is_empty() {
@@ -263,4 +267,32 @@ pub fn expand_native_nested_selector(parent: &str, nested: &str) -> Option<Strin
     }
     let grouped = format!(":is({parent})");
     expand_nested_selector_from_cst(&grouped, nested, StyleDialect::Css)
+}
+
+#[cfg(test)]
+mod expanded_selector_tests {
+    use super::*;
+
+    #[test]
+    fn bare_identifiers_in_selector_positions_follow_the_full_parser() {
+        for name in [
+            "--foo",
+            "--",
+            "--123",
+            "-x",
+            "_",
+            "ñ",
+            "\u{a0}x",
+            "z\u{3000}",
+            "a\u{2003}b",
+        ] {
+            for selector in [name.to_owned(), format!(".{name}")] {
+                assert!(parsed_expanded_selector_branch(&selector), "{selector:?}");
+                assert!(is_expanded_selector_branch(&selector), "{selector:?}");
+            }
+        }
+        for invalid in [". x", ".-", "-1a", "3d"] {
+            assert!(!is_expanded_selector_branch(invalid), "{invalid:?}");
+        }
+    }
 }

@@ -246,8 +246,10 @@ where
                 '\r' | '\n' if self.extension.dialect() == StyleDialect::Sass => {
                     self.consume_sass_indented_newline(start)
                 }
-                char if char.is_whitespace() => {
-                    self.consume_while(SyntaxKind::Whitespace, |c| c.is_whitespace())
+                // CSS whitespace before newline preprocessing is TAB, LF, FF, CR or SPACE.
+                // Other code points must use the same name rules at the start and inside an ident.
+                char if char.is_ascii_whitespace() => {
+                    self.consume_while(SyntaxKind::Whitespace, |c| c.is_ascii_whitespace())
                 }
                 '/' if self.starts_with("/*") => self.consume_block_comment(),
                 '/' if self.starts_with("//") && self.extension.dialect() != StyleDialect::Css => {
@@ -808,7 +810,7 @@ where
             hex_digits += 1;
         }
         if hex_digits > 0 {
-            if matches!(self.current_char(), Some(char) if char.is_whitespace()) {
+            if matches!(self.current_char(), Some(char) if char.is_ascii_whitespace()) {
                 self.bump_current();
             }
         } else if self.current_char().is_some() {
@@ -818,7 +820,7 @@ where
 
     fn consume_url_token(&mut self, start: usize) {
         self.bump_current();
-        while matches!(self.current_char(), Some(char) if char.is_whitespace()) {
+        while matches!(self.current_char(), Some(char) if char.is_ascii_whitespace()) {
             self.bump_current();
         }
         while let Some(char) = self.current_char() {
@@ -828,9 +830,9 @@ where
                     self.push(SyntaxKind::Url, start, self.offset);
                     return;
                 }
-                char if char.is_whitespace() => {
+                char if char.is_ascii_whitespace() => {
                     self.bump_current();
-                    while matches!(self.current_char(), Some(char) if char.is_whitespace()) {
+                    while matches!(self.current_char(), Some(char) if char.is_ascii_whitespace()) {
                         self.bump_current();
                     }
                     if self.current_char() == Some(')') {
@@ -893,7 +895,7 @@ where
         let Some(mut rest) = self.text.get(self.offset + '('.len_utf8()..) else {
             return false;
         };
-        rest = rest.trim_start_matches(char::is_whitespace);
+        rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
         matches!(rest.chars().next(), Some('"' | '\''))
     }
 
