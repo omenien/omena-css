@@ -78,4 +78,3 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="tide-inputs-") as tmp:
         build(args.output, (args.cache or Path(tmp)).resolve())
-
