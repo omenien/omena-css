@@ -176,6 +176,16 @@
           },
           "valuePath": ["disposition", "bindingId"],
           "value": "missing-selector-context-drift"
+        },
+        {
+          "kind": "json-set-matching",
+          "file": "rust/omena-precision-floor-authority.json",
+          "arrayPath": ["precisionEmissionPoints"],
+          "match": {
+            "id": "sourceDiagnosticArgumentSite:rust/crates/omena-query/src/style/source_refs.rs:summarize_omena_query_global_class_fallthrough_diagnostic:1"
+          },
+          "valuePath": ["reason"],
+          "value": "boundTo:missing-selector-context-drift"
         }
       ]
     },
