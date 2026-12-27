@@ -9,7 +9,10 @@ const {
 
 const STYLE_MODULE_FILE_PATTERN = /\.module\.(css|scss|less)$/;
 const REPO_ROOT = path.resolve(__dirname, "../../../");
-const DIRECT_STYLE_DIAGNOSTICS_CACHE = new Map();
+// A PostCSS result belongs to a single lint traversal. Share its diagnostics
+// across rules only. A new traversal may observe new bytes, config or SIFs
+// even when all file sizes and modification times are unchanged.
+const traversalFindings = new WeakMap();
 let resolvedNapiBinding;
 const DIRECT_STYLE_DIAGNOSTIC_CODES = new Set([
   "missing-custom-property",
@@ -55,7 +58,7 @@ function createFindingRule({ stylelint, ruleName, code, possible = [true] }) {
       const sourceText = stringifier ? root.toString(stringifier) : root.toString();
 
       const ruleOptions = getRuleOptions(filePath, secondaryOptions);
-      const findings = runStyleChecks(filePath, ruleOptions, [code], sourceText);
+      const findings = runStyleChecks(filePath, ruleOptions, [code], sourceText, result);
 
       for (const finding of findings) {
         stylelint.utils.report({
@@ -86,63 +89,60 @@ function runStyleChecks(
   ruleOptions,
   includeCodes = ["unused-selector"],
   sourceText = undefined,
+  traversal = undefined,
 ) {
-  return readDirectStyleDiagnostics(filePath, ruleOptions, includeCodes, sourceText);
-}
-
-function readDirectStyleDiagnostics(filePath, ruleOptions, includeCodes, sourceText) {
   if (!canUseDirectStyleDiagnostics(includeCodes)) return [];
-  const workspaceStylePaths = resolveWorkspaceStyleModulePaths(ruleOptions.workspaceRoot, filePath);
-  const workspaceSourceDocumentPaths = resolveWorkspaceSourceDocumentPaths(
-    ruleOptions.workspaceRoot,
-  );
-
-  const napiBinding = resolveOmenaNapiBinding();
-  const cacheKey = JSON.stringify({
-    filePath,
-    sourceText,
-    workspaceStylePaths: workspaceStylePathSignature(workspaceStylePaths),
-    workspaceSourceDocumentPaths: workspaceStylePathSignature(workspaceSourceDocumentPaths),
-    backend: napiBinding ? "napi-direct" : (process.env.OMENA_CLI_BIN ?? "cargo-cli"),
-  });
-  let allFindings = DIRECT_STYLE_DIAGNOSTICS_CACHE.get(cacheKey);
-  if (!allFindings) {
-    const report = napiBinding
+  const target = path.resolve(filePath);
+  const workspaceRoot = path.resolve(ruleOptions.workspaceRoot);
+  const cached = traversal && traversalFindings.get(traversal);
+  let findings;
+  if (
+    cached &&
+    cached.filePath === target &&
+    cached.sourceText === sourceText &&
+    cached.workspaceRoot === workspaceRoot
+  ) {
+    findings = cached.findings;
+  } else {
+    const { workspaceStylePaths, sourcePaths } = workspaceInputs(workspaceRoot, target);
+    const binding = resolveOmenaNapiBinding();
+    const report = binding
       ? readOmenaNapiStyleDiagnostics(
-          napiBinding,
-          filePath,
+          binding,
+          workspaceRoot,
+          target,
           sourceText,
           workspaceStylePaths,
-          workspaceSourceDocumentPaths,
+          sourcePaths,
         )
       : readOmenaCliStyleDiagnostics(
-          filePath,
+          target,
           ruleOptions,
           workspaceStylePaths,
-          workspaceSourceDocumentPaths,
+          sourcePaths,
           sourceText,
         );
-
-    allFindings = (report.diagnostics ?? [])
-      .map((diagnostic) => {
-        const code = OMENA_QUERY_STYLE_DIAGNOSTIC_CODE_MAP.get(diagnostic.code);
-        if (!code) return null;
-        return {
-          filePath,
-          code,
-          category: "style",
-          severity: "warning",
-          range: diagnostic.range,
-          message: diagnostic.message,
-        };
-      })
-      .filter(Boolean);
-
-    DIRECT_STYLE_DIAGNOSTICS_CACHE.set(cacheKey, allFindings);
+    findings = report.diagnostics.flatMap((diagnostic) => {
+      const code = OMENA_QUERY_STYLE_DIAGNOSTIC_CODE_MAP.get(diagnostic.code);
+      return code
+        ? [
+            {
+              filePath: target,
+              code,
+              category: "style",
+              severity: "warning",
+              range: diagnostic.range,
+              message: diagnostic.message,
+            },
+          ]
+        : [];
+    });
+    if (traversal) {
+      traversalFindings.set(traversal, { filePath: target, sourceText, workspaceRoot, findings });
+    }
   }
-
   const includeCodeSet = new Set(includeCodes);
-  return allFindings.filter((finding) => includeCodeSet.has(finding.code));
+  return findings.filter((finding) => includeCodeSet.has(finding.code));
 }
 
 function canUseDirectStyleDiagnostics(includeCodes) {
@@ -152,6 +152,7 @@ function canUseDirectStyleDiagnostics(includeCodes) {
 
 function readOmenaNapiStyleDiagnostics(
   binding,
+  workspaceRoot,
   filePath,
   sourceText,
   workspaceStylePaths,
@@ -170,23 +171,19 @@ function readOmenaNapiStyleDiagnostics(
     sourcePath,
     sourceSource: fs.readFileSync(sourcePath, "utf8"),
   }));
-  return JSON.parse(
-    binding.readWorkspaceStyleDiagnosticsJson(
-      filePath,
-      JSON.stringify(styleSources),
-      JSON.stringify(sourceDocuments),
-      "[]",
-      null,
-      null,
-    ),
-  );
+  return binding.readLocalStyleDiagnostics({
+    workspaceRoot,
+    targetPath: filePath,
+    sources: styleSources,
+    sourceDocuments,
+  });
 }
 
 function resolveOmenaNapiBinding() {
   if (resolvedNapiBinding !== undefined) return resolvedNapiBinding;
   resolvedNapiBinding = resolveSharedOmenaNapiBinding({
     repoRoot: REPO_ROOT,
-    predicate: (binding) => typeof binding.readWorkspaceStyleDiagnosticsJson === "function",
+    predicate: (binding) => typeof binding.readLocalStyleDiagnostics === "function",
   });
   return resolvedNapiBinding;
 }
@@ -203,7 +200,14 @@ function readOmenaCliStyleDiagnostics(
     throw new Error("Unable to find omena CLI. Set OMENA_CLI_BIN to a built omena-cli binary.");
   }
 
-  const args = [...invocation.args, "style-diagnostics", filePath, "--json"];
+  const args = [
+    ...invocation.args,
+    "style-diagnostics",
+    filePath,
+    "--workspace-root",
+    ruleOptions.workspaceRoot,
+    "--json",
+  ];
   if (typeof sourceText === "string") {
     args.push("--stdin");
   }
@@ -226,66 +230,33 @@ function resolveOmenaCliInvocation() {
   return resolveSharedOmenaCliInvocation({ repoRoot: REPO_ROOT });
 }
 
-function resolveWorkspaceStyleModulePaths(workspaceRoot, targetFilePath) {
-  const root = path.resolve(workspaceRoot);
-  const target = path.resolve(targetFilePath);
-  const paths = [];
-  collectWorkspaceStyleModulePaths(root, paths);
-  return paths.filter((candidate) => candidate !== target).toSorted();
-}
-
-function resolveWorkspaceSourceDocumentPaths(workspaceRoot) {
-  const root = path.resolve(workspaceRoot);
-  const paths = [];
-  collectWorkspaceSourceDocumentPaths(root, paths);
-  return paths.toSorted();
-}
-
-function collectWorkspaceStyleModulePaths(dir, paths) {
-  if (!fs.existsSync(dir)) return;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const entryPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (shouldSkipWorkspaceDir(entry.name)) continue;
-      collectWorkspaceStyleModulePaths(entryPath, paths);
-      continue;
-    }
-    if (entry.isFile() && STYLE_MODULE_FILE_PATTERN.test(entryPath)) {
-      paths.push(entryPath);
+const skippedDirectories = new Set([
+  ".git",
+  "node_modules",
+  "dist",
+  "build",
+  "coverage",
+  ".next",
+  "target",
+  ".cache",
+]);
+function workspaceInputs(workspaceRoot, target) {
+  const workspaceStylePaths = [];
+  const sourcePaths = [];
+  const pending = [workspaceRoot];
+  while (pending.length) {
+    const dir = pending.pop();
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!skippedDirectories.has(entry.name)) pending.push(file);
+      } else if (entry.isFile() && file !== target) {
+        if (/\.(?:css|scss|sass|less)$/u.test(file)) workspaceStylePaths.push(file);
+        else if (/\.(?:c|m)?(?:jsx?|tsx?)$/u.test(file)) sourcePaths.push(file);
+      }
     }
   }
-}
-
-function collectWorkspaceSourceDocumentPaths(dir, paths) {
-  if (!fs.existsSync(dir)) return;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const entryPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (shouldSkipWorkspaceDir(entry.name)) continue;
-      collectWorkspaceSourceDocumentPaths(entryPath, paths);
-      continue;
-    }
-    if (entry.isFile() && /\.(c|m)?(jsx?|tsx?)$/.test(entryPath)) {
-      paths.push(entryPath);
-    }
-  }
-}
-
-function shouldSkipWorkspaceDir(name) {
-  return new Set([".git", "node_modules", "dist", "build", "coverage", ".next", "target"]).has(
-    name,
-  );
-}
-
-function workspaceStylePathSignature(paths) {
-  return paths.map((stylePath) => {
-    try {
-      const stat = fs.statSync(stylePath);
-      return `${stylePath}:${stat.size}:${stat.mtimeMs}`;
-    } catch {
-      return `${stylePath}:missing`;
-    }
-  });
+  return { workspaceStylePaths: workspaceStylePaths.sort(), sourcePaths: sourcePaths.sort() };
 }
 
 function resolveWorkspaceRoot(filePath, configuredRoot) {

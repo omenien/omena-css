@@ -38,6 +38,36 @@ pub(crate) struct SelectorBranch {
     pub(crate) bare_suffix_base: bool,
 }
 
+/// Sass @at-root can drop implicit nesting without changing what
+/// an explicit & refers to. Each selector-list branch decides separately.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SelectorParents<'a> {
+    pub(crate) lexical: &'a [SelectorBranch],
+    reset: bool,
+}
+
+impl<'a> SelectorParents<'a> {
+    pub(crate) fn new(branches: &'a [SelectorBranch]) -> Self {
+        Self {
+            lexical: branches,
+            reset: false,
+        }
+    }
+    pub(crate) fn escape(self, directive: Option<&crate::SassAtRootV0>) -> Self {
+        Self {
+            reset: self.reset || directive.is_some_and(|d| !d.retains("rule")),
+            ..self
+        }
+    }
+    fn for_group(self, tokens: &[Token<'_>]) -> &'a [SelectorBranch] {
+        if self.reset && !tokens.iter().any(|t| t.kind == SyntaxKind::Ampersand) {
+            &[]
+        } else {
+            self.lexical
+        }
+    }
+}
+
 /// A class occurrence, excluding the dot. Repeated occurrences and escaped
 /// spellings are intentionally preserved. The range belongs to this document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,14 +166,20 @@ pub(crate) fn collect_selector_facts_from_sink(
         ..Default::default()
     };
     let tokens = sink.tokens();
-    collect_selector_facts_in_range(tokens, 0..tokens.len(), &[], None, &mut out);
+    collect_selector_facts_in_range(
+        tokens,
+        0..tokens.len(),
+        SelectorParents::default(),
+        None,
+        &mut out,
+    );
     out.selectors
 }
 
 fn collect_selector_facts_in_range(
     tokens: &[Token<'_>],
     range: std::ops::Range<usize>,
-    parent_branches: &[SelectorBranch],
+    parent_branches: SelectorParents<'_>,
     css_module_scope: Option<&'static str>,
     out: &mut SelectorOutput<'_>,
 ) {
@@ -178,21 +214,17 @@ fn collect_selector_facts_in_range(
                         collect_selector_facts_in_range(
                             tokens,
                             open + 1..close,
-                            &[],
+                            SelectorParents::default(),
                             css_module_scope,
                             out,
                         );
                     } else {
-                        let parents = if has_selector
-                            && !tokens[index + 1..open]
-                                .iter()
-                                .any(|t| t.kind == SyntaxKind::Ampersand)
-                        {
-                            &[][..]
-                        } else {
-                            parent_branches
-                        };
-                        let branches = resolve_selector_header(tokens, index + 1, open, parents);
+                        let branches = resolve_selector_header(
+                            tokens,
+                            index + 1,
+                            open,
+                            parent_branches.escape(escape.as_ref()),
+                        );
                         for branch in &branches {
                             push_selector_fact(
                                 &mut out.selectors,
@@ -205,7 +237,7 @@ fn collect_selector_facts_in_range(
                         collect_selector_facts_in_range(
                             tokens,
                             open + 1..close,
-                            &branches,
+                            SelectorParents::new(&branches),
                             css_module_scope,
                             out,
                         );
@@ -217,7 +249,7 @@ fn collect_selector_facts_in_range(
                     collect_selector_facts_in_range(
                         tokens,
                         open + 1..close,
-                        parent_branches,
+                        parent_branches.escape(escape.as_ref()),
                         css_module_scope,
                         out,
                     );
@@ -238,7 +270,13 @@ fn collect_selector_facts_in_range(
             .or_else(|| css_module_block_scope_marker_in_header(tokens, index, open));
         out.header(tokens, index, open, effective_scope == Some("global"), true);
         if effective_scope == Some("global") {
-            collect_selector_facts_in_range(tokens, open + 1..close, &[], effective_scope, out);
+            collect_selector_facts_in_range(
+                tokens,
+                open + 1..close,
+                SelectorParents::default(),
+                effective_scope,
+                out,
+            );
         } else {
             let branches = resolve_selector_header(tokens, index, open, parent_branches);
             for branch in &branches {
@@ -277,7 +315,7 @@ fn collect_selector_facts_in_range(
             collect_selector_facts_in_range(
                 tokens,
                 open + 1..close,
-                &branches,
+                SelectorParents::new(&branches),
                 effective_scope,
                 out,
             );
@@ -307,12 +345,17 @@ pub(crate) fn resolve_selector_header(
     tokens: &[Token<'_>],
     start: usize,
     end: usize,
-    parent_branches: &[SelectorBranch],
+    parent_branches: SelectorParents<'_>,
 ) -> Vec<SelectorBranch> {
     split_selector_groups(tokens, start, end)
         .into_iter()
         .flat_map(|(group_start, group_end)| {
-            resolve_selector_group(tokens, group_start, group_end, parent_branches)
+            resolve_selector_group(
+                tokens,
+                group_start,
+                group_end,
+                parent_branches.for_group(&tokens[group_start..group_end]),
+            )
         })
         .collect()
 }

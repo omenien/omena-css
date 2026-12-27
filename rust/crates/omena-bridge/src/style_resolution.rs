@@ -503,12 +503,8 @@ pub fn generate_omena_bridge_sif_for_resolved_style_path_with_cache_context_stor
     cache_context: &OmenaBridgeExternalSifCacheContextV0,
     cache_storage: Option<&OmenaBridgeExternalSifStorageV0>,
 ) -> Result<OmenaBridgeExternalSifWithTrustV1, String> {
-    generate_omena_bridge_sif_for_resolved_style_path_with_canonical_url_impl(
-        resolved_path,
-        None,
-        cache_context,
-        cache_storage,
-    )
+    read_omena_bridge_sif_with_admitted_source(resolved_path, None, cache_context, cache_storage)
+        .map(|(result, _)| result)
 }
 
 pub fn generate_omena_bridge_sif_for_resolved_style_path_with_canonical_url_cache_context_storage_and_trust(
@@ -517,23 +513,26 @@ pub fn generate_omena_bridge_sif_for_resolved_style_path_with_canonical_url_cach
     cache_context: &OmenaBridgeExternalSifCacheContextV0,
     cache_storage: Option<&OmenaBridgeExternalSifStorageV0>,
 ) -> Result<OmenaBridgeExternalSifWithTrustV1, String> {
-    if canonical_url.trim().is_empty() {
-        return Err("external SIF canonical URL must not be empty".to_string());
-    }
-    generate_omena_bridge_sif_for_resolved_style_path_with_canonical_url_impl(
+    read_omena_bridge_sif_with_admitted_source(
         resolved_path,
         Some(canonical_url),
         cache_context,
         cache_storage,
     )
+    .map(|(result, _)| result)
 }
 
-fn generate_omena_bridge_sif_for_resolved_style_path_with_canonical_url_impl(
+/// Return the exact UTF-8 source of the admitted artifact, including on a
+/// cache hit. A caller must not reopen the path to populate an unrelated view.
+pub fn read_omena_bridge_sif_with_admitted_source(
     resolved_path: &str,
     canonical_url_override: Option<&str>,
     cache_context: &OmenaBridgeExternalSifCacheContextV0,
     cache_storage: Option<&OmenaBridgeExternalSifStorageV0>,
-) -> Result<OmenaBridgeExternalSifWithTrustV1, String> {
+) -> Result<(OmenaBridgeExternalSifWithTrustV1, String), String> {
+    if canonical_url_override.is_some_and(|url| url.trim().is_empty()) {
+        return Err("external SIF canonical URL must not be empty".to_string());
+    }
     let raw_path = raw_resolved_style_entry_path(resolved_path)
         .ok_or_else(|| format!("unresolvable style module entry path: {resolved_path}"))?;
     let path = normalize_path(raw_path.clone());
@@ -549,6 +548,12 @@ fn generate_omena_bridge_sif_for_resolved_style_path_with_canonical_url_impl(
     let source_hash = compute_omena_sif_leaf_hash_v1(source_bytes.as_slice())
         .as_str()
         .to_string();
+    let source = String::from_utf8(source_bytes).map_err(|error| {
+        format!(
+            "failed to decode resolved style module {} as utf-8: {error}",
+            path.to_string_lossy()
+        )
+    })?;
     let resolved_base_dir = path
         .parent()
         .map(|base_dir| base_dir.to_string_lossy().to_string())
@@ -583,16 +588,10 @@ fn generate_omena_bridge_sif_for_resolved_style_path_with_canonical_url_impl(
                 recorded_verdict_dir.as_deref(),
             )?;
             store_external_sif_in_memory_cache(memory_cache_key.clone(), result.clone());
-            return Ok(result);
+            return Ok((result, source));
         }
         remove_external_sif_from_memory_cache(memory_cache_key.as_str());
     }
-    let source = String::from_utf8(source_bytes).map_err(|error| {
-        format!(
-            "failed to decode resolved style module {} as utf-8: {error}",
-            path.to_string_lossy()
-        )
-    })?;
     let syntax = infer_omena_bridge_sif_source_syntax(path.as_path());
     let locally_regenerated_sif =
         generate_local_external_sif(canonical_url.as_str(), source.as_str(), syntax)?;
@@ -609,7 +608,7 @@ fn generate_omena_bridge_sif_for_resolved_style_path_with_canonical_url_impl(
         )
     {
         store_external_sif_in_memory_cache(memory_cache_key.clone(), result.clone());
-        return Ok(result);
+        return Ok((result, source));
     }
     let result = external_sif_result_with_recorded_verdict(
         locally_regenerated_sif,
@@ -629,7 +628,7 @@ fn generate_omena_bridge_sif_for_resolved_style_path_with_canonical_url_impl(
             );
         }
     }
-    Ok(result)
+    Ok((result, source))
 }
 
 fn generate_local_external_sif(

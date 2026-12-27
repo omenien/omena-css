@@ -1,7 +1,7 @@
 use crate::{
     diagnostics::parse_external_module_mode,
     external_sif_authority::{
-        CliExternalSifLockFailureModeV0, CliExternalSifSelectionV0,
+        CliExternalSifLockFailureModeV0, CliExternalSifSelectionV0, CliSifInputV0,
         resolve_cli_external_sif_authority,
     },
     io::{read_package_manifests, read_source_documents, read_style_sources},
@@ -245,6 +245,7 @@ fn summarize_soundiness_report(
         &external_sif_selection,
         style_sources.as_slice(),
         &resolution_inputs,
+        CliSifInputV0::FileArtifacts,
         CliExternalSifLockFailureModeV0::Refuse,
     )?;
     let external_mode = parse_external_module_mode(&external)?;

@@ -55,7 +55,9 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 const manifest = readJson<PersonaManifest>("rust/crates/omena-cli/persona-presets.json");
 const verbManifest = readJson<VerbManifest>("rust/crates/omena-cli/verb-census.json");
 const personaSource = read("rust/crates/omena-bridge/src/config_chain.rs");
-assert.ok(read("rust/crates/omena-cli/src/config/persona.rs").includes("config_chain::PERSONA_PRESET_IDS"));
+assert.ok(
+  read("rust/crates/omena-cli/src/config/persona.rs").includes("config_chain::PERSONA_PRESET_IDS"),
+);
 
 assert.equal(manifest.schemaVersion, "0");
 assert.equal(manifest.product, "omena-cli.persona-presets");

@@ -2216,6 +2216,15 @@ pub struct OmenaStyleDependencySiteV0 {
     pub(crate) import_range: Option<ParserRangeV0>,
 }
 
+impl OmenaStyleDependencySiteV0 {
+    pub(crate) fn visible_at(&self, position: ParserPositionV0) -> bool {
+        self.directive != Some(SassDirectiveV0::LegacyImport)
+            || self
+                .import_range
+                .is_some_and(|r| r.start <= position && position < r.end)
+    }
+}
+
 /// Source-backed Sass projection. Its keys and values live in one document
 /// revision. It has no authority over names in a different document.
 #[derive(Debug, PartialEq, Eq)]
@@ -2259,10 +2268,7 @@ impl OmenaSassBindingRangesV0 {
         self.dependencies
             .iter()
             .filter(|site| {
-                (site.directive != Some(SassDirectiveV0::LegacyImport)
-                    || site
-                        .import_range
-                        .is_some_and(|r| r.start <= position && position < r.end))
+                site.visible_at(position)
                     && !site.source.starts_with("sass:")
                     && namespace.map_or(site.wildcard, |ns| site.namespace.as_deref() == Some(ns))
             })

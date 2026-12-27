@@ -1,6 +1,11 @@
 //! Node native bindings for the Omena CSS parser and transform surface.
 
 mod engine_napi_contract_idl_generated;
+mod local_diagnostics;
+pub use engine_napi_contract_idl_generated::{
+    EngineNapiLocalStyleReportV0, EngineNapiLocalStyleWorkspaceV0, EngineNapiPositionV0,
+    EngineNapiRangeV0, EngineNapiSourceDocumentInputV0, EngineNapiStyleFindingV0,
+};
 mod module_binding;
 mod sdk_workspace;
 pub use module_binding::{
@@ -745,6 +750,15 @@ pub fn read_style_context_index_json(
 #[napi(js_name = "readStyleDiagnosticsJson")]
 pub fn read_style_diagnostics_json(source: String, path: String) -> napi::Result<String> {
     to_json_string(&read_style_diagnostics_summary(&source, &path)?)
+}
+
+/// Resolve local manifests, aliases, Sass roots and external interfaces
+/// explicitly. No implicit workspace reads are added to the V0 JSON calls.
+#[napi(js_name = "readLocalStyleDiagnostics")]
+pub fn read_local_style_diagnostics(
+    request: EngineNapiLocalStyleWorkspaceV0,
+) -> napi::Result<EngineNapiLocalStyleReportV0> {
+    local_diagnostics::read(request)
 }
 
 #[napi(js_name = "readWorkspaceStyleDiagnosticsJson")]

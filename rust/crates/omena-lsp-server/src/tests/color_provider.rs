@@ -300,3 +300,27 @@ fn sass_color_decorates_the_bound_variable_and_only_visible_unconfigured_exports
     }
     Ok(())
 }
+
+#[test]
+fn sass_dual_directive_configures_only_the_module_instance() -> TestResult {
+    let uri = "file:///workspace-a/app.scss";
+    let mut state = LspShellState::default();
+    for (doc, text) in [
+        ("file:///workspace-a/_t.scss", "$a: #00f !default;"),
+        ("file:///workspace-a/_t.import.scss", "$v: #0f0;"),
+        (
+            uri,
+            "@use './t' with ($a:1); @import './t'; .x{color:$v; background:t.$a}",
+        ),
+    ] {
+        handle_lsp_message(
+            &mut state,
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":doc,"languageId":"scss","version":1,"text":text}}}),
+        );
+    }
+    let response=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":20,"method":"textDocument/documentColor","params":{"textDocument":{"uri":uri}}})).ok_or("color response")?;
+    let values = response["result"].as_array().ok_or("swatches")?;
+    assert_eq!(values.len(), 1, "{response}");
+    assert_eq!(values[0]["color"]["green"].as_f64(), Some(1.0));
+    Ok(())
+}

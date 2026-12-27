@@ -179,15 +179,15 @@ impl OmenaQueryStyleDiagnosticsForFileV0 {
         let imports = std::cell::OnceCell::new();
         let local = std::cell::OnceCell::new();
         let imports = || {
-            *imports.get_or_init(|| {
-                summarize_omena_query_sass_module_sources(uri, text).map_or((true, true), |s| {
-                    (
-                        !s.module_use_edges.is_empty() || !s.module_forward_sources.is_empty(),
-                        s.module_use_edges
-                            .iter()
-                            .any(|edge| edge.namespace_kind == "wildcard"),
-                    )
-                })
+            imports.get_or_init(|| {
+                let input = single_file::FileFacts::new(uri, text);
+                super::sass::dependency_sites(
+                    text,
+                    input.doc.dialect(),
+                    input.doc.facts(),
+                    input.doc.sass_bindings(),
+                    &input.lines,
+                )
             })
         };
         self.diagnostics.retain(|d| match d.code {
@@ -205,14 +205,19 @@ impl OmenaQueryStyleDiagnosticsForFileV0 {
                 })
                 .iter()
                 .any(|d0| d0.range == d.range && d0.code == d.code),
-            "missingExtendTarget" => !imports().0,
+            // Extension targets can apply across sibling selectors. Sass
+            // variable bindings from nested imports are lexically scoped.
+            "missingExtendTarget" => !imports()
+                .iter()
+                .any(|site| site.directive.is_some() && !site.source.starts_with("sass:")),
             "missingSassSymbol" => {
-                !imports().1
-                    && candidates.iter().any(|c| {
-                        c.range == d.range
-                            && c.namespace.is_none()
-                            && is_omena_query_sass_symbol_reference_kind(c.kind)
-                    })
+                !imports().iter().any(|site| {
+                    site.directive.is_some() && site.wildcard && site.visible_at(d.range.start)
+                }) && candidates.iter().any(|c| {
+                    c.range == d.range
+                        && c.namespace.is_none()
+                        && is_omena_query_sass_symbol_reference_kind(c.kind)
+                })
             }
             _ => true,
         });

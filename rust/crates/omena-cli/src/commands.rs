@@ -342,6 +342,9 @@ pub(crate) enum Command {
     StyleDiagnostics {
         /// CSS, SCSS, Sass, Less, or CSS Modules file to inspect.
         path: PathBuf,
+        /// Use this workspace for manifests, aliases and Sass configuration.
+        #[arg(long)]
+        workspace_root: Option<PathBuf>,
         /// Additional workspace style source used to resolve CSS Modules imports.
         #[arg(long = "source")]
         source_paths: Vec<PathBuf>,

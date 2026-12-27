@@ -132,17 +132,34 @@ struct LayerNodeDraftV0 {
 
 pub(crate) fn summarize_layer_order_from_cst(source: &str, cst: &ParsedCst) -> LayerOrderFactsV0 {
     let invalid_layer_blocks = invalid_layer_block_spans(cst);
-    let escaped_layer_spans = cst
+    let mut escaped_layer_spans = Vec::new();
+    let mut unresolved_topology_count = 0usize;
+    for node in cst
         .root()
         .descendants()
-        .filter(|n| {
-            omena_parser::SassAtRootV0::from_node(source, n).is_some_and(|d| !d.retains("layer"))
-        })
-        .map(|n| ParserByteSpanV0 {
-            start: usize::from(n.text_range().start()),
-            end: usize::from(n.text_range().end()),
-        })
-        .collect::<Vec<_>>();
+        .filter(|n| n.kind() == SyntaxKind::ScssAtRootRule)
+    {
+        let Some(escape) = omena_parser::SassAtRootV0::from_node(source, node) else {
+            continue;
+        };
+        if escape.unresolved {
+            if node
+                .ancestors()
+                .skip(1)
+                .any(|a| a.kind() == SyntaxKind::LayerRule)
+                || node
+                    .descendants()
+                    .any(|a| a.kind() == SyntaxKind::LayerRule)
+            {
+                unresolved_topology_count = unresolved_topology_count.saturating_add(1);
+            }
+        } else if !escape.retains("layer") {
+            escaped_layer_spans.push(ParserByteSpanV0 {
+                start: usize::from(node.text_range().start()),
+                end: usize::from(node.text_range().end()),
+            });
+        }
+    }
     let mut all_context_order = 0usize;
     let mut blocks = Vec::<LayerBlockDraftV0>::new();
     for node in cst.root().descendants().filter(|node| {
@@ -172,7 +189,6 @@ pub(crate) fn summarize_layer_order_from_cst(source: &str, cst: &ParsedCst) -> L
         )
     });
 
-    let mut unresolved_topology_count = 0usize;
     for index in 0..blocks.len() {
         let parent = nearest_enclosing_block(index, blocks.as_slice(), &escaped_layer_spans);
         let parent_path = parent.and_then(|parent| blocks[parent].canonical_path.as_ref());

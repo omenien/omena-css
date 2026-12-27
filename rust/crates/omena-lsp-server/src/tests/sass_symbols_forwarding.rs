@@ -426,3 +426,44 @@ fn private_sass_binding_cannot_cross_visibility_or_capture_an_unedited_reader() 
     }
     Ok(())
 }
+
+#[test]
+fn sass_prefix_rename_checks_transitive_header_authority() -> TestResult {
+    let dir = std::env::temp_dir().join(format!(
+        "omena-forward-rename-{}-{}",
+        std::process::id(),
+        current_time_millis()
+    ));
+    fs::create_dir_all(&dir)?;
+    for (app, forward, allowed) in [
+        ("@use './m' with ($p-v:2);", "@forward './b' as p-*;", false),
+        ("@forward './m' show $p-v;", "@forward './b' as p-*;", false),
+        ("@use './m';", "@forward './b';", true),
+    ] {
+        let mut state = LspShellState::default();
+        let base = path_to_file_uri(&dir.join("_b.scss"));
+        handle_lsp_message(
+            &mut state,
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":path_to_file_uri(&dir),"name":"rename"}]}}),
+        );
+        for (file, text) in [
+            ("_b.scss", "$v:1 !default;"),
+            ("_m.scss", forward),
+            ("app.scss", app),
+        ] {
+            let path = dir.join(file);
+            fs::write(&path, text)?;
+            handle_lsp_message(
+                &mut state,
+                json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":path_to_file_uri(&path),"languageId":"scss","version":1,"text":text}}}),
+            );
+        }
+        let response=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":10,"method":"textDocument/rename","params":{"textDocument":{"uri":base},"position":{"line":0,"character":1},"newName":"new-v"}})).ok_or("rename")?;
+        assert!(
+            response.pointer("/result/changes").is_some() == allowed,
+            "partial rename for {app}: {response}"
+        );
+    }
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}

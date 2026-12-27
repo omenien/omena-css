@@ -53,14 +53,12 @@ Current boundaries:
 - first cut is focused on `.module.css` / `.module.scss` / `.module.less`
 - rules outside the explicit eight-rule compatibility table remain owned by Stylelint and are
   reported as unsupported by `omena lint`
-- `omena/unused-selector`,
-  `omena/missing-composed-module`,
-  `omena/missing-composed-selector`,
-  `omena/missing-value-module`,
-  `omena/missing-imported-value`,
-  `omena/missing-custom-property`, and
-  `omena/missing-keyframes` read the `omena-query` style diagnostics surface
-  through `omena-cli`
-- `omena/missing-sass-symbol` also supports that direct
-  `omena-cli` path for same-file unresolved Sass symbols
+- The rules share one query report per lint traversal and workspace. The native
+  `readLocalStyleDiagnostics` entry point and the CLI both resolve Sass roots,
+  local package interfaces and imports from the specified workspace. Set
+  `workspaceRoot` to your project directory when dependencies are outside the
+  file's directory. Plain stylesheets and Sass partials can supply definitions.
+  Only CSS Modules are lint targets.
+- The plugin reports the eight supported diagnostics. Inspect the CLI report
+  for additional reasons such as an unresolved external module.
 - In external projects, set `OMENA_CLI_BIN=/path/to/omena` to a built CLI binary.

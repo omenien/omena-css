@@ -13,7 +13,9 @@ pub(crate) fn path_string(path: &Path) -> String {
 }
 
 pub(crate) fn style_resolution_workspace_uri_for_path(path: &Path) -> Option<String> {
-    path.parent()
+    std::path::absolute(path)
+        .ok()?
+        .parent()
         .and_then(discover_style_resolution_workspace_root)
         .map(cli_path_to_file_uri)
 }
@@ -30,6 +32,7 @@ pub(crate) fn discover_style_resolution_workspace_root(path: &Path) -> Option<&P
             "webpack.config.js",
         ]
         .iter()
+        .chain(omena_query::config_chain::CONFIG_CANDIDATES)
         .any(|marker| candidate.join(marker).is_file())
     })
 }

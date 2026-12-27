@@ -1,6 +1,6 @@
 use crate::{
     external_sif_authority::{
-        CliExternalSifLockFailureModeV0, CliExternalSifSelectionV0,
+        CliExternalSifLockFailureModeV0, CliExternalSifSelectionV0, CliSifInputV0,
         resolve_cli_external_sif_authority,
     },
     io::{
@@ -49,6 +49,7 @@ use std::{
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn style_diagnostics(
     path: PathBuf,
+    workspace_root: Option<PathBuf>,
     source_paths: Vec<PathBuf>,
     source_document_paths: Vec<PathBuf>,
     package_manifest_paths: Vec<PathBuf>,
@@ -69,6 +70,7 @@ pub(crate) fn style_diagnostics(
     };
     let summary = style_diagnostics_summary(
         path,
+        workspace_root,
         source_override,
         source_paths,
         source_document_paths,
@@ -97,6 +99,7 @@ pub(crate) fn style_diagnostics(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn style_diagnostics_summary(
     path: PathBuf,
+    workspace_root: Option<PathBuf>,
     source_override: Option<String>,
     source_paths: Vec<PathBuf>,
     source_document_paths: Vec<PathBuf>,
@@ -113,7 +116,8 @@ pub(crate) fn style_diagnostics_summary(
     let package_manifests = read_package_manifests(&package_manifest_paths)?;
     let external_mode = resolve_external_module_mode_for_style_diagnostics(external.as_deref())?;
     let uses_external_sif_path = external_mode == OmenaQueryExternalModuleModeV0::Sif;
-    if source_paths.is_empty()
+    if workspace_root.is_none()
+        && source_paths.is_empty()
         && source_document_paths.is_empty()
         && package_manifests.is_empty()
         && !external_sif_selection.has_explicit_sif_paths()
@@ -135,7 +139,7 @@ pub(crate) fn style_diagnostics_summary(
             ),
         )
     } else {
-        let workspace_sources = read_workspace_sources(&path, &source, &source_paths)?;
+        let mut workspace_sources = read_workspace_sources(&path, &source, &source_paths)?;
         let source_documents = read_source_documents(&source_document_paths)?;
         let external_sif_selection = if uses_external_sif_path {
             external_sif_selection
@@ -149,17 +153,29 @@ pub(crate) fn style_diagnostics_summary(
         // precedence. Lock inputs are different: even an explicitly selected lock is only a
         // fallback for URLs that neither an explicit SIF nor local-source regeneration covers.
         // An ancestor `omena.lock` is never auto-discovered as a diagnostics trust input.
-        let workspace_folder_uri = style_resolution_workspace_uri_for_path(&path);
+        let workspace_folder_uri = if let Some(root) = workspace_root {
+            if !root.is_dir() {
+                return Err(format!(
+                    "invalid diagnostics workspace root {}",
+                    root.display()
+                ));
+            }
+            Some(omena_query::file_uri::path_to_file_uri(&root))
+        } else {
+            style_resolution_workspace_uri_for_path(&path)
+        };
         let resolution_inputs = load_omena_query_workspace_style_resolution_inputs(
             workspace_folder_uri.as_deref(),
             package_manifests.as_slice(),
         );
-        let authority = resolve_cli_external_sif_authority(
+        let mut authority = resolve_cli_external_sif_authority(
             &external_sif_selection,
             workspace_sources.as_slice(),
             &resolution_inputs,
+            CliSifInputV0::CurrentDocuments,
             CliExternalSifLockFailureModeV0::SurfaceDiagnostic,
         )?;
+        workspace_sources.append(&mut authority.selected_sources);
         let mut host = OmenaQueryStyleMemoHostV0::new();
         let mut summary = if let Some(selector) = host.workspace_revision_selector(
             workspace_sources.as_slice(),
@@ -232,7 +248,7 @@ fn workspace_style_diagnostics_summaries_with_identity_index_mode(
     let Some(first_style_path) = style_paths.first() else {
         return Ok(Vec::new());
     };
-    let workspace_sources = read_style_sources(style_paths)?;
+    let mut workspace_sources = read_style_sources(style_paths)?;
     let source_documents = read_source_documents(source_document_paths)?;
     let package_manifests = read_package_manifests(package_manifest_paths)?;
     let workspace_folder_uri = style_resolution_workspace_uri_for_path(first_style_path);
@@ -240,13 +256,15 @@ fn workspace_style_diagnostics_summaries_with_identity_index_mode(
         workspace_folder_uri.as_deref(),
         package_manifests.as_slice(),
     );
-    let external_sif_authority = resolve_cli_external_sif_authority(
+    let mut external_sif_authority = resolve_cli_external_sif_authority(
         &CliExternalSifSelectionV0::none(),
         workspace_sources.as_slice(),
         &resolution_inputs,
+        CliSifInputV0::CurrentDocuments,
         CliExternalSifLockFailureModeV0::Refuse,
     )?;
 
+    workspace_sources.append(&mut external_sif_authority.selected_sources);
     let resolver_identity_index = thread_identity_index.then(|| {
         let available_style_paths = workspace_sources
             .iter()

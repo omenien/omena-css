@@ -170,7 +170,7 @@ impl SassColors {
         let ranges = crate::sass_binding_ranges(state, doc);
         let mut selected = None;
         for &(source, directive) in &sources {
-            if ranges.configured_source(source) {
+            if ranges.configured_request(source, directive) {
                 return None;
             }
             if let Some(module) = self.admitted(state, doc, source, directive) {
@@ -231,7 +231,7 @@ impl SassColors {
             None
         };
         for (source, directive, original) in bindings.reexported_members("variable", name) {
-            if bindings.configured_source(source) {
+            if bindings.configured_request(source, directive) {
                 return None;
             }
             let target = self.admitted(state, doc, source, directive)?;

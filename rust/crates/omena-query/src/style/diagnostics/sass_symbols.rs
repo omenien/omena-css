@@ -258,6 +258,7 @@ fn semantic_sass_module_edges_from_query_resolution(
     resolution
         .edges
         .iter()
+        .filter(|e| e.edge_kind != "sassImport" || !e.source.starts_with("sass:"))
         .filter(|e| {
             e.edge_kind != "sassForward"
                 || forwards.contains_key(&(

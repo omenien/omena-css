@@ -17,7 +17,7 @@ use crate::{
     },
     dispatch::{run, run_with_exit},
     external_sif_authority::{
-        CliExternalSifLockFailureModeV0, CliExternalSifSelectionV0,
+        CliExternalSifLockFailureModeV0, CliExternalSifSelectionV0, CliSifInputV0,
         resolve_cli_external_sif_authority,
     },
     io::read_source,
@@ -3569,6 +3569,7 @@ fn style_diagnostics_command_reads_query_owned_diagnostics() -> Result<(), Strin
     let result = run(Cli {
         command: Command::StyleDiagnostics {
             path: source_path.clone(),
+            workspace_root: None,
             source_paths: Vec::new(),
             source_document_paths: Vec::new(),
             package_manifest_paths: Vec::new(),
@@ -3623,6 +3624,7 @@ fn tracked_style_diagnostics_default_cli_preserves_the_pinned_rule_census() -> R
         let summary = style_diagnostics_summary(
             repo_root.join(relative_path),
             None,
+            None,
             Vec::new(),
             Vec::new(),
             Vec::new(),
@@ -3674,6 +3676,7 @@ fn style_diagnostics_ignored_external_mode_does_not_read_explicit_lock() -> Resu
     let result = run(Cli {
         command: Command::StyleDiagnostics {
             path: source_path.clone(),
+            workspace_root: None,
             source_paths: Vec::new(),
             source_document_paths: Vec::new(),
             package_manifest_paths: Vec::new(),
@@ -3711,6 +3714,7 @@ fn style_diagnostics_command_accepts_external_sif_mode() -> Result<(), String> {
     let result = run(Cli {
         command: Command::StyleDiagnostics {
             path: source_path.clone(),
+            workspace_root: None,
             source_paths: Vec::new(),
             source_document_paths: Vec::new(),
             package_manifest_paths: Vec::new(),
@@ -3814,6 +3818,7 @@ fn style_diagnostics_command_reads_external_sif_artifact() -> Result<(), String>
     let result = run(Cli {
         command: Command::StyleDiagnostics {
             path: source_path.clone(),
+            workspace_root: None,
             source_paths: Vec::new(),
             source_document_paths: Vec::new(),
             package_manifest_paths: Vec::new(),
@@ -3868,6 +3873,7 @@ fn style_diagnostics_command_reads_external_sif_lockfile() -> Result<(), String>
     let result = run(Cli {
         command: Command::StyleDiagnostics {
             path: source_path.clone(),
+            workspace_root: None,
             source_paths: vec![source_path.clone()],
             source_document_paths: Vec::new(),
             package_manifest_paths: Vec::new(),
@@ -3917,6 +3923,7 @@ fn explicit_cli_lock_input_rejects_sif_hash_mismatch() -> Result<(), String> {
         &CliExternalSifSelectionV0::from_test_arguments(Vec::new(), Some(lockfile_path.clone())),
         &[],
         &OmenaQueryStyleResolutionInputsV0::default(),
+        CliSifInputV0::FileArtifacts,
         CliExternalSifLockFailureModeV0::Refuse,
     );
     assert!(
@@ -3971,6 +3978,7 @@ fn auto_discovered_lock_cannot_outrank_local_external_sif_regeneration() -> Resu
     let summary = style_diagnostics_summary(
         source_path.clone(),
         None,
+        None,
         Vec::new(),
         Vec::new(),
         Vec::new(),
@@ -3989,6 +3997,7 @@ fn auto_discovered_lock_cannot_outrank_local_external_sif_regeneration() -> Resu
 
     let explicit_summary = style_diagnostics_summary(
         source_path.clone(),
+        None,
         None,
         Vec::new(),
         Vec::new(),
@@ -5500,6 +5509,12 @@ fn lock_verify_frozen_fails_for_source_referenced_missing_sif_entry() -> Result<
     assert_eq!(issues.len(), 1, "{issues:?}");
     assert_eq!(issues[0].code, "sourceSifMissingFromLock");
     assert_eq!(issues[0].canonical_url, "design-system/tokens");
+
+    fs::write(&source_path, r#".x { @import "design-system/nested"; @import "ui/print.css"; @import "fonts/print" print; }"#)
+        .map_err(|error| format!("nested import write failed: {error}"))?;
+    let nested = collect_lock_source_coverage_issues(&lock, std::slice::from_ref(&source_path))?;
+    assert_eq!(nested.len(), 1, "{nested:?}");
+    assert_eq!(nested[0].canonical_url, "design-system/nested");
 
     let result = run(Cli {
         command: Command::Lock {

@@ -1947,10 +1947,22 @@ fn resolve_selector_header_text(
     source: &str,
     header: &str,
     parent_branches: &[SelectorBranch],
+    reset: bool,
 ) -> Vec<SelectorBranch> {
     split_selector_groups_text(header)
         .into_iter()
-        .flat_map(|group| resolve_selector_group_text(source, header, group, parent_branches))
+        .flat_map(|group| {
+            resolve_selector_group_text(
+                source,
+                header,
+                group,
+                if reset && !group.contains('&') {
+                    &[]
+                } else {
+                    parent_branches
+                },
+            )
+        })
         .collect()
 }
 

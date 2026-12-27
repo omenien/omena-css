@@ -6,6 +6,7 @@ use std::{
 
 use omena_query::{
     OmenaQueryExternalSifInputV0, OmenaQueryStyleResolutionInputsV0, OmenaQueryStyleSourceInputV0,
+    resolve_local_style_diagnostic_inputs,
     resolve_omena_query_bridge_external_sifs_for_style_sources,
 };
 use omena_sif::{
@@ -98,6 +99,7 @@ impl CliExternalSifLockErrorV0 {
 #[derive(Debug, Clone)]
 pub(crate) struct CliExternalSifAuthorityResolutionV0 {
     external_sifs: Vec<OmenaQueryExternalSifInputV0>,
+    pub(crate) selected_sources: Vec<OmenaQueryStyleSourceInputV0>,
     lock_error: Option<CliExternalSifLockErrorV0>,
 }
 
@@ -111,6 +113,15 @@ impl CliExternalSifAuthorityResolutionV0 {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum CliSifInputV0 {
+    /// Editable documents own their bytes and the set of imports to traverse.
+    CurrentDocuments,
+    /// A bundle needs evidence for every regenerated dependency, including a
+    /// file already supplied as a source. Local evidence precedes the lock.
+    FileArtifacts,
+}
+
 /// Resolve every CLI external-SIF source with one fixed authority order:
 /// explicit SIF artifacts, locally regenerated bridge artifacts, then the
 /// explicitly selected lock as a fallback for still-uncovered URLs.
@@ -118,17 +129,27 @@ pub(crate) fn resolve_cli_external_sif_authority(
     selection: &CliExternalSifSelectionV0,
     workspace_sources: &[OmenaQueryStyleSourceInputV0],
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+    input: CliSifInputV0,
     lock_failure_mode: CliExternalSifLockFailureModeV0,
 ) -> Result<CliExternalSifAuthorityResolutionV0, String> {
     let invocation_directory = std::env::current_dir()
         .map_err(|error| format!("failed to resolve the CLI invocation directory: {error}"))?;
     let explicit_sifs = read_explicit_external_sifs(selection.explicit_sif_paths.as_slice())?;
-    let locally_regenerated_sifs = resolve_omena_query_bridge_external_sifs_for_style_sources(
-        workspace_sources,
-        explicit_sifs.as_slice(),
-        resolution_inputs,
-    )
-    .external_sifs;
+    let (regenerated, selected_sources) = match input {
+        CliSifInputV0::CurrentDocuments => resolve_local_style_diagnostic_inputs(
+            workspace_sources,
+            &explicit_sifs,
+            resolution_inputs,
+        ),
+        CliSifInputV0::FileArtifacts => (
+            resolve_omena_query_bridge_external_sifs_for_style_sources(
+                workspace_sources,
+                &explicit_sifs,
+                resolution_inputs,
+            ),
+            Vec::new(),
+        ),
+    };
 
     let (lock_sifs, lock_error) = match selection.explicit_lockfile.as_deref() {
         Some(lockfile) => match read_explicit_lock_external_sifs(lockfile) {
@@ -149,7 +170,14 @@ pub(crate) fn resolve_cli_external_sif_authority(
 
     let mut external_sifs = Vec::new();
     let mut covered = BTreeSet::new();
-    for candidates in [explicit_sifs, locally_regenerated_sifs, lock_sifs] {
+    for (candidates, multiple_instances) in [
+        (explicit_sifs, false),
+        (regenerated.external_sifs, true),
+        (lock_sifs, false),
+    ] {
+        // A stronger authority shadows weaker tiers. Within regeneration
+        // the same spelling can denote several admitted physical instances.
+        let mut tier_coverage = BTreeSet::new();
         for candidate in candidates {
             let outer_url = candidate.canonical_url.clone();
             let resolved_url = candidate.sif.canonical_url.clone();
@@ -166,12 +194,18 @@ pub(crate) fn resolve_cli_external_sif_authority(
             if coverage_keys.iter().any(|key| covered.contains(key)) {
                 continue;
             }
-            covered.extend(coverage_keys);
+            if multiple_instances {
+                tier_coverage.extend(coverage_keys);
+            } else {
+                covered.extend(coverage_keys);
+            }
             external_sifs.push(candidate);
         }
+        covered.extend(tier_coverage);
     }
     Ok(CliExternalSifAuthorityResolutionV0 {
         external_sifs,
+        selected_sources,
         lock_error,
     })
 }

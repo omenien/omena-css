@@ -55,6 +55,12 @@ shared IDL expose generated typed inputs and outputs instead:
 - `readStyleContextIndexJson(source, path, inputJson)` reads query-owned
   `@layer`, `@container`, and `@scope` context indexes. Pass an empty string for
   `inputJson` when no EngineInputV2 context is needed.
+- `readLocalStyleDiagnostics({ workspaceRoot, targetPath, sources, sourceDocuments })`
+  is an explicit local-filesystem operation for trusted projects. Pass absolute
+  paths and current text, including exactly one copy of the target. It resolves
+  configuration, manifests and external Sass interfaces from disk. The report
+  carries codes, severities, messages and UTF-16 ranges, without edit actions.
+  Use the in-memory workspace calls when all inputs must be supplied by the host.
 - `readStyleDiagnosticsJson(source, path)` reads query-owned style diagnostics
   for a CSS-family file.
 - `readStyleHoverCandidatesJson(source, path)` reads query-owned style hover

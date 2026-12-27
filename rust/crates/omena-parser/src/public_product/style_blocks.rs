@@ -62,11 +62,16 @@ pub(super) fn collect_style_blocks_from_cst(
         let Some(bounds) = block_bounds(parsed, node) else {
             continue;
         };
-        let parent_branches = nearest_parent_branches(source, node, &branches_by_node, bounds.open);
+        let (parent_branches, reset) = nearest_parent_branches(source, node, &branches_by_node);
         let selector_start =
             selector_header_start(node, bounds.open).unwrap_or(bounds.header_start);
-        let (selector_header, branches) =
-            resolve_header_from_cst_span(source, selector_start, bounds.open, &parent_branches);
+        let (selector_header, branches) = resolve_header_from_cst_span(
+            source,
+            selector_start,
+            bounds.open,
+            &parent_branches,
+            reset,
+        );
         let full_header = source
             .get(bounds.header_start..bounds.open)
             .unwrap_or_default()
@@ -75,6 +80,11 @@ pub(super) fn collect_style_blocks_from_cst(
             selector_header.as_str()
         } else {
             full_header
+        };
+        let parent_branches = if reset && !header.contains('&') {
+            Vec::new()
+        } else {
+            parent_branches
         };
         branches_by_node.insert(node_key(node), branches.clone());
 
@@ -165,6 +175,7 @@ fn resolve_header_from_cst_span(
     start: usize,
     end: usize,
     parent_branches: &[SelectorBranch],
+    reset: bool,
 ) -> (String, Vec<SelectorBranch>) {
     let raw = source.get(start..end).unwrap_or_default();
     let trimmed = raw.trim();
@@ -174,6 +185,7 @@ fn resolve_header_from_cst_span(
         source.get(absolute_start..).unwrap_or_default(),
         trimmed,
         parent_branches,
+        reset,
     );
     for branch in &mut branches {
         branch.name_span.start += absolute_start;
@@ -240,30 +252,20 @@ fn nearest_parent_branches(
     source: &str,
     node: &SyntaxNode<SyntaxKind>,
     branches_by_node: &BTreeMap<(usize, usize), Vec<SelectorBranch>>,
-    open: usize,
-) -> Vec<SelectorBranch> {
+) -> (Vec<SelectorBranch>, bool) {
     let mut reset = node.kind() == SyntaxKind::ScssAtRootRule;
     for ancestor in node.ancestors().skip(1) {
         if let Some(branches) = branches_by_node.get(&node_key(ancestor)) {
-            if reset
-                && !node
-                    .descendants_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .take_while(|t| usize::from(t.text_range().start()) < open)
-                    .any(|t| t.kind() == SyntaxKind::Ampersand)
-            {
-                return Vec::new();
-            }
-            return branches.clone();
+            return (branches.clone(), reset);
         }
         if let Some(d) = crate::SassAtRootV0::from_node(source, ancestor) {
             if d.unresolved {
-                return Vec::new();
+                return (Vec::new(), false);
             }
             reset |= !d.retains("rule");
         }
     }
-    Vec::new()
+    (Vec::new(), false)
 }
 
 fn wrapper_context_for_node(
@@ -578,6 +580,44 @@ mod tests {
                     })
                 })
         );
+    }
+
+    #[test]
+    fn sass_escape_selects_implicit_parents_per_branch_and_keeps_explicit_suffixes() {
+        for (source, expected) in [
+            (".card{@at-root{.box{&-item{color:red}}}}", vec!["box-item"]),
+            (
+                ".card{@at-root .box,&-alt{&-item{color:red}}}",
+                vec!["box-item", "card-alt-item"],
+            ),
+            (".card{@at-root{&-item{color:red}}}", vec!["card-item"]),
+            (
+                ".card{@at-root{@media screen{.box{&-item{color:red}}}}}",
+                vec!["box-item"],
+            ),
+            (
+                ".card{@at-root{.box,&-alt{&-item{color:red}}}}",
+                vec!["box-item", "card-alt-item"],
+            ),
+        ] {
+            let facts = crate::collect_style_facts(source, StyleDialect::Scss);
+            let blocks = collect(source, StyleDialect::Scss);
+            let sites = block_names(&blocks);
+            let summary = crate::summarize_omena_parser_parity_lite(source, StyleDialect::Scss);
+            for name in expected {
+                assert!(
+                    facts.selectors.iter().any(|s| s.name == name),
+                    "{source} {name} facts: {:?}",
+                    facts.selectors
+                );
+                assert!(sites.contains(&name), "{source} {name} blocks: {sites:?}");
+                assert!(
+                    summary.selector_names.iter().any(|s| s == name),
+                    "{source} {name} lite: {:?}",
+                    summary.selector_names
+                );
+            }
+        }
     }
 
     fn collect(source: &str, dialect: StyleDialect) -> Vec<StyleBlock> {

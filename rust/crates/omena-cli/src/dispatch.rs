@@ -294,6 +294,7 @@ pub(crate) fn run_with_exit(cli: Cli) -> Result<(), CliExit> {
         } => context_index(path, engine_input_json, json),
         Command::StyleDiagnostics {
             path,
+            workspace_root,
             source_paths,
             source_document_paths,
             package_manifest_paths,
@@ -305,6 +306,7 @@ pub(crate) fn run_with_exit(cli: Cli) -> Result<(), CliExit> {
             json,
         } => style_diagnostics(
             path,
+            workspace_root,
             source_paths,
             source_document_paths,
             package_manifest_paths,

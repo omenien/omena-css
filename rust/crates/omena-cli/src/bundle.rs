@@ -16,7 +16,7 @@ use crate::{
     },
     config::{find_omena_build_config_for_path, resolve_config_paths},
     external_sif_authority::{
-        CliExternalSifLockFailureModeV0, CliExternalSifSelectionV0,
+        CliExternalSifLockFailureModeV0, CliExternalSifSelectionV0, CliSifInputV0,
         resolve_cli_external_sif_authority,
     },
     io::{read_package_manifests, read_source, read_workspace_sources},
@@ -169,6 +169,7 @@ pub(crate) fn plan_bundle(options: &BundleCommandOptions) -> Result<BundlePlanV0
         &options.external_sif_selection,
         original_sources.as_slice(),
         &resolution_inputs,
+        CliSifInputV0::FileArtifacts,
         CliExternalSifLockFailureModeV0::Refuse,
     )?;
 

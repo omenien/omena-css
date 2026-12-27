@@ -10,7 +10,9 @@ pub(super) fn is_omena_query_sass_builtin_symbol_reference_resolved(
 ) -> bool {
     edges
         .iter()
-        .filter(|edge| edge.kind == ParsedSassModuleEdgeFactKind::Use)
+        .filter(|edge| {
+            edge.kind == ParsedSassModuleEdgeFactKind::Use && edge.is_top_level && !edge.configured
+        })
         .filter_map(|edge| {
             sass_builtin_module_name(edge.source.as_str()).map(|module| (edge, module))
         })
@@ -28,7 +30,9 @@ pub(super) fn is_omena_query_sass_builtin_symbol_reference_resolved(
 }
 
 pub(super) fn sass_builtin_module_name(source: &str) -> Option<&str> {
-    source.strip_prefix("sass:")
+    source
+        .strip_prefix("sass:")
+        .filter(|name| !sass_builtin_module_function_names(name).is_empty())
 }
 
 pub(super) fn builtin_sass_symbol_exports(module: &str) -> BTreeSet<(&'static str, String)> {
@@ -229,7 +233,12 @@ mod tests {
         let modules: BTreeMap<String, Groups> =
             serde_json::from_str(include_str!("sass_builtins.fixture.json"))?;
         assert_eq!(modules.len(), 7);
+        assert_eq!(super::sass_builtin_module_name("sass:unknown"), None);
         for (module, sets) in modules {
+            assert_eq!(
+                super::sass_builtin_module_name(&format!("sass:{module}")),
+                Some(module.as_str())
+            );
             let mut expected = BTreeSet::new();
             for (group, kind) in [
                 ("functions", "function"),

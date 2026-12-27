@@ -578,25 +578,50 @@ fn resolve_omena_query_bridge_external_sifs_for_style_sources_with_optional_cach
         resolution_inputs,
         cache_storage,
     );
-    for source in style_sources {
-        for (specifier, directive, resolved_url) in
-            bridge_external_sif_seeds_for_style_source(source, &mut state)
-        {
-            state.enqueue_alias(
-                specifier.clone(),
-                resolved_url,
-                Some((
-                    OmenaQueryExternalSifImportOriginV0::Document {
-                        style_path: source.style_path.clone(),
-                    },
-                    specifier,
-                    directive,
-                )),
-            );
+    state.visit_sources(style_sources);
+    state.into_resolution()
+}
+
+/// A configured Sass root is part of the local diagnostics inventory.
+/// Project only the files actually selected by the bridge, never enumerate a
+/// package. Supplied buffers still own their text and explicit interfaces
+/// retain their historical precedence. Unavailable external sources stay SIFs.
+pub fn resolve_local_style_diagnostic_inputs(
+    styles: &[OmenaQueryStyleSourceInputV0],
+    supplied: &[OmenaQueryExternalSifInputV0],
+    inputs: &OmenaQueryStyleResolutionInputsV0,
+) -> (
+    OmenaQueryBridgeExternalSifResolutionV0,
+    Vec<OmenaQueryStyleSourceInputV0>,
+) {
+    let mut state = BridgeExternalSifResolutionState::new(supplied, inputs, None);
+    let roots = inputs.sass_load_paths.as_deref().unwrap_or_default();
+    if supplied.is_empty() {
+        state.local_view = SourceStyleViewV0::live(styles.iter().map(|s| s.style_path.as_str()));
+    }
+    if supplied.is_empty() && !roots.is_empty() {
+        state.local_sources = Some(BTreeMap::new());
+    }
+    state.visit_sources(styles);
+    let mut extra = Vec::new();
+    if let Some(observed) = state.local_sources.take() {
+        for (url, source) in observed {
+            let Some(path) = omena_resolver::file_uri::file_uri_to_path(&url) else {
+                continue;
+            };
+            if !roots
+                .iter()
+                .any(|r| std::path::Path::new(r).is_absolute() && path.starts_with(r))
+            {
+                continue;
+            }
+            extra.push(OmenaQueryStyleSourceInputV0 {
+                style_path: path.to_string_lossy().into_owned(),
+                style_source: source,
+            });
         }
     }
-    state.resolve_transitive();
-    state.into_resolution()
+    (state.into_resolution().resolution, extra)
 }
 
 pub fn resolve_omena_query_bridge_external_sifs_for_seed_pairs(
@@ -700,12 +725,16 @@ fn query_trust_from_bridge(
 struct BridgeExternalSifResolutionState<'a> {
     resolution_inputs: &'a OmenaQueryStyleResolutionInputsV0,
     cache_storage: Option<&'a omena_bridge::OmenaBridgeExternalSifStorageV0>,
+    local_sources: Option<BTreeMap<String, String>>,
+    local_view: SourceStyleViewV0,
     emitted_keys: BTreeSet<String>,
     generated_by_resolved_url: BTreeMap<(String, Option<String>), BridgeReusableSif>,
     bridge_urls: BTreeSet<String>,
     route_manifests: std::cell::OnceCell<Vec<OmenaResolverStylePackageManifestV0>>,
     external_sifs: Vec<OmenaQueryExternalSifInputV0>,
-    trust_records: BTreeMap<String, OmenaQueryExternalSifTrustV1>,
+    // This compatibility report lists each generated physical artifact.
+    // The admission edges carry the full importer and directive authority.
+    trust_records: BTreeMap<(String, String), OmenaQueryExternalSifTrustV1>,
     worklist: VecDeque<(Option<String>, String, omena_sif::OmenaSifV1)>,
     traversed: BTreeSet<(Option<String>, String, String)>,
     resolution_edges: BTreeSet<OmenaQueryExternalSifResolutionEdgeV0>,
@@ -721,6 +750,8 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
         Self {
             resolution_inputs,
             cache_storage,
+            local_sources: None,
+            local_view: SourceStyleViewV0::default(),
             emitted_keys: existing_external_sifs
                 .iter()
                 .flat_map(|input| [input.canonical_url.clone(), input.sif.canonical_url.clone()])
@@ -744,6 +775,27 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
             resolution_edges: BTreeSet::new(),
             generation_count: 0,
         }
+    }
+
+    fn visit_sources(&mut self, style_sources: &[OmenaQueryStyleSourceInputV0]) {
+        for source in style_sources {
+            for (specifier, directive, resolved_url) in
+                bridge_external_sif_seeds_for_style_source(source, self)
+            {
+                self.enqueue_alias(
+                    specifier.clone(),
+                    resolved_url,
+                    Some((
+                        OmenaQueryExternalSifImportOriginV0::Document {
+                            style_path: source.style_path.clone(),
+                        },
+                        specifier,
+                        directive,
+                    )),
+                );
+            }
+        }
+        self.resolve_transitive();
     }
 
     fn into_resolution(self) -> OmenaQueryBridgeExternalSifTrustedResolutionV1 {
@@ -828,13 +880,8 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
         let manifests = self
             .route_manifests
             .get_or_init(|| resolver_manifests(&inputs.package_manifests));
-        let observed = inputs.observe_sass_route(
-            base,
-            specifier,
-            directive,
-            &SourceStyleViewV0::default(),
-            manifests,
-        );
+        let observed =
+            inputs.observe_sass_route(base, specifier, directive, &self.local_view, manifests);
         self.bridge_urls.extend(observed.candidates);
         observed.target.filter(|uri| uri.starts_with("file://"))
     }
@@ -884,6 +931,13 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
     ) {
         self.bridge_urls.insert(alias_key.clone());
         self.bridge_urls.insert(resolved_url.clone());
+        // A buffer is itself a seed. Traversing its disk copy as well could
+        // introduce obsolete transitive edges even if its own text is deduped.
+        if omena_resolver::file_uri::file_uri_to_path(&resolved_url)
+            .is_some_and(|path| self.local_view.owns_candidate(&path.to_string_lossy()))
+        {
+            return;
+        }
         // The package override changes actual SIF bytes, so it is part of this
         // invocation's reuse key. The underlying bridge cache remains the owner.
         let target_key = (
@@ -919,27 +973,23 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
                 .external_sif_cache_fingerprint
                 .clone(),
         };
-        let result = if alias_key.starts_with("pkg:") {
-            omena_bridge::generate_omena_bridge_sif_for_resolved_style_path_with_canonical_url_cache_context_storage_and_trust(
-                resolved_url.as_str(),
-                alias_key.as_str(),
-                &cache_context,
-                self.cache_storage,
-            )
-        } else {
-            omena_bridge::generate_omena_bridge_sif_for_resolved_style_path_with_cache_context_storage_and_trust(
-                resolved_url.as_str(),
-                &cache_context,
-                self.cache_storage,
-            )
-        };
-        let Ok(result) = result else {
+        let Ok((result, source)) = omena_bridge::read_omena_bridge_sif_with_admitted_source(
+            &resolved_url,
+            alias_key.starts_with("pkg:").then_some(alias_key.as_str()),
+            &cache_context,
+            self.cache_storage,
+        ) else {
             return;
         };
+        if let Some(observed) = self.local_sources.as_mut() {
+            observed.entry(resolved_url.clone()).or_insert(source);
+        }
         let trust = query_trust_from_bridge(&result);
         let sif = result.sif.clone();
-        self.trust_records
-            .insert(sif.canonical_url.clone(), trust.clone());
+        self.trust_records.insert(
+            (sif.canonical_url.clone(), resolved_url.clone()),
+            trust.clone(),
+        );
         self.generation_count = self.generation_count.saturating_add(1);
         // The bridge canonicalizes physical paths (including symlinks). Reuse
         // that identity when a transitive edge returns to the same native SIF.

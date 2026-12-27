@@ -83,7 +83,7 @@ pub use facts::{
     static_keyframes_name,
 };
 pub(crate) use facts::{
-    SelectorBranch, collect_class_selector_names_from_header,
+    SelectorBranch, SelectorParents, collect_class_selector_names_from_header,
     css_module_block_scope_marker_in_header, css_module_header_is_global_only,
     product_facts_from_cst, resolve_selector_header, split_selector_groups,
 };

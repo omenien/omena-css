@@ -205,14 +205,35 @@ impl<'a> Walk<'a> {
                 .or_insert(None);
         }
         for ((specifier, directive), expected) in loads {
-            let Some(child) = find_sif_dependency(resolved, specifier, directive, inputs) else {
-                out.limit(Limitation::Missing);
-                continue;
+            let child = if specifier.starts_with("sass:") {
+                // Built-ins have an interface but no workspace file/rename origin.
+                let Some(module) = super::super::sass_builtins::sass_builtin_module_name(specifier)
+                else {
+                    out.limit(Limitation::Missing);
+                    continue;
+                };
+                if directive != crate::SassDirectiveV0::Module || expected.is_some() {
+                    out.limit(Limitation::Stale);
+                    continue;
+                }
+                let mut surface = Surface::default();
+                surface.members.extend(
+                    super::super::sass_builtins::builtin_sass_symbol_exports(module)
+                        .into_iter()
+                        .map(|key| (key, None)),
+                );
+                Arc::new(surface)
+            } else {
+                let Some(child) = find_sif_dependency(resolved, specifier, directive, inputs)
+                else {
+                    out.limit(Limitation::Missing);
+                    continue;
+                };
+                if expected.is_some_and(|hash| hash != &child.sif.fingerprints.interface_hash) {
+                    out.limit(Limitation::Stale);
+                }
+                self.visit(child, inputs)
             };
-            if expected.is_some_and(|hash| hash != &child.sif.fingerprints.interface_hash) {
-                out.limit(Limitation::Stale);
-            }
-            let child = self.visit(child, inputs);
             if let Some(reason) = child.limitation {
                 out.limit(reason);
             }

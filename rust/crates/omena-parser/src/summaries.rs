@@ -18,7 +18,7 @@ use crate::{
     ParsedCssModuleComposesFactKind, ParsedCssModuleValueFactKind, ParsedIcssFactKind,
     ParsedSassModuleEdgeFactKind, ParsedSassSymbolFact, ParsedSassSymbolFactKind,
     ParsedSelectorFactKind, ParsedStyleFacts, ParsedVariableFactKind, ParsedVariableFactNameV0,
-    SelectorBranch, Token, collect_class_selector_names_from_header, collect_style_facts,
+    SelectorParents, Token, collect_class_selector_names_from_header, collect_style_facts,
     css_module_block_scope_marker_in_header, css_module_value_statement_end,
     declaration_colon_index, find_block_after_header, find_selector_block_after_header, lex,
     matches_ignore_ascii_case, matching_right_brace, next_non_trivia_token_index_until, parse,
@@ -915,7 +915,7 @@ pub fn summarize_omena_parser_parity_lite(
     let (tokens, _) = tokenize(source, &BuiltinDialectExtension::new(dialect));
     let mut structural = ParserStructuralSummary::default();
     summarize_parser_structural_range(&tokens, 0, tokens.len(), 0, &mut structural);
-    let mut selector_names = collect_parity_lite_selector_names_from_tokens(&tokens);
+    let mut selector_names = collect_parity_lite_selector_names_from_tokens(&tokens, dialect);
     selector_names.sort();
 
     OmenaParserParityLiteSummaryV0 {
@@ -1075,9 +1075,20 @@ fn count_omena_parser_selector_groups(tokens: &[Token<'_>], start: usize, end: u
         .count()
 }
 
-fn collect_parity_lite_selector_names_from_tokens(tokens: &[Token<'_>]) -> Vec<String> {
+fn collect_parity_lite_selector_names_from_tokens(
+    tokens: &[Token<'_>],
+    dialect: StyleDialect,
+) -> Vec<String> {
     let mut names = Vec::new();
-    collect_parity_lite_selector_names_in_range(tokens, 0, tokens.len(), &[], None, &mut names);
+    collect_parity_lite_selector_names_in_range(
+        tokens,
+        0,
+        tokens.len(),
+        SelectorParents::default(),
+        None,
+        &mut names,
+        matches!(dialect, StyleDialect::Sass | StyleDialect::Scss),
+    );
     names
 }
 
@@ -1085,9 +1096,10 @@ fn collect_parity_lite_selector_names_in_range(
     tokens: &[Token<'_>],
     start: usize,
     end: usize,
-    parent_branches: &[SelectorBranch],
+    parent_branches: SelectorParents<'_>,
     css_module_scope: Option<&'static str>,
     names: &mut Vec<String>,
+    sass: bool,
 ) {
     let mut index = start;
     while index < end {
@@ -1099,15 +1111,24 @@ fn collect_parity_lite_selector_names_in_range(
         if tokens[index].kind == SyntaxKind::AtKeyword {
             let block = find_selector_block_after_header(tokens, index, end);
             if let Some((open, close)) = block {
-                if tokens[index].text == "@nest" {
+                let escape = sass
+                    .then(|| crate::SassAtRootV0::from_tokens(&tokens[index..open]))
+                    .flatten();
+                let parent_branches = parent_branches.escape(escape.as_ref());
+                if tokens[index].text == "@nest"
+                    || escape
+                        .as_ref()
+                        .is_some_and(|d| !d.unresolved && !d.selector_members.is_empty())
+                {
                     if css_module_scope == Some("global") {
                         collect_parity_lite_selector_names_in_range(
                             tokens,
                             open + 1,
                             close,
-                            &[],
+                            SelectorParents::default(),
                             css_module_scope,
                             names,
+                            sass,
                         );
                     } else {
                         let branches =
@@ -1117,16 +1138,17 @@ fn collect_parity_lite_selector_names_in_range(
                             tokens,
                             index + 1,
                             open,
-                            parent_branches.len(),
+                            parent_branches.lexical.len(),
                             names,
                         );
                         collect_parity_lite_selector_names_in_range(
                             tokens,
                             open + 1,
                             close,
-                            &branches,
+                            SelectorParents::new(&branches),
                             css_module_scope,
                             names,
+                            sass,
                         );
                     }
                 } else if style_wrapper_at_rule(tokens[index].text) {
@@ -1137,6 +1159,7 @@ fn collect_parity_lite_selector_names_in_range(
                         parent_branches,
                         css_module_scope,
                         names,
+                        sass,
                     );
                 }
                 index = close + 1;
@@ -1158,9 +1181,10 @@ fn collect_parity_lite_selector_names_in_range(
                 tokens,
                 open + 1,
                 close,
-                &[],
+                SelectorParents::default(),
                 effective_scope,
                 names,
+                sass,
             );
         } else {
             let branches = resolve_selector_header(tokens, index, open, parent_branches);
@@ -1169,16 +1193,17 @@ fn collect_parity_lite_selector_names_in_range(
                 tokens,
                 index,
                 open,
-                parent_branches.len(),
+                parent_branches.lexical.len(),
                 names,
             );
             collect_parity_lite_selector_names_in_range(
                 tokens,
                 open + 1,
                 close,
-                &branches,
+                SelectorParents::new(&branches),
                 effective_scope,
                 names,
+                sass,
             );
         }
         index = close + 1;

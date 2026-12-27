@@ -84,7 +84,11 @@ impl ResidentStyleV0 {
                     configured_sources: facts
                         .sass_module_edges
                         .iter()
-                        .filter(|edge| edge.configured)
+                        .filter(|edge| {
+                            edge.is_top_level
+                                && edge.configured
+                                && edge.kind != omena_parser::ParsedSassModuleEdgeFactKind::Import
+                        })
                         .map(|edge| edge.source.clone())
                         .collect(),
                     forwards: facts

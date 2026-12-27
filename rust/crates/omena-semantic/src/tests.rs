@@ -3371,3 +3371,33 @@ fn parser_position_uses_utf16_columns_for_non_ascii() {
     assert_eq!(multiline.line, 1);
     assert_eq!(multiline.character, 1);
 }
+
+#[test]
+fn sass_layer_scope_keeps_an_empty_first_layer_and_rejects_unknown_topology() {
+    let contract = |source| {
+        summarize_omena_parser_style_semantic_boundary_from_source("layers.scss", source)
+            .semantic_facts
+            .context_index
+            .layer_index
+    };
+    let source = "@layer a{@at-root (without: layer){@layer b{.k{top:0}}} .btn{color:red}} @layer b{.btn{color:green}}";
+    let layers = contract(source);
+    // Dart Sass emits an empty @layer a {} before b, even with no earlier declarations.
+    assert!(layers.topology_complete);
+    assert_eq!(
+        layers
+            .order_nodes
+            .iter()
+            .map(|n| n.canonical_name.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "b"]
+    );
+    let variant = source.replace("without: layer", "without: $kind");
+    let unknown = contract(&variant);
+    assert!(!unknown.topology_complete);
+    assert_eq!(unknown.unresolved_topology_count, 1);
+    assert!(
+        contract("@layer a{.box{margin:0}} .x{@at-root (without: $kind){.y{color:red}}}")
+            .topology_complete
+    );
+}

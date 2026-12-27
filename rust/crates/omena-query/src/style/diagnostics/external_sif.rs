@@ -87,6 +87,7 @@ pub(super) fn has_admitted_sif_for_edge(
 
 #[derive(Clone, Copy)]
 enum OmenaQueryExternalEdgeClass<'a> {
+    Builtin,
     SourceAvailable,
     ExternalWithSif(ResolvedExternalSif<'a>),
     ExternalNoSif,
@@ -107,6 +108,7 @@ pub(super) fn target_has_auto_external_boundary_edges(
             matches!(
                 classify_omena_query_external_edge(edge, external_sif_context),
                 OmenaQueryExternalEdgeClass::ExternalWithSif(_)
+                    | OmenaQueryExternalEdgeClass::Builtin
                     | OmenaQueryExternalEdgeClass::ExternalNoSif
             )
         })
@@ -144,11 +146,11 @@ pub(super) fn collect_omena_query_external_top_any_sass_symbol_ranges(
     };
     let facts = entry.document().facts();
     let line_index = omena_query_line_index(target.style_source.as_str());
-    // The protocol lattice is the single source of truth: a namespace is TopAny iff its
+    // The protocol lattice is the single source of truth: a visible edge is TopAny iff its
     // external edge classifies to a `top == TopAny` state (Missing/Partial/Stale). A
     // Resolved (TopOpaque) edge, backed by a complete SIF, stays subject to ordinary
     // missing-symbol checking.
-    let top_any_namespaces = evaluated_edges(facts, &target.style_source)
+    let top_any_edges = evaluated_edges(facts, &target.style_source)
         .filter(|(ordinal, edge)| {
             resolution_edge_for_parser_fact(resolution, target_style_path, edge, *ordinal)
                 .and_then(|resolution_edge| {
@@ -156,35 +158,29 @@ pub(super) fn collect_omena_query_external_top_any_sass_symbol_ranges(
                         edge,
                         resolution_edge,
                         external_sif_context,
-                        facts,
+                        entry.document(),
                         external_sifs,
                     )
                 })
                 .is_some_and(|state| state.top == OmenaResolverBoundaryTopV0::TopAny)
         })
-        .filter_map(|(_, edge)| match edge.kind {
-            ParsedSassModuleEdgeFactKind::Use
-                if edge.namespace_kind == Some("default")
-                    || edge.namespace_kind == Some("alias") =>
-            {
-                edge.namespace.clone().map(Some)
-            }
-            ParsedSassModuleEdgeFactKind::Use if edge.namespace_kind == Some("wildcard") => {
-                Some(None)
-            }
-            ParsedSassModuleEdgeFactKind::Import => Some(None),
-            _ => None,
-        })
-        .collect::<BTreeSet<_>>();
-    if top_any_namespaces.is_empty() {
+        .map(|(_, edge)| edge)
+        .collect::<Vec<_>>();
+    if top_any_edges.is_empty() {
         return BTreeSet::new();
     }
 
     facts
         .sass_symbols
         .iter()
-        .filter(|symbol| omena_query_sass_symbol_fact_kind_is_reference(symbol.kind))
-        .filter(|symbol| top_any_namespaces.contains(&symbol.namespace))
+        .enumerate()
+        .filter(|(_, symbol)| omena_query_sass_symbol_fact_kind_is_reference(symbol.kind))
+        .filter(|(order, symbol)| {
+            top_any_edges.iter().any(|edge| {
+                sass_symbol_reference_belongs_to_edge(entry.document(), edge, *order, symbol)
+            })
+        })
+        .map(|(_, symbol)| symbol)
         .map(|symbol| {
             let start: u32 = symbol.range.start().into();
             let end: u32 = symbol.range.end().into();
@@ -209,7 +205,7 @@ pub(super) fn collect_omena_query_external_top_any_sass_symbol_ranges(
 fn classify_external_boundary_state(
     edge: &ParsedSassModuleEdgeFact,
     sif: Option<ResolvedExternalSif<'_>>,
-    target_facts: &omena_parser::ParsedStyleFacts,
+    document: &omena_parser::ParsedStyleDocumentV0,
     external_sifs: &[OmenaQueryExternalSifInputV0],
 ) -> OmenaResolverBoundaryStateV0 {
     let Some(sif) = sif else {
@@ -236,11 +232,11 @@ fn classify_external_boundary_state(
     let exported = &surface.members;
     let mut referenced = 0usize;
     let mut covered = 0usize;
-    for symbol in &target_facts.sass_symbols {
+    for (order, symbol) in document.facts().sass_symbols.iter().enumerate() {
         if !omena_query_sass_symbol_fact_kind_is_reference(symbol.kind) {
             continue;
         }
-        if !sass_symbol_reference_belongs_to_edge(edge, symbol.namespace.as_deref()) {
+        if !sass_symbol_reference_belongs_to_edge(document, edge, order, symbol) {
             continue;
         }
         referenced += 1;
@@ -262,9 +258,19 @@ fn classify_external_boundary_state(
 }
 
 fn sass_symbol_reference_belongs_to_edge(
+    document: &omena_parser::ParsedStyleDocumentV0,
     edge: &ParsedSassModuleEdgeFact,
-    reference_namespace: Option<&str>,
+    order: usize,
+    symbol: &omena_parser::ParsedSassSymbolFact,
 ) -> bool {
+    let bindings = document.sass_bindings();
+    if bindings.declaration_for_read(order).is_some()
+        || bindings.possible_capture_for_read(order)
+        || (edge.kind == ParsedSassModuleEdgeFactKind::Use && !edge.is_top_level)
+    {
+        return false;
+    }
+    let reference_namespace = symbol.namespace.as_deref();
     match edge.kind {
         ParsedSassModuleEdgeFactKind::Use
             if edge.namespace_kind == Some("default") || edge.namespace_kind == Some("alias") =>
@@ -276,7 +282,13 @@ fn sass_symbol_reference_belongs_to_edge(
         }
         // Forwarded members are exposed to callers, never introduced as
         // unqualified bindings of the forwarding module.
-        ParsedSassModuleEdgeFactKind::Import => reference_namespace.is_none(),
+        ParsedSassModuleEdgeFactKind::Import => {
+            reference_namespace.is_none()
+                && bindings.import_visibility(edge).is_some_and(|span| {
+                    let position = usize::from(symbol.range.start());
+                    (span.start..span.end).contains(&position)
+                })
+        }
         _ => false,
     }
 }
@@ -316,31 +328,63 @@ pub(super) fn summarize_omena_query_external_sif_boundary_diagnostics(
     let line_index = omena_query_line_index(target.style_source.as_str());
     let mut diagnostics = Vec::new();
     for (ordinal, edge) in evaluated_edges(facts, &target.style_source) {
-        let Some(state) =
-            resolution_edge_for_parser_fact(resolution, target_style_path, edge, ordinal).and_then(
-                |resolution_edge| {
-                    classify_external_boundary_state_for_edge(
-                        edge,
-                        resolution_edge,
-                        external_sif_context,
-                        facts,
-                        external_sifs,
-                    )
-                },
+        let (code, severity, message) = if edge.source.starts_with("sass:") {
+            let problem = if edge.kind == ParsedSassModuleEdgeFactKind::Import {
+                "cannot be loaded with @import"
+            } else if super::sass_builtins::sass_builtin_module_name(&edge.source).is_none() {
+                "is not a known built-in module"
+            } else if edge.configured {
+                "cannot be configured"
+            } else {
+                continue;
+            };
+            (
+                "invalidSassBuiltinModule",
+                "error",
+                format!("Sass module '{}' {problem}.", edge.source),
             )
-        else {
-            continue;
+        } else {
+            let Some(state) =
+                resolution_edge_for_parser_fact(resolution, target_style_path, edge, ordinal)
+                    .and_then(|resolution_edge| {
+                        classify_external_boundary_state_for_edge(
+                            edge,
+                            resolution_edge,
+                            external_sif_context,
+                            entry.document(),
+                            external_sifs,
+                        )
+                    })
+            else {
+                continue;
+            };
+            let (code, default_severity) = match state.state {
+                OmenaResolverBoundaryStateKindV0::Resolved => continue,
+                OmenaResolverBoundaryStateKindV0::Stale => ("staleExternalSif", "warning"),
+                OmenaResolverBoundaryStateKindV0::Partial => ("partialExternalSif", "information"),
+                OmenaResolverBoundaryStateKindV0::Missing => ("missingExternalSif", "warning"),
+                OmenaResolverBoundaryStateKindV0::Unresolved => {
+                    ("unresolvedExternalReference", "warning")
+                }
+            };
+            let severity = strictness.boundary_severity(default_severity);
+            (
+                code,
+                severity,
+                format!(
+                    "External Sass module '{}' is {} ({}); {}{}",
+                    edge.source,
+                    state.state_name,
+                    state.top_name,
+                    if state.state == OmenaResolverBoundaryStateKindV0::Partial {
+                        format!("{}. ", state.reason)
+                    } else {
+                        String::new()
+                    },
+                    external_boundary_remediation_hint(state.state)
+                ),
+            )
         };
-        let (code, default_severity) = match state.state {
-            OmenaResolverBoundaryStateKindV0::Resolved => continue,
-            OmenaResolverBoundaryStateKindV0::Stale => ("staleExternalSif", "warning"),
-            OmenaResolverBoundaryStateKindV0::Partial => ("partialExternalSif", "information"),
-            OmenaResolverBoundaryStateKindV0::Missing => ("missingExternalSif", "warning"),
-            OmenaResolverBoundaryStateKindV0::Unresolved => {
-                ("unresolvedExternalReference", "warning")
-            }
-        };
-        let severity = strictness.boundary_severity(default_severity);
         let start: u32 = edge.range.start().into();
         let end: u32 = edge.range.end().into();
         diagnostics.push(OmenaQueryStyleDiagnosticV0 {
@@ -358,18 +402,7 @@ pub(super) fn summarize_omena_query_external_sif_boundary_diagnostics(
                     end: end as usize,
                 },
             ),
-            message: format!(
-                "External Sass module '{}' is {} ({}); {}{}",
-                edge.source,
-                state.state_name,
-                state.top_name,
-                if state.state == OmenaResolverBoundaryStateKindV0::Partial {
-                    format!("{}. ", state.reason)
-                } else {
-                    String::new()
-                },
-                external_boundary_remediation_hint(state.state)
-            ),
+            message,
             tags: Vec::new(),
             create_custom_property: None,
             cascade_narrowing: None,
@@ -459,6 +492,9 @@ fn classify_omena_query_external_edge<'a>(
     edge: &OmenaQuerySassModuleEdgeResolutionV0,
     external_sif_context: OmenaQueryExternalSifResolutionContext<'a>,
 ) -> OmenaQueryExternalEdgeClass<'a> {
+    if edge.source.starts_with("sass:") {
+        return OmenaQueryExternalEdgeClass::Builtin;
+    }
     if edge.status == "resolved" && edge.resolved_style_path.is_some() {
         return OmenaQueryExternalEdgeClass::SourceAvailable;
     }
@@ -481,14 +517,15 @@ fn classify_external_boundary_state_for_edge(
     parser_edge: &ParsedSassModuleEdgeFact,
     resolution_edge: &OmenaQuerySassModuleEdgeResolutionV0,
     external_sif_context: OmenaQueryExternalSifResolutionContext<'_>,
-    target_facts: &omena_parser::ParsedStyleFacts,
+    document: &omena_parser::ParsedStyleDocumentV0,
     external_sifs: &[OmenaQueryExternalSifInputV0],
 ) -> Option<OmenaResolverBoundaryStateV0> {
     match classify_omena_query_external_edge(resolution_edge, external_sif_context) {
-        OmenaQueryExternalEdgeClass::SourceAvailable
+        OmenaQueryExternalEdgeClass::Builtin
+        | OmenaQueryExternalEdgeClass::SourceAvailable
         | OmenaQueryExternalEdgeClass::LocalUnresolved => None,
         OmenaQueryExternalEdgeClass::ExternalWithSif(sif) => Some(
-            classify_external_boundary_state(parser_edge, Some(sif), target_facts, external_sifs),
+            classify_external_boundary_state(parser_edge, Some(sif), document, external_sifs),
         ),
         OmenaQueryExternalEdgeClass::ExternalNoSif if resolution_edge.status == "unresolved" => {
             Some(omena_resolver_boundary_state_for_unresolved_reference_v0(
@@ -498,7 +535,7 @@ fn classify_external_boundary_state_for_edge(
         OmenaQueryExternalEdgeClass::ExternalNoSif => Some(classify_external_boundary_state(
             parser_edge,
             None,
-            target_facts,
+            document,
             external_sifs,
         )),
     }
@@ -553,7 +590,10 @@ pub(super) fn find_omena_query_external_sif_for_edge<'a>(
     edge: &OmenaQuerySassModuleEdgeResolutionV0,
     external_sif_context: OmenaQueryExternalSifResolutionContext<'a>,
 ) -> Option<ResolvedExternalSif<'a>> {
-    if !edge.ambiguous_candidates.is_empty() || edge.resolution_kind == "invalidSassLoadPath" {
+    if edge.source.starts_with("sass:")
+        || !edge.ambiguous_candidates.is_empty()
+        || edge.resolution_kind == "invalidSassLoadPath"
+    {
         return None;
     }
     let external_sifs = external_sif_context.external_sifs;
@@ -627,7 +667,7 @@ impl crate::OmenaSassBindingRangesV0 {
         inputs: &[OmenaQueryExternalSifInputV0],
     ) -> Option<crate::OmenaExternalSassMemberV0> {
         let (source, directive) = request;
-        if self.configured_sources.contains(source)
+        if self.configured_request(source, directive)
             || !self.sass_requests().any(|observed| observed == request)
         {
             return None;
@@ -661,6 +701,12 @@ impl crate::OmenaSassBindingRangesV0 {
             .get(&(family, fold_sass_symbol_name(name)))?
             .as_deref()
             .cloned()
+    }
+
+    /// Only a module directive admits configuration. An import-only
+    /// file with the same specifier is a separate evaluation.
+    pub fn configured_request(&self, source: &str, directive: crate::SassDirectiveV0) -> bool {
+        directive == crate::SassDirectiveV0::Module && self.configured_source(source)
     }
 
     pub fn configured_source(&self, source: &str) -> bool {

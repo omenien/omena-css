@@ -572,16 +572,41 @@ fn discover_omena_lockfile_for_workspace_root(root: &Path) -> Option<PathBuf> {
 pub(crate) fn external_sif_trust_record_map(
     records: Vec<OmenaQueryExternalSifTrustV1>,
 ) -> BTreeMap<String, OmenaQueryExternalSifTrustV1> {
-    records
+    // V0 has only a URL lookup. Ambiguous artifacts have no
+    // context-free verdict. The SDK selects each actual admission edge.
+    let mut unique = BTreeMap::new();
+    for record in records {
+        unique
+            .entry(record.canonical_url.clone())
+            .and_modify(|entry| *entry = None)
+            .or_insert(Some(record));
+    }
+    unique
         .into_iter()
-        .map(|record| (record.canonical_url.clone(), record))
+        .filter_map(|(k, v)| Some((k, v?)))
         .collect()
 }
 
-fn deduplicate_external_sif_trust_records(records: &mut Vec<OmenaQueryExternalSifTrustV1>) {
-    *records = external_sif_trust_record_map(std::mem::take(records))
-        .into_values()
+fn refresh_external_sif_trust_report(
+    combined: &mut OmenaQueryBridgeExternalSifTrustedResolutionV1,
+) {
+    // Deduplicate repeated imports of the same artifact, never distinct
+    // import-only and module artifacts with the same canonical package URL.
+    let mut artifacts = BTreeSet::new();
+    combined.trust_records = combined
+        .resolution_edges
+        .iter()
+        .filter(|edge| {
+            artifacts.insert((
+                &edge.sif_canonical_url,
+                &edge.resolved_style_url,
+                &edge.sif_artifact_hash,
+                &edge.trust,
+            ))
+        })
+        .map(|edge| edge.trust.clone())
         .collect();
+    combined.trust_records.sort();
 }
 
 fn retain_unaffected_external_sifs(
@@ -595,7 +620,6 @@ fn retain_unaffected_external_sifs(
     let mut combined = OmenaQueryBridgeExternalSifTrustedResolutionV1::default();
     let mut bridge_urls = BTreeSet::new();
     let mut retained_edges = Vec::new();
-    let mut retained_trust = Vec::new();
     let mut retained_sifs = Vec::new();
     for input in external_sifs {
         let mut retained = input.clone();
@@ -624,13 +648,11 @@ fn retain_unaffected_external_sifs(
         }
         for edge in &edges {
             retained_edges.push(edge.clone());
-            retained_trust.push(edge.trust.clone());
         }
         retained.admitted_resolution_edges = edges;
         retained_sifs.push(retained);
     }
     combined.resolution_edges = retained_edges;
-    combined.trust_records = retained_trust;
     combined.resolution.external_sifs = retained_sifs;
     // Keep attempted-read invalidation dependencies conservatively until
     // the next full refresh; these URLs confer no admission or trust.
@@ -695,7 +717,6 @@ fn resolve_in_process_external_sifs_for_lsp(
             .generation_count
             .saturating_add(result.resolution.generation_count);
         bridge_urls.extend(result.resolution.bridge_urls);
-        combined.trust_records.extend(result.trust_records);
         combined.resolution_edges.extend(result.resolution_edges);
         for external_sif in result.resolution.external_sifs {
             combined.resolution.external_sifs.push(external_sif);
@@ -703,7 +724,7 @@ fn resolve_in_process_external_sifs_for_lsp(
     }
 
     combined.resolution.bridge_urls = bridge_urls.into_iter().collect();
-    deduplicate_external_sif_trust_records(&mut combined.trust_records);
+    refresh_external_sif_trust_report(&mut combined);
     combined.resolution_edges.sort();
     combined.resolution_edges.dedup();
     combined
@@ -762,7 +783,6 @@ fn resolve_external_sifs_for_refresh_documents(
             .generation_count
             .saturating_add(result.resolution.generation_count);
         bridge_urls.extend(result.resolution.bridge_urls);
-        combined.trust_records.extend(result.trust_records);
         combined.resolution_edges.extend(result.resolution_edges);
         for external_sif in result.resolution.external_sifs {
             combined.resolution.external_sifs.push(external_sif);
@@ -770,7 +790,7 @@ fn resolve_external_sifs_for_refresh_documents(
     }
 
     combined.resolution.bridge_urls = bridge_urls.into_iter().collect();
-    deduplicate_external_sif_trust_records(&mut combined.trust_records);
+    refresh_external_sif_trust_report(&mut combined);
     combined.resolution_edges.sort();
     combined.resolution_edges.dedup();
     combined

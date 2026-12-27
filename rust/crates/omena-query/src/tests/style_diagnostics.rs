@@ -6377,3 +6377,28 @@ fn legacy_import_visibility_tracks_insertion_scope_and_export_only_at_root() {
     assert_eq!(check(&root, "/tmp/_m.scss"), check(nested, "/tmp/_m.scss"));
     assert!(check(&root, "/tmp/user.scss").is_empty());
 }
+
+#[test]
+fn nested_sass_visibility_survives_partial_index_without_erasing_sibling_diagnostics() {
+    let uri = "file:///workspace/app.scss";
+    let text = ".a{@import './p';color:$v;@extend %b;} .b{color:$v;@extend %b;}";
+    let candidates = crate::summarize_omena_query_style_hover_candidates(uri, text)
+        .expect("candidates")
+        .candidates;
+    let mut summary =
+        crate::summarize_omena_query_style_diagnostics_for_file(uri, text, &candidates);
+    summary.retain_observed_diagnostics(uri, text, &candidates, true, false);
+    let positions = summary
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "missingSassSymbol")
+        .map(|d| d.range.start.character)
+        .collect::<Vec<_>>();
+    assert_eq!(positions, [text.rfind("$v").expect("sibling")]);
+    assert!(
+        !summary
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "missingExtendTarget")
+    );
+}

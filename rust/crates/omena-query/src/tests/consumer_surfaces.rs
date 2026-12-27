@@ -1269,3 +1269,83 @@ fn target_display_flex_uses_the_value_interval_not_the_flex_shorthand() {
         assert_eq!(target_css(q, &out), out);
     }
 }
+
+#[test]
+fn local_sass_selected_sources_follow_the_buffer_through_the_whole_route()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_dir("omena-sass-live")?.canonicalize()?;
+    let lib = root.join("lib");
+    fs::create_dir(&lib)?;
+    fs::write(lib.join("_tokens.scss"), "@forward './obsolete';")?;
+    fs::write(lib.join("_obsolete.scss"), "$old:red;")?;
+    fs::write(lib.join("_current.scss"), "$current:blue;")?;
+    let inputs = crate::OmenaQueryStyleResolutionInputsV0 {
+        sass_load_paths: Some(vec![lib.to_string_lossy().into_owned()]),
+        ..Default::default()
+    };
+    let mut styles = vec![OmenaQueryStyleSourceInputV0 {
+        style_path: root.join("App.module.scss").to_string_lossy().into_owned(),
+        style_source: "@use 'tokens'; .a { color: tokens.$current }".into(),
+    }];
+    let (_, disk) = crate::resolve_local_style_diagnostic_inputs(&styles, &[], &inputs);
+    assert_eq!(disk.len(), 2);
+    assert!(disk.iter().any(|s| s.style_source == "$old:red;"));
+    for path in [lib.join("_tokens.scss"), root.join("_tokens.scss")] {
+        styles.truncate(1);
+        styles.push(OmenaQueryStyleSourceInputV0 {
+            style_path: path.to_string_lossy().into_owned(),
+            style_source: "@forward 'current';".into(),
+        });
+        let (resolved, extra) = crate::resolve_local_style_diagnostic_inputs(&styles, &[], &inputs);
+        assert_eq!(extra.len(), 1, "{extra:?}");
+        assert_eq!(extra[0].style_source, "$current:blue;");
+        assert!(
+            !resolved
+                .bridge_urls
+                .iter()
+                .any(|url| url.contains("obsolete"))
+        );
+    }
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn local_sass_import_only_and_module_targets_have_distinct_admissions()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_dir("omena-sass-admissions")?.canonicalize()?;
+    let lib = root.join("node_modules/kit");
+    fs::create_dir_all(&lib)?;
+    fs::write(lib.join("_colors.scss"), "$normal:blue;")?;
+    fs::write(lib.join("_colors.import.scss"), "$legacy:red;")?;
+    let sources = [OmenaQueryStyleSourceInputV0 {
+        style_path: root.join("App.module.scss").to_string_lossy().into_owned(),
+        style_source: "@use 'pkg:kit/colors' as c; @import 'pkg:kit/colors';".into(),
+    }];
+    let resolution = crate::resolve_omena_query_bridge_external_sifs_for_style_sources_with_trust(
+        &sources,
+        &[],
+        &crate::OmenaQueryStyleResolutionInputsV0 {
+            sass_load_paths: Some(vec![]),
+            ..Default::default()
+        },
+    );
+    let edges = &resolution.resolution_edges;
+    assert_eq!(edges.len(), 2, "{edges:?}");
+    assert_ne!(edges[0].directive, edges[1].directive);
+    assert_ne!(edges[0].resolved_style_url, edges[1].resolved_style_url);
+    assert_eq!(edges[0].sif_canonical_url, edges[1].sif_canonical_url);
+    assert_eq!(resolution.trust_records.len(), 2);
+    assert_eq!(
+        resolution
+            .resolution
+            .external_sifs
+            .iter()
+            .filter(|s| s.canonical_url == "pkg:kit/colors")
+            .flat_map(|s| &s.admitted_resolution_edges)
+            .count(),
+        2
+    );
+    fs::remove_dir_all(root)?;
+    Ok(())
+}

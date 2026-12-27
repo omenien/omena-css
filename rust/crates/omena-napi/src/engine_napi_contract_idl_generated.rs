@@ -6,6 +6,47 @@
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 
+#[napi(object, object_to_js = false)]
+pub struct EngineNapiSourceDocumentInputV0 {
+    pub source_path: String,
+    pub source_source: String,
+    pub has_unresolved_style_import: Option<bool>,
+}
+
+#[napi(object, object_to_js = false)]
+pub struct EngineNapiLocalStyleWorkspaceV0 {
+    pub workspace_root: String,
+    pub target_path: String,
+    pub sources: Vec<crate::OmenaNapiBuildSnapshotStyleSourceInputV0>,
+    pub source_documents: Vec<EngineNapiSourceDocumentInputV0>,
+}
+
+#[napi(object, object_from_js = false)]
+pub struct EngineNapiPositionV0 {
+    pub line: i32,
+    pub character: i32,
+}
+
+#[napi(object, object_from_js = false)]
+pub struct EngineNapiRangeV0 {
+    pub start: EngineNapiPositionV0,
+    pub end: EngineNapiPositionV0,
+}
+
+#[napi(object, object_from_js = false)]
+pub struct EngineNapiStyleFindingV0 {
+    pub code: String,
+    pub severity: String,
+    pub message: String,
+    pub range: EngineNapiRangeV0,
+}
+
+#[napi(object, object_from_js = false)]
+pub struct EngineNapiLocalStyleReportV0 {
+    pub target_path: String,
+    pub diagnostics: Vec<EngineNapiStyleFindingV0>,
+}
+
 pub type EngineNapiQueryTransformExecutionContextV0Json =
     omena_query::OmenaQueryTransformExecutionContextV0;
 pub type EngineNapiTargetTransformOptionsV0Json = omena_query::OmenaQueryTargetTransformOptionsV0;

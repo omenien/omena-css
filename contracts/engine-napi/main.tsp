@@ -132,6 +132,27 @@ model EngineNapiRangeV0 {
   end: EngineNapiPositionV0;
 }
 
+/** Explicit local filesystem access. In-memory diagnostics remain pure. */
+model EngineNapiLocalStyleWorkspaceV0 {
+  workspaceRoot: string;
+  targetPath: string;
+  sources: EngineNapiStyleSourceInputV0[];
+  sourceDocuments: EngineNapiSourceDocumentInputV0[];
+}
+
+/** The read-only subset consumed by rule reporters, without edit actions. */
+model EngineNapiStyleFindingV0 {
+  code: string;
+  severity: string;
+  message: string;
+  range: EngineNapiRangeV0;
+}
+
+model EngineNapiLocalStyleReportV0 {
+  targetPath: string;
+  diagnostics: EngineNapiStyleFindingV0[];
+}
+
 model EngineNapiSourceMissingSelectorDiagnosticCandidateV0 {
   targetStyleUri: string;
   targetStyleSource: string;

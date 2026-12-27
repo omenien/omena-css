@@ -1,3 +1,6 @@
+import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
+import { resolveOmenaNapiBinding } from "../packages/css-build-adapter/runtime-bridge.cjs";
 import fs from "node:fs";
 import path from "node:path";
 import stylelint from "stylelint";
@@ -20,6 +23,7 @@ async function main() {
   assertNoLegacyDiagnosticFallback();
   await assertRecommendedStylelintBridge();
   await assertOmenaQueryStyleDiagnosticsAdapter();
+  await assertCurrentSassWorkspace();
 }
 
 function assertNoLegacyDiagnosticFallback() {
@@ -254,6 +258,79 @@ async function assertOmenaQueryStyleDiagnosticsAdapter() {
     warningsByFile.get("SassSymbolMissing.module.scss"),
     "Sass mixin '@mixin absent' not found",
   );
+}
+
+async function assertCurrentSassWorkspace() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "omena-stylelint-sass-")));
+  try {
+    const target = path.join(root, "App.module.scss");
+    const packageRoot = path.join(root, "node_modules", "kit");
+    fs.mkdirSync(packageRoot, { recursive: true });
+    const dependency = path.join(packageRoot, "_tokens.scss");
+    const text = '/*🚀*/ @use "kit/tokens" as t; .a { color: t.$live }';
+    fs.writeFileSync(target, ".disk {color:$ghost}");
+    fs.writeFileSync(path.join(root, "omena.toml"), "extends = 'base.json'");
+    fs.writeFileSync(
+      path.join(root, "base.json"),
+      JSON.stringify({ sass: { loadPaths: ["node_modules"] } }),
+    );
+    const lint = async () => {
+      const result = await stylelint.lint({
+        code: text,
+        codeFilename: target,
+        configBasedir: REPO_ROOT,
+        config: {
+          plugins: [PLUGIN_NAME],
+          customSyntax: "postcss-scss",
+          rules: { "omena/missing-sass-symbol": [true, { workspaceRoot: root }] },
+        },
+      });
+      return result.results[0].warnings.map(({ rule, line, column, endLine, endColumn }) => [
+        rule,
+        line,
+        column,
+        endLine,
+        endColumn,
+      ]);
+    };
+    // The same lint process sees an edit and an undo with identical stat keys.
+    const stamp = new Date(1_700_000_000_000);
+    for (const key of ["live", "lost", "live"]) {
+      fs.writeFileSync(dependency, "$" + key + ":red;");
+      fs.utimesSync(dependency, stamp, stamp);
+      const start = text.indexOf("$live") + 1;
+      assert.deepEqual(
+        await lint(),
+        key === "lost" ? [["omena/missing-sass-symbol", 1, start, 1, start + 5]] : [],
+      );
+    }
+    const native = resolveOmenaNapiBinding({
+      predicate: (api) => typeof api.readLocalStyleDiagnostics === "function",
+    });
+    if (native) {
+      const source = { stylePath: target, styleSource: text };
+      const read = (...others) =>
+        native.readLocalStyleDiagnostics({
+          workspaceRoot: root,
+          targetPath: target,
+          sources: [source, ...others],
+          sourceDocuments: [],
+        });
+      const shadow = read({ stylePath: dependency, styleSource: "$lost:red;" });
+      assert.equal(shadow.targetPath, target);
+      assert.deepEqual(
+        shadow.diagnostics.map((d) => d.code),
+        ["missingSassSymbol"],
+      );
+      assert.throws(() => read(source), /ambiguous or out-of-workspace/);
+      assert.throws(
+        () => read({ stylePath: path.resolve(root, "..", "outside.scss"), styleSource: "" }),
+        /ambiguous or out-of-workspace/,
+      );
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 }
 
 function assertSingleWarning(warnings, expectedText) {

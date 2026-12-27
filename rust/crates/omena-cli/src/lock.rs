@@ -4,7 +4,7 @@ use crate::{
     output::{CliOutputMetadataV0, print_json},
     paths::path_string,
 };
-use omena_query::summarize_omena_query_sass_module_sources;
+use omena_query::OmenaWorkspaceEngineV0;
 use omena_sif::{
     OMENA_SIF_ATTESTATION_VERIFICATION_REPORT_PRODUCT_V1,
     OMENA_SIF_ATTESTATION_VERIFICATION_REPORT_SCHEMA_VERSION_V1,
@@ -1605,25 +1605,14 @@ pub(crate) fn collect_lock_source_coverage_issues(
         .map(|entry| entry.canonical_url.as_str())
         .collect::<std::collections::BTreeSet<_>>();
     let mut missing = std::collections::BTreeSet::new();
+    let engine = OmenaWorkspaceEngineV0::default();
     for source_path in source_paths {
         let style_source = read_source(source_path)?;
         let style_path = path_string(source_path);
-        let Some(module_sources) =
-            summarize_omena_query_sass_module_sources(&style_path, &style_source)
-        else {
-            continue;
-        };
-        for module_source in module_sources
-            .module_use_edges
-            .iter()
-            .map(|edge| edge.source.as_str())
-            .chain(
-                module_sources
-                    .module_forward_sources
-                    .iter()
-                    .map(String::as_str),
-            )
-        {
+        // Locks cover all evaluated requests, including non-exporting
+        // nested imports. A plain CSS import has no Sass directive.
+        let bindings = engine.sass_binding_ranges(&style_path, &style_source);
+        for (module_source, _) in bindings.sass_requests() {
             if !lock_source_requires_sif(module_source) {
                 continue;
             }
