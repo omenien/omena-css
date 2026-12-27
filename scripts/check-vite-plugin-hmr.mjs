@@ -1973,10 +1973,7 @@ export async function runModuleConsumerGate(root) {
       }
     }
   } finally {
-    if (chrome) {
-      await stopChrome(chrome.process);
-      fs.rmSync(chrome.userDataDir, { recursive: true, force: true });
-    }
+    if (chrome) await stopChrome(chrome);
   }
 }
 
@@ -2351,10 +2348,7 @@ async function runBrowserDevHmrGate() {
     }
   } finally {
     page?.close();
-    if (chrome) {
-      await stopChrome(chrome.process);
-      fs.rmSync(chrome.userDataDir, { recursive: true, force: true });
-    }
+    if (chrome) await stopChrome(chrome);
     await server?.close();
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
@@ -2428,10 +2422,7 @@ async function runResourceHmrGate() {
     );
   } finally {
     page?.close();
-    if (chrome) {
-      await stopChrome(chrome.process);
-      fs.rmSync(chrome.userDataDir, { recursive: true, force: true });
-    }
+    if (chrome) await stopChrome(chrome);
     await server?.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -2496,10 +2487,7 @@ async function runOpaqueResolutionGate() {
     );
   } finally {
     page?.close();
-    if (chrome) {
-      await stopChrome(chrome.process);
-      fs.rmSync(chrome.userDataDir, { recursive: true, force: true });
-    }
+    if (chrome) await stopChrome(chrome);
     await server?.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -2604,10 +2592,7 @@ async function runAtomicRepairGate() {
     );
   } finally {
     page?.close();
-    if (chrome) {
-      await stopChrome(chrome.process);
-      fs.rmSync(chrome.userDataDir, { recursive: true, force: true });
-    }
+    if (chrome) await stopChrome(chrome);
     await server?.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -2768,10 +2753,7 @@ async function runComposedHmrGate() {
     );
   } finally {
     page?.close();
-    if (chrome) {
-      await stopChrome(chrome.process);
-      fs.rmSync(chrome.userDataDir, { recursive: true, force: true });
-    }
+    if (chrome) await stopChrome(chrome);
     await server?.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -2865,10 +2847,7 @@ async function runExamplesTransitiveClosureGate() {
   } finally {
     if (originalReadFile) fs.promises.readFile = originalReadFile;
     page?.close();
-    if (chrome) {
-      await stopChrome(chrome.process);
-      fs.rmSync(chrome.userDataDir, { recursive: true, force: true });
-    }
+    if (chrome) await stopChrome(chrome);
     await server?.close();
   }
 }
@@ -2946,10 +2925,14 @@ async function launchChrome(chromePath, workspaceRoot) {
     },
   );
 
-  const debugUrl = await waitForChromeDebugUrl(chrome, userDataDir);
-
-  const debugPort = Number(new URL(debugUrl).port);
-  return { debugPort, process: chrome, userDataDir };
+  try {
+    const debugUrl = await waitForChromeDebugUrl(chrome, userDataDir);
+    const debugPort = Number(new URL(debugUrl).port);
+    return { debugPort, process: chrome, userDataDir };
+  } catch (error) {
+    await stopChrome({ process: chrome, userDataDir });
+    throw error;
+  }
 }
 
 function waitForChromeDebugUrl(chrome, userDataDir) {
@@ -2965,9 +2948,11 @@ function waitForChromeDebugUrl(chrome, userDataDir) {
       clearTimeout(timeout);
       clearInterval(pollActivePort);
       chrome.off("exit", onExit);
+      chrome.off("error", onError);
       chrome.stderr.off("data", onStderr);
       callback(value);
     };
+    const onError = (error) => settle(reject, error);
     const onExit = (code, signal) => {
       settle(
         reject,
@@ -2999,6 +2984,7 @@ function waitForChromeDebugUrl(chrome, userDataDir) {
     }, 30_000);
 
     chrome.once("exit", onExit);
+    chrome.once("error", onError);
     chrome.stderr.setEncoding("utf8");
     chrome.stderr.on("data", onStderr);
   });
@@ -3161,13 +3147,26 @@ function waitForCdpEvent(connection, eventName, timeoutMs) {
   });
 }
 
-async function stopChrome(chrome) {
-  if (chrome.exitCode !== null || chrome.signalCode !== null) return;
-  chrome.kill("SIGTERM");
-  await Promise.race([
-    new Promise((resolve) => chrome.once("exit", resolve)),
-    delay(2_000).then(() => chrome.kill("SIGKILL")),
-  ]);
+async function stopChrome({ process: chrome, userDataDir }) {
+  if (chrome.pid && chrome.exitCode === null && chrome.signalCode === null) {
+    // Install the observer before signalling. A kill request is not an exit.
+    await new Promise((resolve) => {
+      const timer = setTimeout(() => chrome.kill("SIGKILL"), 2_000);
+      chrome.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      chrome.kill("SIGTERM");
+    });
+  }
+  // Cache helpers may finish renaming a file just after the parent exits.
+  // Retry only disposal of this launch's private profile, never the gate.
+  await fs.promises.rm(userDataDir, {
+    recursive: true,
+    force: true,
+    maxRetries: 5,
+    retryDelay: 80,
+  });
 }
 
 function delay(ms) {
