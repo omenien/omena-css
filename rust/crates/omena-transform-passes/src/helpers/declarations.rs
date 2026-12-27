@@ -19,7 +19,7 @@ pub(crate) struct SimpleDeclarationSlice {
     pub(crate) property_key: CanonicalPropertyKeyV0,
     pub(crate) value: String,
     /// Range of the trimmed token value only, excluding property spelling,
-    /// separator, surrounding trivia and the declaration terminator.
+    /// separator, priority, surrounding trivia and the declaration terminator.
     pub(crate) value_range: std::ops::Range<usize>,
     pub(crate) important: bool,
     pub(crate) start: usize,
@@ -85,8 +85,8 @@ fn parse_simple_declaration_slice(
         return None;
     }
 
-    let mut value_tokens: Vec<&LexedToken> = Vec::new();
-    let mut index = colon_index + 1;
+    let start = colon_index + 1;
+    let mut index = start;
     let mut depth = 0usize;
     let mut recovery = None;
     while index < block_end {
@@ -99,13 +99,13 @@ fn parse_simple_declaration_slice(
                 }
             }
             SyntaxKind::Semicolon if depth > 0 => {
-                recovery.get_or_insert((index, value_tokens.len()));
+                recovery.get_or_insert(index);
             }
             SyntaxKind::Semicolon => {
                 return build_simple_declaration_slice(
                     property,
                     property_token,
-                    &value_tokens,
+                    &tokens[start..index],
                     token_end(&tokens[index]),
                     source_order,
                     index + 1,
@@ -114,26 +114,25 @@ fn parse_simple_declaration_slice(
             SyntaxKind::LeftBrace | SyntaxKind::RightBrace => return None,
             _ => {}
         }
-        value_tokens.push(&tokens[index]);
         index += 1;
     }
 
     // Fall back only if the containing function was never closed.
-    if let Some((at, length)) = recovery {
+    if let Some(at) = recovery {
         return build_simple_declaration_slice(
             property,
             property_token,
-            &value_tokens[..length],
+            &tokens[start..at],
             token_end(&tokens[at]),
             source_order,
             at + 1,
         );
     }
-    let last_value_token = value_tokens.last()?;
+    let last_value_token = tokens[start..index].last()?;
     build_simple_declaration_slice(
         property,
         property_token,
-        &value_tokens,
+        &tokens[start..index],
         token_end(last_value_token),
         source_order,
         index,
@@ -143,7 +142,7 @@ fn parse_simple_declaration_slice(
 fn build_simple_declaration_slice(
     property: PropertyNameV0,
     property_token: &LexedToken,
-    value_tokens: &[&LexedToken],
+    value_tokens: &[LexedToken],
     end: usize,
     source_order: u32,
     next_index: usize,
@@ -154,24 +153,25 @@ fn build_simple_declaration_slice(
     {
         return None;
     }
-    let raw_value = value_tokens
+    // The full value is retained for declaration-level rewrites. Arithmetic
+    // consumes the token-exact component only: CSS trivia is not Unicode trim.
+    let first = value_tokens.iter().position(|t| !t.kind.is_trivia())?;
+    let last = value_tokens.iter().rposition(|t| !t.kind.is_trivia())?;
+    let priority = omena_parser::terminal_priority_token_index_v0(value_tokens);
+    let component_end = value_tokens[..priority.unwrap_or(last + 1)]
         .iter()
-        .map(|token| token.text.as_str())
+        .rfind(|t| !t.kind.is_trivia())?;
+    let value = value_tokens[first..=last]
+        .iter()
+        .map(|t| t.text.as_str())
         .collect::<String>();
-    let value = raw_value.trim().to_owned();
-    let value_start =
-        token_start(value_tokens.first()?) + (raw_value.len() - raw_value.trim_start().len());
-    if value.is_empty() {
-        return None;
-    }
-    let important = value_tokens
-        .iter()
-        .any(|token| token.kind == SyntaxKind::Important);
+    let value_range = token_start(&value_tokens[first])..token_end(component_end);
+    let important = priority.is_some();
     Some((
         SimpleDeclarationSlice {
             property: property.authored_text(),
             property_key: property.canonical_key(),
-            value_range: value_start..value_start + value.len(),
+            value_range,
             value,
             important,
             start: token_start(property_token),

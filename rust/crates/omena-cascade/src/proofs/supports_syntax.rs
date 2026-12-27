@@ -149,6 +149,7 @@ pub(super) fn declaration(property: &str, value: &str, assumption: Assumption) -
             value.as_str(),
             "grid" | "flex" | "block" | "none" | "inline" | "inline-grid" | "inline-flex"
         ),
+        ("flex-wrap", K::Ident) => matches!(value.as_str(), "nowrap" | "wrap" | "wrap-reverse"),
         ("color" | "background-color", _) => plain_color(t),
         ("background-image", K::Function { name, arguments }) if name == "linear-gradient" => {
             matches!(arguments.as_slice(),[x,sep,y] if plain_color(x) && matches!(sep.kind,K::Comma) && plain_color(y))

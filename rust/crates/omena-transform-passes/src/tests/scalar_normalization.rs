@@ -88,7 +88,25 @@ fn execution_runtime_normalizes_safe_zero_percent_position_values() {
 #[test]
 fn unit_normalization_preserves_typed_arguments_until_the_whole_expression_folds() {
     for (declaration, folded) in [
+        ("opacity:calc(25% * 2)", "opacity:.5"),
+        ("opacity:calc(25% * 2) !important", "opacity:.5 !important"),
+        (
+            "opacity:calc(25% * 2)  ! IMPORTANT",
+            "opacity:.5  ! IMPORTANT",
+        ),
+        (
+            "opacity:calc(25% * 2) !important x",
+            "opacity:calc(25% * 2) !important x",
+        ),
         ("opacity:min(50%, 0%)", "opacity:0"),
+        (
+            "opacity:calc(2 * var(--a, 50%))",
+            "opacity:calc(2 * var(--a, 50%))",
+        ),
+        ("opacity:calc(50% * 50%)", "opacity:calc(50% * 50%)"),
+        ("opacity:calc(50% + 1)", "opacity:calc(50% + 1)"),
+        ("opacity:calc(50% / 0)", "opacity:calc(50% / 0)"),
+        ("--opacity:calc(25% * 2)", "--opacity:calc(25% * 2)"),
         ("opacity:max(50%, 25%)", "opacity:.5"),
         ("opacity:clamp(0%, 50%, 100%)", "opacity:.5"),
         ("opacity:min(1, 0%)", "opacity:min(1, 0%)"),
@@ -105,7 +123,7 @@ fn unit_normalization_preserves_typed_arguments_until_the_whole_expression_folds
                 TransformPassKind::PrintCss,
             ],
         );
-        assert_eq!(unit.output_css, input);
+        assert_eq!(unit.output_css, format!(".a{{{folded}}}"), "{input}");
         let reduced = execute_transform_passes_on_source(
             &input,
             &[

@@ -194,6 +194,27 @@ fn normalize_static_unit_declaration_values_with_lexer(
             && let Some(close_index) = matching_right_brace_index(tokens, index)
         {
             for declaration in collect_simple_declarations_in_block(tokens, index, close_index) {
+                // Only a complete, typed alpha percentage has a fixed basis.
+                // Never normalize the operands of unproved functions. Share
+                // the calculation pass's grammar and candidate checks, and
+                // write just the value so that trivia and !important survive.
+                if let Some(key) = declaration.property_key.as_standard()
+                    && is_opacity_percentage_property(key.as_str())
+                    && let Some(value) = source.get(declaration.value_range.clone())
+                    && declaration.value.starts_with(value)
+                    && value.contains('%')
+                    && value.contains('(')
+                    && let Some(fold) = super::calc::fold_declaration(key, value)
+                    && fold.len() < value.len()
+                    && !fold.ends_with('%')
+                {
+                    replacements.push((
+                        declaration.value_range.start,
+                        declaration.value_range.end,
+                        fold,
+                    ));
+                    continue;
+                }
                 let Some(replacement_value) = normalize_static_unit_declaration_value(
                     declaration.property_key.as_str(),
                     &declaration.value,

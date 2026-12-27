@@ -634,9 +634,11 @@ function extractMathDispatch(source: string): readonly string[] {
   const code = maskRustCommentsAndLiterals(source);
   if (!code.includes("fn fold_call(")) return [];
   for (const [caller, call] of [
-    ["reduce_css_calc_with_lexer", "fold_declaration(key, &decl.value)"],
+    ["reduce_css_calc_with_lexer", "fold_declaration(key, source_value)"],
     ["fold_declaration", "fold_static_math(value)?"],
-    ["fold_static_math", "fold_token(token)"],
+    ["fold_declaration", "fold_in_context(value, PercentageBasis::Alpha)?"],
+    ["fold_static_math", "fold_in_context(value, PercentageBasis::ContextDependent)"],
+    ["fold_in_context", "fold_token(token, basis)"],
     ["fold_token", "fold_call(name, &input)?"],
   ] as const) {
     assert.ok(

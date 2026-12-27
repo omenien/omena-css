@@ -109,7 +109,7 @@ fn collect_descriptors(
             find_registration_statement_end(tokens, value_start_index, block_end_index);
         if value_start_index < value_end_index {
             let value_tokens = &tokens[value_start_index..value_end_index];
-            if !property.is_empty() && !registration_has_priority(value_tokens) {
+            if !property.is_empty() && terminal_priority_token_index_v0(value_tokens).is_none() {
                 let text = value_tokens
                     .iter()
                     .map(|t| t.text.as_str())
@@ -192,18 +192,29 @@ fn registration_statement_ends(kind: SyntaxKind) -> bool {
     )
 }
 
-fn registration_has_priority(tokens: &[LexedToken]) -> bool {
-    let mut tail = tokens.iter().rev().filter(|t| !t.kind.is_trivia());
-    let Some(last) = tail.next() else {
-        return false;
-    };
-    last.kind == SyntaxKind::Important
-        || (matches!(last.kind, SyntaxKind::Ident | SyntaxKind::KeywordImportant)
-            && crate::matches_ignore_ascii_case(
-                &decode_css_identifier_escapes(&last.text),
-                &["important"],
-            )
-            && tail.next().is_some_and(|t| t.text == "!"))
+/// Index of a terminal priority annotation in a declaration's token slice.
+/// Operate on the original tokens so consumers can preserve its exact trivia.
+pub fn terminal_priority_token_index_v0(tokens: &[LexedToken]) -> Option<usize> {
+    let mut tail = tokens
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, t)| !t.kind.is_trivia());
+    let (at, last) = tail.next()?;
+    if last.kind == SyntaxKind::Important {
+        return Some(at);
+    }
+    if matches!(last.kind, SyntaxKind::Ident | SyntaxKind::KeywordImportant)
+        && crate::matches_ignore_ascii_case(
+            &decode_css_identifier_escapes(&last.text),
+            &["important"],
+        )
+        && let Some((at, bang)) = tail.next()
+        && bang.text == "!"
+    {
+        return Some(at);
+    }
+    None
 }
 
 fn token_start(tokens: &[LexedToken], index: usize) -> usize {
@@ -229,7 +240,7 @@ mod tests {
         ] {
             let tokens = crate::lex(value, crate::StyleDialect::Css);
             assert_eq!(
-                registration_has_priority(tokens.tokens()),
+                terminal_priority_token_index_v0(tokens.tokens()).is_some(),
                 priority,
                 "{value}"
             );

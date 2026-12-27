@@ -19,6 +19,7 @@ mod lex;
 mod property_registration;
 pub use property_registration::{
     ParsedCustomRegistrationV0, collect_custom_property_registrations_v0,
+    terminal_priority_token_index_v0,
 };
 mod parse;
 mod parse_tree_contract_idl_generated;

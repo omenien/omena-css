@@ -2630,6 +2630,31 @@ fn evaluates_simple_supports_conditions_under_modern_browser_assumption() {
 }
 
 #[test]
+fn supports_flex_wrap_requires_a_baseline_and_a_single_valid_keyword() {
+    use StaticSupportsAssumptionV0::{ModernBrowser, TargetCapability};
+    use StaticSupportsEvalVerdictV0::{AlwaysTrue, Unknown};
+    for value in ["wrap", "NoWrap", "wrap-reverse"] {
+        let condition = format!("(flex-wrap: {value})");
+        assert_eq!(
+            evaluate_static_supports_condition(&condition, ModernBrowser).verdict,
+            AlwaysTrue
+        );
+        let target = TargetCapability(SupportsTargetCapabilityV0::all_supported());
+        assert_eq!(
+            evaluate_static_supports_condition(&condition, target).verdict,
+            Unknown
+        );
+    }
+    for value in ["wrap wrap", "reverse", "wrap()", "wrap !important"] {
+        let condition = format!("(flex-wrap: {value})");
+        assert_eq!(
+            evaluate_static_supports_condition(&condition, ModernBrowser).verdict,
+            Unknown
+        );
+    }
+}
+
+#[test]
 fn supports_target_capability_downgrades_unsupported_feature_to_unknown() {
     let capability = SupportsTargetCapabilityV0 {
         supports_light_dark: false,

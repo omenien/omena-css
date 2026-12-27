@@ -203,7 +203,7 @@ fn replace_in_container(slot: NumericSlot, value: &str, parts: &[Token]) -> Opti
     Some(result)
 }
 
-fn fold_declaration(
+pub(super) fn fold_declaration(
     key: &omena_syntax::ident::CanonicalStandardPropertyNameV0,
     value: &str,
 ) -> Option<String> {
@@ -316,7 +316,7 @@ pub(crate) fn reduce_css_calc_with_lexer(
             let Some(source_value) = source.get(decl.value_range.clone()) else {
                 continue;
             };
-            if source_value != decl.value
+            if !decl.value.starts_with(source_value)
                 || !source_value.contains('(')
                 || source_value.len() > 65536
             {
@@ -326,8 +326,8 @@ pub(crate) fn reduce_css_calc_with_lexer(
             let result = if let Some(cached) = values.get(source_value) {
                 cached
             } else {
-                let decision = fold_declaration(key, &decl.value);
-                values.entry(decl.value).or_insert(decision)
+                let decision = fold_declaration(key, source_value);
+                values.entry(source_value.to_owned()).or_insert(decision)
             };
             if let Some(value) = result {
                 replacements.push((decl.value_range.start, decl.value_range.end, value.clone()));

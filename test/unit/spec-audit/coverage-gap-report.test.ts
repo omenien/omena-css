@@ -88,6 +88,13 @@ describe("coverage gap report", () => {
     const arm = '"calc" => parse_reducible_calc_value(text),';
     const original = extract(math);
     expect(original).toHaveLength(14);
+    for (const edge of [
+      "fold_in_context(value, PercentageBasis::Alpha)?",
+      "fold_in_context(value, PercentageBasis::ContextDependent)",
+      "fold_token(token, basis)",
+    ]) {
+      expect(() => extract(math.replace(edge, "None /* " + edge + " */"))).toThrow(/disconnected/);
+    }
     expect(extract(math.replace(arm, "// " + arm))).toEqual(
       original.filter((name) => name !== "calc"),
     );
