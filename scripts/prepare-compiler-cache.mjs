@@ -52,12 +52,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (result.reason) {
     console.error("::warning::sccache " + result.reason + ", compiling directly");
   }
-  const env = [
-    "SCCACHE_GHA_ENABLED=" + Boolean(result.wrapper),
-    "OMENA_COMPILER_CACHE_MODE=" + result.mode,
-  ];
-  if (policy === "optional") env.push("RUSTC_WRAPPER=" + result.wrapper);
-  // Only fixed, validated job settings go to stdout. Never forward daemon output.
-  console.log(env.join("\n"));
+  // The caller only accepts this finite set of verdicts. Never pass
+  // process output through to the runner's environment file.
+  console.log(result.mode);
   console.error(JSON.stringify({ compilerCache: result, policy, startupMs: Date.now() - started }));
 }

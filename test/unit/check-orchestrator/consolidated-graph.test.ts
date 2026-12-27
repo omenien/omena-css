@@ -202,10 +202,18 @@ describe("consolidated CI graph (g131-S3)", () => {
     ]) {
       const workflow = readFileSync(path.join(repoRoot, file), "utf8");
       expect(workflow).toContain('version: "v0.23.0"');
-      expect(workflow).toContain(
-        "run: node ./scripts/prepare-compiler-cache.mjs " + policy + ' >> "$GITHUB_ENV"',
-      );
-      expect(workflow).not.toContain('echo "RUSTC_WRAPPER=sccache"');
+      expect(workflow).toContain("node ./scripts/prepare-compiler-cache.mjs " + policy);
+      expect(workflow).not.toMatch(/prepare-compiler-cache\.mjs.*GITHUB_ENV/);
+      if (policy === "optional") {
+        expect(workflow).toContain('case "$mode" in');
+        expect(workflow).toContain("*) exit 1 ;;");
+        expect(workflow.match(/^.*>> "\$GITHUB_ENV"$/gm)?.map((line) => line.trim())).toEqual([
+          "echo 'SCCACHE_GHA_ENABLED=true' >> \"$GITHUB_ENV\"",
+          "echo 'RUSTC_WRAPPER=sccache' >> \"$GITHUB_ENV\"",
+          "echo 'SCCACHE_GHA_ENABLED=false' >> \"$GITHUB_ENV\"",
+          "echo 'RUSTC_WRAPPER=' >> \"$GITHUB_ENV\"",
+        ]);
+      }
     }
   });
 

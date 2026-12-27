@@ -33,4 +33,17 @@ runs:
     - name: Check compiler cache readiness before exporting RUSTC_WRAPPER
       shell: bash
       if: ${{ env.OMENA_SCCACHE == 'on' }}
-      run: node ./scripts/prepare-compiler-cache.mjs optional >> "$GITHUB_ENV"
+      run: |
+        set -euo pipefail
+        mode=$(node ./scripts/prepare-compiler-cache.mjs optional)
+        case "$mode" in
+          ReadWrite|ReadOnly)
+            echo 'SCCACHE_GHA_ENABLED=true' >> "$GITHUB_ENV"
+            echo 'RUSTC_WRAPPER=sccache' >> "$GITHUB_ENV"
+            ;;
+          uncached)
+            echo 'SCCACHE_GHA_ENABLED=false' >> "$GITHUB_ENV"
+            echo 'RUSTC_WRAPPER=' >> "$GITHUB_ENV"
+            ;;
+          *) exit 1 ;;
+        esac

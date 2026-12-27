@@ -29,7 +29,7 @@ jobs:
           version: "v0.23.0"
       - name: Require a responding remote compiler cache
         shell: bash
-        run: node ./scripts/prepare-compiler-cache.mjs required >> "$GITHUB_ENV"
+        run: node ./scripts/prepare-compiler-cache.mjs required
       - name: Verify a cache-served parser against an uncached build
         shell: bash
         run: node ./scripts/check-sccache-divergence.mjs | tee "$RUNNER_TEMP/parser-divergence.jsonl"
