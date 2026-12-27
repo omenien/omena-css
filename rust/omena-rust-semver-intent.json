@@ -818,19 +818,25 @@
           "evidenceNeedles": [
             "field OmenaQueryExternalSifInputV0.admitted_resolution_edges in ",
             "field OmenaQueryBridgeExternalSifTrustedResolutionV1.resolution_edges in ",
-            "field OmenaQueryCascadeAtPositionV0.guarded_math in "
+            "field OmenaQueryCascadeAtPositionV0.guarded_math in ",
+            "field OmenaQuerySassModuleEdgeResolutionV0.ambiguous_candidates in ",
+            "field OmenaQueryStyleResolutionInputsV0.sass_load_paths in "
           ],
           "witnessLinePrefix": "  field ",
           "expectedWitnessesByFeaturePlane": {
             "defaultFeatures": [
               "OmenaQueryExternalSifInputV0.admitted_resolution_edges",
               "OmenaQueryBridgeExternalSifTrustedResolutionV1.resolution_edges",
-              "OmenaQueryCascadeAtPositionV0.guarded_math"
+              "OmenaQueryCascadeAtPositionV0.guarded_math",
+              "OmenaQuerySassModuleEdgeResolutionV0.ambiguous_candidates",
+              "OmenaQueryStyleResolutionInputsV0.sass_load_paths"
             ],
             "allFeatures": [
               "OmenaQueryExternalSifInputV0.admitted_resolution_edges",
               "OmenaQueryBridgeExternalSifTrustedResolutionV1.resolution_edges",
-              "OmenaQueryCascadeAtPositionV0.guarded_math"
+              "OmenaQueryCascadeAtPositionV0.guarded_math",
+              "OmenaQuerySassModuleEdgeResolutionV0.ambiguous_candidates",
+              "OmenaQueryStyleResolutionInputsV0.sass_load_paths"
             ]
           }
         },
@@ -962,7 +968,7 @@
             {
               "sourcePath": "rust/crates/omena-query/src/style/diagnostics/external_sif.rs",
               "needles": [
-                "if &edge.importer != origin || edge.specifier != specifier",
+                "if &edge.importer != origin\n                || edge.specifier != specifier\n                || edge.directive != directive",
                 "previous.admission != Some(edge)",
                 "if external_sifs\n        .iter()\n        .any(|input| !input.admitted_resolution_edges.is_empty())"
               ]

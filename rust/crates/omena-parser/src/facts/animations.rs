@@ -210,7 +210,7 @@ fn declaration_reads(tokens: &[Token<'_>], dialect: StyleDialect) -> Option<Anim
             continue;
         }
         if t.kind == K::ScssVariable
-            || (t.kind == K::String && interpolated_string(t.text, dialect))
+            || (t.kind == K::String && interpolation_offset(t.text, dialect).is_some())
         {
             reads.opaque = true;
             continue;
@@ -259,12 +259,23 @@ fn is_ident(kind: K) -> bool {
 fn is_interpolation(kind: K) -> bool {
     matches!(kind, K::ScssInterpolationStart | K::LessInterpolationStart)
 }
-fn interpolated_string(text: &str, dialect: StyleDialect) -> bool {
-    match dialect {
-        StyleDialect::Scss | StyleDialect::Sass => text.contains("#{"),
-        StyleDialect::Less => text.contains("@{"),
-        _ => false,
+/// String tokens keep their quoting and escapes. An escaped marker is
+/// literal text, and an escaped backslash does not escape the next marker.
+pub(super) fn interpolation_offset(text: &str, dialect: StyleDialect) -> Option<usize> {
+    let marker = match dialect {
+        StyleDialect::Scss | StyleDialect::Sass => b'#',
+        StyleDialect::Less => b'@',
+        _ => return None,
+    };
+    let mut bytes = text.bytes().enumerate().peekable();
+    while let Some((i, c)) = bytes.next() {
+        if c == b'\\' {
+            bytes.next();
+        } else if c == marker && bytes.peek().is_some_and(|(_, b)| *b == b'{') {
+            return Some(i);
+        }
     }
+    None
 }
 
 pub(super) fn component_end(tokens: &[Token<'_>], start: usize) -> Option<usize> {
@@ -396,7 +407,7 @@ fn static_name(token: Token<'_>, dialect: StyleDialect) -> Option<String> {
     if token.kind == K::String {
         let quote = token.text.chars().next()?;
         let inner = token.text.strip_prefix(quote)?.strip_suffix(quote)?;
-        if inner.is_empty() || interpolated_string(inner, dialect) {
+        if inner.is_empty() || interpolation_offset(inner, dialect).is_some() {
             return None;
         }
         return Some(decode_css_identifier_escapes(inner).into_owned());
@@ -427,6 +438,29 @@ fn static_name(token: Token<'_>, dialect: StyleDialect) -> Option<String> {
 mod tests {
     use super::ParsedAnimationFactKind;
     use crate::{StyleDialect, collect_style_facts};
+
+    #[test]
+    fn escaped_interpolation_in_a_quoted_name_is_a_literal_reference() {
+        let css = r##"@keyframes "\#{1}" {to{opacity:1}} .a{animation-name:"\#{1}"}"##;
+        let facts = collect_style_facts(css, StyleDialect::Scss);
+        assert_eq!(
+            facts
+                .animations
+                .iter()
+                .map(|a| a.name.as_str())
+                .collect::<Vec<_>>(),
+            ["#{1}", "#{1}"]
+        );
+        assert_eq!(
+            super::interpolation_offset(r"\\#{1}", StyleDialect::Scss),
+            Some(2)
+        );
+        assert_eq!(
+            super::interpolation_offset(r"\@{n}", StyleDialect::Less),
+            None
+        );
+        assert_eq!(super::interpolation_offset("#{n}", StyleDialect::Css), None);
+    }
 
     #[test]
     fn standalone_s_and_ms_keyframes_names_are_recognized_while_interpolated_suffixes_are_excluded()

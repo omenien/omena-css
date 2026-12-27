@@ -46,10 +46,12 @@ impl omena_query::OmenaQueryStyleDiagnosticV0
 impl omena_query::OmenaQueryStyleDiagnosticsForFileV0
 impl omena_query::OmenaQueryStyleResolutionInputsV0
 impl omena_query::OmenaSassBindingRangesV0
+impl omena_query::OmenaSassBindingRangesV0
 impl omena_query::OmenaSdkWorkspaceV0
 impl omena_query::OmenaSdkWorkspaceV0
 impl omena_query::OmenaSdkWorkspaceV0
 impl omena_query::OmenaSdkWorkspaceV0
+impl omena_query::OmenaWorkspaceEngineV0
 impl omena_query::OmenaWorkspaceEngineV0
 impl omena_query::OmenaWorkspaceEngineV0
 impl omena_query::OmenaWorkspaceOccurrenceFamilyV0
@@ -154,12 +156,28 @@ pub fn omena_query::OmenaQueryStyleHoverCandidateV0::cmp(&self, &Self) -> core::
 pub fn omena_query::OmenaQueryStyleHoverCandidateV0::eq(&self, &Self) -> bool
 pub fn omena_query::OmenaQueryStyleHoverCandidateV0::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
 pub fn omena_query::OmenaQueryStyleResolutionInputsV0::for_explicit_files(&std::path::Path, &[std::path::PathBuf], alloc::vec::Vec<omena_query::OmenaQueryStylePackageManifestV0>) -> Self
+pub fn omena_query::OmenaQueryStyleResolutionInputsV0::observe_sass_resolution_in_view(&self, &str, &str, omena_resolver::style_resolution::sass_load_paths::SassDirectiveV0, &omena_resolver::style_resolution::SourceStyleViewV0) -> omena_bridge::style_resolution::SourceStyleResolutionV0
+pub fn omena_query::OmenaQueryStyleResolutionInputsV0::observe_sass_resolution_with_inventory<'a>(&self, &str, &str, omena_resolver::style_resolution::sass_load_paths::SassDirectiveV0, &omena_resolver::style_resolution::SourceStyleViewV0, impl core::iter::traits::iterator::Iterator<Item = &'a str>) -> omena_bridge::style_resolution::SourceStyleResolutionV0
 pub fn omena_query::OmenaQueryStyleResolutionInputsV0::observe_style_resolution_in_view(&self, &str, &str, &omena_resolver::style_resolution::SourceStyleViewV0) -> omena_bridge::style_resolution::SourceStyleResolutionV0
+pub fn omena_query::OmenaSassBindingRangesV0::configured_request(&self, &str, omena_resolver::style_resolution::sass_load_paths::SassDirectiveV0) -> bool
+pub fn omena_query::OmenaSassBindingRangesV0::configured_source(&self, &str) -> bool
+pub fn omena_query::OmenaSassBindingRangesV0::dependency_sites(&self) -> &[omena_query::OmenaStyleDependencySiteV0]
 pub fn omena_query::OmenaSassBindingRangesV0::exported(&self, &str, &str) -> core::option::Option<omena_parser::spans::ParserRangeV0>
+pub fn omena_query::OmenaSassBindingRangesV0::external_member(&self, &str, (&str, omena_resolver::style_resolution::sass_load_paths::SassDirectiveV0), core::option::Option<&str>, &'static str, &str, &[omena_query::OmenaQueryExternalSifInputV0]) -> core::option::Option<omena_query::OmenaExternalSassMemberV0>
 pub fn omena_query::OmenaSassBindingRangesV0::forwarded_member_sources(&self, &'static str, &str) -> alloc::vec::Vec<(&str, alloc::string::String)>
+pub fn omena_query::OmenaSassBindingRangesV0::has_keyword_label(&self, &str) -> bool
 pub fn omena_query::OmenaSassBindingRangesV0::is_deferred(&self, omena_parser::spans::ParserRangeV0) -> bool
+pub fn omena_query::OmenaSassBindingRangesV0::is_module_origin(&self, omena_parser::spans::ParserRangeV0) -> bool
+pub fn omena_query::OmenaSassBindingRangesV0::is_parameter_origin(&self, omena_parser::spans::ParserRangeV0) -> bool
+pub fn omena_query::OmenaSassBindingRangesV0::member_imports(&self, core::option::Option<&str>, omena_parser::spans::ParserPositionV0) -> alloc::collections::btree::set::BTreeSet<(&str, omena_resolver::style_resolution::sass_load_paths::SassDirectiveV0)>
 pub fn omena_query::OmenaSassBindingRangesV0::origin(&self, omena_parser::spans::ParserRangeV0) -> core::option::Option<omena_parser::spans::ParserRangeV0>
+pub fn omena_query::OmenaSassBindingRangesV0::reexport_requests(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, omena_resolver::style_resolution::sass_load_paths::SassDirectiveV0)>
+pub fn omena_query::OmenaSassBindingRangesV0::reexported_members(&self, &'static str, &str) -> alloc::vec::Vec<(&str, omena_resolver::style_resolution::sass_load_paths::SassDirectiveV0, alloc::string::String)>
+pub fn omena_query::OmenaSassBindingRangesV0::sass_requests(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, omena_resolver::style_resolution::sass_load_paths::SassDirectiveV0)>
+pub fn omena_query::OmenaSassBindingRangesV0::sensitive_module_sources(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
 pub fn omena_query::OmenaSassBindingRangesV0::sources(&self) -> &omena_query::types::OmenaQuerySassModuleSourcesV0
+pub fn omena_query::OmenaSassBindingRangesV0::static_value(&self, omena_parser::spans::ParserRangeV0) -> core::option::Option<&str>
+pub fn omena_query::OmenaSassBindingRangesV0::symbol_spelling(&self, omena_parser::spans::ParserRangeV0, &str) -> core::option::Option<&str>
 pub fn omena_query::OmenaSdkWorkspaceV0::class_binding_at(&self, &str, omena_parser::spans::ParserPositionV0) -> core::option::Option<alloc::string::String>
 pub fn omena_query::OmenaSdkWorkspaceV0::clone(&self) -> Self
 pub fn omena_query::OmenaSdkWorkspaceV0::engine(&self) -> &omena_query::OmenaWorkspaceEngineV0
@@ -201,6 +219,7 @@ pub fn omena_query::OmenaWorkspaceEngineV0::eq(&self, &Self) -> bool
 pub fn omena_query::OmenaWorkspaceEngineV0::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub fn omena_query::OmenaWorkspaceEngineV0::preserved_entry_count(&self) -> u64
 pub fn omena_query::OmenaWorkspaceEngineV0::sass_binding_ranges(&self, &str, &str) -> alloc::rcs::arc::Arc<omena_query::OmenaSassBindingRangesV0>
+pub fn omena_query::OmenaWorkspaceEngineV0::target_sass_import_diagnostics(&self, &str, &str, &[omena_query::OmenaQueryStyleSourceInputV0], &omena_query::OmenaQueryStyleResolutionInputsV0, &[omena_query::OmenaQueryExternalSifInputV0]) -> alloc::vec::Vec<omena_query::OmenaQueryStyleDiagnosticV0>
 pub fn omena_query::OmenaWorkspaceEngineV0::with_style_views<R>(&self, &str, &str, bool, impl core::ops::function::FnOnce(&omena_query::OmenaQueryStyleDocumentSummaryV0, core::option::Option<&omena_query::OmenaQueryStyleHoverCandidatesV0>) -> R) -> R
 pub fn omena_query::OmenaWorkspaceOccurrenceFamilyV0::as_str(self) -> &'static str
 pub fn omena_query::OmenaWorkspaceOccurrenceKindV0::as_str(self) -> &'static str
@@ -269,6 +288,7 @@ pub fn omena_query::is_omena_query_sass_symbol_declaration_kind(&str) -> bool
 pub fn omena_query::is_omena_query_sass_symbol_reference_kind(&str) -> bool
 pub fn omena_query::is_sass_member_identifier(&str, bool) -> bool
 pub fn omena_query::list_omena_query_transform_pass_summaries() -> alloc::vec::Vec<omena_query::OmenaQueryTransformPassSummaryV0>
+pub fn omena_query::load_omena_query_resolution_observing_config(core::option::Option<&str>, &[omena_query::OmenaQueryStylePackageManifestV0], &mut dyn core::ops::function::FnMut(&std::path::Path)) -> omena_query::OmenaQueryStyleResolutionInputsV0
 pub fn omena_query::load_omena_query_workspace_style_resolution_inputs(core::option::Option<&str>, &[omena_query::OmenaQueryStylePackageManifestV0]) -> omena_query::OmenaQueryStyleResolutionInputsV0
 pub fn omena_query::negotiate_omena_workspace_session_v0(&omena_query::OmenaWorkspaceSessionHandshakeRequestV0, omena_incremental::OmenaWorkspaceSnapshotIdV0) -> core::result::Result<omena_query::OmenaWorkspaceSessionHandshakeResponseV0, omena_query::OmenaError>
 pub fn omena_query::occurrences_for_monikers<'a>(&'a omena_query::OmenaWorkspaceOccurrenceIndexV0, &alloc::collections::btree::set::BTreeSet<alloc::string::String>) -> alloc::vec::Vec<&'a omena_query::OmenaWorkspaceOccurrenceV0>
@@ -288,6 +308,7 @@ pub fn omena_query::reconstruct_omena_workspace_snapshot_sources_v0(&str, &[omen
 pub fn omena_query::render_omena_query_css_module_typescript_declaration(&omena_query::style::module_interface::OmenaQueryCssModuleInterfaceV0) -> alloc::string::String
 pub fn omena_query::render_omena_query_css_modules_interface_json(&omena_query::OmenaQueryCssModulesInterfaceBundleV0) -> core::result::Result<alloc::string::String, serde_json::error::Error>
 pub fn omena_query::replay_omena_workspace_source_provider_v0(&str, &str, &mut omena_bridge::source_syntax::SourceSyntaxIndexV0, &[omena_bridge::source_syntax::SourceTypeFactLexicalAttemptV0], &[omena_query::OmenaQueryStyleSourceInputV0], &omena_query::OmenaWorkspaceSourceProviderInputsV0) -> core::result::Result<(), omena_query::OmenaError>
+pub fn omena_query::resolve_local_style_diagnostic_inputs(&[omena_query::OmenaQueryStyleSourceInputV0], &[omena_query::OmenaQueryExternalSifInputV0], &omena_query::OmenaQueryStyleResolutionInputsV0) -> (omena_query::source::OmenaQueryBridgeExternalSifResolutionV0, alloc::vec::Vec<omena_query::OmenaQueryStyleSourceInputV0>)
 pub fn omena_query::resolve_omena_bundler_host_module_v0(omena_query::OmenaBundlerHostResolveModuleRequestV0) -> omena_query::sdk_workflow_contract_idl_generated::OmenaBundlerHostResolveModuleResponseV0
 pub fn omena_query::resolve_omena_query_bridge_external_sifs_for_seed_pairs(impl core::iter::traits::iterator::Iterator<Item = (alloc::string::String, alloc::string::String)>, &[omena_query::OmenaQueryExternalSifInputV0], &omena_query::OmenaQueryStyleResolutionInputsV0) -> omena_query::source::OmenaQueryBridgeExternalSifResolutionV0
 pub fn omena_query::resolve_omena_query_bridge_external_sifs_for_seed_pairs_with_cache_storage(impl core::iter::traits::iterator::Iterator<Item = (alloc::string::String, alloc::string::String)>, &[omena_query::OmenaQueryExternalSifInputV0], &omena_query::OmenaQueryStyleResolutionInputsV0, &omena_bridge::style_resolution::OmenaBridgeExternalSifStorageV0) -> omena_query::source::OmenaQueryBridgeExternalSifResolutionV0
@@ -349,6 +370,7 @@ pub fn omena_query::summarize_omena_query_rename_plan_for_workspace_class(&str, 
 pub fn omena_query::summarize_omena_query_rename_plan_from_occurrence_index(&str, &str, core::option::Option<&str>, &[omena_query::OmenaQueryStyleSelectorDefinitionV0], &omena_query::OmenaQuerySourceSelectorOccurrenceIndexV0) -> omena_query::types::OmenaQueryRenamePlanV0
 pub fn omena_query::summarize_omena_query_sass_module_conformance_v0() -> omena_query::OmenaQuerySassModuleConformanceReportV0
 pub fn omena_query::summarize_omena_query_sass_module_cross_file_resolution_for_workspace(&[omena_query::OmenaQueryStyleSourceInputV0], &[omena_query::OmenaQueryStylePackageManifestV0], &[omena_resolver::types::OmenaResolverBundlerPathAliasMappingV0], &[omena_resolver::types::OmenaResolverTsconfigPathMappingV0]) -> omena_query::types::OmenaQuerySassModuleCrossFileResolutionV0
+pub fn omena_query::summarize_omena_query_sass_module_cross_file_resolution_with_inputs(&[omena_query::OmenaQueryStyleSourceInputV0], &omena_query::OmenaQueryStyleResolutionInputsV0) -> omena_query::types::OmenaQuerySassModuleCrossFileResolutionV0
 pub fn omena_query::summarize_omena_query_sass_module_resolution_identity_diagnostics_for_workspace(&str, &[omena_query::OmenaQueryStyleSourceInputV0], &[omena_query::OmenaQueryStylePackageManifestV0], &omena_query::OmenaQueryStyleResolutionInputsV0) -> alloc::vec::Vec<omena_query::OmenaQueryStyleDiagnosticV0>
 pub fn omena_query::summarize_omena_query_sass_module_source_edges(&str, omena_syntax::StyleDialect) -> alloc::vec::Vec<omena_query::types::OmenaQuerySassModuleSourceEdgeV0>
 pub fn omena_query::summarize_omena_query_sass_module_sources(&str, &str) -> core::option::Option<omena_query::types::OmenaQuerySassModuleSourcesV0>
@@ -519,6 +541,11 @@ pub omena_query::OmenaErrorRecoverabilityV0::UserAction
 pub omena_query::OmenaErrorSeverityV0::Error
 pub omena_query::OmenaErrorSeverityV0::Information
 pub omena_query::OmenaErrorSeverityV0::Warning
+pub omena_query::OmenaExternalSassMemberV0::canonical_url: alloc::string::String
+pub omena_query::OmenaExternalSassMemberV0::family: &'static str
+pub omena_query::OmenaExternalSassMemberV0::interface_hash: alloc::string::String
+pub omena_query::OmenaExternalSassMemberV0::name: alloc::string::String
+pub omena_query::OmenaExternalSassMemberV0::value_repr: core::option::Option<alloc::string::String>
 pub omena_query::OmenaQueryBridgeExternalSifTrustedResolutionV1::resolution: omena_query::source::OmenaQueryBridgeExternalSifResolutionV0
 pub omena_query::OmenaQueryBridgeExternalSifTrustedResolutionV1::resolution_edges: alloc::vec::Vec<omena_query::OmenaQueryExternalSifResolutionEdgeV0>
 pub omena_query::OmenaQueryBridgeExternalSifTrustedResolutionV1::trust_records: alloc::vec::Vec<omena_query::OmenaQueryExternalSifTrustV1>
@@ -887,6 +914,7 @@ pub omena_query::OmenaQueryExternalSifImportOriginV0::Sif::resolved_style_url: a
 pub omena_query::OmenaQueryExternalSifInputV0::admitted_resolution_edges: alloc::vec::Vec<omena_query::OmenaQueryExternalSifResolutionEdgeV0>
 pub omena_query::OmenaQueryExternalSifInputV0::canonical_url: alloc::string::String
 pub omena_query::OmenaQueryExternalSifInputV0::sif: omena_sif::OmenaSifV1
+pub omena_query::OmenaQueryExternalSifResolutionEdgeV0::directive: omena_resolver::style_resolution::sass_load_paths::SassDirectiveV0
 pub omena_query::OmenaQueryExternalSifResolutionEdgeV0::importer: omena_query::OmenaQueryExternalSifImportOriginV0
 pub omena_query::OmenaQueryExternalSifResolutionEdgeV0::resolved_style_url: alloc::string::String
 pub omena_query::OmenaQueryExternalSifResolutionEdgeV0::sif_artifact_hash: alloc::string::String
@@ -944,6 +972,7 @@ pub omena_query::OmenaQuerySassModuleCrossFileResolutionCapabilitiesV0::package_
 pub omena_query::OmenaQuerySassModuleCrossFileResolutionCapabilitiesV0::resolver_backed_source_resolution_ready: bool
 pub omena_query::OmenaQuerySassModuleCrossFileResolutionCapabilitiesV0::symlink_chain_metadata_ready: bool
 pub omena_query::OmenaQuerySassModuleCycleV0::path: alloc::vec::Vec<alloc::string::String>
+pub omena_query::OmenaQuerySassModuleEdgeResolutionV0::ambiguous_candidates: alloc::vec::Vec<alloc::string::String>
 pub omena_query::OmenaQuerySassModuleEdgeResolutionV0::candidate_count: usize
 pub omena_query::OmenaQuerySassModuleEdgeResolutionV0::configuration_signature: alloc::string::String
 pub omena_query::OmenaQuerySassModuleEdgeResolutionV0::configuration_variable_count: usize
@@ -1095,6 +1124,7 @@ pub omena_query::OmenaQueryStyleResolutionInputsV0::bundler_path_mappings: alloc
 pub omena_query::OmenaQueryStyleResolutionInputsV0::disk_style_path_identities: alloc::vec::Vec<omena_query::OmenaQueryStyleModuleDiskCandidateIdentityV0>
 pub omena_query::OmenaQueryStyleResolutionInputsV0::external_sif_cache_fingerprint: core::option::Option<alloc::string::String>
 pub omena_query::OmenaQueryStyleResolutionInputsV0::package_manifests: alloc::vec::Vec<omena_query::OmenaQueryStylePackageManifestV0>
+pub omena_query::OmenaQueryStyleResolutionInputsV0::sass_load_paths: core::option::Option<alloc::vec::Vec<alloc::string::String>>
 pub omena_query::OmenaQueryStyleResolutionInputsV0::tsconfig_path_mappings: alloc::vec::Vec<omena_query::OmenaQueryTsconfigPathMappingV0>
 pub omena_query::OmenaQueryStyleSelectorDefinitionV0::name: alloc::string::String
 pub omena_query::OmenaQueryStyleSelectorDefinitionV0::range: omena_parser::spans::ParserRangeV0
@@ -1188,6 +1218,9 @@ pub omena_query::OmenaSdkSnapshotResponseV0::snapshot_id: omena_incremental::Ome
 pub omena_query::OmenaSdkSnapshotResponseV0::workspace_root: alloc::string::String
 pub omena_query::OmenaSdkSourceDiagnosticsRequestV0::snapshot_id: omena_incremental::OmenaWorkspaceSnapshotIdV0
 pub omena_query::OmenaSdkSourceDiagnosticsRequestV0::source_path: alloc::string::String
+pub omena_query::OmenaStyleDependencySiteV0::directive: core::option::Option<omena_resolver::style_resolution::sass_load_paths::SassDirectiveV0>
+pub omena_query::OmenaStyleDependencySiteV0::source: alloc::string::String
+pub omena_query::OmenaStyleDependencySiteV0::span: omena_parser::spans::ParserByteSpanV0
 pub omena_query::OmenaWorkspaceBoundHandshakeV1::contract_version: alloc::string::String
 pub omena_query::OmenaWorkspaceBoundHandshakeV1::request: omena_query::OmenaWorkspaceSessionHandshakeRequestV0
 pub omena_query::OmenaWorkspaceBoundHandshakeV1::snapshot_binding: omena_incremental::workspace_snapshot::OmenaWorkspaceSnapshotBindingV0
@@ -1404,6 +1437,7 @@ pub struct omena_query::OmenaBundlerHostSourceRequestInputV0
 pub struct omena_query::OmenaBundlerHostSourceRequestsV0
 pub struct omena_query::OmenaCliResponseEnvelopeV0
 pub struct omena_query::OmenaErrorContextV0
+pub struct omena_query::OmenaExternalSassMemberV0
 pub struct omena_query::OmenaQueryBridgeExternalSifTrustedResolutionV1
 pub struct omena_query::OmenaQueryBuildAdmissionRequirementsV0
 pub struct omena_query::OmenaQueryBuildSnapshotContentDigestV0
@@ -1486,6 +1520,7 @@ pub struct omena_query::OmenaSdkSnapshotRequestV0
 pub struct omena_query::OmenaSdkSnapshotResponseV0
 pub struct omena_query::OmenaSdkSourceDiagnosticsRequestV0
 pub struct omena_query::OmenaSdkWorkspaceV0
+pub struct omena_query::OmenaStyleDependencySiteV0
 pub struct omena_query::OmenaWorkspaceBoundHandshakeV1
 pub struct omena_query::OmenaWorkspaceBoundRequestV1
 pub struct omena_query::OmenaWorkspaceBoundResponseV1
@@ -1706,6 +1741,7 @@ pub use omena_query::ProviderCompletenessV1
 pub use omena_query::RangeV2
 pub use omena_query::ReverseDependencyIndexV0
 pub use omena_query::RevisionIdentityV1
+pub use omena_query::SassDirectiveV0
 pub use omena_query::SelectorUsageCanonicalProducerSignalV0
 pub use omena_query::SelectorUsageQueryFragmentsV0
 pub use omena_query::SourceAnalysisInputV2
@@ -1745,6 +1781,7 @@ pub use omena_query::collect_reachable_node_ids_bitset
 pub use omena_query::compare_omena_query_external_css_semantic_changes_v0
 pub use omena_query::compare_omena_query_transform_css_semantics_v0
 pub use omena_query::compose_omena_query_transform_source_map_v3_with_upstream_map
+pub use omena_query::config_chain
 pub use omena_query::conservative_omena_query_target_options
 pub use omena_query::default_omena_query_minify_build_profiles
 pub use omena_query::default_omena_query_minify_pass_classifications
@@ -1776,6 +1813,7 @@ pub use omena_query::reverse_dependency_index_from_edges_v0
 pub use omena_query::rewrite_omena_transform_bundle_asset_urls_in_source
 pub use omena_query::safe_omena_query_minify_build_profile
 pub use omena_query::sass_forward_original_name
+pub use omena_query::sass_member_reference_allowed
 pub use omena_query::semantic_omena_query_minify_build_profile
 pub use omena_query::snapshot_from_graph_input
 pub use omena_query::split_top_level_whitespace_value_components

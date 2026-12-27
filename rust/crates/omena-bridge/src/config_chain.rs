@@ -334,13 +334,10 @@ fn interpolate_value(
                 interpolate_value(value, &format!("{path}[]"), env_lookup, env_values)?;
             }
         }
-        Value::String(source) if source.contains("${") => {
-            if !environment_path_allowed(path) {
-                return Err(format!(
-                    "environment interpolation is not allowed for Omena config key `{path}`"
-                ));
+        Value::String(source) => {
+            if let Some(rendered) = interpolate_string(source, path, env_lookup, env_values)? {
+                *source = rendered;
             }
-            *source = interpolate_string(source, env_lookup, env_values)?;
         }
         _ => {}
     }
@@ -368,18 +365,23 @@ fn environment_path_allowed(path: &str) -> bool {
 
 fn interpolate_string(
     source: &str,
+    path: &str,
     env_lookup: &dyn Fn(&str) -> Option<String>,
     env_values: &mut BTreeMap<String, String>,
-) -> Result<String, String> {
-    let mut output = String::with_capacity(source.len());
+) -> Result<Option<String>, String> {
     let mut remainder = source;
-    while let Some(start) = remainder.find("${") {
-        output.push_str(&remainder[..start]);
-        let after = &remainder[start + 2..];
-        let end = after
-            .find('}')
+    let mut output = None;
+    while let Some((prefix, after)) = remainder.split_once("${") {
+        if !environment_path_allowed(path) {
+            return Err(format!(
+                "environment interpolation is not allowed for Omena config key `{path}`"
+            ));
+        }
+        let buffer = output.get_or_insert_with(|| String::with_capacity(source.len()));
+        buffer.push_str(prefix);
+        let (name, tail) = after
+            .split_once('}')
             .ok_or_else(|| format!("unterminated environment reference in `{source}`"))?;
-        let name = &after[..end];
         if name.is_empty()
             || !name
                 .chars()
@@ -390,10 +392,12 @@ fn interpolate_string(
         let resolved = env_lookup(name)
             .ok_or_else(|| format!("environment variable `{name}` is not defined"))?;
         env_values.insert(name.to_string(), resolved.clone());
-        output.push_str(&resolved);
-        remainder = &after[end + 1..];
+        buffer.push_str(&resolved);
+        remainder = tail;
     }
-    output.push_str(remainder);
+    if let Some(buffer) = output.as_mut() {
+        buffer.push_str(remainder);
+    }
     Ok(output)
 }
 

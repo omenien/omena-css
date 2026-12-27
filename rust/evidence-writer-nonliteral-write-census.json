@@ -3,7 +3,7 @@
   "generatedBy": "pnpm omena-check evidence-writers --write",
   "scope": {
     "pathspecs": ["scripts/**", "packages/check-orchestrator/src/**"],
-    "scannedScriptCount": 485,
+    "scannedScriptCount": 486,
     "registryWriterScriptCount": 70,
     "declaredWriterScriptCount": 26,
     "broadWriterScriptCountWithNonLiteralSites": 113,
@@ -1213,7 +1213,7 @@
     {
       "fingerprint": "7ab7e022ccc45d55f81d56493d918915304068f838d9f5c470cd9966853fe230",
       "writerScript": "scripts/check-rust-omena-config-schema-census.ts",
-      "line": 192,
+      "line": 196,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(fixtureRoot, \"src\", \"input.css\")",
       "disposition": "outside-registry-writer"
@@ -1221,7 +1221,7 @@
     {
       "fingerprint": "36d28d6383f0db0a583d0a1934cc84300d4d92359165ed335c20b305aee0c0d7",
       "writerScript": "scripts/check-rust-omena-config-schema-census.ts",
-      "line": 193,
+      "line": 197,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(fixtureRoot, \"omena.toml\")",
       "disposition": "outside-registry-writer"
@@ -1325,7 +1325,7 @@
     {
       "fingerprint": "68e08bdaf5ae8550becffab09cf0d7e0f9883f6ed24b6a89e9a6971fe2ee086c",
       "writerScript": "scripts/check-rust-omena-diff-test-regressions.ts",
-      "line": 205,
+      "line": 253,
       "writeApi": "writeFileSync",
       "writeExpression": "filePath",
       "disposition": "outside-registry-writer"
@@ -1429,7 +1429,7 @@
     {
       "fingerprint": "a48acbc63088f31f0c7e83f3cbeec5b0690fd00aa18d6b70da2057717796bae2",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.ts",
-      "line": 2319,
+      "line": 2354,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "declared-writer-sweep"
@@ -2005,7 +2005,7 @@
     {
       "fingerprint": "770f925690f6627e3bc4d2110af4b4c59f56282b034cacbebd77e5064a11a15e",
       "writerScript": "scripts/check-rust-omena-sdk-workflow-parity.ts",
-      "line": 489,
+      "line": 507,
       "writeApi": "writeFileSync",
       "writeExpression": "requestPath",
       "disposition": "unswept-registry-writer"
@@ -2157,7 +2157,7 @@
     {
       "fingerprint": "3ba96854fb5109f8f9dc3d4038f8b24fd4c93606c5bf8051c51d48dd9259d6c1",
       "writerScript": "scripts/check-rust-two-tier-identity-contract.ts",
-      "line": 114,
+      "line": 115,
       "writeApi": "writeFileSync",
       "writeExpression": "inventoryFullPath",
       "disposition": "unswept-registry-writer"

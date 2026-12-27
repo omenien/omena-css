@@ -18,7 +18,6 @@ use cstree::text::TextRange;
 use omena_syntax::OmenaLineIndexV0;
 use omena_syntax::ident::{
     AuthoredPropertyTextV0, CanonicalCustomPropertyNameV0, CanonicalPropertyKeyV0, PropertyNameV0,
-    class_selector_names,
 };
 use serde::Serialize;
 use std::cmp::Ordering;
@@ -1943,84 +1942,45 @@ fn summarize_wrappers(blocks: &[StyleBlock]) -> ParserIndexWrapperFactsV0 {
     }
 }
 
-fn resolve_selector_header_text(
-    source: &str,
-    header: &str,
-    parent_branches: &[SelectorBranch],
-    reset: bool,
-) -> Vec<SelectorBranch> {
-    split_selector_groups_text(header)
-        .into_iter()
-        .flat_map(|group| {
-            resolve_selector_group_text(
-                source,
-                header,
-                group,
-                if reset && !group.contains('&') {
-                    &[]
-                } else {
-                    parent_branches
-                },
-            )
-        })
-        .collect()
-}
-
-fn resolve_selector_group_text(
-    source: &str,
-    full_header: &str,
-    group: &str,
+fn resolve_selector_group_tokens(
+    group: &[crate::Token<'_>],
     parent_branches: &[SelectorBranch],
 ) -> Vec<SelectorBranch> {
-    let group = group.trim();
-    if group.starts_with(":global") && !group.starts_with(":local") {
-        return Vec::new();
-    }
-    let tail = selector_tail(group);
-    if let Some(suffix) = tail.strip_prefix('&').map(str::trim)
-        && is_ampersand_suffix_text(suffix)
-    {
-        let span = source_span_for_header_piece(source, full_header, suffix);
+    let (start, end) = crate::facts::selector_group_tail_range(group, 0, group.len());
+    if let Some((suffix, range)) = crate::facts::ampersand_suffix_selector(group, start, end) {
         return parent_branches
             .iter()
             .map(|parent| SelectorBranch {
                 name: format!("{}{}", parent.name, suffix),
-                name_span: span,
+                name_span: byte_span_for_range(range),
                 bare_suffix_base: parent.bare_suffix_base,
                 amp_suffix_depth: parent.amp_suffix_depth + 1,
             })
             .collect();
     }
-    let names = class_names_in_selector(tail, source, full_header);
+    let names = crate::facts::collect_class_selector_names_from_header(group, start, end);
     let bare_suffix_base = parent_branches.is_empty() && names.len() == 1;
     names
         .into_iter()
-        .map(|(name, name_span)| SelectorBranch {
+        .map(|(name, range)| SelectorBranch {
             name,
-            name_span,
+            name_span: byte_span_for_range(range),
             bare_suffix_base,
             amp_suffix_depth: 0,
         })
         .collect()
 }
 
-fn is_ampersand_suffix_text(suffix: &str) -> bool {
-    suffix
-        .chars()
-        .next()
-        .is_some_and(|ch| ch == '-' || ch == '_' || ch.is_ascii_alphanumeric())
-}
-
 fn classify_nested_safety(
     header: &str,
     branches: &[SelectorBranch],
     parent_branches: &[SelectorBranch],
-    parent_is_grouped: bool,
+    explicit_parent: bool,
 ) -> &'static str {
     if branches.is_empty() {
         return "flat";
     }
-    let is_nested = !parent_branches.is_empty() || header.contains('&');
+    let is_nested = !parent_branches.is_empty() || explicit_parent;
     if !is_nested {
         return "flat";
     }
@@ -2028,7 +1988,6 @@ fn classify_nested_safety(
     let bem_suffix_safe = branches.len() == 1
         && parent_branches.len() == 1
         && parent_branches[0].bare_suffix_base
-        && !parent_is_grouped
         && header.starts_with('&')
         && (header[1..].trim_start().starts_with("__")
             || header[1..].trim_start().starts_with("--"));
@@ -2087,74 +2046,6 @@ fn style_block_for_offset(blocks: &[StyleBlock], offset: usize) -> Option<&Style
         .filter(|block| !block.names.is_empty())
         .filter(|block| block.start <= offset && offset < block.end)
         .max_by_key(|block| block.rule_start)
-}
-
-fn split_selector_groups_text(header: &str) -> Vec<&str> {
-    let mut groups = Vec::new();
-    let mut start = 0usize;
-    let mut paren_depth = 0usize;
-    let mut bracket_depth = 0usize;
-    for (index, byte) in header.bytes().enumerate() {
-        match byte {
-            b'(' => paren_depth += 1,
-            b')' => paren_depth = paren_depth.saturating_sub(1),
-            b'[' => bracket_depth += 1,
-            b']' => bracket_depth = bracket_depth.saturating_sub(1),
-            b',' if paren_depth == 0 && bracket_depth == 0 => {
-                groups.push(&header[start..index]);
-                start = index + 1;
-            }
-            _ => {}
-        }
-    }
-    groups.push(&header[start..]);
-    groups
-}
-
-fn selector_tail(group: &str) -> &str {
-    let mut tail_start = 0usize;
-    let mut paren_depth = 0usize;
-    let mut bracket_depth = 0usize;
-    let bytes = group.as_bytes();
-    let mut index = 0usize;
-    while index < bytes.len() {
-        match bytes[index] {
-            b'(' => paren_depth += 1,
-            b')' => paren_depth = paren_depth.saturating_sub(1),
-            b'[' => bracket_depth += 1,
-            b']' => bracket_depth = bracket_depth.saturating_sub(1),
-            b'>' | b'+' | b'~' if paren_depth == 0 && bracket_depth == 0 => tail_start = index + 1,
-            byte if byte.is_ascii_whitespace() && paren_depth == 0 && bracket_depth == 0 => {
-                let previous = group[..index].trim_end().as_bytes().last().copied();
-                let next = group[index + 1..].trim_start().as_bytes().first().copied();
-                if previous.is_some()
-                    && next.is_some_and(|value| value == b'.' || value == b':' || value == b'&')
-                {
-                    tail_start = index + 1;
-                }
-            }
-            _ => {}
-        }
-        index += 1;
-    }
-    group[tail_start..].trim()
-}
-
-fn class_names_in_selector(
-    selector: &str,
-    source: &str,
-    full_header: &str,
-) -> Vec<(String, ParserByteSpanV0)> {
-    class_selector_names(selector)
-        .into_iter()
-        .map(|entry| {
-            let name = entry.name.into_raw();
-            (
-                name.clone(),
-                source_span_for_header_piece(source, full_header, &name),
-            )
-        })
-        .collect()
 }
 
 fn selector_names_for_offset(blocks: &[StyleBlock], offset: usize) -> Vec<String> {
@@ -2362,22 +2253,6 @@ fn sort_all_composes(summary: &mut ParserIndexComposesFactsV0) {
 fn sort_unique(values: &mut Vec<String>) {
     values.sort();
     values.dedup();
-}
-
-fn source_span_for_header_piece(source: &str, full_header: &str, piece: &str) -> ParserByteSpanV0 {
-    if let Some(header_offset) = source.find(full_header)
-        && let Some(piece_offset) = full_header.find(piece)
-    {
-        let start = header_offset + piece_offset;
-        return ParserByteSpanV0 {
-            start,
-            end: start + piece.len(),
-        };
-    }
-    ParserByteSpanV0 {
-        start: 0,
-        end: piece.len(),
-    }
 }
 
 fn byte_span_for_range(range: TextRange) -> ParserByteSpanV0 {

@@ -463,6 +463,21 @@ impl ProductSyntaxIndexV0 {
         let anchor = context.emission_anchor;
         let selectors = context.selectors.len();
         let wrappers = context.wrappers.len();
+        // Keyframes and descriptors have their own declaration owner. Sass
+        // can lift the whole block out of the enclosing style rule. Even
+        // when the output is dialect-dependent, that rule's class liveness
+        // cannot prove a descriptor read dead.
+        let outer_selectors = matches!(
+            node.kind(),
+            SyntaxKind::KeyframesRule
+                | SyntaxKind::FontFaceRule
+                | SyntaxKind::PageRule
+                | SyntaxKind::PropertyRule
+                | SyntaxKind::CounterStyleRule
+                | SyntaxKind::FontPaletteValuesRule
+                | SyntaxKind::ColorProfileRule
+        )
+        .then(|| std::mem::take(&mut context.selectors));
         if matches!(
             node.kind(),
             SyntaxKind::Rule | SyntaxKind::NestRule | SyntaxKind::SassIndentedRule
@@ -485,7 +500,11 @@ impl ProductSyntaxIndexV0 {
             self.collect(source, dialect, child, context, full);
         }
         context.emission_anchor = anchor;
-        context.selectors.truncate(selectors);
+        if let Some(outer) = outer_selectors {
+            context.selectors = outer;
+        } else {
+            context.selectors.truncate(selectors);
+        }
         context.wrappers.truncate(wrappers);
         context.reset = reset;
     }

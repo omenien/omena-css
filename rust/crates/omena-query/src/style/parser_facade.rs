@@ -9,7 +9,7 @@ use omena_parser::{
 
 use crate::*;
 
-pub(super) fn collect_omena_query_omena_parser_style_facts_raw(
+pub(crate) fn collect_omena_query_omena_parser_style_facts_raw(
     style_source: &str,
     dialect: OmenaParserStyleDialect,
 ) -> ParsedStyleFacts {
@@ -22,8 +22,15 @@ pub fn summarize_omena_query_sass_module_source_edges(
     style_source: &str,
     dialect: OmenaParserStyleDialect,
 ) -> Vec<OmenaQuerySassModuleSourceEdgeV0> {
-    collect_omena_query_omena_parser_style_facts_raw(style_source, dialect)
-        .sass_module_edges
+    sass_source_edges(
+        collect_omena_query_omena_parser_style_facts_raw(style_source, dialect).sass_module_edges,
+    )
+}
+
+pub(crate) fn sass_source_edges(
+    edges: Vec<omena_parser::ParsedSassModuleEdgeFact>,
+) -> Vec<OmenaQuerySassModuleSourceEdgeV0> {
+    edges
         .into_iter()
         .map(|edge| OmenaQuerySassModuleSourceEdgeV0 {
             kind: omena_query_sass_module_edge_fact_kind_label(edge.kind),

@@ -1312,7 +1312,9 @@ pub fn load_omena_bridge_resolution_observing_config(
         disk_style_path_identities: workspace_path
             .map(workspace_style_path_identities)
             .unwrap_or_default(),
-        ..mapping_inputs_observing_config(canonical_root.as_deref(), observe)
+        // The Sass roots are candidate keys. Preserve the buffer owner's
+        // workspace spelling through the probes, even for linked roots.
+        ..mapping_inputs_observing_config(canonical_root.as_deref(), workspace_path, observe)
     }
 }
 
@@ -1366,15 +1368,16 @@ fn sass_load_paths(root: &Path, observe: &mut dyn FnMut(&Path)) -> Option<Vec<St
 pub fn workspace_mapping_inputs(
     workspace_path: Option<&Path>,
 ) -> OmenaBridgeStyleResolutionInputsV0 {
-    mapping_inputs_observing_config(workspace_path, &mut |_| {})
+    mapping_inputs_observing_config(workspace_path, workspace_path, &mut |_| {})
 }
 
 fn mapping_inputs_observing_config(
     workspace_path: Option<&Path>,
+    sass_root: Option<&Path>,
     observe: &mut dyn FnMut(&Path),
 ) -> OmenaBridgeStyleResolutionInputsV0 {
     OmenaBridgeStyleResolutionInputsV0 {
-        sass_load_paths: workspace_path.and_then(|root| sass_load_paths(root, observe)),
+        sass_load_paths: sass_root.and_then(|root| sass_load_paths(root, observe)),
         tsconfig_path_mappings: tsconfig_path_mappings_for_workspace(workspace_path)
             .unwrap_or_default(),
         bundler_path_mappings: load_omena_bridge_workspace_bundler_path_alias_mappings(
@@ -1434,6 +1437,24 @@ fn should_skip_style_identity_scan_dir(name: &str) -> bool {
         name,
         ".git" | ".next" | ".nuxt" | ".svelte-kit" | "coverage" | "target"
     )
+}
+
+/// Resolve the bytes of a selected local CSS Modules input, without
+/// generating a Sass interface or turning a disk probe into an export set.
+/// If the candidate was replaced during discovery, defer to a new snapshot.
+pub fn read_selected_style_source(
+    selected: &OmenaResolverStyleModuleDiskCandidateIdentityV0,
+) -> Option<String> {
+    let path = Path::new(&selected.style_path);
+    if !path.is_absolute() || style_disk_identity(path).as_ref() != Some(selected) {
+        return None;
+    }
+    let target = selected
+        .canonical_style_path
+        .as_deref()
+        .map_or(path, Path::new);
+    let source = fs::read_to_string(target).ok()?;
+    (style_disk_identity(path).as_ref() == Some(selected)).then_some(source)
 }
 
 pub fn style_disk_identity(path: &Path) -> Option<OmenaResolverStyleModuleDiskCandidateIdentityV0> {

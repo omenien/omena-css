@@ -6864,6 +6864,19 @@ $_private-token: changed;
         Ok(())
     }
 
+    fn direct_sass_resolution_for_revision(
+        facts: &[OmenaQueryStyleFactEntry],
+        inputs: &OmenaQueryStyleResolutionInputsV0,
+    ) -> OmenaQuerySassModuleCrossFileResolutionV0 {
+        summarize_sass_module_cross_file_resolution(
+            facts,
+            &inputs.package_manifests,
+            &inputs.bundler_path_mappings,
+            &inputs.tsconfig_path_mappings,
+            inputs.sass_load_paths.as_deref(),
+        )
+    }
+
     #[test]
     fn sass_roots_reselect_a_warm_graph_on_root_order_and_sibling_changes()
     -> Result<(), &'static str> {
@@ -6876,59 +6889,64 @@ $_private-token: changed;
         let first = "/workspace/a/_tokens.scss";
         let second = "/workspace/b/_tokens.scss";
         let mut host = OmenaQueryStyleMemoHostV0::new();
-        for (roots, has_a, collision, expected) in [
-            (vec![a, b], false, false, Some(second)),
-            (vec![a, b], true, false, Some(first)),
-            (vec![b, a], true, false, Some(second)),
-            (vec![a, b], true, true, None),
-            (vec![b, a], true, true, Some(second)),
-            (vec![], true, false, None),
-            (vec![a, b], true, false, Some(first)),
-            (vec![a, b], false, false, Some(second)),
-        ] {
-            let mut corpus = vec![
-                style(
-                    "/workspace/src/app.scss",
-                    "@use 'tokens' as t; .a{color:t.$brand}",
-                ),
-                style(second, "$brand:blue;"),
-            ];
-            if has_a {
-                corpus.push(style(first, "$brand:red;"));
-            }
-            if collision {
-                corpus.push(style("/workspace/a/tokens.sass", "$brand: green\n"));
-            }
-            let inputs = OmenaQueryStyleResolutionInputsV0 {
-                sass_load_paths: Some(roots.iter().copied().map(str::to_owned).collect()),
-                ..Default::default()
+        // Seed a cold fact-based oracle once per input and compare each
+        // warm transition, including both undo steps, to its own result.
+        let mut check =
+            |roots: &[&str],
+             has_a: bool,
+             collision: bool,
+             expected: Option<&str>,
+             original: Option<&OmenaQuerySassModuleCrossFileResolutionV0>|
+             -> Result<OmenaQuerySassModuleCrossFileResolutionV0, &'static str> {
+                let mut corpus = vec![
+                    style(
+                        "/workspace/src/app.scss",
+                        "@use 'tokens' as t; .a{color:t.$brand}",
+                    ),
+                    style(second, "$brand:blue;"),
+                ];
+                if has_a {
+                    corpus.push(style(first, "$brand:red;"));
+                }
+                if collision {
+                    corpus.push(style("/workspace/a/tokens.sass", "$brand: green\n"));
+                }
+                let inputs = OmenaQueryStyleResolutionInputsV0 {
+                    sass_load_paths: Some(roots.iter().copied().map(str::to_owned).collect()),
+                    ..Default::default()
+                };
+                let workspace = host.sync_workspace(&corpus, &[], &[], &[], &inputs);
+                let tracked = memo_sass_module_cross_file_resolution_from_module_interfaces(
+                    &host.db, workspace,
+                );
+                let fresh = original.cloned().unwrap_or_else(|| {
+                    let direct = collect_omena_query_style_fact_entries(
+                        &corpus
+                            .iter()
+                            .map(|s| (s.style_path.as_str(), s.style_source.as_str()))
+                            .collect::<Vec<_>>(),
+                    );
+                    direct_sass_resolution_for_revision(&direct, &inputs)
+                });
+                assert_eq!(tracked, fresh, "{roots:?} a={has_a} peer={collision}");
+                let [edge] = tracked.edges.as_slice() else {
+                    return Err("expected one selected occurrence");
+                };
+                assert_eq!(edge.resolved_style_path.as_deref(), expected, "{roots:?}");
+                assert_eq!(
+                    !edge.ambiguous_candidates.is_empty(),
+                    collision && expected.is_none()
+                );
+                Ok(fresh)
             };
-            let workspace = host.sync_workspace(&corpus, &[], &[], &[], &inputs);
-            let tracked =
-                memo_sass_module_cross_file_resolution_from_module_interfaces(&host.db, workspace);
-            let direct = collect_omena_query_style_fact_entries(
-                &corpus
-                    .iter()
-                    .map(|s| (s.style_path.as_str(), s.style_source.as_str()))
-                    .collect::<Vec<_>>(),
-            );
-            let fresh = summarize_sass_module_cross_file_resolution(
-                &direct,
-                &[],
-                &[],
-                &[],
-                inputs.sass_load_paths.as_deref(),
-            );
-            assert_eq!(tracked, fresh, "{roots:?} a={has_a} peer={collision}");
-            let [edge] = tracked.edges.as_slice() else {
-                return Err("expected one selected occurrence");
-            };
-            assert_eq!(edge.resolved_style_path.as_deref(), expected, "{roots:?}");
-            assert_eq!(
-                !edge.ambiguous_candidates.is_empty(),
-                collision && expected.is_none()
-            );
-        }
+        let initial = check(&[a, b], false, false, Some(second), None)?;
+        let added = check(&[a, b], true, false, Some(first), None)?;
+        check(&[b, a], true, false, Some(second), None)?;
+        check(&[a, b], true, true, None, None)?;
+        check(&[b, a], true, true, Some(second), None)?;
+        check(&[], true, false, None, None)?;
+        check(&[a, b], true, false, Some(first), Some(&added))?;
+        check(&[a, b], false, false, Some(second), Some(&initial))?;
         Ok(())
     }
 
@@ -6944,8 +6962,7 @@ $_private-token: changed;
             .map(|file| memo_style_fact_entry(&host.db, *file))
             .collect::<Vec<_>>();
 
-        let direct =
-            summarize_sass_module_cross_file_resolution(&style_fact_entries, &[], &[], &[], None);
+        let direct = direct_sass_resolution_for_revision(&style_fact_entries, &resolution_inputs);
         let tracked =
             memo_sass_module_cross_file_resolution_from_module_interfaces(&host.db, workspace);
 

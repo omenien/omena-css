@@ -691,21 +691,56 @@ impl crate::OmenaWorkspaceEngineV0 {
             tsconfig: &inputs.tsconfig_path_mappings,
             load_paths: inputs.sass_load_paths.as_deref(),
         };
-        let index = std::cell::OnceCell::new();
-        let resolution=facts.sass_module_edges.iter()
-            .filter(|fact| !matches!(dialect,OmenaParserStyleDialect::Scss|OmenaParserStyleDialect::Sass) || !fact.is_plain_css_import(target_style_source))
-            .filter_map(|fact|{
-                let kind=parsed_sass_module_edge_fact_kind_label(fact.kind);
-                let selected=resolve_sass_edge(target_style_path,&fact.source,kind,&available,resolver,
-                    Some(index.get_or_init(|| omena_resolver::build_omena_resolver_style_module_confirmation_identity_index(&available,&inputs.disk_style_path_identities))));
-                if selected.resolution.resolved_style_path.is_some() || selected.resolution.resolution_kind=="externalIgnored" {
+        let index = std::cell::LazyCell::new(|| {
+            omena_resolver::build_omena_resolver_style_module_confirmation_identity_index(
+                &available,
+                &inputs.disk_style_path_identities,
+            )
+        });
+        let origin = crate::OmenaQueryExternalSifImportOriginV0::Document {
+            style_path: target_style_path.to_owned(),
+        };
+        let is_sass = matches!(
+            dialect,
+            OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass
+        );
+        let resolution = facts
+            .sass_module_edges
+            .iter()
+            .filter(|fact| !is_sass || !fact.is_plain_css_import(target_style_source))
+            .filter_map(|fact| {
+                let kind = parsed_sass_module_edge_fact_kind_label(fact.kind);
+                let selected = resolve_sass_edge(
+                    target_style_path,
+                    &fact.source,
+                    kind,
+                    &available,
+                    resolver,
+                    Some(&index),
+                );
+                if selected.resolution.resolved_style_path.is_some()
+                    || selected.resolution.resolution_kind == "externalIgnored"
+                {
                     return None;
                 }
-                if selected.ambiguous.is_empty() && !external_sifs.is_empty() &&
-                    super::external_sif::find_admitted_sif(&crate::OmenaQueryExternalSifImportOriginV0::Document{style_path:target_style_path.to_owned()},&fact.source,crate::source::sass_directive(kind),external_sifs).is_some(){
+                if selected.ambiguous.is_empty()
+                    && !external_sifs.is_empty()
+                    && super::external_sif::find_admitted_sif(
+                        &origin,
+                        &fact.source,
+                        crate::source::sass_directive(kind),
+                        external_sifs,
+                    )
+                    .is_some()
+                {
                     return None;
                 }
-                Some(ResolvedSassImportEdgeForDiagnostic{source:&fact.source,edge_kind:kind,status:"unresolved",ambiguous:selected.ambiguous})
+                Some(ResolvedSassImportEdgeForDiagnostic {
+                    source: &fact.source,
+                    edge_kind: kind,
+                    status: "unresolved",
+                    ambiguous: selected.ambiguous,
+                })
             });
         let mut diagnostics = unresolved_sass_import_diagnostics_from_edges(
             target_style_path,

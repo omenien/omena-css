@@ -182,10 +182,12 @@ pub(super) fn summarize_omena_query_css_modules_resolution_style_diagnostics_fro
         } else {
             target_style_path.to_string()
         };
-        let target_class_names = facts_by_path
-            .get(target_style.as_str())
-            .map(|facts| facts.class_selector_names.as_slice())
-            .unwrap_or(&[])
+        // A resolved but unread document has an unknown export set.
+        let Some(facts) = facts_by_path.get(target_style.as_str()) else {
+            continue;
+        };
+        let target_class_names = facts
+            .class_selector_names
             .iter()
             .map(String::as_str)
             .collect::<BTreeSet<_>>();
@@ -271,10 +273,12 @@ pub(super) fn summarize_omena_query_css_modules_resolution_style_diagnostics_fro
             }
             continue;
         };
-        let target_value_names = facts_by_path
-            .get(resolved_style_path.as_str())
-            .map(|facts| facts.css_module_value_definition_names.as_slice())
-            .unwrap_or(&[])
+        // A resolved but unread document has an unknown export set.
+        let Some(facts) = facts_by_path.get(resolved_style_path.as_str()) else {
+            continue;
+        };
+        let target_value_names = facts
+            .css_module_value_definition_names
             .iter()
             .map(String::as_str)
             .collect::<BTreeSet<_>>();

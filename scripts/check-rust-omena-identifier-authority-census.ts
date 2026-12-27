@@ -398,6 +398,7 @@ interface IdentifierAuthorityCensus {
     readonly rawSiteDerivation: "typed-property-operand-and-raw-key-dataflow-scan";
     readonly typeSeal: PropertyIdentityTypeSeal;
     readonly authorityInventoryDecreaseReviews: readonly {
+      readonly changeDigest?: string;
       readonly previousSiteCount: number;
       readonly currentSiteCount: number;
       readonly disposition:
@@ -929,6 +930,14 @@ assert.deepEqual(
 const sourceRoots = ["rust/crates"] as const;
 const authorityInventoryDecreaseReviews = [
   {
+    previousSiteCount: 759,
+    currentSiteCount: 742,
+    disposition: "reviewed-structural-refactor",
+    changeDigest: "sha256:8bb432e51441570d6f71e7782db36514ea81fb66b20c37e1642b3473d9c15df2",
+    reason:
+      "Reviewed 29 removals and 12 additions. Live declaration joins now share the canonical key across IR and CST, custom property reads share one collector, and Sass color, rename and forward lookup use revision-bound symbols. No raw property comparison remains.",
+  },
+  {
     previousSiteCount: 731,
     currentSiteCount: 730,
     disposition: "reviewed-retired-shadow-runner",
@@ -1022,14 +1031,6 @@ const egressExemptions: readonly ExemptionRule[] = [
     reason:
       "The compatibility report carrier projects its display id from the sealed selector authority key.",
     disposition: "sanctioned",
-  },
-  {
-    path: "rust/crates/omena-parser/src/public_product.rs",
-    function: "class_names_in_selector",
-    operation: "ClassNameV0::into_raw",
-    evidence: "let name = entry.name.into_raw();",
-    reason:
-      "The parser product preserves authored selector spelling together with its source span.",
   },
   {
     path: "rust/crates/omena-query/src/style/cascade_checker/runtime_state.rs",
@@ -1755,15 +1756,43 @@ assert.ok(
   `identifier egress count increased: baseline=${baselineEgressSiteCount} current=${classifiedEgressSites.length}`,
 );
 
+function authorityChange(
+  before: readonly PropertyIdentitySite[],
+  after: readonly PropertyIdentitySite[],
+) {
+  const removed = (
+    old: readonly PropertyIdentitySite[],
+    current: readonly PropertyIdentitySite[],
+  ) => {
+    const key = (s: PropertyIdentitySite) => [s.role, stableSiteKey(s)].join("\0");
+    const counts = new Map<string, number>();
+    for (const site of current) counts.set(key(site), (counts.get(key(site)) ?? 0) + 1);
+    return old
+      .filter((site) => {
+        const k = key(site);
+        const n = counts.get(k) ?? 0;
+        if (n === 0) return true;
+        counts.set(k, n - 1);
+        return false;
+      })
+      .map(key)
+      .sort();
+  };
+  return { removed: removed(before, after), added: removed(after, before) };
+}
+
 if (existing && writeMode) {
   if (propertyIdentitySites.length < existing.propertyIdentity.authoritySiteCount) {
+    const change = authorityChange(existing.propertyIdentity.sites, propertyIdentitySites);
+    const changeDigest = digest(change);
     assert.ok(
       authorityInventoryDecreaseReviews.some(
         (review) =>
           review.previousSiteCount === existing.propertyIdentity.authoritySiteCount &&
-          review.currentSiteCount === propertyIdentitySites.length,
+          review.currentSiteCount === propertyIdentitySites.length &&
+          (!("changeDigest" in review) || review.changeDigest === changeDigest),
       ),
-      `authority inventory decrease cannot be adopted by --write: previous=${existing.propertyIdentity.authoritySiteCount} current=${propertyIdentitySites.length}`,
+      `authority inventory decrease cannot be adopted by --write: previous=${existing.propertyIdentity.authoritySiteCount} current=${propertyIdentitySites.length} digest=${changeDigest} changes=${JSON.stringify(change)}`,
     );
   }
   if (egressMeaningRevision) {
@@ -2171,6 +2200,12 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
   });
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
+  {
+    from: "sha256:863af5fe71c0766bb9116f7b3fa247bb8a156f8deb90a4e265c7d6ca588914a1",
+    to: "sha256:281e69829191f8739db656c073c52625f99152d37c53fdafdec031048e85e7c3",
+    reason:
+      "Reviewed 121 added modeled observations across five grammars, with no new unresolved sites, call targets, bindings or dispatches. Two ordered config reports, occurrence result byte equality and two contextual SIF admission comparisons retain their existing semantics. Typed Sass symbol sites replace four spelling comparisons. Checked root and overlay selection, token spans and declaration ownership, animation and variable reads, provider projections and the single covered selector egress removed by the shared CST path.",
+  },
   {
     from: "sha256:3b76a71ca9f2aa25b7f728811939cb6bb8e0bff314f395aba06a935f6e757a72",
     to: "sha256:863af5fe71c0766bb9116f7b3fa247bb8a156f8deb90a4e265c7d6ca588914a1",

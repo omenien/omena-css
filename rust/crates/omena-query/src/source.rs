@@ -599,27 +599,52 @@ pub fn resolve_local_style_diagnostic_inputs(
     if supplied.is_empty() {
         state.local_view = SourceStyleViewV0::live(styles.iter().map(|s| s.style_path.as_str()));
     }
-    if supplied.is_empty() && !roots.is_empty() {
+    if supplied.is_empty() && (!roots.is_empty() || !inputs.disk_style_path_identities.is_empty()) {
         state.local_sources = Some(BTreeMap::new());
     }
     state.visit_sources(styles);
     let mut extra = Vec::new();
-    if let Some(observed) = state.local_sources.take() {
+    if let Some(mut observed) = state.local_sources.take() {
+        let physical_roots = roots
+            .iter()
+            .map(std::path::Path::new)
+            .filter(|r| r.is_absolute())
+            .map(|r| omena_resolver::file_uri::normalize_path(r.to_owned()))
+            .collect::<Vec<_>>();
+        // Only resolver-selected workspace targets can become documents.
+        // A disk identity alone says nothing about the exports in the file.
+        if !state.local_css_targets.is_empty() {
+            for identity in &inputs.disk_style_path_identities {
+                if !state.local_css_targets.contains(&identity.style_path) {
+                    continue;
+                }
+                let url = style_source_path_as_file_uri(&identity.style_path);
+                if let std::collections::btree_map::Entry::Vacant(entry) = observed.entry(url)
+                    && let Some(source) = omena_bridge::read_selected_style_source(identity)
+                {
+                    entry.insert(source);
+                }
+            }
+        }
         for (url, source) in observed {
             let Some(path) = omena_resolver::file_uri::file_uri_to_path(&url) else {
                 continue;
             };
-            if !roots
-                .iter()
-                .any(|r| std::path::Path::new(r).is_absolute() && path.starts_with(r))
+            let style_path = path.to_string_lossy().into_owned();
+            if !state.local_css_targets.contains(&style_path)
+                && !physical_roots.iter().any(|r| path.starts_with(r))
             {
                 continue;
             }
             extra.push(OmenaQueryStyleSourceInputV0 {
-                style_path: path.to_string_lossy().into_owned(),
+                style_path,
                 style_source: source,
             });
         }
+        // A promoted document owns its own direct edges. The prior transitive
+        // SIF edge has a different importer. Reuse the selected artifacts but
+        // record the document-shaped admissions before building the snapshot.
+        state.visit_sources(&extra);
     }
     (state.into_resolution().resolution, extra)
 }
@@ -727,6 +752,7 @@ struct BridgeExternalSifResolutionState<'a> {
     cache_storage: Option<&'a omena_bridge::OmenaBridgeExternalSifStorageV0>,
     local_sources: Option<BTreeMap<String, String>>,
     local_view: SourceStyleViewV0,
+    local_css_targets: BTreeSet<String>,
     emitted_keys: BTreeSet<String>,
     generated_by_resolved_url: BTreeMap<(String, Option<String>), BridgeReusableSif>,
     bridge_urls: BTreeSet<String>,
@@ -752,6 +778,7 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
             cache_storage,
             local_sources: None,
             local_view: SourceStyleViewV0::default(),
+            local_css_targets: BTreeSet::new(),
             emitted_keys: existing_external_sifs
                 .iter()
                 .flat_map(|input| [input.canonical_url.clone(), input.sif.canonical_url.clone()])
@@ -778,10 +805,59 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
     }
 
     fn visit_sources(&mut self, style_sources: &[OmenaQueryStyleSourceInputV0]) {
+        let inputs = self.resolution_inputs;
+        let available = std::cell::LazyCell::new(|| {
+            style_sources
+                .iter()
+                .map(|s| s.style_path.as_str())
+                .collect::<BTreeSet<_>>()
+        });
+        let index = std::cell::LazyCell::new(|| {
+            build_omena_resolver_style_module_confirmation_identity_index(
+                &available,
+                &inputs.disk_style_path_identities,
+            )
+        });
         for source in style_sources {
-            for (specifier, directive, resolved_url) in
-                bridge_external_sif_seeds_for_style_source(source, self)
+            let dialect = crate::style::omena_parser_dialect_for_style_path(&source.style_path);
+            let facts = crate::style::collect_omena_query_omena_parser_style_facts_raw(
+                &source.style_source,
+                dialect,
+            );
+            if self.local_sources.is_some() && !inputs.disk_style_path_identities.is_empty() {
+                let requests = facts
+                    .css_module_composes_edges
+                    .into_iter()
+                    .filter_map(|e| e.import_source)
+                    .chain(
+                        facts
+                            .css_module_value_import_edges
+                            .into_iter()
+                            .map(|e| e.import_source),
+                    );
+                for specifier in requests {
+                    let Some(path) = crate::style::resolve_style_module_source_with_resolution_inputs_and_identity_index(
+                        &source.style_path,
+                        &specifier,
+                        &available,
+                        &inputs.package_manifests,
+                        inputs,
+                        Some(&index),
+                    ) else {
+                        continue;
+                    };
+                    if !available.contains(path.as_str()) {
+                        self.local_css_targets.insert(path);
+                    }
+                }
+            }
+            let base = style_source_path_as_file_uri(&source.style_path);
+            for (specifier, directive) in
+                readable_sass_edges(&source.style_source, facts.sass_module_edges)
             {
+                let Some(resolved_url) = self.observe_url(&base, &specifier, directive) else {
+                    continue;
+                };
                 self.enqueue_alias(
                     specifier.clone(),
                     resolved_url,
@@ -1038,26 +1114,24 @@ pub(crate) fn sif_requests(
     source: &OmenaQueryStyleSourceInputV0,
 ) -> impl Iterator<Item = (String, SassDirectiveV0)> + '_ {
     let dialect = crate::style::omena_parser_dialect_for_style_path(&source.style_path);
-    crate::summarize_omena_query_sass_module_source_edges(&source.style_source, dialect)
-        .into_iter()
-        .filter(|edge| {
-            bridge_external_sif_specifier_is_readable(&edge.source)
-                && !edge.is_plain_css_import(&source.style_source)
-        })
-        .map(|edge| (edge.source, sass_directive(edge.kind)))
+    let facts = crate::style::collect_omena_query_omena_parser_style_facts_raw(
+        &source.style_source,
+        dialect,
+    );
+    readable_sass_edges(&source.style_source, facts.sass_module_edges)
 }
 
-fn bridge_external_sif_seeds_for_style_source(
-    source: &OmenaQueryStyleSourceInputV0,
-    state: &mut BridgeExternalSifResolutionState<'_>,
-) -> Vec<(String, SassDirectiveV0, String)> {
-    let base_uri = style_source_path_as_file_uri(source.style_path.as_str());
-    sif_requests(source)
-        .filter_map(|(specifier, directive)| {
-            let target = state.observe_url(&base_uri, &specifier, directive)?;
-            Some((specifier, directive, target))
+fn readable_sass_edges(
+    text: &str,
+    edges: Vec<omena_parser::ParsedSassModuleEdgeFact>,
+) -> impl Iterator<Item = (String, SassDirectiveV0)> + '_ {
+    crate::style::sass_source_edges(edges)
+        .into_iter()
+        .filter(move |edge| {
+            bridge_external_sif_specifier_is_readable(&edge.source)
+                && !edge.is_plain_css_import(text)
         })
-        .collect()
+        .map(|edge| (edge.source, sass_directive(edge.kind)))
 }
 
 pub(crate) fn bridge_external_sif_specifier_is_readable(specifier: &str) -> bool {

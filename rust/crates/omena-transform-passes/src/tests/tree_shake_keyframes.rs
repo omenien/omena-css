@@ -274,3 +274,48 @@ fn at_root_live_reads_are_not_owned_by_a_discarded_lexical_parent() {
     }
     assert!(failures.is_empty(), "{failures:?}");
 }
+
+#[test]
+fn sass_hoisted_declarations_do_not_inherit_class_liveness() {
+    let context = TransformExecutionContextV0 {
+        reachable_class_names: vec!["live".into()],
+        ..Default::default()
+    };
+    let mut bad = Vec::new();
+    for rule in [
+        "@keyframes spin{to{opacity:var(--live);color:ink}}",
+        "@font-face{font-family:ink;src:var(--live)}",
+        "@counter-style count{system:cyclic;symbols:ink var(--live)}",
+        "@page{color:ink;margin:var(--live)}",
+        "@property --size{syntax:'*';inherits:false;initial-value:ink var(--live)}",
+        "@font-palette-values --theme{font-family:ink;base-palette:var(--live)}",
+        "@color-profile --custom{src:var(--live);rendering-intent:ink}",
+    ] {
+        let source = format!(
+            "@value ink:red;@value other:blue;:root{{--live:1;--unused:2}} .dead{{{rule}}} .live{{animation:spin 1s;width:var(--size)}}"
+        );
+        for pass in [
+            TransformPassKind::TreeShakeCustomProperty,
+            TransformPassKind::TreeShakeValue,
+            TransformPassKind::TreeShakeClass,
+        ] {
+            let css = execute_transform_passes_on_source_with_closed_world_context(
+                &source,
+                StyleDialect::Scss,
+                &[pass, TransformPassKind::PrintCss],
+                &context,
+            )
+            .output_css;
+            if !css.contains("var(--live)")
+                || !css.contains("--live:1")
+                || !css.contains("@value ink:red")
+                || (pass == TransformPassKind::TreeShakeCustomProperty
+                    && css.contains("--unused:2"))
+                || (pass == TransformPassKind::TreeShakeValue && css.contains("@value other:blue"))
+            {
+                bad.push((pass, css));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}

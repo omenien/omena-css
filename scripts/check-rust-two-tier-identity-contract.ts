@@ -45,6 +45,7 @@ const sessionStableStringKeyCollections = new Set([
   "rust/crates/omena-lsp-server/src/state.rs#LspFileIdentityInterner.ids_by_storage_uri",
   "rust/crates/omena-lsp-server/src/state.rs#LspFileIdentityInterner.ids_by_uri_alias",
   "rust/crates/omena-lsp-server/src/state.rs#LspResolutionSettings.bridge_external_sif_urls",
+  "rust/crates/omena-lsp-server/src/state.rs#LspResolutionSettings.config_inputs",
   "rust/crates/omena-lsp-server/src/state.rs#LspResolutionSettings.workspace_style_resolution_inputs",
   "rust/crates/omena-lsp-server/src/state.rs#LspShellState.foreign_read_gaps",
   "rust/crates/omena-lsp-server/src/state.rs#LspShellState.index_edits",

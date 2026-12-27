@@ -182,12 +182,14 @@ pub use origin_inputs::{
     OmenaQueryCascadeOriginStylesheetV0, summarize_html_standard_user_agent_sample_v0,
     summarize_omena_query_cascade_origin_stylesheet_v0,
 };
-pub(crate) use parser_facade::omena_parser_dialect_for_style_path;
 #[cfg(test)]
 pub(crate) use parser_facade::style_facts_collect_probe;
+pub(crate) use parser_facade::{
+    collect_omena_query_omena_parser_style_facts_raw, omena_parser_dialect_for_style_path,
+    sass_source_edges,
+};
 use parser_facade::{
-    collect_omena_query_omena_parser_style_facts_raw, omena_parser_style_dialect_label,
-    omena_query_sass_symbol_fact_kind_is_reference,
+    omena_parser_style_dialect_label, omena_query_sass_symbol_fact_kind_is_reference,
     summarize_omena_query_omena_parser_style_facts_from_facts,
 };
 pub use parser_facade::{
@@ -2839,7 +2841,12 @@ fn summarize_sass_module_cross_file_resolution(
         .iter()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
-    let identity_index = std::cell::OnceCell::new();
+    let identity_index = std::cell::LazyCell::new(|| {
+        omena_resolver::build_omena_resolver_style_module_confirmation_identity_index(
+            &resolver_available_style_path_refs,
+            &[],
+        )
+    });
     let resolver_package_manifests = package_manifests
         .iter()
         .map(|manifest| OmenaResolverStylePackageManifestV0 {
@@ -2897,12 +2904,7 @@ fn summarize_sass_module_cross_file_resolution(
                     tsconfig: tsconfig_path_mappings,
                     load_paths: sass_load_paths,
                 },
-                Some(identity_index.get_or_init(|| {
-                    omena_resolver::build_omena_resolver_style_module_confirmation_identity_index(
-                        &resolver_available_style_path_refs,
-                        &[],
-                    )
-                })),
+                Some(&identity_index),
             );
             let resolution = resolved.resolution;
             let status = if resolution.resolution_kind == "externalIgnored" {
@@ -4464,7 +4466,7 @@ fn collect_style_module_dependency_sources_from_facts(
     sources
 }
 
-fn resolve_style_module_source_with_resolution_inputs_and_identity_index(
+pub(crate) fn resolve_style_module_source_with_resolution_inputs_and_identity_index(
     from_style_path: &str,
     source: &str,
     available_style_paths: &BTreeSet<&str>,

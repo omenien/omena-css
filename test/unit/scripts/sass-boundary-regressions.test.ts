@@ -62,6 +62,7 @@ it("requires executable controls and propagates a product failure after a real S
     expect(() => replayLanguageBoundary({ ...input, expectations: [] })).toThrow();
     expect(() => replayLanguageBoundary(input)).toThrow("CLI failed");
     expect(calls).toBe(2);
+    expect(readFileSync(path.join(workspace, entry), "utf8")).toBe(source);
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }

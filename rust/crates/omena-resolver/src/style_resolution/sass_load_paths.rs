@@ -363,6 +363,8 @@ mod tests {
             "/ws/b/tokens.sass",
             "/ws/a/index/_index.scss",
         ];
+        let available = files.into_iter().collect();
+        let index = build_omena_resolver_style_module_confirmation_identity_index(&available, &[]);
         let a = "/ws/a".to_string();
         let b = "/ws/b".to_string();
         for (source, roots, kind, expected) in [
@@ -405,8 +407,7 @@ mod tests {
             let at = "/ws/src/main.scss";
             let disk = SourceStyleViewV0::frozen(files, &[]);
             let route = resolver.resolve_in_view(at, source, kind, &disk);
-            let graph =
-                resolver.resolve_in_graph(at, source, kind, &files.into_iter().collect(), None);
+            let graph = resolver.resolve_in_graph(at, source, kind, &available, Some(&index));
             assert_eq!(
                 route.resolution.resolved_style_path.as_deref(),
                 expected,

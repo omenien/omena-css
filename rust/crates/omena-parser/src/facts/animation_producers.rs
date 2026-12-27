@@ -425,9 +425,12 @@ impl<'a, 't> Graph<'a, 't> {
                 } else {
                     result.exact.insert(fact.name, range);
                 }
-            } else if first.kind == K::String && first.text.contains("#{") {
-                let inner = &first.text[1..first.text.len().saturating_sub(1)];
-                let prefix = inner.split_once("#{").map_or("", |p| p.0);
+            } else if first.kind == K::String
+                && let Some(inner) = first.text.get(1..first.text.len().saturating_sub(1))
+                && let Some(marker) =
+                    super::animations::interpolation_offset(inner, self.sink.dialect())
+            {
+                let prefix = &inner[..marker];
                 let suffix = inner.rsplit_once('}').map_or("", |p| p.1);
                 result.partial.push(Partial {
                     prefix: decode_css_identifier_escapes(prefix).into_owned(),
@@ -507,7 +510,9 @@ fn literal(t: Token<'_>) -> Option<String> {
         {
             t.text
         }
-        K::String if !t.text.contains("#{") => {
+        K::String
+            if super::animations::interpolation_offset(t.text, StyleDialect::Scss).is_none() =>
+        {
             let q = t.text.chars().next()?;
             t.text.strip_prefix(q)?.strip_suffix(q)?
         }

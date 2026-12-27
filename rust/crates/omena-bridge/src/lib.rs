@@ -124,7 +124,7 @@ pub use style_resolution::{
     generate_omena_bridge_sif_for_resolved_style_path_with_canonical_url_cache_context_storage_and_trust,
     load_omena_bridge_resolution_observing_config,
     load_omena_bridge_workspace_style_resolution_inputs, observe_source_style_resolution,
-    observe_style_in_view, read_omena_bridge_sif_with_admitted_source,
+    observe_style_in_view, read_omena_bridge_sif_with_admitted_source, read_selected_style_source,
     resolve_omena_bridge_style_uri_for_specifier,
     resolve_omena_bridge_style_uri_for_specifier_with_package_manifests,
     resolve_omena_bridge_style_uri_for_specifier_with_resolution_inputs, style_disk_identity,

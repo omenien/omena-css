@@ -8,7 +8,7 @@ use crate::ParseResult;
 use super::{
     ParserIndexAtRuleContextV0, SelectorBranch, SourceLineIndex, StyleBlock, WrapperContext,
     byte_span_for_range, classify_nested_safety, parser_range_for_byte_span,
-    resolve_selector_header_text,
+    resolve_selector_group_tokens,
 };
 
 pub(super) fn collect_style_blocks_from_cst(
@@ -65,7 +65,8 @@ pub(super) fn collect_style_blocks_from_cst(
         let (parent_branches, reset) = nearest_parent_branches(source, node, &branches_by_node);
         let selector_start =
             selector_header_start(node, bounds.open).unwrap_or(bounds.header_start);
-        let (selector_header, branches) = resolve_header_from_cst_span(
+        let (selector_header, branches, explicit_parent) = resolve_header_from_cst_span(
+            parsed,
             source,
             selector_start,
             bounds.open,
@@ -77,11 +78,11 @@ pub(super) fn collect_style_blocks_from_cst(
             .unwrap_or_default()
             .trim();
         let header = if selector_form || node.kind() == SyntaxKind::NestRule {
-            selector_header.as_str()
+            selector_header
         } else {
             full_header
         };
-        let parent_branches = if reset && !header.contains('&') {
+        let parent_branches = if reset && !explicit_parent {
             Vec::new()
         } else {
             parent_branches
@@ -95,7 +96,7 @@ pub(super) fn collect_style_blocks_from_cst(
             bounds,
             &branches,
             &parent_branches,
-            parent_branches.len() > 1,
+            explicit_parent,
             wrapper,
             &mut blocks,
         );
@@ -170,28 +171,43 @@ fn selector_header_start(node: &SyntaxNode<SyntaxKind>, open: usize) -> Option<u
         .map(|token| byte_span_for_range(token.text_range()).end)
 }
 
-fn resolve_header_from_cst_span(
-    source: &str,
+fn resolve_header_from_cst_span<'a>(
+    parsed: &ParseResult,
+    source: &'a str,
     start: usize,
     end: usize,
     parent_branches: &[SelectorBranch],
     reset: bool,
-) -> (String, Vec<SelectorBranch>) {
-    let raw = source.get(start..end).unwrap_or_default();
-    let trimmed = raw.trim();
-    let leading = raw.len().saturating_sub(raw.trim_start().len());
-    let absolute_start = start + leading;
-    let mut branches = resolve_selector_header_text(
-        source.get(absolute_start..).unwrap_or_default(),
-        trimmed,
-        parent_branches,
-        reset,
-    );
-    for branch in &mut branches {
-        branch.name_span.start += absolute_start;
-        branch.name_span.end += absolute_start;
+) -> (&'a str, Vec<SelectorBranch>, bool) {
+    let header = source.get(start..end).unwrap_or_default().trim();
+    let views = parsed.syntax_token_views();
+    let first = views.partition_point(|t| byte_span_for_range(t.range).end <= start);
+    let tokens = views[first..]
+        .iter()
+        .take_while(|t| byte_span_for_range(t.range).start < end)
+        .filter_map(|t| {
+            let span = byte_span_for_range(t.range);
+            Some(crate::Token {
+                kind: t.kind,
+                range: t.range,
+                text: source.get(span.start..span.end)?,
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut branches = Vec::new();
+    let mut explicit_parent = false;
+    for (a, b) in crate::facts::split_selector_groups(&tokens, 0, tokens.len()) {
+        let group = &tokens[a..b];
+        let has_parent = group.iter().any(|t| t.kind == SyntaxKind::Ampersand);
+        explicit_parent |= has_parent;
+        let parents = if reset && !has_parent {
+            &[]
+        } else {
+            parent_branches
+        };
+        branches.extend(resolve_selector_group_tokens(group, parents));
     }
-    (trimmed.to_string(), branches)
+    (header, branches, explicit_parent)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -201,7 +217,7 @@ fn push_style_block_from_cst(
     bounds: CstBlockBounds,
     branches: &[SelectorBranch],
     parent_branches: &[SelectorBranch],
-    parent_is_grouped: bool,
+    explicit_parent: bool,
     wrapper: WrapperContext,
     blocks: &mut Vec<StyleBlock>,
 ) {
@@ -225,8 +241,7 @@ fn push_style_block_from_cst(
         under_layer: wrapper.under_layer,
         wrapper_at_rules: wrapper.wrapper_at_rules.clone(),
     });
-    let nested_safety =
-        classify_nested_safety(header, branches, parent_branches, parent_is_grouped);
+    let nested_safety = classify_nested_safety(header, branches, parent_branches, explicit_parent);
     for branch in branches {
         blocks.push(StyleBlock {
             names: vec![format!("__selector_meta:{}:{nested_safety}", branch.name)],
@@ -580,6 +595,20 @@ mod tests {
                     })
                 })
         );
+    }
+
+    #[test]
+    fn parent_references_come_from_syntax_not_attribute_or_comment_text() {
+        for head in [r#"[data-a="&,"].box"#, ".box/* & */", r#"[data-a="x"].box"#] {
+            let source = format!(".card{{@at-root {head}{{color:red}}}}");
+            let blocks = collect(&source, StyleDialect::Scss);
+            assert!(
+                blocks
+                    .iter()
+                    .any(|b| b.names.iter().any(|n| n == "__selector_meta:box:flat")),
+                "{source}: {blocks:?}"
+            );
+        }
     }
 
     #[test]

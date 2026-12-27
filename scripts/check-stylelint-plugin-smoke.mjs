@@ -1,3 +1,4 @@
+import { scopedOutputWriter } from "../packages/check-orchestrator/src/evidence/writer-runner.ts";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { resolveOmenaNapiBinding } from "../packages/css-build-adapter/runtime-bridge.cjs";
@@ -261,19 +262,20 @@ async function assertOmenaQueryStyleDiagnosticsAdapter() {
 }
 
 async function assertCurrentSassWorkspace() {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "omena-stylelint-sass-")));
+  // All generated files and the relative alias belong to one private directory.
+  const parent = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "omena-stylelint-sass-")));
   try {
+    const root = path.join(parent, "workspace");
+    fs.mkdirSync(root);
+    const stage = scopedOutputWriter(root);
     const target = path.join(root, "App.module.scss");
     const packageRoot = path.join(root, "node_modules", "kit");
     fs.mkdirSync(packageRoot, { recursive: true });
     const dependency = path.join(packageRoot, "_tokens.scss");
     const text = '/*🚀*/ @use "kit/tokens" as t; .a { color: t.$live }';
-    fs.writeFileSync(target, ".disk {color:$ghost}");
-    fs.writeFileSync(path.join(root, "omena.toml"), "extends = 'base.json'");
-    fs.writeFileSync(
-      path.join(root, "base.json"),
-      JSON.stringify({ sass: { loadPaths: ["node_modules"] } }),
-    );
+    stage(target, ".disk {color:$ghost}");
+    stage(path.join(root, "omena.toml"), "extends = 'base.json'");
+    stage(path.join(root, "base.json"), JSON.stringify({ sass: { loadPaths: ["node_modules"] } }));
     const lint = async () => {
       const result = await stylelint.lint({
         code: text,
@@ -296,7 +298,7 @@ async function assertCurrentSassWorkspace() {
     // The same lint process sees an edit and an undo with identical stat keys.
     const stamp = new Date(1_700_000_000_000);
     for (const key of ["live", "lost", "live"]) {
-      fs.writeFileSync(dependency, "$" + key + ":red;");
+      stage(dependency, "$" + key + ":red;");
       fs.utimesSync(dependency, stamp, stamp);
       const start = text.indexOf("$live") + 1;
       assert.deepEqual(
@@ -322,6 +324,46 @@ async function assertCurrentSassWorkspace() {
         shadow.diagnostics.map((d) => d.code),
         ["missingSassSymbol"],
       );
+      const workspaceRoot = path.join(parent, "logical");
+      fs.symlinkSync("workspace", workspaceRoot, "dir");
+      assert.equal(fs.realpathSync(workspaceRoot), root);
+      const logical = (file) => path.join(workspaceRoot, path.relative(root, file));
+      const targetPath = logical(target);
+      for (const key of ["live", "edit"]) {
+        const report = native.readLocalStyleDiagnostics({
+          workspaceRoot,
+          targetPath,
+          sources: [
+            { stylePath: targetPath, styleSource: text.replace("$live", "$" + key) },
+            { stylePath: logical(dependency), styleSource: "$edit:blue;" },
+          ],
+          sourceDocuments: [],
+        });
+        assert.equal(report.targetPath, targetPath);
+        assert.equal(
+          report.diagnostics.some((d) => d.code === "missingSassSymbol"),
+          key === "live",
+        );
+      }
+      stage(path.join(root, "base.module.css"), ".base{color:red}");
+      stage(path.join(root, "tokens.module.css"), "@value brand:blue;");
+      for (const [name, value, expected] of [
+        ["base", "brand", []],
+        ["ghost", "brand", ["missingComposedSelector"]],
+        ["base", "lost", ["missingImportedValue"]],
+      ]) {
+        const styleSource = `@value ${value} from "./tokens.module.css";.card{composes:${name} from "./base.module.css";color:${value}}`;
+        const report = native.readLocalStyleDiagnostics({
+          workspaceRoot: root,
+          targetPath: target,
+          sources: [{ stylePath: target, styleSource }],
+          sourceDocuments: [],
+        });
+        assert.deepEqual(
+          report.diagnostics.filter((d) => d.code.startsWith("missing")).map((d) => d.code),
+          expected,
+        );
+      }
       assert.throws(() => read(source), /ambiguous or out-of-workspace/);
       assert.throws(
         () => read({ stylePath: path.resolve(root, "..", "outside.scss"), styleSource: "" }),
@@ -329,7 +371,7 @@ async function assertCurrentSassWorkspace() {
       );
     }
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(parent, { recursive: true, force: true });
   }
 }
 

@@ -16,10 +16,10 @@
     "maximumUnclassifiedByRuleCount": 0
   },
   "summary": {
-    "totalCallableCount": 113,
+    "totalCallableCount": 114,
     "jsonStringCount": 49,
     "jsValueAnyCount": 43,
-    "typedCount": 21,
+    "typedCount": 22,
     "untypedBoundaryCount": 92,
     "unclassifiedByRuleCount": 0
   },
@@ -128,7 +128,7 @@
       "exportKind": "function",
       "boundaryClass": "typed",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 362,
+      "line": 367,
       "signature": "pub fn read_bundler_source_requests( #[napi(ts_arg_type = \"OmenaBundlerHostSourceRequestInputV0\")] request: serde_json::Value, ) -> napi::Result<OmenaNapiRequestsV0>"
     },
     {
@@ -139,7 +139,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 376,
+      "line": 381,
       "signature": "pub fn bundler_host_capabilities_json() -> napi::Result<String>"
     },
     {
@@ -150,7 +150,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 381,
+      "line": 386,
       "signature": "pub fn resolve_css_module_for_bundler_host_json(request_json: String) -> napi::Result<String>"
     },
     {
@@ -161,7 +161,7 @@
       "exportKind": "function",
       "boundaryClass": "typed",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 390,
+      "line": 395,
       "signature": "pub fn build_snapshot_identity( input: OmenaNapiBuildSnapshotIdentityInputV0, ) -> napi::Result<OmenaNapiBuildSnapshotIdentityV0>"
     },
     {
@@ -172,7 +172,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 400,
+      "line": 405,
       "signature": "pub fn check_style_source_json(source: String, path: String) -> napi::Result<String>"
     },
     {
@@ -183,7 +183,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 405,
+      "line": 410,
       "signature": "pub fn parse_stylesheet_json(source: String, path: String) -> napi::Result<String>"
     },
     {
@@ -194,7 +194,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 410,
+      "line": 415,
       "signature": "pub fn build_style_source_json( source: String, path: String, pass_ids: Vec<String>, ) -> napi::Result<String>"
     },
     {
@@ -205,7 +205,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 419,
+      "line": 424,
       "signature": "pub fn build_style_source_with_verification_profile_json( source: String, path: String, pass_ids: Vec<String>, strict_verification: bool, ) -> napi::Result<String>"
     },
     {
@@ -216,7 +216,7 @@
       "exportKind": "function",
       "boundaryClass": "typed",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 434,
+      "line": 439,
       "signature": "pub fn build_style_source_with_context( source: String, path: String, pass_ids: Vec<String>, context: EngineNapiTransformExecutionContextV0Json, ) -> napi::Result<EngineNapiConsumerBuildSummaryV0Json>"
     },
     {
@@ -227,7 +227,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 450,
+      "line": 455,
       "signature": "pub fn build_style_source_with_engine_input_context_json( source: String, path: String, pass_ids: Vec<String>, input_json: String, closed_style_world: bool, ) -> napi::Result<String>"
     },
     {
@@ -238,7 +238,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 468,
+      "line": 473,
       "signature": "pub fn build_style_source_for_target_query_json( source: String, path: String, target_query: String, ) -> napi::Result<String>"
     },
     {
@@ -249,7 +249,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 481,
+      "line": 486,
       "signature": "pub fn build_style_source_for_target_query_with_options_json( source: String, path: String, target_query: String, target_options_json: String, ) -> napi::Result<String>"
     },
     {
@@ -260,7 +260,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 497,
+      "line": 502,
       "signature": "pub fn build_style_source_for_target_query_with_context_json( source: String, path: String, target_query: String, target_options_json: String, context_json: String, ) -> napi::Result<String>"
     },
     {
@@ -271,7 +271,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 516,
+      "line": 521,
       "signature": "pub fn build_style_sources_with_context_json( target_path: String, sources_json: String, pass_ids: Vec<String>, context_json: String, package_manifests_json: String, ) -> napi::Result<String>"
     },
     {
@@ -282,7 +282,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 536,
+      "line": 541,
       "signature": "pub fn bundle_style_sources_with_context_json( target_path: String, sources_json: String, pass_ids: Vec<String>, context_json: String, package_manifests_json: String, bundle_entry_style_paths: Vec<String>, ) -> napi::Result<String>"
     },
     {
@@ -293,7 +293,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 559,
+      "line": 564,
       "signature": "pub fn bundle_style_sources_legacy_with_context_json( target_path: String, sources_json: String, pass_ids: Vec<String>, context_json: String, package_manifests_json: String, bundle_entry_style_paths: Vec<String>, ) -> napi::Result<String>"
     },
     {
@@ -304,7 +304,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 582,
+      "line": 587,
       "signature": "pub fn build_style_sources_minified_with_context_json( target_path: String, sources_json: String, context_json: String, package_manifests_json: String, ) -> napi::Result<String>"
     },
     {
@@ -315,7 +315,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 601,
+      "line": 606,
       "signature": "pub fn build_style_sources_for_target_query_with_context_json( target_path: String, sources_json: String, target_query: String, target_options_json: String, context_json: String, package_manifests_json: String, ) -> napi::Result<String>"
     },
     {
@@ -326,7 +326,7 @@
       "exportKind": "function",
       "boundaryClass": "typed",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 624,
+      "line": 629,
       "signature": "pub fn build_target_with_passes( target_path: String, #[napi(ts_arg_type = \"readonly EngineNapiStyleSourceInputV0[]\")] sources: serde_json::Value, target_query: String, #[napi(ts_arg_type = \"EngineNapiTargetTransformOptionsV0 | null | undefined\")] target_options: Option<serde_json::Value>, pass_ids: Vec<String>, #[napi(ts_arg_type = \"EngineNapiTransformExecutionContextV0 | null | undefined\")] context: Option<serde_json::Value>, #[napi(ts_arg_type = \"readonly EngineNapiStylePackageManifestV0[] | null | undefined\")] package_manifests: Option<serde_json::Value>, ) -> napi::Result<EngineNapiConsumerBuildSummaryV0Json>"
     },
     {
@@ -337,7 +337,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 664,
+      "line": 669,
       "signature": "pub fn list_transform_passes_json() -> napi::Result<String>"
     },
     {
@@ -348,7 +348,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 669,
+      "line": 674,
       "signature": "pub fn summarize_transform_bundle_from_source_json( source: String, path: String, ) -> napi::Result<String>"
     },
     {
@@ -359,7 +359,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 687,
+      "line": 692,
       "signature": "pub fn expression_domain_selector_projection_json(input_json: String) -> napi::Result<String>"
     },
     {
@@ -370,7 +370,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 693,
+      "line": 698,
       "signature": "pub fn expression_domain_incremental_flow_json(input_json: String) -> napi::Result<String>"
     },
     {
@@ -381,7 +381,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 703,
+      "line": 708,
       "signature": "pub fn transform_context_from_engine_input_json( input_json: String, target_path: String, closed_style_world: bool, ) -> napi::Result<String>"
     },
     {
@@ -392,7 +392,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 717,
+      "line": 722,
       "signature": "pub fn read_cascade_at_position_json( source: String, path: String, line: u32, character: u32, input_json: String, ) -> napi::Result<String>"
     },
     {
@@ -403,7 +403,7 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 735,
+      "line": 740,
       "signature": "pub fn read_style_context_index_json( source: String, path: String, input_json: String, ) -> napi::Result<String>"
     },
     {
@@ -414,155 +414,166 @@
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 745,
+      "line": 750,
       "signature": "pub fn read_style_diagnostics_json(source: String, path: String) -> napi::Result<String>"
     },
     {
       "crate": "omena-napi",
       "ordinal": 28,
+      "jsName": "readLocalStyleDiagnostics",
+      "rustName": "read_local_style_diagnostics",
+      "exportKind": "function",
+      "boundaryClass": "typed",
+      "sourcePath": "rust/crates/omena-napi/src/lib.rs",
+      "line": 757,
+      "signature": "pub fn read_local_style_diagnostics( request: EngineNapiLocalStyleWorkspaceV0, ) -> napi::Result<EngineNapiLocalStyleReportV0>"
+    },
+    {
+      "crate": "omena-napi",
+      "ordinal": 29,
       "jsName": "readWorkspaceStyleDiagnosticsJson",
       "rustName": "read_workspace_style_diagnostics_json",
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 750,
+      "line": 764,
       "signature": "pub fn read_workspace_style_diagnostics_json( target_path: String, sources_json: String, source_documents_json: String, package_manifests_json: String, external_sifs_json: Option<String>, external_mode: Option<String>, ) -> napi::Result<String>"
     },
     {
       "crate": "omena-napi",
-      "ordinal": 29,
+      "ordinal": 30,
       "jsName": "readWorkspaceStyleDiagnosticsWithResolutionInputsJson",
       "rustName": "read_workspace_style_diagnostics_with_resolution_inputs_json",
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 773,
+      "line": 787,
       "signature": "pub fn read_workspace_style_diagnostics_with_resolution_inputs_json( target_path: String, sources_json: String, source_documents_json: String, package_manifests_json: String, resolution_inputs_json: String, external_sifs_json: Option<String>, external_mode: Option<String>, ) -> napi::Result<String>"
     },
     {
       "crate": "omena-napi",
-      "ordinal": 30,
+      "ordinal": 31,
       "jsName": "readStyleHoverCandidatesJson",
       "rustName": "read_style_hover_candidates_json",
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 801,
+      "line": 815,
       "signature": "pub fn read_style_hover_candidates_json(source: String, path: String) -> napi::Result<String>"
     },
     {
       "crate": "omena-napi",
-      "ordinal": 31,
+      "ordinal": 32,
       "jsName": "readStyleCompletionAtPositionJson",
       "rustName": "read_style_completion_at_position_json",
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 806,
+      "line": 820,
       "signature": "pub fn read_style_completion_at_position_json( source: String, path: String, line: u32, character: u32, ) -> napi::Result<String>"
     },
     {
       "crate": "omena-napi",
-      "ordinal": 32,
+      "ordinal": 33,
       "jsName": "readSourceDiagnosticsJson",
       "rustName": "read_source_diagnostics_json",
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 821,
+      "line": 835,
       "signature": "pub fn read_source_diagnostics_json( source_uri: String, candidates_json: String, ) -> napi::Result<String>"
     },
     {
       "crate": "omena-napi",
-      "ordinal": 33,
+      "ordinal": 34,
       "jsName": "readWorkspaceSourceDiagnosticsJson",
       "rustName": "read_workspace_source_diagnostics_json",
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 833,
+      "line": 847,
       "signature": "pub fn read_workspace_source_diagnostics_json( source_uri: String, source: String, sources_json: String, package_manifests_json: String, ) -> napi::Result<String>"
     },
     {
       "crate": "omena-napi",
-      "ordinal": 34,
+      "ordinal": 35,
       "jsName": "readWorkspaceSourceDiagnosticsWithResolutionInputsJson",
       "rustName": "read_workspace_source_diagnostics_with_resolution_inputs_json",
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 850,
+      "line": 864,
       "signature": "pub fn read_workspace_source_diagnostics_with_resolution_inputs_json( source_uri: String, source: String, sources_json: String, package_manifests_json: String, resolution_inputs_json: String, ) -> napi::Result<String>"
     },
     {
       "crate": "omena-napi",
-      "ordinal": 35,
+      "ordinal": 36,
       "jsName": "readSourceSyntaxIndexJson",
       "rustName": "read_source_syntax_index_json",
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 872,
+      "line": 886,
       "signature": "pub fn read_source_syntax_index_json( source_path: String, source: String, source_language: Option<String>, style_import_resolutions_json: String, ) -> napi::Result<String>"
     },
     {
       "crate": "omena-napi",
-      "ordinal": 36,
+      "ordinal": 37,
       "jsName": "readSourceBindingIndexJson",
       "rustName": "read_source_binding_index_json",
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 889,
+      "line": 903,
       "signature": "pub fn read_source_binding_index_json( source_path: String, source: String, source_language: Option<String>, style_import_resolutions_json: String, ) -> napi::Result<String>"
     },
     {
       "crate": "omena-napi",
-      "ordinal": 37,
+      "ordinal": 38,
       "jsName": "readSourceImportDeclarations",
       "rustName": "read_source_import_declarations",
       "exportKind": "function",
       "boundaryClass": "typed",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 906,
+      "line": 920,
       "signature": "pub fn read_source_import_declarations( source_path: String, source: String, source_language: Option<String>, ) -> napi::Result<OmenaNapiSourceImportDeclarationsV0>"
     },
     {
       "crate": "omena-napi",
-      "ordinal": 38,
+      "ordinal": 39,
       "jsName": "readSourceTypeFactControlFlowGraphJson",
       "rustName": "read_source_type_fact_control_flow_graph_json",
       "exportKind": "function",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 919,
+      "line": 933,
       "signature": "pub fn read_source_type_fact_control_flow_graph_json( source_path: String, source: String, source_language: Option<String>, variable_name: String, reference_byte_offset: u32, ) -> napi::Result<String>"
     },
     {
       "crate": "omena-napi",
-      "ordinal": 39,
+      "ordinal": 40,
       "jsName": "constructor",
       "rustName": "new",
       "exportKind": "constructor",
       "boundaryClass": "typed",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 949,
+      "line": 963,
       "signature": "pub fn new() -> Self"
     },
     {
       "crate": "omena-napi",
-      "ordinal": 40,
+      "ordinal": 41,
       "jsName": "analyzeJson",
       "rustName": "analyze_json",
       "exportKind": "method",
       "boundaryClass": "json-string",
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 956,
+      "line": 970,
       "signature": "pub fn analyze_json(&mut self, input_json: String) -> napi::Result<String>"
     },
     {
       "crate": "omena-napi",
-      "ordinal": 41,
+      "ordinal": 42,
       "jsName": "constructor",
       "rustName": "new",
       "exportKind": "constructor",
@@ -573,7 +584,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 42,
+      "ordinal": 43,
       "jsName": "snapshotJson",
       "rustName": "snapshot_json",
       "exportKind": "method",
@@ -584,7 +595,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 43,
+      "ordinal": 44,
       "jsName": "replaceStyleSourcesJson",
       "rustName": "replace_style_sources_json",
       "exportKind": "method",
@@ -595,7 +606,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 44,
+      "ordinal": 45,
       "jsName": "replaceStyleResolutionInputsJson",
       "rustName": "replace_style_resolution_inputs_json",
       "exportKind": "method",
@@ -606,7 +617,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 45,
+      "ordinal": 46,
       "jsName": "planModule",
       "rustName": "plan_module",
       "exportKind": "method",
@@ -617,7 +628,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 46,
+      "ordinal": 47,
       "jsName": "replaceModuleInputs",
       "rustName": "replace_module_inputs",
       "exportKind": "method",
@@ -628,7 +639,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 47,
+      "ordinal": 48,
       "jsName": "queryEntryModule",
       "rustName": "query_entry_module",
       "exportKind": "method",
@@ -639,7 +650,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 48,
+      "ordinal": 49,
       "jsName": "queryJson",
       "rustName": "query_json",
       "exportKind": "method",
@@ -650,7 +661,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 49,
+      "ordinal": 50,
       "jsName": "diagnosticsJson",
       "rustName": "diagnostics_json",
       "exportKind": "method",
@@ -661,7 +672,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 50,
+      "ordinal": 51,
       "jsName": "buildJson",
       "rustName": "build_json",
       "exportKind": "method",
@@ -672,7 +683,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 51,
+      "ordinal": 52,
       "jsName": "explainJson",
       "rustName": "explain_json",
       "exportKind": "method",
@@ -683,7 +694,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 52,
+      "ordinal": 53,
       "jsName": "constructor",
       "rustName": "new",
       "exportKind": "constructor",
@@ -694,7 +705,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 53,
+      "ordinal": 54,
       "jsName": "snapshotJson",
       "rustName": "snapshot_json",
       "exportKind": "method",
@@ -705,7 +716,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 54,
+      "ordinal": 55,
       "jsName": "replaceStyleSourcesJson",
       "rustName": "replace_style_sources_json",
       "exportKind": "method",
@@ -716,7 +727,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 55,
+      "ordinal": 56,
       "jsName": "replaceStyleResolutionInputsJson",
       "rustName": "replace_style_resolution_inputs_json",
       "exportKind": "method",
@@ -727,7 +738,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 56,
+      "ordinal": 57,
       "jsName": "sourceDiagnosticsJson",
       "rustName": "source_diagnostics_json",
       "exportKind": "method",
@@ -738,7 +749,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 57,
+      "ordinal": 58,
       "jsName": "resolveCssModuleJson",
       "rustName": "resolve_css_module_json",
       "exportKind": "method",
@@ -749,7 +760,7 @@
     },
     {
       "crate": "omena-napi",
-      "ordinal": 58,
+      "ordinal": 59,
       "jsName": "workspaceSessionCacheReportJson",
       "rustName": "workspace_session_cache_report_json",
       "exportKind": "function",

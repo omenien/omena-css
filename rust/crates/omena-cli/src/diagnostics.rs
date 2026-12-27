@@ -160,7 +160,9 @@ pub(crate) fn style_diagnostics_summary(
                     root.display()
                 ));
             }
-            Some(omena_query::file_uri::path_to_file_uri(&root))
+            let root = std::path::absolute(&root)
+                .map_err(|error| format!("failed to locate diagnostics workspace: {error}"))?;
+            Some(crate::paths::cli_path_to_file_uri(&root))
         } else {
             style_resolution_workspace_uri_for_path(&path)
         };

@@ -6,7 +6,7 @@ use super::{
     OmenaNapiStyleSourceInputV0, ParserPositionV0,
     read_workspace_style_diagnostics_summary_with_resolution_inputs,
 };
-use omena_query::file_uri::{normalize_path_lexical, path_to_file_uri};
+use omena_query::file_uri::{normalize_path_lexical, path_to_file_uri_from_normalized_path};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -64,7 +64,7 @@ pub(super) fn read(
         })
         .collect::<Vec<_>>();
     let inputs = omena_query::load_omena_query_workspace_style_resolution_inputs(
-        Some(&path_to_file_uri(&root)),
+        Some(&path_to_file_uri_from_normalized_path(&root)),
         &[],
     );
     let (interfaces, extra) =

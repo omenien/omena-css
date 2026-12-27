@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { scopedOutputWriter } from "../../packages/check-orchestrator/src/evidence/writer-runner";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as sass from "sass";
@@ -145,13 +146,19 @@ export function replayLanguageBoundary(input: CaseInput) {
   assert.ok(original && edit.from && typeof edit.to === "string" && edit.from !== edit.to);
   assert.equal(original.source.split(edit.from).length, 2, "the edit must have exactly one site");
   const baseline = checkState(input, before);
+  const stage = scopedOutputWriter(input.workspace);
   const target = path.join(input.workspace, original.path);
-  writeFileSync(
+  assert.equal(readFileSync(target, "utf8"), original.source);
+  stage(
     target,
     original.source.replace(edit.from, () => edit.to),
   );
-  const edited = checkState(input, after);
-  writeFileSync(target, original.source);
+  let edited: ReturnType<typeof checkState>;
+  try {
+    edited = checkState(input, after);
+  } finally {
+    stage(target, original.source);
+  }
   const restored = checkState(input, before);
   assert.deepEqual(
     restored,

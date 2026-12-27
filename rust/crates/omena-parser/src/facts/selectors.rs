@@ -466,7 +466,11 @@ pub(crate) fn split_selector_groups(
     groups
 }
 
-fn selector_group_tail_range(tokens: &[Token<'_>], start: usize, end: usize) -> (usize, usize) {
+pub(crate) fn selector_group_tail_range(
+    tokens: &[Token<'_>],
+    start: usize,
+    end: usize,
+) -> (usize, usize) {
     let mut paren_depth = 0usize;
     let mut bracket_depth = 0usize;
     let mut tail_start = start;
@@ -496,7 +500,7 @@ fn selector_group_tail_range(tokens: &[Token<'_>], start: usize, end: usize) -> 
     (tail_start, end)
 }
 
-fn ampersand_suffix_selector(
+pub(crate) fn ampersand_suffix_selector(
     tokens: &[Token<'_>],
     start: usize,
     end: usize,

@@ -1349,3 +1349,81 @@ fn local_sass_import_only_and_module_targets_have_distinct_admissions()
     fs::remove_dir_all(root)?;
     Ok(())
 }
+
+#[test]
+fn local_sass_forward_admits_the_promoted_document_without_regenerating_the_package()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_dir("omena-sass-package-forward")?.canonicalize()?;
+    let lib = root.join("styles");
+    let kit = root.join("node_modules/kit");
+    fs::create_dir(&lib)?;
+    fs::create_dir_all(&kit)?;
+    fs::write(root.join("omena.toml"), "[sass]\nloadPaths=['styles']")?;
+    fs::write(lib.join("_theme.scss"), "@forward 'pkg:kit';")?;
+    fs::write(
+        kit.join("package.json"),
+        r#"{"name":"kit","sass":"_index.scss"}"#,
+    )?;
+    fs::write(kit.join("_index.scss"), "$brand:blue;")?;
+    let inputs = crate::load_omena_query_workspace_style_resolution_inputs(
+        Some(&crate::file_uri::path_to_file_uri(&root)),
+        &[],
+    );
+    let app = OmenaQueryStyleSourceInputV0 {
+        style_path: root.join("App.module.scss").to_string_lossy().into_owned(),
+        style_source: "@use 'theme'; .a{color:theme.$brand}".into(),
+    };
+    let (admitted, docs) = crate::resolve_local_style_diagnostic_inputs(&[app], &[], &inputs);
+    assert_eq!(docs.len(), 1);
+    assert_eq!(admitted.generation_count, 2);
+    let edges = admitted
+        .external_sifs
+        .iter()
+        .flat_map(|s| &s.admitted_resolution_edges)
+        .filter(|e| e.specifier == "pkg:kit")
+        .collect::<Vec<_>>();
+    assert!(edges.iter().any(|edge| matches!(&edge.importer, crate::OmenaQueryExternalSifImportOriginV0::Document { style_path } if *style_path == docs[0].style_path)), "{edges:?}");
+    assert!(
+        edges.iter().any(|edge| matches!(
+            &edge.importer,
+            crate::OmenaQueryExternalSifImportOriginV0::Sif { .. }
+        )),
+        "{edges:?}"
+    );
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn local_css_module_inputs_only_promote_selected_current_documents()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = temp_dir("omena-css-inputs")?.canonicalize()?;
+    let base = root.join("base.module.css");
+    let tokens = root.join("tokens.module.css");
+    fs::write(&base, ".base{color:red}")?;
+    fs::write(&tokens, "@value brand:blue;")?;
+    fs::write(root.join("other.module.css"), ".unrelated{}")?;
+    let inputs = crate::load_omena_query_workspace_style_resolution_inputs(
+        Some(&crate::file_uri::path_to_file_uri(&root)),
+        &[],
+    );
+    let mut docs = vec![OmenaQueryStyleSourceInputV0 {
+        style_path: root.join("App.module.css").to_string_lossy().into_owned(),
+        style_source: "@value brand from './tokens.module.css';.btn{composes:base from './base.module.css';color:brand}".into(),
+    }];
+    let (admitted, extra) = crate::resolve_local_style_diagnostic_inputs(&docs, &[], &inputs);
+    assert_eq!(admitted.generation_count, 0);
+    assert_eq!(extra.len(), 2, "{extra:?}");
+    docs.push(OmenaQueryStyleSourceInputV0 {
+        style_path: base.to_string_lossy().into_owned(),
+        style_source: ".live{}".into(),
+    });
+    let (_, extra) = crate::resolve_local_style_diagnostic_inputs(&docs, &[], &inputs);
+    assert_eq!(extra.len(), 1);
+    assert_eq!(extra[0].style_source, "@value brand:blue;");
+    fs::write(tokens, "@value replacement:orange;")?;
+    let (_, stale) = crate::resolve_local_style_diagnostic_inputs(&docs, &[], &inputs);
+    assert!(stale.is_empty(), "{stale:?}");
+    fs::remove_dir_all(root)?;
+    Ok(())
+}

@@ -2588,7 +2588,8 @@
         "scripts/generate-sass-spec-corpus.ts",
         "scripts/oss-corpus-farm.ts",
         "scripts/release-notes.ts",
-        "test/unit/check-orchestrator/evidence-affected.test.ts"
+        "test/unit/check-orchestrator/evidence-affected.test.ts",
+        "test/unit/scripts/sass-boundary-regressions.test.ts"
       ],
       "consumerGateIds": [
         "release/check/release-notes",

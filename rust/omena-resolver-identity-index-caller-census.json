@@ -17,6 +17,7 @@
     "rust/crates/omena-query/src/style.rs#collect_omena_query_import_reachable_style_path_metadata",
     "rust/crates/omena-query/src/style.rs#filter_import_reachable_design_token_workspace_declarations",
     "rust/crates/omena-query/src/style.rs#resolve_css_modules_import_edge_for_query",
+    "rust/crates/omena-query/src/style.rs#resolve_sass_edge",
     "rust/crates/omena-query/src/style.rs#resolve_style_module_source_with_path_mappings_and_identity_index",
     "rust/crates/omena-query/src/style.rs#resolve_style_module_source_with_resolution_inputs_and_identity_index",
     "rust/crates/omena-query/src/style.rs#style_import_reachability_edges_for_query",
@@ -64,7 +65,8 @@
     "rust/crates/omena-query/src/style/source_refs.rs#source_selector_reference_index_for_document",
     "rust/crates/omena-query/src/style/source_refs.rs#summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_context_depth",
     "rust/crates/omena-query/src/style/source_refs.rs#summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_identity_index",
-    "rust/crates/omena-query/src/style/transform/context.rs#with_resolver_identity_index"
+    "rust/crates/omena-query/src/style/transform/context.rs#with_resolver_identity_index",
+    "rust/crates/omena-resolver/src/style_resolution/sass_load_paths.rs#resolve_in_graph"
   ],
   "typedExceptions": [
     {
@@ -139,7 +141,7 @@
   "sites": [
     {
       "path": "rust/crates/omena-cli/src/diagnostics.rs",
-      "line": 263,
+      "line": 283,
       "caller": "workspace_style_diagnostics_summaries_with_identity_index_mode",
       "callee": "workspace_revision_selector_with_identity_index",
       "callOrdinal": 0,
@@ -149,7 +151,7 @@
     },
     {
       "path": "rust/crates/omena-cli/src/diagnostics.rs",
-      "line": 699,
+      "line": 719,
       "caller": "workspace_source_diagnostics_summaries_with_identity_index_mode",
       "callee": "summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -178,8 +180,18 @@
       "disposition": "threaded"
     },
     {
+      "path": "rust/crates/omena-query/src/source.rs",
+      "line": 839,
+      "caller": "visit_sources",
+      "callee": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
+      "callOrdinal": 0,
+      "identityArgument": "Some(&index)",
+      "identityFlow": "local-build",
+      "disposition": "threaded"
+    },
+    {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 1697,
+      "line": 1724,
       "caller": "summarize_omena_query_style_semantic_graph_batch_from_sources_with_resolution_inputs",
       "callee": "workspace_revision_selector_with_identity_index",
       "callOrdinal": 0,
@@ -189,7 +201,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 1711,
+      "line": 1738,
       "caller": "summarize_omena_query_style_semantic_graph_batch_from_sources_with_resolution_inputs",
       "callee": "summarize_css_modules_cross_file_resolution_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -199,7 +211,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 1728,
+      "line": 1756,
       "caller": "summarize_omena_query_style_semantic_graph_batch_from_sources_with_resolution_inputs",
       "callee": "summarize_omena_query_style_semantic_graph_batch_from_committed_parts",
       "callOrdinal": 0,
@@ -209,7 +221,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 1795,
+      "line": 1823,
       "caller": "summarize_omena_query_style_semantic_graph_batch_from_committed_parts",
       "callee": "filter_import_reachable_design_token_workspace_declarations",
       "callOrdinal": 0,
@@ -219,7 +231,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 2321,
+      "line": 2378,
       "caller": "summarize_omena_query_css_modules_interface_bundle_inner",
       "callee": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -229,7 +241,37 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 3498,
+      "line": 2755,
+      "caller": "resolve_sass_edge",
+      "callee": "resolve_in_graph",
+      "callOrdinal": 0,
+      "identityArgument": "index",
+      "identityFlow": "shared",
+      "disposition": "threaded"
+    },
+    {
+      "path": "rust/crates/omena-query/src/style.rs",
+      "line": 2896,
+      "caller": "summarize_sass_module_cross_file_resolution",
+      "callee": "resolve_sass_edge",
+      "callOrdinal": 0,
+      "identityArgument": "Some(&identity_index)",
+      "identityFlow": "local-build",
+      "disposition": "threaded"
+    },
+    {
+      "path": "rust/crates/omena-query/src/style.rs",
+      "line": 3130,
+      "caller": "summarize_sass_module_edge_resolutions_for_module_interface",
+      "callee": "resolve_sass_edge",
+      "callOrdinal": 0,
+      "identityArgument": "resolver_identity_index",
+      "identityFlow": "shared",
+      "disposition": "threaded"
+    },
+    {
+      "path": "rust/crates/omena-query/src/style.rs",
+      "line": 3587,
       "caller": "summarize_css_modules_cross_file_resolution_with_resolution_inputs",
       "callee": "summarize_css_modules_cross_file_resolution_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -239,7 +281,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 3513,
+      "line": 3602,
       "caller": "summarize_css_modules_cross_file_resolution_with_resolution_inputs_and_identity_index",
       "callee": "style_import_reachability_edges_for_query",
       "callOrdinal": 0,
@@ -249,7 +291,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 3709,
+      "line": 3798,
       "caller": "summarize_css_modules_import_edge_resolutions_for_module_interface",
       "callee": "resolve_css_modules_import_edge_for_query",
       "callOrdinal": 0,
@@ -259,7 +301,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 3725,
+      "line": 3814,
       "caller": "summarize_css_modules_import_edge_resolutions_for_module_interface",
       "callee": "resolve_css_modules_import_edge_for_query",
       "callOrdinal": 1,
@@ -269,7 +311,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 3741,
+      "line": 3830,
       "caller": "summarize_css_modules_import_edge_resolutions_for_module_interface",
       "callee": "resolve_css_modules_import_edge_for_query",
       "callOrdinal": 2,
@@ -279,7 +321,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 3990,
+      "line": 4079,
       "caller": "resolve_css_modules_import_edge_for_query",
       "callee": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -289,7 +331,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4150,
+      "line": 4239,
       "caller": "style_import_reachability_edges_for_query",
       "callee": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -299,7 +341,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4270,
+      "line": 4359,
       "caller": "filter_import_reachable_design_token_workspace_declarations",
       "callee": "collect_omena_query_import_reachable_style_path_metadata",
       "callOrdinal": 0,
@@ -309,7 +351,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4314,
+      "line": 4403,
       "caller": "collect_omena_query_import_reachable_style_path_metadata",
       "callee": "resolve_style_module_source_with_path_mappings_and_identity_index",
       "callOrdinal": 0,
@@ -319,7 +361,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4388,
+      "line": 4477,
       "caller": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
       "callee": "resolve_style_module_source_with_path_mappings_and_identity_index",
       "callOrdinal": 0,
@@ -329,7 +371,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4411,
+      "line": 4500,
       "caller": "resolve_style_module_source_with_path_mappings_and_identity_index",
       "callee": "style_module_resolution",
       "callOrdinal": 0,
@@ -419,7 +461,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/cross_file_summary.rs",
-      "line": 784,
+      "line": 785,
       "caller": "summarize_omena_query_workspace_cross_file_summary_with_resolution_inputs",
       "callee": "summarize_omena_query_workspace_cross_file_summary_with_substrate",
       "callOrdinal": 0,
@@ -429,7 +471,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/cross_file_summary.rs",
-      "line": 817,
+      "line": 818,
       "caller": "summarize_omena_query_workspace_cross_file_summary_with_substrate",
       "callee": "summarize_omena_query_workspace_cross_file_summary_from_style_summary",
       "callOrdinal": 0,
@@ -439,7 +481,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/cross_file_summary.rs",
-      "line": 841,
+      "line": 842,
       "caller": "summarize_omena_query_workspace_cross_file_summary_from_style_summary",
       "callee": "summarize_omena_query_source_selector_reference_cross_file_summary_with_definitions",
       "callOrdinal": 0,
@@ -449,7 +491,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/cross_file_summary.rs",
-      "line": 872,
+      "line": 873,
       "caller": "summarize_omena_query_workspace_cross_file_summary_from_module_interfaces",
       "callee": "summarize_omena_query_source_selector_reference_cross_file_summary_from_module_interfaces",
       "callOrdinal": 0,
@@ -529,7 +571,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/diagnostics/css_modules.rs",
-      "line": 240,
+      "line": 242,
       "caller": "summarize_omena_query_css_modules_resolution_style_diagnostics_from_entries",
       "callee": "resolve_style_module_source_with_path_mappings_and_identity_index",
       "callOrdinal": 1,
@@ -539,7 +581,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/diagnostics/mod.rs",
-      "line": 494,
+      "line": 492,
       "caller": "summarize_omena_query_style_diagnostics",
       "callee": "summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared",
       "callOrdinal": 0,
@@ -549,7 +591,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/diagnostics/mod.rs",
-      "line": 577,
+      "line": 575,
       "caller": "summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate",
       "callee": "summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared",
       "callOrdinal": 0,
@@ -559,7 +601,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/diagnostics/mod.rs",
-      "line": 659,
+      "line": 657,
       "caller": "summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared",
       "callee": "summarize_omena_query_css_modules_resolution_style_diagnostics_from_entries",
       "callOrdinal": 0,
@@ -569,7 +611,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/diagnostics/mod.rs",
-      "line": 685,
+      "line": 683,
       "caller": "summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared",
       "callee": "summarize_omena_query_unified_cross_file_scc_diagnostics_for_workspace",
       "callOrdinal": 0,
@@ -579,7 +621,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/diagnostics/mod.rs",
-      "line": 701,
+      "line": 699,
       "caller": "summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared",
       "callee": "summarize_omena_query_unified_cross_file_scc_diagnostics_for_workspace",
       "callOrdinal": 1,
@@ -589,7 +631,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/diagnostics/mod.rs",
-      "line": 745,
+      "line": 743,
       "caller": "summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared",
       "callee": "summarize_omena_query_unused_selector_style_diagnostics_with_path_mappings_from_entries",
       "callOrdinal": 0,
@@ -599,12 +641,22 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/diagnostics/mod.rs",
-      "line": 889,
+      "line": 887,
       "caller": "summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared",
       "callee": "attach_omena_query_runtime_state_inline_overrides_for_workspace",
       "callOrdinal": 0,
       "identityArgument": "resolver_identity_index",
       "identityFlow": "shared",
+      "disposition": "threaded"
+    },
+    {
+      "path": "rust/crates/omena-query/src/style/diagnostics/sass.rs",
+      "line": 713,
+      "caller": "target_sass_import_diagnostics",
+      "callee": "resolve_sass_edge",
+      "callOrdinal": 0,
+      "identityArgument": "Some(&index)",
+      "identityFlow": "local-build",
       "disposition": "threaded"
     },
     {
@@ -669,7 +721,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 624,
+      "line": 627,
       "caller": "workspace_style_diagnostics_with_external_mode_and_suppression_mode",
       "callee": "prepare_committed_diagnostics_for_corpus",
       "callOrdinal": 0,
@@ -679,7 +731,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 632,
+      "line": 635,
       "caller": "workspace_style_diagnostics_with_external_mode_and_suppression_mode",
       "callee": "read_committed_style_diagnostics",
       "callOrdinal": 0,
@@ -689,7 +741,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 756,
+      "line": 759,
       "caller": "style_semantic_graph_batch",
       "callee": "summarize_omena_query_style_semantic_graph_batch_from_committed_parts",
       "callOrdinal": 0,
@@ -699,7 +751,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 945,
+      "line": 948,
       "caller": "resolve_committed_workspace_style_diagnostics_from_view_with_identity_index",
       "callee": "resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode_and_identity_index",
       "callOrdinal": 0,
@@ -709,7 +761,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1004,
+      "line": 1005,
       "caller": "prepare_committed_workspace_wave_substrate",
       "callee": "prepare_committed_diagnostics_for_corpus",
       "callOrdinal": 0,
@@ -719,7 +771,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1031,
+      "line": 1032,
       "caller": "prepare_committed_diagnostics_for_corpus",
       "callee": "collect_omena_query_unused_selector_shared",
       "callOrdinal": 0,
@@ -729,7 +781,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1043,
+      "line": 1044,
       "caller": "prepare_committed_diagnostics_for_corpus",
       "callee": "collect_omena_query_inline_style_runtime_overrides_by_style",
       "callOrdinal": 0,
@@ -739,7 +791,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1052,
+      "line": 1053,
       "caller": "prepare_committed_diagnostics_for_corpus",
       "callee": "collect_omena_query_unified_cross_file_scc_report_shared",
       "callOrdinal": 0,
@@ -749,7 +801,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1077,
+      "line": 1078,
       "caller": "resolve_committed_workspace_style_diagnostics_from_view_with_identity_index_and_wave_substrate",
       "callee": "read_committed_style_diagnostics",
       "callOrdinal": 0,
@@ -759,7 +811,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1102,
+      "line": 1103,
       "caller": "read_committed_style_diagnostics",
       "callee": "summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared",
       "callOrdinal": 0,
@@ -769,7 +821,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1145,
+      "line": 1146,
       "caller": "resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode",
       "callee": "resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode_and_identity_index",
       "callOrdinal": 0,
@@ -780,7 +832,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1168,
+      "line": 1169,
       "caller": "resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode_and_identity_index",
       "callee": "resolve_committed_target_diagnostics_for_corpus",
       "callOrdinal": 0,
@@ -790,7 +842,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1206,
+      "line": 1207,
       "caller": "resolve_committed_target_diagnostics_for_corpus",
       "callee": "summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared",
       "callOrdinal": 0,
@@ -800,7 +852,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1354,
+      "line": 1355,
       "caller": "memo_workspace_unused_selector_shared",
       "callee": "collect_omena_query_unused_selector_shared",
       "callOrdinal": 0,
@@ -811,7 +863,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1626,
+      "line": 1640,
       "caller": "memo_css_modules_import_edge_resolutions_for_origin_from_module_interfaces",
       "callee": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -822,7 +874,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1640,
+      "line": 1654,
       "caller": "memo_css_modules_import_edge_resolutions_for_origin_from_module_interfaces",
       "callee": "summarize_css_modules_import_edge_resolutions_for_module_interface",
       "callOrdinal": 0,
@@ -833,7 +885,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1711,
+      "line": 1725,
       "caller": "memo_sass_configurable_variable_names_from_module_interface",
       "callee": "sass_configurable_variable_names_for_module_interface_tracked",
       "callOrdinal": 0,
@@ -844,7 +896,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1740,
+      "line": 1753,
       "caller": "memo_sass_configurable_variable_names_without_manifests_from_module_interface",
       "callee": "sass_configurable_variable_names_for_module_interface_tracked",
       "callOrdinal": 0,
@@ -855,7 +907,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1770,
+      "line": 1782,
       "caller": "memo_sass_configurable_variable_names_without_path_mappings_from_module_interface",
       "callee": "sass_configurable_variable_names_for_module_interface_tracked",
       "callOrdinal": 0,
@@ -866,7 +918,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1810,
+      "line": 1821,
       "caller": "memo_sass_module_edge_resolutions_for_origin_from_module_interfaces",
       "callee": "summarize_sass_module_edge_resolutions_for_module_interface",
       "callOrdinal": 0,
@@ -877,7 +929,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1853,
+      "line": 1865,
       "caller": "memo_sass_module_edge_resolutions_without_manifests_for_origin_from_module_interfaces",
       "callee": "summarize_sass_module_edge_resolutions_for_module_interface",
       "callOrdinal": 0,
@@ -888,7 +940,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 1897,
+      "line": 1910,
       "caller": "memo_sass_module_edge_resolutions_without_path_mappings_for_origin_from_module_interfaces",
       "callee": "summarize_sass_module_edge_resolutions_for_module_interface",
       "callOrdinal": 0,
@@ -899,7 +951,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 2012,
+      "line": 2026,
       "caller": "memo_workspace_cross_file_summary_from_module_interfaces",
       "callee": "summarize_omena_query_workspace_cross_file_summary_from_module_interfaces",
       "callOrdinal": 0,
@@ -910,7 +962,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 2153,
+      "line": 2177,
       "caller": "memo_style_import_reachability_edges",
       "callee": "style_import_reachability_edges_from_dependency_surfaces",
       "callOrdinal": 0,
@@ -921,7 +973,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 2212,
+      "line": 2236,
       "caller": "style_import_reachability_edges_from_dependency_surfaces",
       "callee": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -931,9 +983,9 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 2316,
+      "line": 2339,
       "caller": "sass_configurable_variable_names_for_module_interface_tracked",
-      "callee": "resolve_style_module_source_with_path_mappings_and_identity_index",
+      "callee": "resolve_sass_edge",
       "callOrdinal": 0,
       "identityArgument": "resolver_identity_index",
       "identityFlow": "shared",
@@ -941,7 +993,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 2333,
+      "line": 2362,
       "caller": "sass_configurable_variable_names_for_module_interface_tracked",
       "callee": "sass_configurable_variable_names_for_module_interface_tracked",
       "callOrdinal": 0,
@@ -951,7 +1003,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 2625,
+      "line": 2653,
       "caller": "workspace_style_diagnostics",
       "callee": "summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate",
       "callOrdinal": 0,
@@ -961,7 +1013,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 2649,
+      "line": 2677,
       "caller": "workspace_revision_selector",
       "callee": "workspace_revision_selector_with_source_corpus_completeness",
       "callOrdinal": 0,
@@ -972,7 +1024,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 2670,
+      "line": 2698,
       "caller": "workspace_revision_selector_with_identity_index",
       "callee": "workspace_revision_selector_with_source_corpus_completeness",
       "callOrdinal": 0,
@@ -982,7 +1034,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 2690,
+      "line": 2718,
       "caller": "workspace_revision_selector_with_complete_source_corpus",
       "callee": "workspace_revision_selector_with_source_corpus_completeness",
       "callOrdinal": 0,
@@ -993,7 +1045,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 2731,
+      "line": 2759,
       "caller": "workspace_revision_selector_with_source_corpus_completeness",
       "callee": "set_resolver_identity_index",
       "callOrdinal": 0,
@@ -1003,7 +1055,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 2914,
+      "line": 2942,
       "caller": "commit_workspace_transaction_core",
       "callee": "build_committed_style_semantic_graph_with_identity_index",
       "callOrdinal": 0,
@@ -1013,7 +1065,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 3929,
+      "line": 3967,
       "caller": "build_committed_style_semantic_graph_with_identity_index",
       "callee": "css_modules_resolution_with_identity_index_from_module_interfaces",
       "callOrdinal": 0,
@@ -1023,7 +1075,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 3937,
+      "line": 3975,
       "caller": "build_committed_style_semantic_graph_with_identity_index",
       "callee": "sass_module_resolution_with_identity_index_from_module_interfaces",
       "callOrdinal": 0,
@@ -1033,7 +1085,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 3948,
+      "line": 3987,
       "caller": "build_committed_style_semantic_graph_with_identity_index",
       "callee": "sass_module_resolution_with_identity_index_from_module_interfaces",
       "callOrdinal": 1,
@@ -1043,7 +1095,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 3959,
+      "line": 4004,
       "caller": "build_committed_style_semantic_graph_with_identity_index",
       "callee": "sass_module_resolution_with_identity_index_from_module_interfaces",
       "callOrdinal": 2,
@@ -1053,7 +1105,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 3985,
+      "line": 4030,
       "caller": "build_committed_style_semantic_graph_with_identity_index",
       "callee": "summarize_omena_query_workspace_cross_file_summary_from_module_interfaces",
       "callOrdinal": 0,
@@ -1063,7 +1115,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 4021,
+      "line": 4066,
       "caller": "css_modules_resolution_with_identity_index_from_module_interfaces",
       "callee": "style_import_reachability_edges_from_dependency_surfaces",
       "callOrdinal": 0,
@@ -1073,7 +1125,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 4040,
+      "line": 4085,
       "caller": "css_modules_resolution_with_identity_index_from_module_interfaces",
       "callee": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -1083,7 +1135,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 4054,
+      "line": 4099,
       "caller": "css_modules_resolution_with_identity_index_from_module_interfaces",
       "callee": "summarize_css_modules_import_edge_resolutions_for_module_interface",
       "callOrdinal": 0,
@@ -1093,7 +1145,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 4099,
+      "line": 4142,
       "caller": "sass_module_resolution_with_identity_index_from_module_interfaces",
       "callee": "sass_configurable_variable_names_for_module_interface_tracked",
       "callOrdinal": 0,
@@ -1103,7 +1155,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 4117,
+      "line": 4159,
       "caller": "sass_module_resolution_with_identity_index_from_module_interfaces",
       "callee": "summarize_sass_module_edge_resolutions_for_module_interface",
       "callOrdinal": 0,
@@ -1113,7 +1165,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 4161,
+      "line": 4204,
       "caller": "build_committed_style_semantic_graph_monolith",
       "callee": "summarize_css_modules_cross_file_resolution_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -1123,7 +1175,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 4200,
+      "line": 4258,
       "caller": "build_committed_style_semantic_graph_monolith",
       "callee": "summarize_omena_query_workspace_cross_file_summary_from_style_summary",
       "callOrdinal": 0,
@@ -1133,7 +1185,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 5741,
+      "line": 5799,
       "caller": "complete_empty_source_corpus_reaches_the_workspace_memo",
       "callee": "resolve_committed_target_diagnostics_for_corpus",
       "callOrdinal": 0,
@@ -1144,7 +1196,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 5896,
+      "line": 5954,
       "caller": "non_default_unused_selector_axes_retain_target_local_resolution",
       "callee": "resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode_and_identity_index",
       "callOrdinal": 0,
@@ -1155,7 +1207,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 5940,
+      "line": 5992,
       "caller": "non_default_unused_selector_axes_retain_target_local_resolution",
       "callee": "summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate",
       "callOrdinal": 0,
@@ -1165,7 +1217,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 5963,
+      "line": 6015,
       "caller": "non_default_unused_selector_axes_retain_target_local_resolution",
       "callee": "resolve_committed_workspace_style_diagnostics_from_view_with_external_mode_and_suppression_mode_and_identity_index",
       "callOrdinal": 1,
@@ -1175,7 +1227,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 6289,
+      "line": 6341,
       "caller": "source_workspace_projection_keeps_reads_utf16_and_rejects_stale_indexes",
       "callee": "collect_omena_query_source_selector_references_with_resolution_inputs",
       "callOrdinal": 0,
@@ -1186,7 +1238,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 589,
+      "line": 590,
       "caller": "workspace_graph_from_documents",
       "callee": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -1196,7 +1248,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 624,
+      "line": 625,
       "caller": "workspace_graph_from_documents",
       "callee": "collect_omena_query_source_selector_reference_edit_targets",
       "callOrdinal": 0,
@@ -1206,7 +1258,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 1053,
+      "line": 1054,
       "caller": "summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs",
       "callee": "summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_context_depth",
       "callOrdinal": 0,
@@ -1216,7 +1268,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 1076,
+      "line": 1077,
       "caller": "summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_identity_index",
       "callee": "summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_context_depth",
       "callOrdinal": 0,
@@ -1226,7 +1278,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 1106,
+      "line": 1107,
       "caller": "summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_context_depth",
       "callee": "resolve_style_module_source_with_path_mappings_and_identity_index",
       "callOrdinal": 0,
@@ -1236,7 +1288,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 1196,
+      "line": 1197,
       "caller": "summarize_omena_query_source_diagnostics_for_workspace_file_with_context_depth",
       "callee": "summarize_omena_query_source_diagnostics_for_workspace_file_with_resolution_inputs_and_context_depth",
       "callOrdinal": 0,
@@ -1246,7 +1298,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 1784,
+      "line": 1785,
       "caller": "collect_omena_query_source_selector_reference_candidates",
       "callee": "collect_omena_query_source_selector_references_with_resolution_inputs",
       "callOrdinal": 0,
@@ -1256,7 +1308,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 1804,
+      "line": 1805,
       "caller": "collect_omena_query_source_selector_reference_edit_targets",
       "callee": "references_on_interface",
       "callOrdinal": 0,
@@ -1266,7 +1318,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 1838,
+      "line": 1839,
       "caller": "collect_omena_query_source_selector_references_with_resolution_inputs",
       "callee": "references_on_interface",
       "callOrdinal": 0,
@@ -1276,7 +1328,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 1863,
+      "line": 1864,
       "caller": "references_on_interface",
       "callee": "source_selector_reference_index_for_document",
       "callOrdinal": 0,
@@ -1286,7 +1338,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/source_refs.rs",
-      "line": 1985,
+      "line": 1986,
       "caller": "source_selector_reference_index_for_document",
       "callee": "resolve_style_module_source_with_path_mappings_and_identity_index",
       "callOrdinal": 0,
@@ -1296,7 +1348,17 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/transform/context.rs",
-      "line": 391,
+      "line": 97,
+      "caller": "resolve_sass_source",
+      "callee": "resolve_in_graph",
+      "callOrdinal": 0,
+      "identityArgument": "self.resolver_identity_index",
+      "identityFlow": "shared",
+      "disposition": "threaded"
+    },
+    {
+      "path": "rust/crates/omena-query/src/style/transform/context.rs",
+      "line": 419,
       "caller": "composition_graph",
       "callee": "with_resolver_identity_index",
       "callOrdinal": 0,
@@ -1306,7 +1368,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/transform/context.rs",
-      "line": 416,
+      "line": 444,
       "caller": "derive_for_emission",
       "callee": "with_resolver_identity_index",
       "callOrdinal": 0,
@@ -1333,17 +1395,27 @@
       "identityArgument": "Some(&index)",
       "identityFlow": "local-build",
       "disposition": "threaded"
+    },
+    {
+      "path": "rust/crates/omena-resolver/src/style_resolution/sass_load_paths.rs",
+      "line": 410,
+      "caller": "sass_roots_select_by_tier_and_record_every_peer_before_returning",
+      "callee": "resolve_in_graph",
+      "callOrdinal": 0,
+      "identityArgument": "Some(&index)",
+      "identityFlow": "local-build",
+      "disposition": "threaded"
     }
   ],
   "summary": {
-    "acceptingFunctionCount": 51,
-    "callSiteCount": 118,
-    "threadedCount": 101,
-    "sharedReuseCount": 79,
-    "localBuildCount": 22,
+    "acceptingFunctionCount": 53,
+    "callSiteCount": 125,
+    "threadedCount": 108,
+    "sharedReuseCount": 82,
+    "localBuildCount": 26,
     "freshBuildViolationCount": 0,
     "justifiedNoneCount": 17,
     "violationCount": 0
   },
-  "siteDigest": "sha256:e7a6665feb33efc30b559bf519233d1add899e2ba3a3de78d0645e7fdac0b926"
+  "siteDigest": "sha256:416097e5d10ae792f45130041bee2859625fd8ebfa25ed77a1b6102dedfc9b9b"
 }
