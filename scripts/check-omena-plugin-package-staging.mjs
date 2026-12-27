@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
+import { checkPostcssStages } from "./lib/postcss-stage-check.mjs";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -171,6 +172,10 @@ try {
   assert.ok(
     consumerRequire.cache[installedBinary],
     "The installed native loader did not use the candidate.",
+  );
+  await checkPostcssStages(
+    realpathSync(consumerRoot),
+    consumerRequire.resolve("@omena/postcss-plugin"),
   );
   const { runModuleConsumerGate } = await import("./check-vite-plugin-hmr.mjs");
   await runModuleConsumerGate(realpathSync(consumerRoot));

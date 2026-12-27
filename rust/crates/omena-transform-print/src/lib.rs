@@ -1191,12 +1191,10 @@ fn encode_source_map_v3_mappings(
         }
 
         let mut previous_generated_column = 0isize;
-        let mut seen = Vec::<(usize, usize, usize, usize)>::new();
+        // Sorted by the complete mapping tuple, so duplicates are adjacent.
+        let mut previous = None;
         for segment in &sortable_segments[index..line_end] {
-            let source_index = sources
-                .iter()
-                .position(|source| source == &segment.source_path)
-                .unwrap_or(0);
+            let source_index = sources.binary_search(&segment.source_path).unwrap_or(0);
             let generated_column = segment.generated_start_point.utf16_column;
             let original_line = segment.original_start_point.line;
             let original_column = segment.original_start_point.utf16_column;
@@ -1206,10 +1204,10 @@ fn encode_source_map_v3_mappings(
                 original_line,
                 original_column,
             );
-            if seen.contains(&key) {
+            if previous == Some(key) {
                 continue;
             }
-            seen.push(key);
+            previous = Some(key);
 
             let encoded_segment = [
                 generated_column as isize - previous_generated_column,

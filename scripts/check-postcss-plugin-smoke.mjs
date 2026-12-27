@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkPostcssStages } from "./lib/postcss-stage-check.mjs";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -13,6 +14,7 @@ const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "omena-postcss-plugin-"))
 const stylePath = path.join(tempRoot, "App.module.css");
 
 try {
+  await checkPostcssStages(tempRoot, require.resolve("../packages/postcss-plugin/index.cjs"));
   const pluginSource = fs.readFileSync(
     path.join(process.cwd(), "packages/postcss-plugin/index.cjs"),
     "utf8",
