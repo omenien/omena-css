@@ -3,7 +3,7 @@
   "generatedBy": "pnpm omena-check evidence-writers --write",
   "scope": {
     "pathspecs": ["scripts/**", "packages/check-orchestrator/src/**"],
-    "scannedScriptCount": 486,
+    "scannedScriptCount": 487,
     "registryWriterScriptCount": 70,
     "declaredWriterScriptCount": 26,
     "broadWriterScriptCountWithNonLiteralSites": 113,
@@ -469,7 +469,7 @@
     {
       "fingerprint": "445854d54c5df1aa214f3c6d71b7871910792909a62eb99a61e890963d430475",
       "writerScript": "scripts/check-omena-plugin-package-staging.mjs",
-      "line": 143,
+      "line": 144,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(consumerRoot, \"package.json\")",
       "disposition": "outside-registry-writer"
@@ -517,7 +517,7 @@
     {
       "fingerprint": "03607d7d212d27a7ad4968497ddff8fb9a532c55f0829f87702b69cb4b1b5a72",
       "writerScript": "scripts/check-postcss-plugin-smoke.mjs",
-      "line": 41,
+      "line": 43,
       "writeApi": "writeFileSync",
       "writeExpression": "stylePath",
       "disposition": "outside-registry-writer"
@@ -525,7 +525,7 @@
     {
       "fingerprint": "0c78a3da2a68f49ab695ffc16d74b4a74334501febfa0c10f1eb36e904c43e0a",
       "writerScript": "scripts/check-postcss-plugin-smoke.mjs",
-      "line": 79,
+      "line": 81,
       "writeApi": "writeFileSync",
       "writeExpression": "scssPath",
       "disposition": "outside-registry-writer"
@@ -533,7 +533,7 @@
     {
       "fingerprint": "7bac1a8ae156205ba758348b3db2bf764051abdc9dee6f94a444a8151f24ffd5",
       "writerScript": "scripts/check-postcss-plugin-smoke.mjs",
-      "line": 108,
+      "line": 110,
       "writeApi": "writeFileSync",
       "writeExpression": "upstreamSourcePath",
       "disposition": "outside-registry-writer"
@@ -709,7 +709,7 @@
     {
       "fingerprint": "a15e332eda347e879b18af760b879fee3fa4cd91ed9e0cfdf6742bd23a747717",
       "writerScript": "scripts/check-rust-line-index-authority.ts",
-      "line": 579,
+      "line": 594,
       "writeApi": "writeFileSync",
       "writeExpression": "baselinePath",
       "disposition": "declared-writer-sweep"
@@ -717,7 +717,7 @@
     {
       "fingerprint": "ef2af20f8d10ed03e80de2d8799953d22b689d5230241f2ba76e3a9456d405eb",
       "writerScript": "scripts/check-rust-line-index-authority.ts",
-      "line": 580,
+      "line": 595,
       "writeApi": "writeFileSync",
       "writeExpression": "publicApiSnapshotPath",
       "disposition": "declared-writer-sweep"

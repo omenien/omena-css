@@ -12,8 +12,8 @@
     "manifestPath": "rust/crates/omena-diff-test/oss-corpus-farm/manifest.json",
     "manifestSha256": "d012522afc77e57b57e24df41fdaf3efee4e1dc173ed4656756dc2a766c6c256",
     "lintReportPath": "rust/crates/omena-diff-test/oss-corpus-farm/lint-census-report.json",
-    "lintReportSha256": "00943945defee764daccfb8cfe914409c10cd46faa6c031c826986d4508422dc",
-    "lintPolicyDigest": "cfbf5a67c15264711fe017b4f53a6bc51a5f133c97a3d2fe272be117261a24cb",
+    "lintReportSha256": "ca65e3e32f51a1ebf08da980c10e5aee86aca70edcd3ef6a8fad6d54f4e34b85",
+    "lintPolicyDigest": "347d44affa25435c057c961105451f24c05b1ec686b012205e80e215903d0a6b",
     "localWorkspacePaths": [
       "examples",
       "scripts/fixtures/real-workspace-lint-corpus",

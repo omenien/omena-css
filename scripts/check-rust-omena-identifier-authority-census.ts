@@ -2194,6 +2194,12 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
   {
+    from: "sha256:d10c6638bdb0cfd0fde803b31061acaf874845c144155c916cab2a436e0921eb",
+    to: "sha256:e3d6ed9be9044f9740526115baf5d1f271d9c27d610e91e21129ac9e64457f72",
+    reason:
+      "Selected CSS inputs still insert the same resolved path into the worklist in select_css_dependency, formerly request. visit_documents now takes a callback in place of the optional mutable selection parameter. Reviewed both removed observations and the renamed site. No changes to unresolved edges, identity flows or dispatch.",
+  },
+  {
     from: "sha256:281e69829191f8739db656c073c52625f99152d37c53fdafdec031048e85e7c3",
     to: "sha256:d10c6638bdb0cfd0fde803b31061acaf874845c144155c916cab2a436e0921eb",
     reason:
