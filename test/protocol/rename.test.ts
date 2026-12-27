@@ -219,6 +219,18 @@ describe("rename protocol", () => {
       "space",
     ]);
     expect(scssEdits.map((textEdit) => textEdit.range.start.line)).toEqual([0, 4, 5, 7]);
+    expect(prep!.range).toEqual(scssEdits[1]!.range);
+    const changed = SASS_SYMBOL_SCSS.split("\n");
+    for (const {
+      range: { start, end },
+      newText,
+    } of scssEdits.toReversed()) {
+      expect(start.line).toBe(end.line);
+      const line = changed[start.line]!;
+      expect(line.slice(start.character, end.character)).toBe("gap");
+      changed[start.line] = line.slice(0, start.character) + newText + line.slice(end.character);
+    }
+    expect(changed.join("\n")).toBe(SASS_SYMBOL_SCSS.replaceAll("$gap", "$space"));
   });
 
   it("rename from a Sass mixin include updates same-file declaration and include", async () => {

@@ -13,31 +13,65 @@ use crate::{
     sass_symbol_kind_from_candidate_kind as family,
 };
 
+// The semantic occurrence still includes the variable sigil at a use
+// site. Editors only replace the identifier, exactly as at a declaration.
+// Validate the complete occurrence against the same document first.
+fn identifier_range(
+    text: &str,
+    index: &OmenaLineIndexV0,
+    range: ParserRangeV0,
+    name: &str,
+    variable_reference: bool,
+) -> Option<(ParserRangeV0, std::ops::Range<usize>)> {
+    let offset = |position| {
+        crate::protocol::byte_offset_for_parser_position_with_line_index(text, index, position)
+    };
+    let start = offset(range.start)?;
+    let end = offset(range.end)?;
+    let raw = text.get(start..end)?;
+    let sigil = if variable_reference { "$" } else { "" };
+    if name.is_empty() || raw.strip_prefix(sigil)? != name {
+        return None;
+    }
+    let identifier = start + sigil.len();
+    let mut edit = range;
+    edit.start.character += sigil.len();
+    Some((edit, identifier..end))
+}
+
 pub(crate) fn writable_target(
     state: &dyn LspQueryReadView,
     doc: &LspTextDocumentState,
     candidate: &LspStyleHoverCandidate,
-) -> bool {
+) -> Option<ParserRangeV0> {
     if doc.origin != LspDocumentOrigin::Local {
-        return false;
+        return None;
     }
     let defs = sass_symbol_definitions_for_candidate(state, doc, candidate);
     let [(uri, decl)] = defs.as_slice() else {
-        return false;
+        return None;
     };
     let (Some(owner), Some(kind)) = (state.document(uri), family(candidate.kind)) else {
-        return false;
+        return None;
     };
     if owner.origin != LspDocumentOrigin::Local || family(decl.kind) != Some(kind) {
-        return false;
+        return None;
     }
     let reference = sass_binding_ranges(state, doc);
     let definition = sass_binding_ranges(state, owner);
-    definition.origin(decl.range).is_some()
-        && reference
-            .symbol_spelling(candidate.range, kind)
-            .zip(definition.symbol_spelling(decl.range, kind))
-            .is_some_and(|(use_name, decl_name)| fold(use_name) == fold(decl_name))
+    definition.origin(decl.range)?;
+    let spelling = reference.symbol_spelling(candidate.range, kind)?;
+    if fold(spelling) != fold(definition.symbol_spelling(decl.range, kind)?) {
+        return None;
+    }
+    let (range, _) = identifier_range(
+        &doc.text,
+        &OmenaLineIndexV0::new(&doc.text),
+        candidate.range,
+        spelling,
+        candidate.kind == "sassVariableReference",
+    )?;
+    Some(range)
 }
 
 type Ordinal = (String, usize);
@@ -125,33 +159,20 @@ pub(super) fn checked_rename(
         let mut last = text.len();
         let mut response = Vec::new();
         for (range, occurrence) in edits.iter().rev() {
-            let offset = |position| {
-                crate::protocol::byte_offset_for_parser_position_with_line_index(
-                    &original.text,
-                    &index,
-                    position,
-                )
-            };
-            let start = offset(range.start)?;
-            let end = offset(range.end)?;
-            if end > last || start >= end {
+            let (edit, bytes) = identifier_range(
+                &original.text,
+                &index,
+                *range,
+                &occurrence.name,
+                occurrence.kind
+                    == omena_query::OmenaWorkspaceOccurrenceKindV0::SassVariableReference,
+            )?;
+            if bytes.end > last {
                 return None;
             }
-            let raw = original.text.get(start..end)?;
-            let sigil = if occurrence.kind
-                == omena_query::OmenaWorkspaceOccurrenceKindV0::SassVariableReference
-            {
-                "$"
-            } else {
-                ""
-            };
-            if raw.strip_prefix(sigil)? != occurrence.name {
-                return None;
-            }
-            let replacement = format!("{sigil}{new_name}");
-            text.replace_range(start..end, &replacement);
-            last = start;
-            response.push(json!({"range":range,"newText":replacement}));
+            last = bytes.start;
+            text.replace_range(bytes, new_name);
+            response.push(json!({"range":edit,"newText":new_name}));
         }
         let inputs =
             resolution_inputs_for_workspace_uri(state, original.workspace_folder_uri.as_deref());

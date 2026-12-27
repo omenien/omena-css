@@ -168,7 +168,7 @@ pub(crate) fn resolve_style_symbol_rename(
     new_name: &str,
 ) -> Value {
     if is_sass_symbol_candidate_kind(candidate.kind)
-        && !sass_edit::writable_target(state, document, candidate)
+        && sass_edit::writable_target(state, document, candidate).is_none()
     {
         return Value::Null;
     }
