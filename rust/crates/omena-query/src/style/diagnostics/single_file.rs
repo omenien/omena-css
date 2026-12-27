@@ -1,10 +1,37 @@
 use super::shared::*;
 
+pub(super) struct FileFacts<'a> {
+    pub uri: &'a str,
+    pub doc: omena_parser::ParsedStyleDocumentV0,
+    pub lines: OmenaLineIndexV0,
+}
+impl<'a> FileFacts<'a> {
+    pub(super) fn new(uri: &'a str, source: &str) -> Self {
+        Self {
+            uri,
+            doc: omena_parser::ParsedStyleDocumentV0::new(
+                source,
+                omena_parser_dialect_for_style_path(uri),
+            ),
+            lines: omena_query_line_index(source),
+        }
+    }
+}
+
 pub fn summarize_omena_query_missing_custom_property_diagnostics(
     style_uri: &str,
     source: &str,
     candidates: &[OmenaQueryStyleHoverCandidateV0],
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
+    custom_properties(&FileFacts::new(style_uri, source), candidates)
+}
+
+pub(super) fn custom_properties(
+    input: &FileFacts<'_>,
+    candidates: &[OmenaQueryStyleHoverCandidateV0],
+) -> Vec<OmenaQueryStyleDiagnosticV0> {
+    let source = input.doc.text();
+    let style_uri = input.uri;
     let declaration_names = candidates
         .iter()
         .filter(|candidate| candidate.kind == "customPropertyDeclaration")
@@ -20,9 +47,7 @@ pub fn summarize_omena_query_missing_custom_property_diagnostics(
     // `parser_range_for_byte_span`, so matching on the rendered range scopes the suppression
     // to the exact `var()` argument (a nested fallback-less `var(--b)` in
     // `var(--a, var(--b))` stays a live candidate).
-    let dialect = omena_parser_dialect_for_style_path(style_uri);
-    let facts = collect_omena_query_omena_parser_style_facts_raw(source, dialect);
-    let line_index = omena_query_line_index(source);
+    let facts = input.doc.facts();
     let fallback_ranges = facts
         .variables
         .iter()
@@ -36,12 +61,12 @@ pub fn summarize_omena_query_missing_custom_property_diagnostics(
             };
             Some((
                 fact.name.as_custom_property()?.to_custom_key(),
-                parser_range_for_byte_span_with_line_index(source, &line_index, byte_span),
+                parser_range_for_byte_span_with_line_index(source, &input.lines, byte_span),
             ))
         })
         .collect::<BTreeSet<_>>();
 
-    let insertion_range = end_of_source_range(source);
+    let insertion_range = end_of_source_range_with_line_index(source, &input.lines);
     candidates
         .iter()
         .filter_map(|candidate| {
@@ -116,52 +141,67 @@ pub fn summarize_omena_query_missing_keyframes_diagnostics(
     style_uri: &str,
     source: &str,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
-    let dialect = omena_parser_dialect_for_style_path(style_uri);
-    let facts = collect_omena_query_omena_parser_style_facts_raw(source, dialect);
-    let line_index = omena_query_line_index(source);
-    let declared_keyframes = facts
+    keyframes(&FileFacts::new(style_uri, source))
+}
+
+pub(super) fn keyframes(input: &FileFacts<'_>) -> Vec<OmenaQueryStyleDiagnosticV0> {
+    use omena_parser::KeyframeDefinitionV0 as Definition;
+    let source = input.doc.text();
+    input
+        .doc
+        .facts()
         .animations
         .iter()
-        .filter(|animation| animation.kind == ParsedAnimationFactKind::KeyframesDeclaration)
-        .map(|animation| animation.name.clone())
-        .collect::<BTreeSet<_>>();
-    let mut emitted = BTreeSet::new();
-
-    facts
-        .animations
-        .into_iter()
-        .filter(|animation| animation.kind == ParsedAnimationFactKind::AnimationNameReference)
-        .filter(|animation| !declared_keyframes.contains(animation.name.as_str()))
-        .filter_map(|animation| {
-            let start: u32 = animation.range.start().into();
-            let end: u32 = animation.range.end().into();
-            let byte_span = ParserByteSpanV0 {
-                start: start as usize,
-                end: end as usize,
+        .filter(|a| a.kind == ParsedAnimationFactKind::AnimationNameReference)
+        .filter_map(|a| {
+            let (code, severity, message) = match input.doc.keyframe_definition(&a.name) {
+                Definition::Defined(_) => return None,
+                Definition::Absent => (
+                    "missingKeyframes",
+                    "warning",
+                    format!("@keyframes '{}' not found in this file.", a.name),
+                ),
+                Definition::Possible { reason, range } => {
+                    let origin = parser_position_for_byte_offset_with_line_index(
+                        source,
+                        &input.lines,
+                        usize::from(range.start()),
+                    );
+                    (
+                        "unverifiedKeyframes",
+                        "information",
+                        format!(
+                            "Cannot verify @keyframes '{}' because of {reason} at {}:{}.",
+                            a.name,
+                            origin.line + 1,
+                            origin.character + 1
+                        ),
+                    )
+                }
             };
-            if !emitted.insert((animation.name.clone(), byte_span.start, byte_span.end)) {
-                return None;
-            }
-            Some((
-                animation,
-                parser_range_for_byte_span_with_line_index(source, &line_index, byte_span),
-            ))
-        })
-        .map(|(animation, range)| OmenaQueryStyleDiagnosticV0 {
-            code: "missingKeyframes",
-            severity: "warning",
-            provenance: omena_query_evidence_graph_provenance![
-                "omena-parser.animation-facts",
-                "omena-query.style-diagnostics",
-            ],
-            range,
-            message: format!("@keyframes '{}' not found in this file.", animation.name),
-            tags: Vec::new(),
-            create_custom_property: None,
-            cascade_narrowing: None,
-            cascade_confidence: None,
-            polynomial_provenance: None,
-            cross_file_scc: None,
+            Some(OmenaQueryStyleDiagnosticV0 {
+                code,
+                severity,
+                message,
+                provenance: omena_query_evidence_graph_provenance![
+                    "omena-parser.animation-facts",
+                    "omena-query.style-diagnostics",
+                ],
+                range: parser_range_for_byte_span_with_line_index(
+                    source,
+                    &input.lines,
+                    ParserByteSpanV0 {
+                        start: usize::from(a.range.start()),
+                        end: usize::from(a.range.end()),
+                    },
+                ),
+                tags: Vec::new(),
+                create_custom_property: None,
+                cascade_narrowing: None,
+                cascade_confidence: None,
+                polynomial_provenance: None,
+                cross_file_scc: None,
+            })
         })
         .collect()
 }

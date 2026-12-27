@@ -52,8 +52,11 @@ fn product_fact_projection_uses_one_full_fact_authority() -> Result<(), &'static
     };
     let body = body_of("pub(crate) fn product_facts_from_cst")?;
 
-    assert_eq!(body.matches("bound_facts_from_cst(").count(), 1);
-    let authority = body_of("pub fn bound_facts_from_cst")?;
+    assert_eq!(body.matches("document_facts(").count(), 1);
+    let bound = body_of("pub fn bound_facts_from_cst")?;
+    assert_eq!(bound.matches("document_facts(").count(), 1);
+    let authority = body_of("pub(crate) fn document_facts")?;
+    assert_eq!(authority.matches("Producers::from_sink(").count(), 1);
     assert_eq!(authority.matches("StyleFactSink::from_cst(").count(), 1);
     assert_eq!(authority.matches("facts_from_sink(").count(), 1);
     assert_eq!(

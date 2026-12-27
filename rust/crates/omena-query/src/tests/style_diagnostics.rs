@@ -6225,3 +6225,98 @@ fn sass_roots_report_the_same_ambiguous_and_missing_sites_before_and_after_works
     }
     Ok(())
 }
+
+#[test]
+fn keyframes_follow_actual_sass_include_bindings_and_report_the_read_span() {
+    for (producer, live, missing) in [
+        (
+            "@mixin k($n){@keyframes a-#{$n}{to{opacity:1}}}@include k(foo);",
+            "a-foo",
+            "a-bar",
+        ),
+        (
+            "@mixin k($n:foo){@keyframes #{$n}{to{opacity:1}}}@include k;",
+            "foo",
+            "bar",
+        ),
+        (
+            "@mixin k($t-v){@keyframes #{$t_v}{to{opacity:1}}}@include k($t_v:foo);",
+            "foo",
+            "bar",
+        ),
+        (
+            "@mixin k($n,$p){@keyframes #{$p}-#{$n}{to{opacity:1}}}@mixin a($q){@include k($q,x)}@include a(foo);",
+            "x-foo",
+            "x-bar",
+        ),
+        (
+            "@mixin k(){@keyframes old{to{opacity:1}}}@mixin a(){@include k();}@mixin k(){@keyframes new{to{opacity:1}}}@include a();",
+            "new",
+            "old",
+        ),
+        (
+            "@keyframes foo{to{opacity:1}} @mixin uncalled(){@keyframes other{to{opacity:0}}}",
+            "foo",
+            "other",
+        ),
+        (
+            "$s: foo; @keyframes spin-#{$s}-x{to{opacity:1}}",
+            "spin-foo-x",
+            "spin-foo-y",
+        ),
+        (
+            "@if false{@keyframes other{to{opacity:0}}} @keyframes foo{to{opacity:1}}",
+            "foo",
+            "other",
+        ),
+        (r"@keyframes f\6f o{to{opacity:1}}", "foo", "Foo"),
+        (r#"@keyframes "none"{to{opacity:1}}"#, r#""none""#, "ghost"),
+    ] {
+        let source = format!("{producer}\n.x{{content:'🍎';animation:{live} 1s,{missing} 1s}}");
+        let out = crate::summarize_omena_query_style_diagnostics_for_file("a.scss", &source, &[]);
+        let warnings = out
+            .diagnostics
+            .iter()
+            .filter(|d| matches!(d.code, "missingKeyframes" | "unverifiedKeyframes"))
+            .collect::<Vec<_>>();
+        assert_eq!(warnings.len(), 1, "{source} {warnings:?}");
+        let d = warnings[0];
+        assert_eq!(d.code, "missingKeyframes", "{source}");
+        assert_eq!(
+            d.message,
+            format!("@keyframes '{missing}' not found in this file."),
+            "{source}"
+        );
+        let start = format!(".x{{content:'🍎';animation:{live} 1s,")
+            .encode_utf16()
+            .count();
+        assert_eq!(d.range.start.line, 1);
+        assert_eq!(d.range.start.character as usize, start);
+        assert_eq!(d.range.end.character as usize, start + missing.len());
+    }
+}
+
+#[test]
+fn opaque_keyframe_producer_only_weakens_compatible_absence_claims() {
+    let source = "@use 'sass:string';$s:string.unique-id();@keyframes spin-#{$s}-x{to{opacity:1}}\n.x{animation:spin 1s,spin-foo-x 1s,spin-foo-y 1s}";
+    let out = crate::summarize_omena_query_style_diagnostics_for_file("a.scss", source, &[]);
+    assert_eq!(
+        missing_keyframes_messages(&out.diagnostics),
+        vec![
+            "@keyframes 'spin' not found in this file.",
+            "@keyframes 'spin-foo-y' not found in this file."
+        ]
+    );
+    let possible = out
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "unverifiedKeyframes")
+        .collect::<Vec<_>>();
+    assert_eq!(possible.len(), 1);
+    assert_eq!(possible[0].severity, "information");
+    assert!(
+        possible[0].message.contains("'spin-foo-x'")
+            && possible[0].message.contains("interpolation at 1:")
+    );
+    assert_eq!(possible[0].range.start.line, 1);
+}

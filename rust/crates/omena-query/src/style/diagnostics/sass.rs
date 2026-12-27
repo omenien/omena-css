@@ -21,10 +21,16 @@ pub fn summarize_omena_query_missing_sass_symbol_diagnostics(
     style_uri: &str,
     source: &str,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
-    let dialect = omena_parser_dialect_for_style_path(style_uri);
-    let parsed = omena_parser::parse(source, dialect);
-    let (facts, bindings) = omena_parser::bound_facts_from_cst(source, &parsed);
-    let line_index = omena_query_line_index(source);
+    symbols(&super::single_file::FileFacts::new(style_uri, source))
+}
+pub(super) fn symbols(
+    input: &super::single_file::FileFacts<'_>,
+) -> Vec<OmenaQueryStyleDiagnosticV0> {
+    let source = input.doc.text();
+
+    let facts = input.doc.facts();
+    let bindings = input.doc.sass_bindings();
+
     let mut emitted = BTreeSet::new();
     let mut diagnostics = Vec::new();
 
@@ -66,7 +72,7 @@ pub fn summarize_omena_query_missing_sass_symbol_diagnostics(
                 "omena-parser.sass-symbol-facts",
                 "omena-query.style-diagnostics",
             ],
-            range: parser_range_for_byte_span_with_line_index(source, &line_index, byte_span),
+            range: parser_range_for_byte_span_with_line_index(source, &input.lines, byte_span),
             message: format!(
                 "{} not found in this file.",
                 format_query_sass_symbol_label(symbol.symbol_kind, symbol.name.as_str())
@@ -87,7 +93,13 @@ pub fn summarize_omena_query_missing_extend_target_diagnostics(
     style_uri: &str,
     source: &str,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
-    let dialect = omena_parser_dialect_for_style_path(style_uri);
+    extend_targets(&super::single_file::FileFacts::new(style_uri, source))
+}
+pub(super) fn extend_targets(
+    input: &super::single_file::FileFacts<'_>,
+) -> Vec<OmenaQueryStyleDiagnosticV0> {
+    let source = input.doc.text();
+    let dialect = input.doc.dialect();
     if !matches!(
         dialect,
         OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass
@@ -95,11 +107,10 @@ pub fn summarize_omena_query_missing_extend_target_diagnostics(
         return Vec::new();
     }
 
-    let facts = collect_omena_query_omena_parser_style_facts_raw(source, dialect);
+    let facts = input.doc.facts();
     if facts.extend_targets.is_empty() {
         return Vec::new();
     }
-    let line_index = omena_query_line_index(source);
 
     let mut declared_placeholders = BTreeSet::new();
     let mut declared_classes = BTreeSet::new();
@@ -150,7 +161,7 @@ pub fn summarize_omena_query_missing_extend_target_diagnostics(
                 "omena-parser.extend-target-facts",
                 "omena-query.missing-extend-target-diagnostics",
             ],
-            range: parser_range_for_byte_span_with_line_index(source, &line_index, byte_span),
+            range: parser_range_for_byte_span_with_line_index(source, &input.lines, byte_span),
             message: format!(
                 "@extend target '{label}' does not exist in this file. dart-sass rejects this as a hard error."
             ),
@@ -278,7 +289,13 @@ pub fn summarize_omena_query_sass_import_deprecation_hints(
     style_uri: &str,
     source: &str,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
-    let dialect = omena_parser_dialect_for_style_path(style_uri);
+    import_hints(&super::single_file::FileFacts::new(style_uri, source))
+}
+pub(super) fn import_hints(
+    input: &super::single_file::FileFacts<'_>,
+) -> Vec<OmenaQueryStyleDiagnosticV0> {
+    let source = input.doc.text();
+    let dialect = input.doc.dialect();
     if !matches!(
         dialect,
         OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass
@@ -286,11 +303,11 @@ pub fn summarize_omena_query_sass_import_deprecation_hints(
         return Vec::new();
     }
 
-    let facts = collect_omena_query_omena_parser_style_facts_raw(source, dialect);
-    let line_index = omena_query_line_index(source);
+    let facts = input.doc.facts();
+
     facts
         .sass_module_edges
-        .into_iter()
+        .iter()
         .filter(|edge| edge.kind == ParsedSassModuleEdgeFactKind::Import)
         .filter(|edge| !edge.is_plain_css_import(source))
         .map(|edge| {
@@ -305,7 +322,7 @@ pub fn summarize_omena_query_sass_import_deprecation_hints(
                 ],
                 range: parser_range_for_byte_span_with_line_index(
                     source,
-                    &line_index,
+                    &input.lines,
                     ParserByteSpanV0 {
                         start: start as usize,
                         end: end as usize,

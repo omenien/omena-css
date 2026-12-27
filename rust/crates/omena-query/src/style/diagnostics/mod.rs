@@ -240,8 +240,8 @@ pub fn summarize_omena_query_style_diagnostics_for_file_with_deep_analysis(
     candidates: &[OmenaQueryStyleHoverCandidateV0],
     deep_analysis: bool,
 ) -> OmenaQueryStyleDiagnosticsForFileV0 {
-    let mut diagnostics =
-        summarize_omena_query_missing_custom_property_diagnostics(style_uri, source, candidates);
+    let input = single_file::FileFacts::new(style_uri, source);
+    let mut diagnostics = single_file::custom_properties(&input, candidates);
     diagnostics.extend(
         summarize_omena_query_cascade_aware_style_diagnostics_with_deep_analysis(
             style_uri,
@@ -250,18 +250,10 @@ pub fn summarize_omena_query_style_diagnostics_for_file_with_deep_analysis(
             deep_analysis,
         ),
     );
-    diagnostics.extend(summarize_omena_query_missing_keyframes_diagnostics(
-        style_uri, source,
-    ));
-    diagnostics.extend(summarize_omena_query_sass_import_deprecation_hints(
-        style_uri, source,
-    ));
-    diagnostics.extend(summarize_omena_query_missing_sass_symbol_diagnostics(
-        style_uri, source,
-    ));
-    diagnostics.extend(summarize_omena_query_missing_extend_target_diagnostics(
-        style_uri, source,
-    ));
+    diagnostics.extend(single_file::keyframes(&input));
+    diagnostics.extend(sass::import_hints(&input));
+    diagnostics.extend(sass::symbols(&input));
+    diagnostics.extend(sass::extend_targets(&input));
     apply_omena_query_checker_product_gate_to_style_diagnostics(&mut diagnostics);
     let mut summary = OmenaQueryStyleDiagnosticsForFileV0 {
         schema_version: "0",

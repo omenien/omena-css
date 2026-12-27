@@ -308,7 +308,7 @@ fn sass_callable_parameters_from_tokens(
         .collect()
 }
 
-fn matching_right_paren_index(tokens: &[Token<'_>], open_index: usize) -> Option<usize> {
+pub(super) fn matching_right_paren_index(tokens: &[Token<'_>], open_index: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (index, token) in tokens.iter().enumerate().skip(open_index) {
         match token.kind {
@@ -325,7 +325,7 @@ fn matching_right_paren_index(tokens: &[Token<'_>], open_index: usize) -> Option
     None
 }
 
-fn split_sass_parameter_ranges(
+pub(super) fn split_sass_parameter_ranges(
     tokens: &[Token<'_>],
     start: usize,
     end: usize,

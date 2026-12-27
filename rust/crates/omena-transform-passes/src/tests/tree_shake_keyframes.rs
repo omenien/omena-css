@@ -171,3 +171,60 @@ fn execution_runtime_tree_shakes_escaped_keyframes_with_closed_world_context() {
             .any(|removal| { removal.name == "dead" && removal.pass_id == "tree-shake-keyframes" })
     );
 }
+
+#[test]
+fn live_keyword_and_string_names_survive_with_comments_and_nested_rules() {
+    for (name, declaration) in [
+        ("linear", "animation:linear linear"),
+        ("ease", "animation:linear(0, 1) ease"),
+        ("ease", "-webkit-animation:0s ease-in ease!important"),
+        ("ms", "animation:1s/* unit */ ms"),
+        ("--time", "animation-name:--time"),
+        ("slide", r#"anima\74 ion:1s sl\69 de"#),
+        (r#""none""#, r#"animation:1s "none""#),
+        (r#""f\6f o""#, r#"animation-name:foo"#),
+        ("s", "animation:1s s; & .desc { color:red }"),
+    ] {
+        let source = format!(
+            "@keyframes {name} {{to{{opacity:1}}}} @keyframes dead {{to{{opacity:0}}}} .btn {{{declaration}}}"
+        );
+        let out = execute_transform_passes_on_source_with_closed_world_context(
+            &source,
+            StyleDialect::Css,
+            &[
+                TransformPassKind::TreeShakeKeyframes,
+                TransformPassKind::PrintCss,
+            ],
+            &TransformExecutionContextV0::default(),
+        );
+        assert_eq!(
+            out.output_css,
+            source.replace("@keyframes dead {to{opacity:0}}", ""),
+            "{declaration}"
+        );
+        assert_eq!(out.semantic_removals.len(), 1);
+        assert_eq!(out.semantic_removals[0].name, "dead");
+    }
+}
+
+#[test]
+fn an_opaque_substitution_is_not_a_negative_keyframe_read() {
+    for declaration in [
+        "animation: VAR(--name) 1s",
+        r"animation-name:v\61 r(--name)",
+        "animation:attr(data-anim type(<custom-ident>)) 1s",
+    ] {
+        let source = format!("@keyframes live {{to{{opacity:1}}}}.btn {{{declaration}}}");
+        let out = execute_transform_passes_on_source_with_closed_world_context(
+            &source,
+            StyleDialect::Css,
+            &[
+                TransformPassKind::TreeShakeKeyframes,
+                TransformPassKind::PrintCss,
+            ],
+            &TransformExecutionContextV0::default(),
+        );
+        assert!(out.semantic_removals.is_empty(), "{declaration}");
+        assert_eq!(out.output_css, source);
+    }
+}

@@ -1,8 +1,5 @@
-use omena_parser::StyleDialect;
-use omena_syntax::{
-    SyntaxKind,
-    ident::{CanonicalPropertyKeyV0, PropertyNameV0, css_identifier_escape_sequence_end},
-};
+use omena_parser::{StyleDialect, static_animation_reads, static_keyframes_name};
+use omena_syntax::{SyntaxKind, ident::decode_css_identifier_escapes};
 use omena_transform_cst::{IrNodeIdV0, IrNodeKindV0, IrNodeV0, TransformIrV0};
 
 use crate::runtime::lex_cache::lex_cached as lex;
@@ -10,30 +7,25 @@ use crate::runtime::lex_cache::lex_cached as lex;
 use crate::{
     domains::{
         css_module_global::{CssModuleScopeBlock, CssModuleScopeBlockKind},
-        number::parse_numeric_value_with_unit,
-        reachability::rule_slice_matches_reachable_class_context,
+        reachability::{
+            rule_matches_reachable_class_context, rule_slice_matches_reachable_class_context,
+        },
     },
     helpers::{
-        blocks::rule_block_token_indexes,
         collections::push_unique_string,
-        declarations::collect_simple_declarations_in_block,
         identifiers::css_identifier_names_match,
         ir_transaction::{
             TransformIrReplacementKindV0, TransformIrSourceReplacementErrorV0,
             TransformIrSourceReplacementV0, delete_ir_nodes_in_ir,
         },
-        rules::{SimpleRuleSlice, collect_declaration_ordinary_rule_slices},
+        rules::collect_declaration_ordinary_rule_slices,
         source_rewrite::remove_source_ranges,
         tokens::{matching_right_brace_index, skip_whitespace_tokens, token_end, token_start},
-        values::{
-            split_top_level_value_arguments, split_top_level_whitespace_value_components,
-            static_css_string_value,
-        },
     },
     model::TransformSemanticRemovalCandidate,
 };
 
-use super::css_module_global::collect_css_module_scope_blocks;
+use super::css_module_global::{collect_css_module_scope_blocks, css_module_scope_kind_for_range};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct KeyframesRuleSlice {
@@ -244,7 +236,7 @@ fn keyframes_rule_from_ir(ir: &TransformIrV0, node: &IrNodeV0) -> Option<Keyfram
         return None;
     }
     let block_start = find_keyframes_block_start(source, keyword_end, node.source_span_end)?;
-    let name = keyframes_name_from_ir_prelude(source.get(keyword_end..block_start)?)?;
+    let name = static_keyframes_name(source.get(keyword_end..block_start)?)?;
     Some(KeyframesRuleSlice {
         name,
         start: at_keyword_start,
@@ -301,14 +293,6 @@ fn find_keyframes_block_start(source: &str, start: usize, end: usize) -> Option<
     None
 }
 
-fn keyframes_name_from_ir_prelude(prelude: &str) -> Option<String> {
-    let name = prelude.trim();
-    if name.is_empty() {
-        return None;
-    }
-    static_css_string_value(name).or_else(|| Some(name.to_string()))
-}
-
 pub(crate) fn is_keyframes_at_keyword(text: &str) -> bool {
     matches!(
         text.to_ascii_lowercase().as_str(),
@@ -322,7 +306,7 @@ fn parse_keyframes_rule(
 ) -> Option<(KeyframesRuleSlice, usize)> {
     let name_index = skip_whitespace_tokens(tokens, at_keyframes_index + 1, tokens.len());
     let name_token = tokens.get(name_index)?;
-    let name = static_keyframe_name_from_rule_name_token(name_token)?;
+    let name = static_keyframes_name(&name_token.text)?;
     let mut index = name_index + 1;
     while index < tokens.len() {
         match tokens[index].kind {
@@ -345,14 +329,8 @@ fn parse_keyframes_rule(
     None
 }
 
-fn static_keyframe_name_from_rule_name_token(token: &omena_parser::LexedToken) -> Option<String> {
-    match token.kind {
-        SyntaxKind::Ident => Some(token.text.clone()),
-        SyntaxKind::String => static_css_string_value(&token.text),
-        _ => None,
-    }
-}
-
+/// Lexer shadow. A missing ordinary-rule slice (comments, nesting, or an
+/// incomplete selector) cannot establish that the declaration is dead.
 pub(crate) fn collect_referenced_keyframe_names(
     source: &str,
     tokens: &[omena_parser::LexedToken],
@@ -360,46 +338,48 @@ pub(crate) fn collect_referenced_keyframe_names(
 ) -> Option<Vec<String>> {
     let mut names = Vec::new();
     let scope_blocks = collect_css_module_scope_blocks(source, tokens);
-    for rule in collect_declaration_ordinary_rule_slices(source, tokens) {
-        if !rule_slice_matches_reachable_class_context(&rule, &scope_blocks, reachable_class_names)
-        {
+    let dead = collect_declaration_ordinary_rule_slices(source, tokens)
+        .into_iter()
+        .filter(|rule| {
+            !rule_slice_matches_reachable_class_context(rule, &scope_blocks, reachable_class_names)
+        })
+        .map(|r| r.block_start..r.block_end)
+        .collect::<Vec<_>>();
+    for (index, property) in tokens.iter().enumerate() {
+        if property.kind != SyntaxKind::Ident || !may_read_animation(&property.text) {
             continue;
-        };
-        let Some((block_start_index, block_end_index)) =
-            rule_block_token_indexes(tokens, rule.block_start, rule.block_end)
+        }
+        let Some((colon, _)) = tokens
+            .iter()
+            .enumerate()
+            .skip(index + 1)
+            .find(|(_, t)| !t.kind.is_trivia())
+            .filter(|(_, t)| t.kind == SyntaxKind::Colon)
         else {
             continue;
         };
-        for declaration in
-            collect_simple_declarations_in_block(tokens, block_start_index, block_end_index)
-        {
-            match declaration.property_key.as_str() {
-                "animation-name" => {
-                    if declaration.value.contains("var(") {
-                        return None;
-                    }
-                    for name in split_top_level_value_arguments(&declaration.value)? {
-                        if let Some(candidate) = static_animation_name_candidate(&name)
-                            && (candidate.quoted || !candidate.name.eq_ignore_ascii_case("none"))
-                        {
-                            push_unique_string(&mut names, candidate.name);
-                        }
-                    }
-                }
-                "animation" => {
-                    if declaration.value.contains("var(") {
-                        return None;
-                    }
-                    for name in extract_animation_shorthand_name_candidates(&declaration.value)? {
-                        push_unique_string(&mut names, name);
-                    }
-                }
-                _ => {}
-            }
+        let start = token_start(property);
+        if dead.iter().any(|r| r.contains(&start)) {
+            continue;
+        }
+        let end = tokens[colon + 1..]
+            .iter()
+            .find(|t| matches!(t.kind, SyntaxKind::RightBrace | SyntaxKind::Semicolon))
+            .map_or(source.len(), token_start);
+        for name in static_animation_reads(source.get(start..end)?)? {
+            push_unique_string(&mut names, name);
         }
     }
-
     Some(names)
+}
+
+// This is a negative fast path only. Escapes and comments go to the parser.
+fn may_read_animation(source: &str) -> bool {
+    source
+        .as_bytes()
+        .windows(9)
+        .any(|w| w.eq_ignore_ascii_case(b"animation"))
+        || source.contains('\\')
 }
 
 pub(crate) fn collect_referenced_keyframe_names_from_ir(
@@ -408,39 +388,56 @@ pub(crate) fn collect_referenced_keyframe_names_from_ir(
 ) -> Option<Vec<String>> {
     let mut names = Vec::new();
     let scope_blocks = collect_css_module_scope_blocks_from_ir(ir);
-    for rule in collect_declaration_ordinary_rule_slices_from_ir(ir) {
-        if !rule_slice_matches_reachable_class_context(&rule, &scope_blocks, reachable_class_names)
-        {
+    for declaration in ir
+        .nodes()
+        .iter()
+        .filter(|n| !n.deleted && n.kind == IrNodeKindV0::Declaration)
+    {
+        let source = ir
+            .source_text()
+            .get(declaration.source_span_start..declaration.source_span_end)?;
+        if !may_read_animation(source) {
             continue;
         }
-        for declaration in collect_simple_declarations_from_ir(ir, &rule) {
-            match declaration.property_key.as_str() {
-                "animation-name" => {
-                    if declaration.value.contains("var(") {
-                        return None;
-                    }
-                    for name in split_top_level_value_arguments(&declaration.value)? {
-                        if let Some(candidate) = static_animation_name_candidate(&name)
-                            && (candidate.quoted || !candidate.name.eq_ignore_ascii_case("none"))
-                        {
-                            push_unique_string(&mut names, candidate.name);
-                        }
-                    }
-                }
-                "animation" => {
-                    if declaration.value.contains("var(") {
-                        return None;
-                    }
-                    for name in extract_animation_shorthand_name_candidates(&declaration.value)? {
-                        push_unique_string(&mut names, name);
-                    }
-                }
-                _ => {}
+        let Some(reads) = static_animation_reads(source) else {
+            if !is_unreachable_declaration(ir, declaration, &scope_blocks, reachable_class_names) {
+                return None;
+            }
+            continue;
+        };
+        if !reads.is_empty()
+            && !is_unreachable_declaration(ir, declaration, &scope_blocks, reachable_class_names)
+        {
+            for name in reads {
+                push_unique_string(&mut names, name);
             }
         }
     }
-
     Some(names)
+}
+
+fn is_unreachable_declaration(
+    ir: &TransformIrV0,
+    node: &IrNodeV0,
+    scopes: &[CssModuleScopeBlock],
+    reachable: &[String],
+) -> bool {
+    if reachable.is_empty()
+        || css_module_scope_kind_for_range(node.source_span_start, node.source_span_end, scopes)
+            == Some(CssModuleScopeBlockKind::Global)
+    {
+        return false;
+    }
+    let mut parent = node.parent.as_ref();
+    while let Some(owner) = parent.and_then(|id| ir.nodes().get(id.index())) {
+        if owner.kind == IrNodeKindV0::StyleRule {
+            return style_rule_selector_from_ir(ir, owner).is_some_and(|selector| {
+                !rule_matches_reachable_class_context(selector, reachable)
+            });
+        }
+        parent = owner.parent.as_ref();
+    }
+    false
 }
 
 fn collect_css_module_scope_blocks_from_ir(ir: &TransformIrV0) -> Vec<CssModuleScopeBlock> {
@@ -466,7 +463,8 @@ fn css_module_scope_block_from_ir(
     } else {
         return None;
     };
-    let (body_start, body_end) = style_rule_body_bounds_from_ir(ir.source_text(), node)?;
+    let span = node.block_span.as_ref()?;
+    let (body_start, body_end) = (span.body_start, span.body_end);
     Some(CssModuleScopeBlock {
         start: node.source_span_start,
         end: node.source_span_end,
@@ -476,240 +474,29 @@ fn css_module_scope_block_from_ir(
     })
 }
 
-fn collect_declaration_ordinary_rule_slices_from_ir(ir: &TransformIrV0) -> Vec<SimpleRuleSlice> {
-    let mut rules = ir
-        .nodes()
-        .iter()
-        .filter(|node| !node.deleted && node.kind == IrNodeKindV0::StyleRule)
-        .filter_map(|node| declaration_ordinary_rule_slice_from_ir(ir, node))
-        .collect::<Vec<_>>();
-    rules.sort_by_key(|rule| (rule.start, rule.end));
-    rules
-}
-
-fn declaration_ordinary_rule_slice_from_ir(
-    ir: &TransformIrV0,
-    node: &IrNodeV0,
-) -> Option<SimpleRuleSlice> {
-    if node.children.iter().any(|child_id| {
-        ir.nodes().get(child_id.index()).is_some_and(|child| {
-            !child.deleted && matches!(child.kind, IrNodeKindV0::StyleRule | IrNodeKindV0::AtRule)
-        })
-    }) {
-        return None;
-    }
-    let source = ir.source_text();
-    let selector = style_rule_selector_from_ir(ir, node)?.trim().to_string();
-    let (body_start, body_end) = style_rule_body_bounds_from_ir(source, node)?;
-    let block = source.get(body_start..body_end)?.trim().to_string();
-    if selector.is_empty() || block.is_empty() || source_text_contains_comment(&block) {
-        return None;
-    }
-    let (context_start, context_end) = style_rule_context_from_ir(ir, node);
-    Some(SimpleRuleSlice {
-        selector,
-        block,
-        start: node.source_span_start,
-        end: node.source_span_end,
-        block_start: body_start.saturating_sub(1),
-        block_end: body_end,
-        context_start,
-        context_end,
-    })
-}
-
-fn style_rule_context_from_ir(ir: &TransformIrV0, node: &IrNodeV0) -> (usize, usize) {
-    let Some(parent_id) = node.parent.as_ref() else {
-        return (0, ir.source_text().len());
-    };
-    let Some(parent) = ir.nodes().get(parent_id.index()) else {
-        return (0, ir.source_text().len());
-    };
-    let Some((body_start, body_end)) = style_rule_body_bounds_from_ir(ir.source_text(), parent)
-    else {
-        return (0, ir.source_text().len());
-    };
-    (body_start.saturating_sub(1), body_end.saturating_add(1))
-}
-
-struct KeyframeDeclarationIrViewV0 {
-    source_span_start: usize,
-    property_key: CanonicalPropertyKeyV0,
-    value: String,
-}
-
-fn collect_simple_declarations_from_ir(
-    ir: &TransformIrV0,
-    rule: &SimpleRuleSlice,
-) -> Vec<KeyframeDeclarationIrViewV0> {
-    let mut declarations = ir
-        .nodes()
-        .iter()
-        .filter(|node| {
-            !node.deleted
-                && node.kind == IrNodeKindV0::Declaration
-                && node.source_span_start >= rule.block_start
-                && node.source_span_end <= rule.block_end
-        })
-        .filter_map(|node| simple_declaration_from_ir(ir, node))
-        .collect::<Vec<_>>();
-    declarations.sort_by_key(|declaration| declaration.source_span_start);
-    declarations
-}
-
-fn simple_declaration_from_ir(
-    ir: &TransformIrV0,
-    node: &IrNodeV0,
-) -> Option<KeyframeDeclarationIrViewV0> {
-    let source = ir
-        .source_text()
-        .get(node.source_span_start..node.source_span_end)?
-        .trim()
-        .trim_end_matches(';')
-        .trim();
-    if source.is_empty() || source_text_contains_comment(source) {
-        return None;
-    }
-    let colon = source.find(':')?;
-    let property = source.get(..colon)?.trim();
-    let value = source.get(colon + 1..)?.trim();
-    if property.is_empty() || value.is_empty() {
-        return None;
-    }
-    Some(KeyframeDeclarationIrViewV0 {
-        source_span_start: node.source_span_start,
-        property_key: PropertyNameV0::from_authored(property).canonical_key(),
-        value: value.to_string(),
-    })
-}
-
 fn style_rule_selector_from_ir<'source>(
     ir: &'source TransformIrV0,
     node: &IrNodeV0,
 ) -> Option<&'source str> {
     let source = ir.source_text();
-    let rule_source = source.get(node.source_span_start..node.source_span_end)?;
-    let open = rule_source.find('{')?;
+    let span = node.block_span.as_ref()?;
     source
-        .get(node.source_span_start..node.source_span_start + open)
-        .map(str::trim)
-}
-
-fn style_rule_body_bounds_from_ir(source: &str, node: &IrNodeV0) -> Option<(usize, usize)> {
-    let rule_source = source.get(node.source_span_start..node.source_span_end)?;
-    let open = rule_source.find('{')?;
-    let close = rule_source.rfind('}')?;
-    if open >= close {
-        return None;
-    }
-    Some((
-        node.source_span_start.checked_add(open + 1)?,
-        node.source_span_start.checked_add(close)?,
-    ))
-}
-
-fn source_text_contains_comment(source: &str) -> bool {
-    source.as_bytes().windows(2).any(|bytes| bytes == b"/*")
+        .get(span.prelude_start..span.open_brace_start)
+        .map(|s| s.trim_matches(|c: char| c.is_ascii_whitespace()))
 }
 
 pub(crate) fn keyframe_name_is_reachable(name: &str, reachable_keyframe_names: &[String]) -> bool {
-    reachable_keyframe_names
-        .iter()
-        .any(|reachable| css_identifier_names_match(reachable, name))
-}
-
-fn extract_animation_shorthand_name_candidates(value: &str) -> Option<Vec<String>> {
-    let mut candidates = Vec::new();
-    for branch in split_top_level_value_arguments(value)? {
-        for part in split_top_level_whitespace_value_components(&branch)? {
-            let candidate = part.trim();
-            if let Some(candidate) = static_animation_name_candidate(candidate)
-                && (candidate.quoted || !is_known_animation_shorthand_keyword(&candidate.name))
-            {
-                push_unique_string(&mut candidates, candidate.name);
-            }
-        }
-    }
-    Some(candidates)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct StaticAnimationNameCandidate {
-    name: String,
-    quoted: bool,
-}
-
-fn static_animation_name_candidate(value: &str) -> Option<StaticAnimationNameCandidate> {
-    let value = value.trim();
-    if value.is_empty() {
-        return None;
-    }
-    if let Some(name) = static_css_string_value(value) {
-        return Some(StaticAnimationNameCandidate { name, quoted: true });
-    }
-    if value.contains(['(', ')', '"', '\'', '/'])
-        || parse_numeric_value_with_unit(value).is_some()
-        || !static_animation_custom_ident_value_is_safe(value)
-    {
-        return None;
-    }
-    Some(StaticAnimationNameCandidate {
-        name: value.to_string(),
-        quoted: false,
+    reachable_keyframe_names.iter().any(|reachable| {
+        reachable == name
+            || decode_css_identifier_escapes(reachable) == name
+            || css_identifier_names_match(reachable, name)
     })
-}
-
-fn static_animation_custom_ident_value_is_safe(value: &str) -> bool {
-    let mut index = 0usize;
-    while index < value.len() {
-        let Some(ch) = value[index..].chars().next() else {
-            return false;
-        };
-        if ch == '\\' {
-            let Some(end) = css_identifier_escape_sequence_end(value, index) else {
-                return false;
-            };
-            index = end;
-            continue;
-        }
-        if ch.is_ascii_whitespace() || matches!(ch, ',' | ';' | '{' | '}' | '[' | ']') {
-            return false;
-        }
-        index += ch.len_utf8();
-    }
-    true
-}
-
-fn is_known_animation_shorthand_keyword(value: &str) -> bool {
-    matches!(
-        value.to_ascii_lowercase().as_str(),
-        "alternate"
-            | "alternate-reverse"
-            | "backwards"
-            | "both"
-            | "ease"
-            | "ease-in"
-            | "ease-in-out"
-            | "ease-out"
-            | "forwards"
-            | "infinite"
-            | "linear"
-            | "none"
-            | "normal"
-            | "paused"
-            | "reverse"
-            | "running"
-            | "step-end"
-            | "step-start"
-    )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::static_animation_name_candidate;
-
     #[test]
     fn rejects_newline_escapes_as_static_animation_names() {
-        assert_eq!(static_animation_name_candidate("a\\\nb"), None);
+        assert_eq!(omena_parser::static_keyframes_name("a\\\nb"), None);
     }
 }

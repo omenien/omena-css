@@ -3,7 +3,9 @@
 //! This module re-exports the syntax-derived fact records that are safe for
 //! query, bridge, LSP, and transform consumers to share.
 
+pub(crate) mod animation_producers;
 mod animations;
+pub use animation_producers::KeyframeDefinitionV0;
 mod at_rules;
 mod css_modules;
 mod emission_selectors;
@@ -220,7 +222,9 @@ fn collect_style_fact_events_from_green<'text>(
 }
 
 pub(crate) use animations::collect_animation_facts_from_sink;
-pub use animations::{ParsedAnimationFact, ParsedAnimationFactKind};
+pub use animations::{
+    ParsedAnimationFact, ParsedAnimationFactKind, static_animation_reads, static_keyframes_name,
+};
 pub use at_rules::ParsedAtRuleFact;
 pub(crate) use at_rules::collect_at_rule_facts_from_sink;
 pub use css_modules::{
@@ -488,6 +492,7 @@ pub(crate) struct DocumentFacts {
     pub facts: ParsedStyleFacts,
     pub sites: Vec<CssClassSiteV0>,
     pub sass: SassLexicalBindingsV0,
+    pub(crate) keyframes: animation_producers::Producers,
 }
 
 pub(crate) fn document_facts(text: &str, parsed: &ParseResult, module: bool) -> DocumentFacts {
@@ -496,7 +501,13 @@ pub(crate) fn document_facts(text: &str, parsed: &ParseResult, module: bool) -> 
     let mut labels = std::collections::BTreeSet::new();
     let facts = facts_from_sink(&sink, module, Some(&mut sites), Some(&mut labels));
     let sass = SassLexicalBindingsV0::from_sink(&sink, &facts.sass_symbols, labels);
-    DocumentFacts { facts, sites, sass }
+    let keyframes = animation_producers::Producers::from_sink(&sink, &facts, &sass);
+    DocumentFacts {
+        facts,
+        sites,
+        sass,
+        keyframes,
+    }
 }
 
 /// One-shot projection for consumers that already own the parse.
@@ -504,11 +515,8 @@ pub fn bound_facts_from_cst(
     text: &str,
     parsed: &ParseResult,
 ) -> (ParsedStyleFacts, SassLexicalBindingsV0) {
-    let sink = StyleFactSink::from_cst(text, parsed);
-    let mut labels = std::collections::BTreeSet::new();
-    let facts = facts_from_sink(&sink, false, None, Some(&mut labels));
-    let bindings = SassLexicalBindingsV0::from_sink(&sink, &facts.sass_symbols, labels);
-    (facts, bindings)
+    let document = document_facts(text, parsed, false);
+    (document.facts, document.sass)
 }
 
 fn facts_from_sink(
@@ -580,9 +588,17 @@ fn facts_from_sink(
 pub(crate) fn product_facts_from_cst(
     text: &str,
     parsed: &ParseResult,
-) -> (ParsedStyleFacts, SassLexicalBindingsV0) {
-    let (facts, bindings) = bound_facts_from_cst(text, parsed);
-    (ProductFacts::from(facts).into(), bindings)
+) -> (
+    ParsedStyleFacts,
+    SassLexicalBindingsV0,
+    animation_producers::Producers,
+) {
+    let document = document_facts(text, parsed, false);
+    (
+        ProductFacts::from(document.facts).into(),
+        document.sass,
+        document.keyframes,
+    )
 }
 
 #[cfg(test)]

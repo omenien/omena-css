@@ -650,7 +650,7 @@ pub fn summarize_css_modules_intermediate(
 ) -> ParserIndexSummaryV0 {
     let line_index = SourceLineIndex::new(source);
     let parsed = parse(source, dialect);
-    let (facts, bindings) = product_facts_from_cst(source, &parsed);
+    let (facts, bindings, producers) = product_facts_from_cst(source, &parsed);
     let blocks = style_blocks::collect_style_blocks_from_cst(source, &line_index, &parsed);
     let syntax_index = ProductSyntaxIndexV0::new(source, &parsed);
     let selectors = summarize_selectors(source, &line_index, &facts, &blocks);
@@ -665,7 +665,14 @@ pub fn summarize_css_modules_intermediate(
         &syntax_index,
         &bindings,
     );
-    let keyframes = summarize_keyframes(source, &line_index, &facts, &blocks, &syntax_index);
+    let keyframes = summarize_keyframes(
+        source,
+        &line_index,
+        &facts,
+        &blocks,
+        &syntax_index,
+        &producers,
+    );
     let composes = summarize_composes(source, &line_index, &facts, &blocks);
     let wrappers = summarize_wrappers(&blocks);
 
@@ -1624,6 +1631,7 @@ fn summarize_keyframes(
     facts: &ParsedStyleFacts,
     blocks: &[StyleBlock],
     syntax_index: &ProductSyntaxIndexV0,
+    producers: &crate::facts::animation_producers::Producers,
 ) -> ParserIndexKeyframesFactsV0 {
     let mut names = Vec::new();
     let mut decl_facts = Vec::new();
@@ -1641,13 +1649,6 @@ fn summarize_keyframes(
     let mut selectors_with_animation_name_refs_under_media_names = BTreeSet::new();
     let mut selectors_with_animation_name_refs_under_supports_names = BTreeSet::new();
     let mut selectors_with_animation_name_refs_under_layer_names = BTreeSet::new();
-    let declared_keyframes = facts
-        .animations
-        .iter()
-        .filter(|animation| animation.kind == ParsedAnimationFactKind::KeyframesDeclaration)
-        .map(|animation| animation.name.clone())
-        .collect::<BTreeSet<_>>();
-
     for animation in &facts.animations {
         let offset = range_start(animation.range);
         let wrapper = wrapper_for_offset(blocks, offset);
@@ -1694,7 +1695,10 @@ fn summarize_keyframes(
                     byte_span,
                     range: parser_range_for_byte_span(source, line_index, byte_span),
                 });
-                if !declared_keyframes.contains(&animation.name) {
+                if !matches!(
+                    producers.lookup(&animation.name),
+                    crate::KeyframeDefinitionV0::Defined(_)
+                ) {
                     continue;
                 }
                 let selectors = selector_names_for_offset(blocks, offset);

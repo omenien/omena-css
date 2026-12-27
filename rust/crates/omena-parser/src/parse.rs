@@ -409,6 +409,10 @@ impl ParsedStyleDocumentV0 {
     pub fn class_sites(&self) -> &[crate::CssClassSiteV0] {
         &self.document_facts().sites
     }
+    /// Definition evidence in the same source revision as the reference.
+    pub fn keyframe_definition(&self, name: &str) -> crate::KeyframeDefinitionV0 {
+        self.document_facts().keyframes.lookup(name)
+    }
     pub fn sass_bindings(&self) -> &crate::SassLexicalBindingsV0 {
         &self.document_facts().sass
     }
@@ -3657,11 +3661,17 @@ impl<'text> Parser<'text> {
         if is_interpolation_start(name_kind) {
             return true;
         }
-        if !matches!(name_kind, SyntaxKind::Ident | SyntaxKind::String) {
+        if !matches!(
+            name_kind,
+            SyntaxKind::Ident | SyntaxKind::CustomPropertyName | SyntaxKind::String
+        ) {
             return false;
         }
         self.non_trivia_token_from(name_index + 1)
-            .is_none_or(|(_, kind)| is_at_rule_prelude_boundary(kind))
+            .is_none_or(|(i, kind)| {
+                is_at_rule_prelude_boundary(kind)
+                    || (i == name_index + 1 && is_interpolation_start(kind))
+            })
     }
 
     fn parse_empty_at_rule_prelude(&mut self, message: &'static str) {

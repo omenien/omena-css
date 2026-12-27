@@ -59,17 +59,17 @@ pub use cst::{
 pub use extension::{BuiltinDialectExtension, DialectExtension, TemplatePlaceholderMode};
 pub(crate) use extension::{at_rule_spec, scss_at_rule_spec};
 pub use facts::{
-    CssClassSiteV0, CssModuleSelectorSiteV0, CssSelectorBranchV0, ParsedAnimationFact,
-    ParsedAnimationFactKind, ParsedAtRuleFact, ParsedCssModuleComposesEdgeFact,
-    ParsedCssModuleComposesEdgeKind, ParsedCssModuleComposesFact, ParsedCssModuleComposesFactKind,
-    ParsedCssModuleValueDefinitionEdgeFact, ParsedCssModuleValueFact, ParsedCssModuleValueFactKind,
-    ParsedCssModuleValueImportEdgeFact, ParsedEmissionSelectorFactKindV0,
-    ParsedEmissionSelectorFactV0, ParsedEmissionSelectorFactsV0, ParsedExtendTargetFact,
-    ParsedExtendTargetFactKind, ParsedIcssExportEdgeFact, ParsedIcssFact, ParsedIcssFactKind,
-    ParsedIcssImportEdgeFact, ParsedImportOccurrenceFactV0, ParsedSassCallableParameterFact,
-    ParsedSassCallableSignatureFact, ParsedSassIncludeFact, ParsedSassModuleEdgeFact,
-    ParsedSassModuleEdgeFactKind, ParsedSassPlaceholderDefinitionFact, ParsedSassSymbolFact,
-    ParsedSassSymbolFactKind, ParsedSelectorFact, ParsedSelectorFactKind,
+    CssClassSiteV0, CssModuleSelectorSiteV0, CssSelectorBranchV0, KeyframeDefinitionV0,
+    ParsedAnimationFact, ParsedAnimationFactKind, ParsedAtRuleFact,
+    ParsedCssModuleComposesEdgeFact, ParsedCssModuleComposesEdgeKind, ParsedCssModuleComposesFact,
+    ParsedCssModuleComposesFactKind, ParsedCssModuleValueDefinitionEdgeFact,
+    ParsedCssModuleValueFact, ParsedCssModuleValueFactKind, ParsedCssModuleValueImportEdgeFact,
+    ParsedEmissionSelectorFactKindV0, ParsedEmissionSelectorFactV0, ParsedEmissionSelectorFactsV0,
+    ParsedExtendTargetFact, ParsedExtendTargetFactKind, ParsedIcssExportEdgeFact, ParsedIcssFact,
+    ParsedIcssFactKind, ParsedIcssImportEdgeFact, ParsedImportOccurrenceFactV0,
+    ParsedSassCallableParameterFact, ParsedSassCallableSignatureFact, ParsedSassIncludeFact,
+    ParsedSassModuleEdgeFact, ParsedSassModuleEdgeFactKind, ParsedSassPlaceholderDefinitionFact,
+    ParsedSassSymbolFact, ParsedSassSymbolFactKind, ParsedSelectorFact, ParsedSelectorFactKind,
     ParsedStyleFactCollectionV0, ParsedStyleFacts, ParsedVariableFact, ParsedVariableFactKind,
     ParsedVariableFactNameV0, SassLexicalBindingsV0, SassSymbolKeyV0, bound_facts_from_cst,
     collect_css_module_value_literals_from_cst, collect_emission_selector_facts_from_cst,
@@ -77,7 +77,8 @@ pub use facts::{
     collect_style_fact_collection_from_parsed, collect_style_fact_collection_with_extension,
     collect_style_facts_with_extension, css_module_composition_owners, css_module_facts_from_cst,
     css_module_scope_header, css_module_selector_sites, css_selector_branches, facts_from_cst,
-    fold_sass_symbol_name, sass_import_is_plain_css, sass_symbol_key,
+    fold_sass_symbol_name, sass_import_is_plain_css, sass_symbol_key, static_animation_reads,
+    static_keyframes_name,
 };
 pub(crate) use facts::{
     SelectorBranch, collect_class_selector_names_from_header,
