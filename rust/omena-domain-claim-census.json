@@ -123,7 +123,7 @@
         "compatCount": 242,
         "identityEscalationCount": 213,
         "governanceDataCount": 79,
-        "siteSetSha256": "702457a60330d522c4bbc4d832c02845160e8c7c1eaa39c82f2e38c275bda588"
+        "siteSetSha256": "2c0b83f07562410e2ac7d9bab3d80aa2795c991d32f71dcb49a087fe7014c6ad"
       },
       {
         "familyId": "f04",
@@ -132,7 +132,7 @@
         "compatCount": 265,
         "identityEscalationCount": 202,
         "governanceDataCount": 98,
-        "siteSetSha256": "2192e3a7547cf1fefc60492a4a01ef9f6974eb57bd7b11e2431f59a6e3480fe3"
+        "siteSetSha256": "500b4f0ccf684e3749bba58d5126f910b93c9b00b12aec3029e54b249915dee3"
       },
       {
         "familyId": "f05",
@@ -141,7 +141,7 @@
         "compatCount": 190,
         "identityEscalationCount": 0,
         "governanceDataCount": 72,
-        "siteSetSha256": "db097d0d58ec78bbe5cbe5aa655b7bb268cbaff08e14e35e9f3d1a54136548a6"
+        "siteSetSha256": "310411560f4f14159219a51d1a779ed0132cf0299b5d6019157874d5667816f1"
       },
       {
         "familyId": "f06",
@@ -150,11 +150,11 @@
         "compatCount": 153,
         "identityEscalationCount": 129,
         "governanceDataCount": 53,
-        "siteSetSha256": "187692f3695a060d06a83926690b5ffc5f3f15e34b0d611220eff09e893c5da0"
+        "siteSetSha256": "5d87a51d5585b22736f9c3c6768495d9ab38a730bb36a370cb9b8a6b9742a02b"
       }
     ],
-    "siteSetSha256": "b5c1b8e8d829f9a0937cb60121338c1723f1cecb56469c3fc6465f9953668d2b",
-    "claimSiteSetSha256": "67578482fe4b1dacc74267557a31fe9e0e76f3831fdb8ff004449cf699887855",
+    "siteSetSha256": "d191361b6f0fe871a5df60cc9b95f79dba32899a232fc3e8893087eb54c9df65",
+    "claimSiteSetSha256": "8a440bd80e39dde5d11cc17c4ea2eb290278c8a1bf3f52b3244a8535ac58a3f7",
     "compatDeclarationSetSha256": "66f601d457c5f0b17ae9241253989c98026efbcf71f77cc66a8e1b661cdff9c5",
     "identityCrateSetSha256": "301477ffa6f128519a55a9aa55d336d35400f48ae4fd73cd66b4d2fcc60ae772",
     "governanceRuleSetSha256": "7c10bd4fa049f70b4f38411296bda0c58ed6689fd594de131f04466b92cba246"
