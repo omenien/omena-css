@@ -2,7 +2,7 @@
   "schemaVersion": "0",
   "product": "release.non-publishing-workflow-jobs",
   "expectedEnvironmentProtection": true,
-  "entryCount": 61,
+  "entryCount": 62,
   "entries": [
     {
       "workflow": "_build-native-binaries.yml",
@@ -217,7 +217,12 @@
     {
       "workflow": "nightly-soak.yml",
       "job": "meta-mutations-nightly",
-      "semanticDigest": "d3db289523a67702d2c6d8302824467c0a0d7c764a03e57e9ffd94c4464b2fd7"
+      "semanticDigest": "5b832f4264d34583cd0f8fb4f9b6f04e5a23c7ce6a78256fb31a303c9418053c"
+    },
+    {
+      "workflow": "nightly-soak.yml",
+      "job": "report-meta-mutations",
+      "semanticDigest": "fe3de978c4731e7aba68449d04e7884189e447bcd1fd210d2eae83df13a9eae1"
     },
     {
       "workflow": "nightly-soak.yml",

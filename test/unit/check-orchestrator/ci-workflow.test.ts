@@ -101,6 +101,34 @@ it("checks the locked staged server before every native handoff", () => {
 });
 
 describe("nightly custom property coverage", () => {
+  it("isolates the precision build token from scheduled failure escalation", () => {
+    const { jobs } = parseYaml(
+      readFileSync(path.join(repoRoot, ".github/workflows/nightly-soak.yml"), "utf8"),
+    );
+    const run = jobs["meta-mutations-nightly"];
+    const report = jobs["report-meta-mutations"];
+    expect(run.permissions).toEqual({ contents: "read" });
+    expect(
+      run.steps.filter((s: { env?: Record<string, string> }) => s.env?.READ_ONLY_GITHUB_TOKEN),
+    ).toEqual([
+      {
+        run: "pnpm omena-check run rust/precision-exercise --summary",
+        env: { READ_ONLY_GITHUB_TOKEN: "${{ github.token }}" },
+      },
+    ]);
+    expect(report.needs).toBe("meta-mutations-nightly");
+    expect(report.if).toBe(
+      "${{ failure() && github.event_name == 'schedule' && needs.meta-mutations-nightly.result == 'failure' }}",
+    );
+    expect(report.permissions).toEqual({ contents: "read", issues: "write" });
+    expect(report.steps.map((s: { uses?: string }) => s.uses)).toEqual([
+      expect.stringMatching(/^actions\/checkout@/u),
+      "./.github/actions/escalate-ci-failure",
+    ]);
+    expect(report.steps[0].with["persist-credentials"]).toBe(false);
+    expect(report.steps[1].with["job-name"]).toBe("meta-mutations-nightly");
+  });
+
   it("runs every deferred action exactly once with the same schedule and full failure semantics", () => {
     const nightly = parseYaml(
       readFileSync(path.join(repoRoot, ".github/workflows/nightly-soak.yml"), "utf8"),
