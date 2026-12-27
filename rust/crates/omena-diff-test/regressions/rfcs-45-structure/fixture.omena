@@ -1,0 +1,34 @@
+--- file: src/App.module.scss
+$kind:media; @media print{.p{@at-root (without: media){ .q{color:red;} }}} .z{animation:ghost 1s}
+--- expect: baseline
+{
+  "css": ".p .q {",
+  "diagnostics": [
+    [
+      "missingKeyframes",
+      "ghost",
+      0,
+      88
+    ]
+  ]
+}
+--- expect: edit
+{"path": "src/App.module.scss", "from": "without: media", "to": "without: $kind"}
+--- expect: edited
+{
+  "css": ".p .q {",
+  "diagnostics": [
+    [
+      "unverifiedAtRoot",
+      "@at-root (without: $kind)",
+      0,
+      29
+    ],
+    [
+      "missingKeyframes",
+      "ghost",
+      0,
+      88
+    ]
+  ]
+}

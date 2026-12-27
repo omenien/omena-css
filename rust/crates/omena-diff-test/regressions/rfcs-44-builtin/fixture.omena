@@ -1,0 +1,24 @@
+--- file: src/App.module.scss
+@use "sass:meta"; @import "https://example.org/style.css"; @mixin paint(){} $mix:meta.get-mixin("paint");
+--- expect: baseline
+{
+  "css": "@import \"https://example.org/style.css\";",
+  "diagnostics": []
+}
+--- expect: edit
+{"path": "src/App.module.scss", "from": "get-mixin", "to": "get-unknown"}
+--- expect: edited
+{
+  "rejection": {
+    "message": "Undefined function.",
+    "text": "meta.get-unknown(\"paint\")"
+  },
+  "diagnostics": [
+    [
+      "missingSassSymbol",
+      "get-unknown",
+      0,
+      86
+    ]
+  ]
+}

@@ -1,0 +1,22 @@
+--- file: src/App.module.scss
+// omena-ignore-file
+.a{animation:ghost 1s}
+--- expect: baseline
+{
+  "css": "animation: ghost 1s;",
+  "diagnostics": []
+}
+--- expect: edit
+{"path": "src/App.module.scss", "from": "// omena-ignore-file", "to": ".msg{content:\"omena-ignore-file\"}"}
+--- expect: edited
+{
+  "css": "animation: ghost 1s;",
+  "diagnostics": [
+    [
+      "missingKeyframes",
+      "ghost",
+      1,
+      13
+    ]
+  ]
+}

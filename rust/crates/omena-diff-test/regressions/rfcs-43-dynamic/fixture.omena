@@ -1,0 +1,34 @@
+--- file: src/App.module.scss
+@use "sass:string"; $which:"foo"; @keyframes spin-#{$which}{to{opacity:1}} .a{animation:spin-foo 1s,other 2s}
+--- expect: baseline
+{
+  "css": "@keyframes spin-foo {",
+  "diagnostics": [
+    [
+      "missingKeyframes",
+      "other",
+      0,
+      100
+    ]
+  ]
+}
+--- expect: edit
+{"path": "src/App.module.scss", "from": "\"foo\"", "to": "string.unique-id()"}
+--- expect: edited
+{
+  "css": "@keyframes spin-",
+  "diagnostics": [
+    [
+      "unverifiedKeyframes",
+      "spin-foo",
+      0,
+      101
+    ],
+    [
+      "missingKeyframes",
+      "other",
+      0,
+      113
+    ]
+  ]
+}

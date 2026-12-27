@@ -3,6 +3,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import {
+  assertLanguageInventory,
+  replayLanguageBoundary,
+  type LanguageBoundary,
+  type RegressionDiagnostic,
+} from "./lib/sass-boundary-regressions";
 import { parseOmenaCliResponse } from "./lib/omena-cli-response";
 
 type RegressionStatus = "fixed" | "implemented" | "todo" | "raw";
@@ -32,6 +38,7 @@ interface RegressionManifestFixtureV0 {
     readonly pin: string;
   };
   readonly minimization?: string;
+  readonly language?: LanguageBoundary;
 }
 
 interface ParsedFixtureV0 {
@@ -50,7 +57,7 @@ interface ParsedFixtureExpectationV0 {
 }
 
 interface StyleDiagnosticsSummary {
-  readonly diagnostics: readonly StyleDiagnostic[];
+  readonly diagnostics: readonly RegressionDiagnostic[];
 }
 
 interface StyleDiagnostic {
@@ -65,6 +72,7 @@ interface FixtureReport {
   readonly evaluatedExpectationCount: number;
   readonly satisfiedExpectationCount: number;
   readonly outcome: "pass" | "expectedFailure";
+  readonly language?: ReturnType<typeof replayLanguageBoundary>;
 }
 
 const repoRoot = process.cwd();
@@ -74,6 +82,43 @@ const manifest = readJson<RegressionManifestV0>(path.join(regressionRoot, "manif
 assert.equal(manifest.schemaVersion, "0");
 assert.equal(manifest.product, "omena-diff-test.regression-corpus");
 assert.ok(manifest.fixtures.length > 0, "regression corpus must not be empty");
+
+assertLanguageInventory(manifest.fixtures);
+// Resolve the exact Cargo artifacts once, even with a custom target directory.
+const bins = new Map<string, string>();
+const output = run(
+  "cargo",
+  [
+    "build",
+    "--locked",
+    "--manifest-path",
+    "rust/Cargo.toml",
+    "--message-format=json-render-diagnostics",
+    "-p",
+    "omena-testkit",
+    "--bin",
+    "omena-testkit-parse-fixture",
+    "-p",
+    "omena-cli",
+    "--bin",
+    "omena",
+  ],
+  { maxBuffer: 32 * 1024 * 1024 },
+);
+for (const line of output.stdout.trim().split(/\r?\n/u)) {
+  const artifact = JSON.parse(line) as {
+    reason: string;
+    target?: { name: string };
+    executable?: string | null;
+  };
+  if (artifact.reason === "compiler-artifact" && artifact.executable && artifact.target)
+    bins.set(artifact.target.name, artifact.executable);
+}
+function binary(name: string): string {
+  const file = bins.get(name);
+  assert.ok(file && existsSync(file), "missing Cargo binary " + name);
+  return file;
+}
 
 const issueStateCache = new Map<string, ProbedIssueState>();
 const reports = manifest.fixtures
@@ -106,6 +151,18 @@ function evaluateRegressionFixture(fixture: RegressionManifestFixtureV0): Fixtur
   const parsed = parseFixture(readFileSync(path.join(regressionRoot, fixture.path), "utf8"));
   const workspace = materializeFixture(parsed);
   try {
+    const spec = fixture.language;
+    if (spec) {
+      if (issueState !== "UNKNOWN") assert.equal(issueState, "CLOSED", fixture.id);
+      const language = replayLanguageBoundary({
+        workspace,
+        spec,
+        files: parsed.files,
+        expectations: parsed.expectations,
+        diagnostics: () => readWorkspaceDiagnostics(workspace, parsed.files, spec.entry),
+      });
+      return { ...report(fixture, issueState, 3, 3, "pass"), language };
+    }
     const diagnostics = readWorkspaceDiagnostics(workspace, parsed.files);
     const outcomes = parsed.expectations
       .map((expectation) => evaluateExpectation(expectation, diagnostics))
@@ -167,6 +224,7 @@ function report(
   satisfiedExpectationCount: number,
   outcome: FixtureReport["outcome"],
 ): FixtureReport {
+  assert.ok(fixture.issue, "reported regressions must cite an issue");
   return {
     id: fixture.id,
     status: fixture.status,
@@ -179,20 +237,10 @@ function report(
 }
 
 function parseFixture(raw: string): ParsedFixtureV0 {
-  const result = run(
-    "cargo",
-    [
-      "run",
-      "--quiet",
-      "--manifest-path",
-      "rust/Cargo.toml",
-      "-p",
-      "omena-testkit",
-      "--bin",
-      "omena-testkit-parse-fixture",
-    ],
-    { input: raw, maxBuffer: 1024 * 1024 * 8 },
-  );
+  const result = run(binary("omena-testkit-parse-fixture"), [], {
+    input: raw,
+    maxBuffer: 1024 * 1024 * 8,
+  });
   return JSON.parse(result.stdout) as ParsedFixtureV0;
 }
 
@@ -210,36 +258,25 @@ function materializeFixture(parsed: ParsedFixtureV0): string {
 function readWorkspaceDiagnostics(
   workspace: string,
   files: readonly ParsedFixtureFileV0[],
-): readonly StyleDiagnostic[] {
+  entry?: string,
+): readonly RegressionDiagnostic[] {
   const styleFiles = files
     .map((file) => file.path)
     .filter((filePath) => /\.(?:css|scss|sass|less)$/u.test(filePath));
   assert.ok(styleFiles.length > 0, "regression fixture must include at least one style file");
   const sourceFiles = styleFiles.map((filePath) => path.join(workspace, filePath));
-  return sourceFiles.flatMap((targetPath) => {
-    const sourceArgs = sourceFiles
-      .filter((sourcePath) => sourcePath !== targetPath)
-      .flatMap((sourcePath) => ["--source", sourcePath]);
+  if (entry) assert.ok(styleFiles.includes(entry), "missing entry " + entry);
+  const targets = entry ? [path.join(workspace, entry)] : sourceFiles;
+  return targets.flatMap((targetPath) => {
+    const sourceArgs = entry
+      ? ["--workspace-root", workspace]
+      : sourceFiles
+          .filter((sourcePath) => sourcePath !== targetPath)
+          .flatMap((sourcePath) => ["--source", sourcePath]);
     const summary = parseOmenaCliResponse<StyleDiagnosticsSummary>(
-      run(
-        "cargo",
-        [
-          "run",
-          "--quiet",
-          "--manifest-path",
-          "rust/Cargo.toml",
-          "-p",
-          "omena-cli",
-          "--bin",
-          "omena",
-          "--",
-          "style-diagnostics",
-          targetPath,
-          ...sourceArgs,
-          "--json",
-        ],
-        { maxBuffer: 1024 * 1024 * 64 },
-      ).stdout,
+      run(binary("omena"), ["style-diagnostics", targetPath, ...sourceArgs, "--json"], {
+        maxBuffer: 1024 * 1024 * 64,
+      }).stdout,
       "omena-cli.style-diagnostics",
     );
     return summary.diagnostics;

@@ -19,6 +19,126 @@
         "repository": "omenien/rfcs",
         "number": 91
       }
+    },
+    {
+      "id": "rfcs-35-pragma",
+      "path": "rfcs-35-pragma/fixture.omena",
+      "status": "fixed",
+      "issue": {
+        "repository": "omenien/rfcs",
+        "number": 35
+      },
+      "language": {
+        "family": "pragma",
+        "compiler": "dart-sass@2.3.0",
+        "reference": "Omena diagnostic suppressions, comment token vs string",
+        "entry": "src/App.module.scss"
+      }
+    },
+    {
+      "id": "rfcs-41-scope",
+      "path": "rfcs-41-scope/fixture.omena",
+      "status": "fixed",
+      "issue": {
+        "repository": "omenien/rfcs",
+        "number": 41
+      },
+      "language": {
+        "family": "scope",
+        "compiler": "dart-sass@2.3.0",
+        "reference": "Sass flow control variable scope",
+        "entry": "src/App.module.scss"
+      }
+    },
+    {
+      "id": "rfcs-44-builtin",
+      "path": "rfcs-44-builtin/fixture.omena",
+      "status": "fixed",
+      "issue": {
+        "repository": "omenien/rfcs",
+        "number": 44
+      },
+      "language": {
+        "family": "builtin",
+        "compiler": "dart-sass@2.3.0",
+        "reference": "Sass meta module and CSS-only URL imports",
+        "entry": "src/App.module.scss"
+      }
+    },
+    {
+      "id": "rfcs-49-loadpath",
+      "path": "rfcs-49-loadpath/fixture.omena",
+      "status": "fixed",
+      "issue": {
+        "repository": "omenien/rfcs",
+        "number": 49
+      },
+      "language": {
+        "family": "loadpath",
+        "compiler": "dart-sass@2.3.0",
+        "reference": "Sass module resolution, ordered load paths",
+        "entry": "src/App.module.scss"
+      }
+    },
+    {
+      "id": "rfcs-52-animation",
+      "path": "rfcs-52-animation/fixture.omena",
+      "status": "fixed",
+      "issue": {
+        "repository": "omenien/rfcs",
+        "number": 52
+      },
+      "language": {
+        "family": "animation",
+        "compiler": "dart-sass@2.3.0",
+        "reference": "CSS Animations 1, animation shorthand custom-ident and time",
+        "entry": "src/App.module.scss"
+      }
+    },
+    {
+      "id": "rfcs-48-sif",
+      "path": "rfcs-48-sif/fixture.omena",
+      "status": "fixed",
+      "issue": {
+        "repository": "omenien/rfcs",
+        "number": 48
+      },
+      "language": {
+        "family": "sif",
+        "compiler": "dart-sass@2.3.0",
+        "reference": "Sass forward, prefix, visibility and identifier equality",
+        "entry": "src/App.module.scss"
+      }
+    },
+    {
+      "id": "rfcs-45-structure",
+      "path": "rfcs-45-structure/fixture.omena",
+      "status": "fixed",
+      "issue": {
+        "repository": "omenien/rfcs",
+        "number": 45
+      },
+      "language": {
+        "family": "structure",
+        "compiler": "dart-sass@2.3.0",
+        "reference": "Sass at-root without clause, static and evaluated query",
+        "entry": "src/App.module.scss"
+      }
+    },
+    {
+      "id": "rfcs-43-dynamic",
+      "path": "rfcs-43-dynamic/fixture.omena",
+      "status": "fixed",
+      "issue": {
+        "repository": "omenien/rfcs",
+        "number": 43
+      },
+      "language": {
+        "family": "dynamic",
+        "compiler": "dart-sass@2.3.0",
+        "reference": "Sass interpolation, unknown producer with fixed prefix",
+        "entry": "src/App.module.scss"
+      }
     }
   ]
 }

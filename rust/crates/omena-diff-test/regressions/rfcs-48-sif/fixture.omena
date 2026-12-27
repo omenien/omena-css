@@ -1,0 +1,30 @@
+--- file: src/App.module.scss
+@use "pkg/a" as m; .a{color:m.$ui-t_ink}
+--- file: node_modules/pkg/_a.scss
+@forward "./b" as ui-* show $ui-t_ink;
+--- file: node_modules/pkg/_b.scss
+$t-ink:red; $secret:blue;
+--- file: omena.config.json
+{"sass": {"loadPaths": ["node_modules"]}}
+--- expect: baseline
+{
+  "css": "color: red;",
+  "diagnostics": []
+}
+--- expect: edit
+{"path": "src/App.module.scss", "from": "$ui-t_ink", "to": "$ui-secret"}
+--- expect: edited
+{
+  "rejection": {
+    "message": "Undefined variable.",
+    "text": "m.$ui-secret"
+  },
+  "diagnostics": [
+    [
+      "missingSassSymbol",
+      "$ui-secret",
+      0,
+      30
+    ]
+  ]
+}

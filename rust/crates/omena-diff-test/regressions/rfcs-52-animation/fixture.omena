@@ -1,0 +1,21 @@
+--- file: src/App.module.scss
+$d:2; @keyframes spin{to{opacity:1}} .a{animation:spin #{$d}s}
+--- expect: baseline
+{
+  "css": "animation: spin 2s;",
+  "diagnostics": []
+}
+--- expect: edit
+{"path": "src/App.module.scss", "from": "spin #{$d}s", "to": "ms 2s"}
+--- expect: edited
+{
+  "css": "animation: ms 2s;",
+  "diagnostics": [
+    [
+      "missingKeyframes",
+      "ms",
+      0,
+      50
+    ]
+  ]
+}

@@ -1,0 +1,24 @@
+--- file: src/App.module.scss
+@for $x from 1 through 2 {.a{order:$x}} .b{order:3}
+--- expect: baseline
+{
+  "css": "order: 3;",
+  "diagnostics": []
+}
+--- expect: edit
+{"path": "src/App.module.scss", "from": "order:3", "to": "order:$x"}
+--- expect: edited
+{
+  "rejection": {
+    "message": "Undefined variable.",
+    "text": "$x"
+  },
+  "diagnostics": [
+    [
+      "missingSassSymbol",
+      "$x",
+      0,
+      49
+    ]
+  ]
+}

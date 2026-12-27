@@ -1,0 +1,30 @@
+--- file: src/App.module.scss
+@use "token" as m; .a{color:m.$v}
+--- file: one/_token.scss
+$v:red;
+--- file: two/_token.scss
+$other:blue;
+--- file: omena.config.json
+{"sass": {"loadPaths": ["one", "two"]}}
+--- expect: baseline
+{
+  "css": "color: red;",
+  "diagnostics": []
+}
+--- expect: edit
+{"path": "omena.config.json", "from": "\"one\", \"two\"", "to": "\"two\", \"one\""}
+--- expect: edited
+{
+  "rejection": {
+    "message": "Undefined variable.",
+    "text": "m.$v"
+  },
+  "diagnostics": [
+    [
+      "missingSassSymbol",
+      "$v",
+      0,
+      30
+    ]
+  ]
+}
