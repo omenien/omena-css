@@ -146,14 +146,22 @@ fn sync_canonicalize_path_cache_version(cache: &mut CanonicalizePathCache) {
     }
 }
 
-fn canonicalize_path_for_identity(path: &Path) -> std::io::Result<PathBuf> {
+/// Fresh physical identity for an existing path. Never use the cached
+/// missing-parent fallback when deciding where an edit may create a file.
+pub(crate) fn canonicalize_path_for_identity(path: &Path) -> std::io::Result<PathBuf> {
     #[cfg(test)]
     CANONICALIZE_SYSCALL_COUNT.with(|count| count.set(count.get().saturating_add(1)));
-    fs::canonicalize(path).map(|canonical| {
-        let lossy = canonical.to_string_lossy();
-        let stripped = omena_query::file_uri::strip_windows_verbatim_prefix(lossy.as_ref());
-        PathBuf::from(stripped.into_owned())
-    })
+    let canonical = fs::canonicalize(path)?;
+    #[cfg(windows)]
+    if let Some(raw) = canonical.to_str() {
+        use omena_query::file_uri::{
+            normalize_windows_drive_letter, strip_windows_verbatim_prefix,
+        };
+        return Ok(PathBuf::from(normalize_windows_drive_letter(
+            &strip_windows_verbatim_prefix(raw),
+        )));
+    }
+    Ok(canonical)
 }
 
 fn normalize_path_lexical(path: PathBuf) -> PathBuf {

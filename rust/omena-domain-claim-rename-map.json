@@ -74,7 +74,7 @@
     {
       "familyId": "f03",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 45385,
+      "line": 45381,
       "lineSha256": "17a6f1eadd090e76d91d0a34dead7519202c8f960c9c7c6206a6cab9dff88770",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded data-flow construction."
@@ -82,7 +82,7 @@
     {
       "familyId": "f03",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 49063,
+      "line": 49059,
       "lineSha256": "61a9fb1745b204b5d102486c1adc1c35776e5a37286ccdc4e612393140b57b43",
       "occurrenceInLine": 1,
       "justification": "The generated authority inventory quotes the production function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded data-flow construction."
@@ -90,7 +90,7 @@
     {
       "familyId": "f04",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 45607,
+      "line": 45603,
       "lineSha256": "ce8ba62f61c8c804dc16284224365ab963855a698c93259c7227c585eed3fdf7",
       "occurrenceInLine": 1,
       "justification": "The generated authority inventory quotes the production witness function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded categorical construction."
@@ -98,7 +98,7 @@
     {
       "familyId": "f04",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 45607,
+      "line": 45603,
       "lineSha256": "ce8ba62f61c8c804dc16284224365ab963855a698c93259c7227c585eed3fdf7",
       "occurrenceInLine": 2,
       "justification": "The generated authority inventory quotes the production call evidence verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded categorical construction."
@@ -106,7 +106,7 @@
     {
       "familyId": "f05",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 31283,
+      "line": 31279,
       "lineSha256": "af439bcf8cb812ac9d02b5a31881a608c6baf7d94db93bf1d808fbf429bd64c9",
       "occurrenceInLine": 0,
       "justification": "The generated authority inventory quotes the production summary function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded mathematical construction."
@@ -114,7 +114,7 @@
     {
       "familyId": "f05",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 31283,
+      "line": 31279,
       "lineSha256": "af439bcf8cb812ac9d02b5a31881a608c6baf7d94db93bf1d808fbf429bd64c9",
       "occurrenceInLine": 1,
       "justification": "The generated authority inventory quotes the production call evidence verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded mathematical construction."
@@ -122,7 +122,7 @@
     {
       "familyId": "f06",
       "sourcePath": "rust/omena-identifier-authority-census.json",
-      "line": 41735,
+      "line": 41731,
       "lineSha256": "e2eb8ef0c768ff6b59a6189d99a60b1a3f5c93994ef6a862e94c5f155e77a2b7",
       "occurrenceInLine": 1,
       "justification": "The generated authority inventory quotes the production gate function name verbatim as a counted lexical boundary; retaining that provenance does not assert the superseded multiscale construction."

@@ -402,7 +402,10 @@ impl<'a> TransformWorkspace<'a> {
     ) -> Self {
         self.documents = documents
             .iter()
-            .map(|doc| (doc.entry().style_path.as_str(), doc.document.as_ref()))
+            .map(|doc| {
+                let entry = doc.entry();
+                (entry.style_path.as_str(), entry.document())
+            })
             .collect();
         self
     }

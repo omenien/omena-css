@@ -1860,7 +1860,7 @@ pub(in crate::style) fn summarize_omena_query_style_semantic_graph_batch_from_co
 /// Exact text and projected facts determine semantic equality. The CST
 /// is an immutable backing store and its address does not affect equality.
 struct OmenaQueryStyleParserMaterializationV0(
-    std::panic::AssertUnwindSafe<std::sync::Arc<omena_parser::ParsedStyleDocumentV0>>,
+    std::panic::AssertUnwindSafe<std::sync::Arc<resident::ResidentDocument>>,
 );
 
 impl Clone for OmenaQueryStyleParserMaterializationV0 {
@@ -1932,8 +1932,11 @@ impl OmenaQueryStyleFactEntry {
     fn document(&self) -> &omena_parser::ParsedStyleDocumentV0 {
         &self.parser_materialization.0
     }
+    fn document_line_index(&self) -> &OmenaLineIndexV0 {
+        self.parser_materialization.0.line_index()
+    }
     #[cfg(all(test, feature = "salsa-memo"))]
-    fn parser_materialization_weak(&self) -> std::sync::Weak<omena_parser::ParsedStyleDocumentV0> {
+    fn parser_materialization_weak(&self) -> std::sync::Weak<resident::ResidentDocument> {
         std::sync::Arc::downgrade(&self.parser_materialization.0)
     }
 }

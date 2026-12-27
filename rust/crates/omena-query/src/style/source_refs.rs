@@ -1036,7 +1036,7 @@ pub fn summarize_omena_query_missing_selector_diagnostic(
     )
 }
 
-fn summarize_omena_query_missing_selector_diagnostic_with_line_index(
+pub(super) fn summarize_omena_query_missing_selector_diagnostic_with_line_index(
     target_style_uri: &str,
     target_style_source: &str,
     target_style_line_index: &OmenaLineIndexV0,

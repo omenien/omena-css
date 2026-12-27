@@ -1,3 +1,7 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   CodeActionKind,
@@ -181,6 +185,52 @@ describe("code-action protocol", () => {
     expect(action!.edit?.documentChanges?.[0]?.edits?.[0]?.newText).toContain(
       "omena-ignore-next-line",
     );
+  });
+
+  it("checks the live directory again before offering module creation", async () => {
+    const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "omena-create-")));
+    const root = path.join(tmp, "root");
+    const outside = path.join(tmp, "outside");
+    const folder = path.join(root, "parts");
+    const file = path.join(root, "Button.module.scss");
+    const uri = pathToFileURL(file).href;
+    const text = ".button { composes: base from './parts/Base.module.scss'; }";
+    let server: LspTestClient | undefined;
+    try {
+      mkdirSync(folder, { recursive: true });
+      mkdirSync(outside);
+      writeFileSync(file, text);
+      const active = createInProcessServer({ workspacePath: root });
+      server = active;
+      await server.initialize({
+        capabilities: {
+          workspace: { workspaceEdit: { documentChanges: true, resourceOperations: ["create"] } },
+        },
+      });
+      server.initialized();
+      server.didOpen({ textDocument: { uri, languageId: "scss", version: 1, text } });
+      const missing = (await server.waitForDiagnostics(uri)).find(
+        (item) => item.code === "missingComposedModule",
+      );
+      expect(missing).toBeDefined();
+      const request = codeActionParams(uri, [missing!]);
+      const getActions = async () => (await active.codeAction(request))?.map((item) => item.title);
+      const create = "Create Base.module.scss";
+      expect(await getActions()).toContain(create);
+      rmSync(folder, { recursive: true });
+      symlinkSync(outside, folder, process.platform === "win32" ? "junction" : "dir");
+      const moved = await getActions();
+      expect(moved).toContain("Suppress this diagnostic on the next line");
+      expect(moved).not.toContain(create);
+      rmSync(folder);
+      mkdirSync(folder);
+      expect(await getActions()).toContain(create);
+      writeFileSync(path.join(folder, "Base.module.scss"), ".base {}");
+      expect((await getActions()) ?? []).not.toContain(create);
+    } finally {
+      server?.dispose();
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it("returns an add-selector action for a missing selector in a composed module", async () => {

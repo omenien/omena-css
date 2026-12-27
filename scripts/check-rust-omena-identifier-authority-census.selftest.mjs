@@ -1792,7 +1792,15 @@ const blindSpotDisclosed =
   (control?.product === "omena.identifier-authority.census" &&
     control.propertyAuthoritySiteCount === baselineAuthorityCount &&
     control.rawPropertyIdentitySiteCount === 0);
-if (!blindSpotDisclosed) failures += 1;
+if (!blindSpotDisclosed) {
+  failures += 1;
+  // Preserve the child failure even when the full inventory diff is too
+  // large for the job log. A stale baseline is not a missed injection.
+  const { status, signal, stderr } = unlabelledControlResult ?? {};
+  process.stderr.write(
+    `unlabelled control: ${JSON.stringify({ status, signal, baselineAuthorityCount, control })}\n${stderr?.slice(0, 4096) ?? ""}\n`,
+  );
+}
 if (disclosedControlAssigned) {
   process.stdout.write(
     `${blindSpotDisclosed ? "ok  " : "FAIL"} disclosed GREEN control: unlabelled class binding remains outside the idiom arm\n`,

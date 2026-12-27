@@ -522,7 +522,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style.rs",
-        "line": 2361,
+        "line": 2364,
         "function": "summarize_omena_query_css_modules_interface_bundle_inner",
         "operation": "insert",
         "evidence": "emitted_class_names.insert(",
@@ -531,7 +531,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style.rs",
-        "line": 4691,
+        "line": 4694,
         "function": "collect_sass_partial_evaluator_selector_candidates_from_omena_parser_facts",
         "operation": "insert",
         "evidence": "if seen.insert((range_span.start, range_span.end, selector_name.clone())) {",
@@ -621,7 +621,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/transform/context.rs",
-        "line": 795,
+        "line": 798,
         "function": "derive_omena_query_transform_context_from_engine_input",
         "operation": "map-get",
         "evidence": "if let Some(used) = targeted_class_names_by_style_path.get(&canonical_target_style_path) {",
@@ -881,7 +881,7 @@
         "reason": "idiom site reviewed in the initial authored census."
       }
     ],
-    "siteDigest": "sha256:901425b734893cae605dec325e94569fe618c21044d7d9940381b2adc23cf48d"
+    "siteDigest": "sha256:90f6ed447c5257982ff4828e6f38cb879129bf5715dd88b9af57181005fda718"
   },
   "predicateCopies": {
     "derivation": "direct-character-predicate-body",
@@ -2405,23 +2405,23 @@
       },
       {
         "path": "rust/crates/omena-query/src/style.rs",
-        "line": 1949,
-        "function": "document",
+        "line": 1952,
+        "function": "document_line_index",
         "operation": "CanonicalCustomPropertyNameV0",
         "evidence": "pub custom_property_decl_names: BTreeSet<CanonicalCustomPropertyNameV0>,",
         "role": "carrier"
       },
       {
         "path": "rust/crates/omena-query/src/style.rs",
-        "line": 1950,
-        "function": "document",
+        "line": 1953,
+        "function": "document_line_index",
         "operation": "CanonicalCustomPropertyNameV0",
         "evidence": "pub custom_property_ref_names: BTreeSet<CanonicalCustomPropertyNameV0>,",
         "role": "carrier"
       },
       {
         "path": "rust/crates/omena-query/src/style.rs",
-        "line": 2516,
+        "line": 2519,
         "function": "custom_property_decl_names_for_query",
         "operation": "CanonicalCustomPropertyNameV0",
         "evidence": ") -> BTreeSet<CanonicalCustomPropertyNameV0> {",
@@ -2429,7 +2429,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style.rs",
-        "line": 2539,
+        "line": 2542,
         "function": "custom_property_ref_names_for_query",
         "operation": "CanonicalCustomPropertyNameV0",
         "evidence": ") -> BTreeSet<CanonicalCustomPropertyNameV0> {",
@@ -2437,7 +2437,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style.rs",
-        "line": 4575,
+        "line": 4578,
         "function": "collect_style_selector_hover_candidates_from_omena_parser_facts",
         "operation": "sealed-property-key",
         "evidence": "property_key: None,",
@@ -2445,7 +2445,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style.rs",
-        "line": 4603,
+        "line": 4606,
         "function": "collect_custom_property_hover_candidates_from_omena_parser_facts",
         "operation": "sealed-property-key",
         "evidence": "let Some(property_key) = fact.property_key.clone() else {",
@@ -2453,7 +2453,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style.rs",
-        "line": 4612,
+        "line": 4615,
         "function": "collect_custom_property_hover_candidates_from_omena_parser_facts",
         "operation": "sealed-property-key",
         "evidence": "property_key.as_str().to_string(),",
@@ -2461,7 +2461,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style.rs",
-        "line": 4618,
+        "line": 4621,
         "function": "collect_custom_property_hover_candidates_from_omena_parser_facts",
         "operation": "sealed-property-key",
         "evidence": "property_key: Some(property_key),",
@@ -2469,7 +2469,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style.rs",
-        "line": 4667,
+        "line": 4670,
         "function": "collect_sass_symbol_hover_candidates_from_omena_parser_facts",
         "operation": "sealed-property-key",
         "evidence": "property_key: None,",
@@ -2477,7 +2477,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style.rs",
-        "line": 4696,
+        "line": 4699,
         "function": "collect_sass_partial_evaluator_selector_candidates_from_omena_parser_facts",
         "operation": "sealed-property-key",
         "evidence": "property_key: None,",
@@ -3501,7 +3501,7 @@
       },
       {
         "path": "rust/crates/omena-query/src/style/transform/context.rs",
-        "line": 916,
+        "line": 919,
         "function": "dedupe_custom_property_names",
         "operation": "CanonicalCustomPropertyNameV0",
         "evidence": "let mut by_identity = BTreeMap::<CanonicalCustomPropertyNameV0, AuthoredPropertyTextV0>::new();",
@@ -7012,7 +7012,7 @@
         "role": "consumer"
       }
     ],
-    "siteDigest": "sha256:584505d19427dca69af296877e05929e354121cab36df86180b9ed66276e4369",
+    "siteDigest": "sha256:cd2dcb73f42c80d53073c861509d791d8182af96ad636b5f47adffb2a8abe9d8",
     "residualRawCarrierDirection": "decrease-only",
     "residualRawCarrierSiteCount": 130,
     "residualRawCarrierSites": [
@@ -14974,7 +14974,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/style.rs",
-          "line": 2486,
+          "line": 2489,
           "function": "selector_definitions_from_hover",
           "escapeId": "render-authored-helper",
           "evidence": "let _ = omena_syntax::ident::render_authored(&candidate.name, &mut name);",
@@ -15106,7 +15106,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/style/diagnostics/repairs.rs",
-          "line": 185,
+          "line": 195,
           "function": "project",
           "escapeId": "write-into-call",
           "evidence": "fix.property_name.write_into(&mut label).ok()?;",
@@ -17263,7 +17263,7 @@
           "reachingIdentitySinks": []
         }
       ],
-      "escapeSiteDigest": "sha256:36c831de62383f18bfbe49b47930668438d8cf59958f374397a3545d6439ae4a",
+      "escapeSiteDigest": "sha256:314bd2ae2bc8f0d1d178e3393126f42b8e05ce1d05f290092c3bb017a6bf6f81",
       "identityFlowCount": 24,
       "identityFlows": [
         {
@@ -17688,7 +17688,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/style.rs",
-          "line": 2486,
+          "line": 2489,
           "function": "selector_definitions_from_hover",
           "escapeId": "render-authored-helper",
           "sinkClass": "emitter-output",
@@ -17788,7 +17788,7 @@
         },
         {
           "path": "rust/crates/omena-query/src/style/diagnostics/repairs.rs",
-          "line": 185,
+          "line": 195,
           "function": "project",
           "escapeId": "write-into-call",
           "sinkClass": "returned-to-emitter",
@@ -18137,7 +18137,7 @@
           "derivation": "sink=witness; class=returned-to-emitter; function-return=TransformCascadeProofObligationV0"
         }
       ],
-      "writeIntoSiteDigest": "sha256:3d2106a939e9ba32038b8c96c8066907f51eaddede189c4bc65383a3a88fc221",
+      "writeIntoSiteDigest": "sha256:abd15bd9e6690656c64c8fbebc03421d27c26a5e3c67869aaa0a13a02fb03a4f",
       "unresolvedCallEdges": [
         {
           "path": "rust/crates/omena-cli/src/minify.rs",
@@ -18789,9 +18789,9 @@
       "identityDeriveViolationCount": 0,
       "nativeFlow": {
         "solverDigest": "f216ed19323fe80306b7b8a9820d99e9fc316df23df1ad24c020b33b81c23be8",
-        "sourceDigest": "b34071cefa7060b8ac72c8f16357b7e40d979ad1f972b472fc3d21feea0483da",
-        "functions": 12176,
-        "membershipDigest": "e90be0ee95c15a27d983d136b6456897780f64542b7ae12cccc2f46baf4c3902",
+        "sourceDigest": "cd3baf43d3c00e9c7d9082aa18ff5fb6429964515699724f2d5a5fc3d25891b1",
+        "functions": 12180,
+        "membershipDigest": "c77ddec75907af522afd7cb33135926e7fed260efe0599f97343536ea644c7f3",
         "dispatch": [
           {
             "file": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
@@ -20752,7 +20752,6 @@
           "2ec9051b9d1f638950f32ff03afb7719ddcad83449bb368a608d499f362ebc76",
           "2ed0dcf00f5b61fe2826678f7e66b5c2c0fcaca6522d7aa516a5fd9c2bcba174",
           "2ee39b283843db774b8f9661c0bd2a15a27a18260fb142f0d3cee65154b645e0",
-          "2eea035c1efdf70e462013e6003280c03aad3efd42a91c2f6752798ea82f09cb",
           "2ef05d8912053bfc4a58eb75719bb3ed8234e5f4926855bcdaad338531784d0b",
           "2efc82806fa9169d330a0f49fb68c58549044f1bfa02c1c03db096582bf433a3",
           "2f010afd4b320e0559d3343ca34f3160199b6b2e6a8f9302b53717a5f3dbe66c",
@@ -20912,7 +20911,6 @@
           "32d0584f30121122592deb418aff3a62ee3aaf1b45d0f10678537c51ec88ee15",
           "32d225d640023b82b4378331e772e0e09d35afde5570cff10ca90cbe8027c704",
           "32d401a85436b2b7a4d99298b004d60cccbdaf7cadd4f9306b15eed783d01d58",
-          "32daf846380be3f1511833930507a6ce7d734ef75b768e71aac964d54bdcfcbc",
           "32f01fbce9a5265f720417ee36fea0cd402cae957bcba1fe3c9ae47547df0dc4",
           "32f318ae09a9e110b1d85fdfb2f82143ff935ae6295a9fd668935e2ee47e52a1",
           "330589d4c80abdf41ee78f0af6807e56559c4f552fe50b5f8c328743cbfbb5dc",
@@ -21363,7 +21361,6 @@
           "3eb0b643bcaded0f638e00990b4f30a1f3e03a0583224a51099dd8ff8d0c93be",
           "3ebc55c63b74e1a7374858d5c29cfd9ee7465b622f5a3b07024e9ee101b7a34f",
           "3ebe9b0138979b6ea82c652dad08c8e4bfc17f77d4c06080531108f7d5cf7c9a",
-          "3ec48f99974ec163b29566faeb8668db582822c79d0babc5fa0665973930f7b5",
           "3ec6103ae704bbc1f0a1e70efd3b5ea8a8419227c5ee015e1d679d69c4ebe645",
           "3ed072eb625802f8f3c529aa325ba15a8492c691adf08e9dfd480721d4ad8fb4",
           "3ed7b61d928919bfd69bc60fbd35b271ad86643500134b7850b3ec38f5d33900",
@@ -23994,6 +23991,7 @@
           "7b57e16cfaf1b87dcf4331cd5af5f042c6dcf7b9c72de1f271e0ed41c4a71afe",
           "7b5d50b7487c9dc67c05fd8033a0eb84f9cd47dd0f1fd00e285766d16487de47",
           "7b636bfbb597218d32df5122681d065830b3f03bc17bd024a2bd7d1d01d4a1e0",
+          "7b70468b0470aef65194d407c036245279990018be2234a8cc28234e34ba3f37",
           "7b73fc0dafe0e831ee95fa16a30c657a3a6be4849f26017ed32c8872f34e4ff2",
           "7b7eaa84687f3727a7bae661ce8b187e99473a9026d7025c0555836401ca8be1",
           "7b81145f4b6f3facb61914b14b2196f33babe75822ecaf09989b8b95cdb6b3e3",
@@ -24447,6 +24445,7 @@
           "86d3c5d740e54f6ef345e42757e869a5fe88b1d6ca3f91b1358effd9306e21c6",
           "86d7d480112776b65abfe094c2df7f16cbfda6d2a223ce9be4842f7b3154ae1f",
           "86dcb1925a2baab89a8985b1589bfb005423d38ce9aa0c192d9dd18fba334cd2",
+          "86df2453f5b99eae435aaf1c2db2d105e5f273c7f6234fe27c218c9e13992d01",
           "86df973ddbc26370f370398a76371fc082d1de508be29a8b22dc0fef29edce98",
           "86e58ae06db12c2da69e4d33ca91e680fb8615ffaf96b4e9e27403d2e1d3307f",
           "86f27e6a8f4824f6f4975098d48f2f694844772763c0200e89f876e77a2ffde0",
@@ -24566,7 +24565,6 @@
           "894e9028075b805c91ed9c5e5156057d0cd3790335a7262ad21f3b270c4809f5",
           "89525bed97868c04d1ccd8cd61621cba39b1dfdc534d5e4346f959cba9398d28",
           "8954531ce45c555997200bb862a9af894d3bbbe1f2634742cedc020d2837350c",
-          "895ecc50b7d4a8e0d85e57747a6772c6d27ebabb4767e7413051a1d551ae3068",
           "8966e7deb69a4abd0b4a9360d6dd8ecf87a16e27e420534ca093130e9ba1b09f",
           "897ab07e807c106b313007cf30a5871b0a7fa6e1db3d119d76e02c4108ecb81f",
           "89867ad082dadd1bcebe36106654d09976da3b3858b192230d61640cdb5330a6",
@@ -24798,6 +24796,7 @@
           "8ee1e7bf65cd3511dd1c012bd030c84e0d1718255c6c126105627449ef3c0136",
           "8ee4e181f0562d3e61d48604e9e31d0613555917043a28d3a0592b6b0d315fde",
           "8ee5088b573c1352f067764b8adaaafa6a65aff31171e5bff2dff0c9fa177ea4",
+          "8ee88417fb99548a06768a8b83da93449e3523486782d30734bcbac9920a01ff",
           "8ee91425a9c5183d6c600d3555f0d5f08990db7efd7b1834741013ffc2a7e32e",
           "8eef24ef17a6c5e7287e89f111d83f51da9c99ce066225717039debec76f474a",
           "8ef4f6dfd6945899884b9994221b4d5f8d0e5dc2fcb144bab03844e1c5f22c84",
@@ -26250,7 +26249,6 @@
           "b255a49755917fdff3d6d101d5dde21864556c5b4b8d1ac616f01c10b886d4b5",
           "b25a4800334a195e4b27bd3ff53d63b4060655e42af4cc2a9b389844bfc03009",
           "b27012077fd9d14df5fb37e691bc1acecce6f671d22ca19700f57e78536243cf",
-          "b270bc4caa9b51a36a1635a36a77b2d5a74a19d227c7a0bc0ecf11528cad3ae0",
           "b27558e090da39a5e1d85ffb5406b33b8771683e3c465a4707c07f500d9c6730",
           "b27558e090da39a5e1d85ffb5406b33b8771683e3c465a4707c07f500d9c6730",
           "b2867c460c4f750ffcacb19d598cc9aa1e2e3ae03055f4802490aa4636574ce6",
@@ -26358,6 +26356,7 @@
           "b4efc17d9b8f4a1961b9bb536ebb43e10ec249d1a614dbfb499dd506a53379d9",
           "b50d436d417e5b4b4479281dab53cd4b0370336610f8657d8fa8cc5e2e99e88a",
           "b50e798392c180beef3611ce9a381dee31b874c67b50378001492b830911a735",
+          "b516063b79ad003b4df9418002b3078b2cbf025e5f889685caf3764c602117bd",
           "b51d401842e84b9cf0a95056eb1a86d4ad114858d7bc5212814f32345b81f9d7",
           "b51d5170714d945932f8fa0eea10e74561689e82912467be9f69373c7b414049",
           "b528b1f4ccc38fc5ea1e360f69fa7d1c56b4b54b2701a523508bf1f0601c0657",
@@ -26549,7 +26548,6 @@
           "b98fcd7bdbc0d6efc86c3e532e1dba59850b0fc10ca4726e0b9a3d05413445ba",
           "b9979a9f0f5919c70e10421b02e903990018f552b68dbb10591b9b7b5f00a4d1",
           "b998d8684ac9f111abefdd9511ec8c06efa75686d1dfcc36487413379514e4c4",
-          "b99e5911cb600cdbca99bd21fd68f46891c2fe79a6356b52bcc10b4f1e505734",
           "b9bc87ad3771ffa9fecdff22ea0dc1d173186cb16299869319bc6b5b9cb62208",
           "b9bcdcf14b35e2f6cec9b1faeec1414bdf6212d82ec3e0fd9ed200dcaf2ee30e",
           "b9bd5d9eb9bd98581f1c9aca4e3ccf4a1fcdc331c199a863e43f39d125cf3538",
@@ -27247,6 +27245,7 @@
           "ca9956304f0a671f292ee91c5dcf1c70c989c00873d56108a2c2ee16d8080fde",
           "ca9a21e5cdeee46a7053496dd58a90339d21292139673a6b67e4b85e96d3b79a",
           "caa312384e328ff5354cf619473a6766f5510f2d90e242026191f62a06205cbb",
+          "caa644bb910cd62b9ef45efca80a791ee3001fa8343106f33f9ebf71a56aa434",
           "caaab92b372d20b534fe733568ac699fc9dd735268d7f01cc9b73bdfa0bb3284",
           "cab5217d55699c7f22a857b87c241b4f86aa8cd22bf2849da355c0d6f29d19e7",
           "cabe5be5de6ca0c1247f37ca49e16ba39e30fc155b8fef3605f1e4712c28177a",
@@ -27601,7 +27600,6 @@
           "d39dee0c89a57c5446d92fc9061b5fbb3610d0869cf68b61586ecf492aafeb1c",
           "d39e97e3ca12b94e1f5bc269251921be97cdb5784fc2b1ba17dca40b08e671b9",
           "d3bfea26dc958e402448b05b95ea456d0c98ffbc56d772310c717010029897a8",
-          "d3c04bf478d8da4cc4624606afc22eb7f1f95402992dbfa00f3229acf756cf74",
           "d3c539b6ba95e1b9c3c0be9503714d9d2ea9e00190d81f8ff71ecd0a24139651",
           "d3c753f862535b94d7f05445ad74ff277707e93cde070d29f48799520803f59c",
           "d3c924b43c19a99f3da96648f00b027e3f5476b82d1d2fbf73ed22a05a79420c",
@@ -27722,7 +27720,6 @@
           "d6814964486cb986e617547e28e2e694f35a8034f6d8cd69b5a7ec70423de7a2",
           "d6842260e40a34bcbd2364f4f9ff08577900cf055d021ebd9a7bbcaa8298d2ff",
           "d68536d20e2b7f3b62476cd0c2643890091982472ffeeab55376b72829fdf309",
-          "d689188f873cf0b2486e37d213089170b2f9c57b8dc348659141ed4fba637aa3",
           "d68f64c6f548bfb3762387560fbe5bf0b5a234e17b7936b1d3e86206bf864ee1",
           "d694730eab93f09240391a5a2bcac84ecd277283bf9b4a7b1fe32efa438c6f68",
           "d696c9f446f19e6f8402cbe886bdd664b80002beaa8f17d0b4e9baf5fd0da4dc",
@@ -27871,7 +27868,6 @@
           "d97d86344a7dfd2be5ac1defdb6beed2364210f6631b728ddeed52788947a8cc",
           "d986d56893cf4fc30846ec1e33eb75c770cc95113bf668bb949e3e822926a225",
           "d986d56893cf4fc30846ec1e33eb75c770cc95113bf668bb949e3e822926a225",
-          "d9907c704192f6fc87ee641387958c0e6c76c21cf066e3e839051971e4c33554",
           "d999a80872fcea2741f139532ee3f72b01302e9e717f8f0f39a2363fef4da8b6",
           "d99e6d5ecffbdc1146da90af5b8a350d949b6cdd798e3fb585e840ad0847d03a",
           "d99f8295b169eb0854b2bd1c461906e7503305b86a44fe143903d6925300840d",
@@ -31288,67 +31284,67 @@
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000sass_module_public_member_names_from_parser_facts\u0000carrier-field-spelling:closure-binder\u0000.filter(|fact| fact.kind == ParsedVariableFactKind::ScssDeclaration && fact.is_top_level)",
               "kind": "callback",
-              "line": 2441,
+              "line": 2444,
               "column": 16
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000sass_module_public_member_names_from_parser_facts\u0000carrier-field-spelling:closure-binder\u0000.filter_map(|fact| fact.name.as_non_property())",
               "kind": "callback",
-              "line": 2442,
+              "line": 2445,
               "column": 20
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000sass_module_public_member_names_from_parser_facts\u0000carrier-field-spelling:closure-binder\u0000.filter(|fact| fact.kind == ParsedSassSymbolFactKind::MixinDeclaration && fact.is_top_level)",
               "kind": "callback",
-              "line": 2448,
+              "line": 2451,
               "column": 16
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000sass_module_public_member_names_from_parser_facts\u0000carrier-field-spelling:closure-binder\u0000.filter_map(|fact| canonical_public_sass_member_name(fact.name.as_str()))",
               "kind": "callback",
-              "line": 2449,
+              "line": 2452,
               "column": 20
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000sass_module_public_member_names_from_parser_facts\u0000carrier-field-spelling:closure-binder\u0000.filter(|fact| {",
               "kind": "callback",
-              "line": 2454,
+              "line": 2457,
               "column": 16
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000sass_module_public_member_names_from_parser_facts\u0000carrier-field-spelling:closure-binder\u0000.filter_map(|fact| canonical_public_sass_member_name(fact.name.as_str()))",
               "kind": "callback",
-              "line": 2457,
+              "line": 2460,
               "column": 20
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000selector_definitions_from_hover\u0000carrier-field-spelling:closure-binder\u0000.filter(|candidate| candidate.kind == \"selector\")",
               "kind": "callback",
-              "line": 2483,
+              "line": 2486,
               "column": 16
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000summarize_css_modules_cross_file_resolution_from_semantic_facts_and_import_edges\u0000carrier-field-spelling:closure-binder\u0000.map(|edge| OmenaQueryCssModulesValueClosureEdgeV0 {",
               "kind": "callback",
-              "line": 3725,
+              "line": 3728,
               "column": 13
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000summarize_css_modules_cross_file_resolution_from_semantic_facts_and_import_edges\u0000carrier-field-spelling:closure-binder\u0000.map(|edge| OmenaQueryCssModulesIcssClosureEdgeV0 {",
               "kind": "callback",
-              "line": 3737,
+              "line": 3740,
               "column": 13
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000summarize_css_modules_cross_file_resolution_from_semantic_inputs\u0000carrier-field-spelling:closure-binder\u0000.map(|edge| OmenaQueryCssModulesValueClosureEdgeV0 {",
               "kind": "callback",
-              "line": 3887,
+              "line": 3890,
               "column": 13
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000summarize_css_modules_cross_file_resolution_from_semantic_inputs\u0000carrier-field-spelling:closure-binder\u0000.map(|edge| OmenaQueryCssModulesIcssClosureEdgeV0 {",
               "kind": "callback",
-              "line": 3899,
+              "line": 3902,
               "column": 13
             },
             {
@@ -31900,7 +31896,7 @@
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000derive_omena_query_transform_context_from_engine_input\u0000carrier-field-spelling:closure-binder\u0000.filter_map(|selector| {",
               "kind": "callback",
-              "line": 852,
+              "line": 855,
               "column": 28
             },
             {
@@ -39166,133 +39162,133 @@
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000collect_omena_query_style_fact_entry_from_raw\u0000place-expression-receiver:push\u0000.or_default()",
               "kind": "mutate:push",
-              "line": 2137,
+              "line": 2140,
               "column": 28
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000collect_omena_query_style_fact_entry_from_raw\u0000place-expression-receiver:push\u0000.or_default()",
               "kind": "mutate:push",
-              "line": 2150,
+              "line": 2153,
               "column": 28
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000collect_omena_query_style_fact_entry_from_raw\u0000place-expression-receiver:push\u0000.or_default()",
               "kind": "mutate:push",
-              "line": 2161,
+              "line": 2164,
               "column": 28
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000memoized_configurable_names\u0000place-expression-receiver:insert\u0000.borrow_mut()",
               "kind": "mutate:insert",
-              "line": 3564,
+              "line": 3567,
               "column": 20
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000summarize_css_modules_cross_file_resolution_from_module_interfaces_and_pre_resolved_import_edges\u0000place-expression-argument:&mut\u0000for facts in &mut semantic_facts {",
               "kind": "borrow",
-              "line": 3663,
+              "line": 3666,
               "column": 17
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000summarize_css_modules_cross_file_resolution_from_module_interfaces_and_pre_resolved_import_edges\u0000place-expression-argument:&mut\u0000for edge in &mut facts.css_module_composes_edges {",
               "kind": "borrow",
-              "line": 3664,
+              "line": 3667,
               "column": 20
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000summarize_css_modules_cross_file_resolution_from_module_interfaces_and_pre_resolved_import_edges\u0000place-expression-argument:&mut\u0000for edge in &mut facts.css_module_value_import_edges {",
               "kind": "borrow",
-              "line": 3674,
+              "line": 3677,
               "column": 20
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000summarize_css_modules_cross_file_resolution_from_module_interfaces_and_pre_resolved_import_edges\u0000place-expression-argument:&mut\u0000for edge in &mut facts.icss_import_edges {",
               "kind": "borrow",
-              "line": 3683,
+              "line": 3686,
               "column": 20
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000propagate\u0000place-expression-argument:&mut\u0000fn propagate(&self, used: &mut BTreeMap<String, BTreeSet<String>>) {",
               "kind": "annotation",
-              "line": 4295,
+              "line": 4298,
               "column": 30
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000propagate_observing\u0000place-expression-argument:&mut\u0000used: &mut BTreeMap<String, BTreeSet<String>>,",
               "kind": "annotation",
-              "line": 4300,
+              "line": 4303,
               "column": 14
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000propagate_observing\u0000place-expression-argument:&mut\u0000mut observer: Option<&mut usage_proof::Capture>,",
               "kind": "annotation",
-              "line": 4301,
+              "line": 4304,
               "column": 29
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000propagate_observing\u0000place-expression-receiver:insert\u0000.or_default()",
               "kind": "mutate:insert",
-              "line": 4320,
+              "line": 4323,
               "column": 32
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000propagate_observing\u0000place-expression-receiver:insert\u0000.or_default()",
               "kind": "mutate:insert",
-              "line": 4324,
+              "line": 4327,
               "column": 28
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000collect_style_selector_hover_candidates_from_omena_parser_facts\u0000place-expression-argument:&mut\u0000seen: &mut BTreeSet<(usize, usize, String)>,",
               "kind": "annotation",
-              "line": 4557,
+              "line": 4560,
               "column": 10
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000collect_style_selector_hover_candidates_from_omena_parser_facts\u0000place-expression-argument:&mut\u0000candidates: &mut Vec<OmenaQueryStyleHoverCandidateV0>,",
               "kind": "annotation",
-              "line": 4558,
+              "line": 4561,
               "column": 16
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000collect_custom_property_hover_candidates_from_omena_parser_facts\u0000place-expression-argument:&mut\u0000seen: &mut BTreeSet<(usize, usize, String)>,",
               "kind": "annotation",
-              "line": 4588,
+              "line": 4591,
               "column": 10
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000collect_custom_property_hover_candidates_from_omena_parser_facts\u0000place-expression-argument:&mut\u0000candidates: &mut Vec<OmenaQueryStyleHoverCandidateV0>,",
               "kind": "annotation",
-              "line": 4589,
+              "line": 4592,
               "column": 16
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000collect_sass_symbol_hover_candidates_from_omena_parser_facts\u0000place-expression-argument:&mut\u0000seen: &mut BTreeSet<(usize, usize, String)>,",
               "kind": "annotation",
-              "line": 4631,
+              "line": 4634,
               "column": 10
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000collect_sass_symbol_hover_candidates_from_omena_parser_facts\u0000place-expression-argument:&mut\u0000candidates: &mut Vec<OmenaQueryStyleHoverCandidateV0>,",
               "kind": "annotation",
-              "line": 4632,
+              "line": 4635,
               "column": 16
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000collect_sass_partial_evaluator_selector_candidates_from_omena_parser_facts\u0000place-expression-argument:&mut\u0000seen: &mut BTreeSet<(usize, usize, String)>,",
               "kind": "annotation",
-              "line": 4680,
+              "line": 4683,
               "column": 10
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000collect_sass_partial_evaluator_selector_candidates_from_omena_parser_facts\u0000place-expression-argument:&mut\u0000candidates: &mut Vec<OmenaQueryStyleHoverCandidateV0>,",
               "kind": "annotation",
-              "line": 4681,
+              "line": 4684,
               "column": 16
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000push_omena_query_ready_surface\u0000place-expression-argument:&mut\u0000fn push_omena_query_ready_surface(ready_surfaces: &mut Vec<&'static str>, surface: &'static str) {",
               "kind": "annotation",
-              "line": 5091,
+              "line": 5094,
               "column": 50
             },
             {
@@ -40258,31 +40254,31 @@
             {
               "key": "rust/crates/omena-query/src/style/resident.rs\u0000sass_ranges\u0000place-expression-receiver:insert\u0000result.deferred.insert(occurrence);",
               "kind": "mutate:insert",
-              "line": 140,
+              "line": 159,
               "column": 31
             },
             {
               "key": "rust/crates/omena-query/src/style/resident.rs\u0000sass_ranges\u0000place-expression-receiver:insert\u0000result.deferred.insert(occurrence);",
               "kind": "mutate:insert",
-              "line": 159,
+              "line": 178,
               "column": 31
             },
             {
               "key": "rust/crates/omena-query/src/style/resident.rs\u0000sass_ranges\u0000place-expression-receiver:insert\u0000result.module_origins.insert(definition);",
               "kind": "mutate:insert",
-              "line": 164,
+              "line": 183,
               "column": 31
             },
             {
               "key": "rust/crates/omena-query/src/style/resident.rs\u0000sass_ranges\u0000place-expression-receiver:insert\u0000result.parameters.insert(definition);",
               "kind": "mutate:insert",
-              "line": 167,
+              "line": 186,
               "column": 31
             },
             {
               "key": "rust/crates/omena-query/src/style/resident.rs\u0000sass_ranges\u0000place-expression-receiver:insert\u0000result.public.insert((symbol.symbol_kind, name), definition);",
               "kind": "mutate:insert",
-              "line": 186,
+              "line": 205,
               "column": 31
             },
             {
@@ -40960,67 +40956,67 @@
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000derive_omena_query_transform_context_from_engine_input\u0000place-expression-receiver:extend\u0000.or_default()",
               "kind": "mutate:extend",
-              "line": 735,
+              "line": 738,
               "column": 36
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000derive_omena_query_transform_context_from_engine_input\u0000place-expression-receiver:extend\u0000.or_default()",
               "kind": "mutate:extend",
-              "line": 745,
+              "line": 748,
               "column": 32
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000merge_context_list\u0000place-expression-argument:&mut\u0000fn merge_context_list(target: &mut Vec<String>, additional: &[String]) {",
               "kind": "annotation",
-              "line": 904,
+              "line": 907,
               "column": 30
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000merge_context_records_by_key\u0000place-expression-argument:&mut\u0000fn merge_context_records_by_key<T, F>(target: &mut Vec<T>, overrides: &[T], key: F)",
               "kind": "annotation",
-              "line": 939,
+              "line": 942,
               "column": 46
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000merge_design_token_routes_by_key\u0000place-expression-argument:&mut\u0000target: &mut Vec<omena_query_transform_runner::TransformDesignTokenRouteV0>,",
               "kind": "annotation",
-              "line": 956,
+              "line": 959,
               "column": 12
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000merge_class_context_records_by_key\u0000place-expression-argument:&mut\u0000fn merge_class_context_records_by_key<T, F>(target: &mut Vec<T>, overrides: &[T], key: F)",
               "kind": "annotation",
-              "line": 973,
+              "line": 976,
               "column": 52
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000append_class_context_records_first_witness\u0000place-expression-argument:&mut\u0000fn append_class_context_records_first_witness<T, F>(target: &mut Vec<T>, candidates: &[T], key: &F)",
               "kind": "annotation",
-              "line": 988,
+              "line": 991,
               "column": 60
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000merge_module_css_module_contexts_first_witness\u0000place-expression-argument:&mut\u0000&mut merged[index]",
               "kind": "borrow",
-              "line": 1021,
+              "line": 1024,
               "column": 12
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000merge_module_css_module_contexts_first_witness\u0000place-expression-argument:&mut\u0000&mut merged[index]",
               "kind": "borrow",
-              "line": 1027,
+              "line": 1030,
               "column": 12
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000merge_module_css_module_contexts_first_witness\u0000place-expression-argument:&mut\u0000&mut target.class_name_rewrites,",
               "kind": "borrow",
-              "line": 1030,
+              "line": 1033,
               "column": 12
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000merge_module_css_module_contexts_first_witness\u0000place-expression-argument:&mut\u0000&mut target.composes_resolutions,",
               "kind": "borrow",
-              "line": 1035,
+              "line": 1038,
               "column": 12
             },
             {
@@ -43857,7 +43853,7 @@
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000merge_class_context_records_by_key\u0000assignment-form-container-write:Vec\u0000*target = merged;",
               "kind": "assignment",
-              "line": 985,
+              "line": 988,
               "column": 12
             },
             {
@@ -46626,61 +46622,61 @@
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000selector_definitions_from_hover\u0000non-string-container-egress:Vec.into_iter\u0000keyed_definitions",
               "kind": "egress:into_iter",
-              "line": 2508,
+              "line": 2511,
               "column": 4
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000sass_module_rule_configuration_surfaces_for_query\u0000non-string-container-egress:BTreeMap.iter\u0000variable_overrides: forward_variable_overrides",
               "kind": "egress:iter",
-              "line": 2605,
+              "line": 2608,
               "column": 40
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000collect_load_path_roots\u0000non-string-container-egress:BTreeSet.into_iter\u0000roots.into_iter().collect()",
               "kind": "egress:into_iter",
-              "line": 2724,
+              "line": 2727,
               "column": 4
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000canonical_available_style_path\u0000non-string-container-egress:BTreeSet.iter\u0000available_style_paths",
               "kind": "egress:iter",
-              "line": 3328,
+              "line": 3331,
               "column": 4
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000summarize_css_modules_cross_file_resolution_from_module_interfaces_and_pre_resolved_import_edges\u0000non-string-container-egress:Vec.iter\u0000let resolved_sources = edges",
               "kind": "egress:iter",
-              "line": 3648,
+              "line": 3651,
               "column": 27
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000css_modules_cross_file_resolution_from_query_parts\u0000non-string-container-egress:Vec.iter\u0000let resolved_import_edge_count = edges",
               "kind": "egress:iter",
-              "line": 3996,
+              "line": 3999,
               "column": 37
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000css_modules_cross_file_resolution_from_query_parts\u0000non-string-container-egress:Vec.iter\u0000let matched_name_count = edges",
               "kind": "egress:iter",
-              "line": 4000,
+              "line": 4003,
               "column": 29
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000resolve_css_modules_import_edge_for_query\u0000non-string-container-egress:BTreeMap.get\u0000.and_then(|style_path| reachable.get(style_path));",
               "kind": "egress:get",
-              "line": 4095,
+              "line": 4098,
               "column": 31
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000resolve_css_modules_import_edge_for_query\u0000non-string-container-egress:BTreeMap.get\u0000.and_then(|style_path| facts_by_path.get(style_path))",
               "kind": "egress:get",
-              "line": 4098,
+              "line": 4101,
               "column": 31
             },
             {
               "key": "rust/crates/omena-query/src/style.rs\u0000propagate_observing\u0000non-string-container-egress:BTreeMap.iter\u0000let roots = used.iter().flat_map(|(path, names)| {",
               "kind": "egress:iter",
-              "line": 4303,
+              "line": 4306,
               "column": 20
             },
             {
@@ -46918,9 +46914,9 @@
               "column": 4
             },
             {
-              "key": "rust/crates/omena-query/src/style/diagnostics/repairs.rs\u0000project\u0000non-string-container-egress:BTreeMap.get\u0000let doc = sources.get(uri)?.as_ref()?.document();",
+              "key": "rust/crates/omena-query/src/style/diagnostics/repairs.rs\u0000project\u0000non-string-container-egress:BTreeMap.get\u0000let doc = sources.get(uri)?.as_ref()?;",
               "kind": "egress:get",
-              "line": 169,
+              "line": 174,
               "column": 18
             },
             {
@@ -47214,7 +47210,7 @@
             {
               "key": "rust/crates/omena-query/src/style/resident.rs\u0000input_plan\u0000non-string-container-egress:Vec.iter_mut\u0000for (ordinal, request) in requests.iter_mut().enumerate() {",
               "kind": "egress:iter_mut",
-              "line": 322,
+              "line": 341,
               "column": 38
             },
             {
@@ -47466,43 +47462,43 @@
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000derive_omena_query_transform_context_from_engine_input\u0000non-string-container-egress:BTreeSet.into_iter\u0000reachable_class_names: reachable_class_names.into_iter().collect(),",
               "kind": "egress:into_iter",
-              "line": 799,
+              "line": 802,
               "column": 31
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000derive_omena_query_transform_context_from_engine_input\u0000non-string-container-egress:BTreeSet.into_iter\u0000unattributed_class_names.into_iter().collect(),",
               "kind": "egress:into_iter",
-              "line": 891,
+              "line": 894,
               "column": 8
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000derive_omena_query_transform_context_from_engine_input\u0000non-string-container-egress:BTreeSet.into_iter\u0000projected_class_names.into_iter().collect(),",
               "kind": "egress:into_iter",
-              "line": 893,
+              "line": 896,
               "column": 8
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000merge_context_records_by_key\u0000non-string-container-egress:Vec.iter_mut\u0000if let Some(existing) = target.iter_mut().find(|existing| key(existing) == item_key) {",
               "kind": "egress:iter_mut",
-              "line": 946,
+              "line": 949,
               "column": 32
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000merge_design_token_routes_by_key\u0000non-string-container-egress:Vec.iter_mut\u0000if let Some(existing) = target",
               "kind": "egress:iter_mut",
-              "line": 961,
+              "line": 964,
               "column": 32
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000append_class_context_records_first_witness\u0000non-string-container-egress:Vec.iter\u0000let occupied_canonical_keys = target",
               "kind": "egress:iter",
-              "line": 993,
+              "line": 996,
               "column": 34
             },
             {
               "key": "rust/crates/omena-query/src/style/transform/context.rs\u0000append_class_context_records_first_witness\u0000non-string-container-egress:Vec.iter\u0000let mut admitted_raw_keys = target",
               "kind": "egress:iter",
-              "line": 997,
+              "line": 1000,
               "column": 32
             },
             {
@@ -49775,25 +49771,25 @@
         }
       ],
       "cannotSee": [
-        "scripts/check-rust-omena-identifier-authority-census.ts:9880: /tests/ trees are outside the product escape-flow scan.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9881: */tests.rs files are outside the product escape-flow scan.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9882: *_test.rs files are outside the product escape-flow scan.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9968: #[cfg(test)] items are masked before escape-flow analysis.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9884: /src/bin/ files are excluded; named binaries: rust/crates/engine-style-parser/src/bin/engine-style-parser-canonical-candidate.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-canonical-producer.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-css-modules-intermediate.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-evaluator-candidates.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-index-producer.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-index-summary.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-summary.rs:1, rust/crates/omena-benchmarks/src/bin/bundler_productization_surface_snapshot.rs:1, rust/crates/omena-benchmarks/src/bin/emitted_css_golden_gate.rs:1, rust/crates/omena-benchmarks/src/bin/flow_artifact_reuse_profile.rs:1, rust/crates/omena-benchmarks/src/bin/headline_axis_fidelity_snapshot.rs:1, rust/crates/omena-benchmarks/src/bin/parser_edit_trace_slope_profile.rs:1, rust/crates/omena-benchmarks/src/bin/parser_fact_collection_profile.rs:1, rust/crates/omena-benchmarks/src/bin/transform_ir_transaction_profile.rs:1, rust/crates/omena-benchmarks/src/bin/transform_relex_baseline_gate.rs:1, rust/crates/omena-benchmarks/src/bin/z5_criterion_surface_snapshot.rs:1, rust/crates/omena-benchmarks/src/bin/z5_format_idempotence.rs:1, rust/crates/omena-benchmarks/src/bin/z5_parser_product_cutover.rs:1, rust/crates/omena-benchmarks/src/bin/z5_style_corpus_snapshot.rs:1, rust/crates/omena-bundler/src/bin/omena-emission-order-contract.rs:1, rust/crates/omena-cascade-proof/src/bin/omena-cascade-discharge-ledger.rs:1, rust/crates/omena-cli/src/bin/omenad.rs:1, rust/crates/omena-cli/src/bin/trace.rs:1, rust/crates/omena-diff-test/src/bin/authority/identity.rs:1, rust/crates/omena-diff-test/src/bin/cascade_key_producer_census.rs:1, rust/crates/omena-diff-test/src/bin/omena-diff-test-boundary.rs:1, rust/crates/omena-diff-test/src/bin/omena-linked-emission-byte-differential.rs:1, rust/crates/omena-diff-test/src/bin/omena-query-harness.rs:1, rust/crates/omena-diff-test/src/bin/omena-rust-authority-audit.rs:1, rust/crates/omena-diff-test/src/bin/omena-source-frontend-rust-capture.rs:1, rust/crates/omena-diff-test/src/bin/omena-source-precision-baseline.rs:1, rust/crates/omena-diff-test/src/bin/render_sass_bail_site_product_view.rs:1, rust/crates/omena-lsp-server/src/bin/omena-lsp-server-boundary.rs:1, rust/crates/omena-lsp-server/src/bin/omena-lsp-server.rs:1, rust/crates/omena-parser/src/bin/omena-parser-canonical-candidate.rs:1, rust/crates/omena-parser/src/bin/omena-parser-canonical-producer.rs:1, rust/crates/omena-parser/src/bin/omena-parser-css-modules-intermediate.rs:1, rust/crates/omena-parser/src/bin/omena-parser-evaluator-candidates.rs:1, rust/crates/omena-parser/src/bin/omena-parser-lex.rs:1, rust/crates/omena-parser/src/bin/omena-parser-style-facts.rs:1, rust/crates/omena-parser/src/bin/omena-parser-summary.rs:1, rust/crates/omena-query/src/bin/omena-query-m4-axis-c-readiness.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-boundary.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-graph.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-observation-contract.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-observation.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-source-evidence.rs:1, rust/crates/omena-spec-audit/src/bin/omena-spec-audit-boundary.rs:1, rust/crates/omena-testkit/src/bin/omena-testkit-boundary.rs:1, rust/crates/omena-testkit/src/bin/omena-testkit-parse-fixture.rs:1, rust/crates/omena-transform-print/src/bin/transform_source_map_integrity.rs:1, rust/crates/omena-tsgo-client/src/bin/omena-tsgo-client-boundary.rs:1, rust/crates/omena-tsgo-client/src/bin/omena-tsgo-span-type-fact-capture.rs:1.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9885: *_generated.rs files are excluded.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9879: benches/, examples/, and build.rs are outside the /src/ production-source root.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9886: /tests/ trees are outside the product escape-flow scan.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9887: */tests.rs files are outside the product escape-flow scan.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9888: *_test.rs files are outside the product escape-flow scan.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9974: #[cfg(test)] items are masked before escape-flow analysis.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9890: /src/bin/ files are excluded; named binaries: rust/crates/engine-style-parser/src/bin/engine-style-parser-canonical-candidate.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-canonical-producer.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-css-modules-intermediate.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-evaluator-candidates.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-index-producer.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-index-summary.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-summary.rs:1, rust/crates/omena-benchmarks/src/bin/bundler_productization_surface_snapshot.rs:1, rust/crates/omena-benchmarks/src/bin/emitted_css_golden_gate.rs:1, rust/crates/omena-benchmarks/src/bin/flow_artifact_reuse_profile.rs:1, rust/crates/omena-benchmarks/src/bin/headline_axis_fidelity_snapshot.rs:1, rust/crates/omena-benchmarks/src/bin/parser_edit_trace_slope_profile.rs:1, rust/crates/omena-benchmarks/src/bin/parser_fact_collection_profile.rs:1, rust/crates/omena-benchmarks/src/bin/transform_ir_transaction_profile.rs:1, rust/crates/omena-benchmarks/src/bin/transform_relex_baseline_gate.rs:1, rust/crates/omena-benchmarks/src/bin/z5_criterion_surface_snapshot.rs:1, rust/crates/omena-benchmarks/src/bin/z5_format_idempotence.rs:1, rust/crates/omena-benchmarks/src/bin/z5_parser_product_cutover.rs:1, rust/crates/omena-benchmarks/src/bin/z5_style_corpus_snapshot.rs:1, rust/crates/omena-bundler/src/bin/omena-emission-order-contract.rs:1, rust/crates/omena-cascade-proof/src/bin/omena-cascade-discharge-ledger.rs:1, rust/crates/omena-cli/src/bin/omenad.rs:1, rust/crates/omena-cli/src/bin/trace.rs:1, rust/crates/omena-diff-test/src/bin/authority/identity.rs:1, rust/crates/omena-diff-test/src/bin/cascade_key_producer_census.rs:1, rust/crates/omena-diff-test/src/bin/omena-diff-test-boundary.rs:1, rust/crates/omena-diff-test/src/bin/omena-linked-emission-byte-differential.rs:1, rust/crates/omena-diff-test/src/bin/omena-query-harness.rs:1, rust/crates/omena-diff-test/src/bin/omena-rust-authority-audit.rs:1, rust/crates/omena-diff-test/src/bin/omena-source-frontend-rust-capture.rs:1, rust/crates/omena-diff-test/src/bin/omena-source-precision-baseline.rs:1, rust/crates/omena-diff-test/src/bin/render_sass_bail_site_product_view.rs:1, rust/crates/omena-lsp-server/src/bin/omena-lsp-server-boundary.rs:1, rust/crates/omena-lsp-server/src/bin/omena-lsp-server.rs:1, rust/crates/omena-parser/src/bin/omena-parser-canonical-candidate.rs:1, rust/crates/omena-parser/src/bin/omena-parser-canonical-producer.rs:1, rust/crates/omena-parser/src/bin/omena-parser-css-modules-intermediate.rs:1, rust/crates/omena-parser/src/bin/omena-parser-evaluator-candidates.rs:1, rust/crates/omena-parser/src/bin/omena-parser-lex.rs:1, rust/crates/omena-parser/src/bin/omena-parser-style-facts.rs:1, rust/crates/omena-parser/src/bin/omena-parser-summary.rs:1, rust/crates/omena-query/src/bin/omena-query-m4-axis-c-readiness.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-boundary.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-graph.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-observation-contract.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-observation.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-source-evidence.rs:1, rust/crates/omena-spec-audit/src/bin/omena-spec-audit-boundary.rs:1, rust/crates/omena-testkit/src/bin/omena-testkit-boundary.rs:1, rust/crates/omena-testkit/src/bin/omena-testkit-parse-fixture.rs:1, rust/crates/omena-transform-print/src/bin/transform_source_map_integrity.rs:1, rust/crates/omena-tsgo-client/src/bin/omena-tsgo-client-boundary.rs:1, rust/crates/omena-tsgo-client/src/bin/omena-tsgo-span-type-fact-capture.rs:1.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9891: *_generated.rs files are excluded.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9885: benches/, examples/, and build.rs are outside the /src/ production-source root.",
         "rust/crates/omena-diff-test/Cargo.toml:2: fixture crate omena-diff-test is outside product escape-flow closure.",
         "rust/crates/engine-style-parser/Cargo.toml:2: fixture crate engine-style-parser is outside product escape-flow closure.",
         "rust/crates/omena-benchmarks/Cargo.toml:2: fixture crate omena-benchmarks and repository examples are outside product escape-flow closure.",
         "rust/crates/omena-syntax/src/ident.rs:21: the ClassNameV0 raw/into_raw/decoded/same_as identity plane belongs to selector authority and is not property identity.",
         "rust/crates/omena-syntax/src/ident.rs:410: canonical_name()/sealed-key as_str() text comparisons are not escape flows; they are canonical-correct only within a kind, and standard(\"--foo\") collides textually with custom(\"--foo\").",
-        "scripts/check-rust-omena-identifier-authority-census.ts:5393: cross-crate calls, dyn dispatch, unknown method receivers, and indirect function bindings are not resolved by the intra-crate text fixpoint; module-qualified free calls and uniquely typed inherent methods are resolved.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:5468: 2 known-but-ambiguous intra-crate call edges remain separately enumerated with file:line and do not contribute return taint.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:7455: 0 identity-shaped uses reached only through reused binding spellings remain separately enumerated with file:line. The comparator and taint planes share shadowedRustBindings; its let-with-initializer assignment grammar does not model deferred initialization such as `let flag; flag = false;`, so that class remains a named split-goal carry rather than a definite flow.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:3025: key construction whose input was normalized before the authority constructor is visible only when the residual provenance resolver recognizes that normalization; any unrecognized pre-normalization remains outside the claim.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9889: proc-macro-generated bodies other than serde derives and unsafe transmute are outside the text scanner.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:5399: cross-crate calls, dyn dispatch, unknown method receivers, and indirect function bindings are not resolved by the intra-crate text fixpoint; module-qualified free calls and uniquely typed inherent methods are resolved.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:5474: 2 known-but-ambiguous intra-crate call edges remain separately enumerated with file:line and do not contribute return taint.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:7461: 0 identity-shaped uses reached only through reused binding spellings remain separately enumerated with file:line. The comparator and taint planes share shadowedRustBindings; its let-with-initializer assignment grammar does not model deferred initialization such as `let flag; flag = false;`, so that class remains a named split-goal carry rather than a definite flow.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:3031: key construction whose input was normalized before the authority constructor is visible only when the residual provenance resolver recognizes that normalization; any unrecognized pre-normalization remains outside the claim.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9895: proc-macro-generated bodies other than serde derives and unsafe transmute are outside the text scanner.",
         "scripts/check-rust-omena-identifier-authority-census.ts:654: generated matrix cells are scanner-only and are never compiled; their ORIGIN scores come from a paired fixture detector, not the production flow fixpoint.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9879: non-Rust consumers of Serialize egress in packages/, N-API, and WASM are outside Rust source-flow closure."
+        "scripts/check-rust-omena-identifier-authority-census.ts:9885: non-Rust consumers of Serialize egress in packages/, N-API, and WASM are outside Rust source-flow closure."
       ]
     }
   }

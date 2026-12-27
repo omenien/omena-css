@@ -2194,6 +2194,12 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
   {
+    from: "sha256:1c12d44a32aadc7729cee36e67560aacb29387717309cc07f7a994f7c1b53761",
+    to: "sha256:b1e6c6f41c10d64d77e63cece788236b221cb8a666502a59d0743ff2736754df",
+    reason:
+      "Reviewed the modeled project lookup by resolved URI. Its value now retains the parsed revision, shared line index and insertion anchors. Candidate changes cover newline handling, the indexed selector helper and exact create-path comparison. No new unresolved call, binding, dispatch, sanction or unmodeled boundary.",
+  },
+  {
     from: "sha256:86c4bbbf1c9d0533a5b06d2fe3c8c1481fdee4cb4c9239d2776126ee860c89e6",
     to: "sha256:1c12d44a32aadc7729cee36e67560aacb29387717309cc07f7a994f7c1b53761",
     reason:

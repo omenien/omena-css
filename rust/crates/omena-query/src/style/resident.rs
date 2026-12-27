@@ -3,14 +3,34 @@
 use super::*;
 use std::sync::OnceLock;
 
+// Fact entries can outlive their resident owner. Keep the lazy coordinates
+// with the parsed revision, without a back edge to the entry or the session.
+#[derive(Debug)]
+pub(crate) struct ResidentDocument {
+    document: omena_parser::ParsedStyleDocumentV0,
+    line_index: OnceLock<OmenaLineIndexV0>,
+}
+
+impl std::ops::Deref for ResidentDocument {
+    type Target = omena_parser::ParsedStyleDocumentV0;
+    fn deref(&self) -> &Self::Target {
+        &self.document
+    }
+}
+
+impl ResidentDocument {
+    pub(super) fn line_index(&self) -> &OmenaLineIndexV0 {
+        self.line_index
+            .get_or_init(|| omena_query_line_index(self.document.text()))
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct ResidentStyleV0 {
     path: String,
-    pub(crate) document:
-        std::panic::AssertUnwindSafe<std::sync::Arc<omena_parser::ParsedStyleDocumentV0>>,
+    pub(crate) document: std::panic::AssertUnwindSafe<std::sync::Arc<ResidentDocument>>,
     plan: OnceLock<crate::OmenaBundlerHostInputPlanV0>,
     summary: OnceLock<OmenaQueryStyleDocumentSummaryV0>,
-    line_index: OnceLock<OmenaLineIndexV0>,
     hover: OnceLock<OmenaQueryStyleHoverCandidatesV0>,
     sass_ranges: OnceLock<std::sync::Arc<OmenaSassBindingRangesV0>>,
     entry: OnceLock<OmenaQueryStyleFactEntry>,
@@ -21,16 +41,16 @@ impl ResidentStyleV0 {
     pub(crate) fn new(path: &str, source: &str, dialect: OmenaParserStyleDialect) -> Self {
         Self {
             path: path.into(),
-            document: std::panic::AssertUnwindSafe(std::sync::Arc::new(
-                if transform::style_path_is_css_module_path(path) {
+            document: std::panic::AssertUnwindSafe(std::sync::Arc::new(ResidentDocument {
+                document: if transform::style_path_is_css_module_path(path) {
                     omena_parser::ParsedStyleDocumentV0::for_css_module(source, dialect)
                 } else {
                     omena_parser::ParsedStyleDocumentV0::new(source, dialect)
                 },
-            )),
+                line_index: OnceLock::new(),
+            })),
             plan: OnceLock::new(),
             summary: OnceLock::new(),
-            line_index: OnceLock::new(),
             hover: OnceLock::new(),
             sass_ranges: OnceLock::new(),
             entry: OnceLock::new(),
@@ -54,8 +74,7 @@ impl ResidentStyleV0 {
     }
 
     pub(crate) fn line_index(&self) -> &OmenaLineIndexV0 {
-        self.line_index
-            .get_or_init(|| omena_query_line_index(self.document.text()))
+        self.document.line_index()
     }
 
     pub(crate) fn hover(&self) -> &OmenaQueryStyleHoverCandidatesV0 {

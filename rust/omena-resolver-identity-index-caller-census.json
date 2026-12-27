@@ -243,7 +243,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 2384,
+      "line": 2387,
       "caller": "summarize_omena_query_css_modules_interface_bundle_inner",
       "callee": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -253,7 +253,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 2761,
+      "line": 2764,
       "caller": "resolve_sass_edge",
       "callee": "resolve_in_graph",
       "callOrdinal": 0,
@@ -263,7 +263,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 2902,
+      "line": 2905,
       "caller": "summarize_sass_module_cross_file_resolution",
       "callee": "resolve_sass_edge",
       "callOrdinal": 0,
@@ -273,7 +273,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 3136,
+      "line": 3139,
       "caller": "summarize_sass_module_edge_resolutions_for_module_interface",
       "callee": "resolve_sass_edge",
       "callOrdinal": 0,
@@ -283,7 +283,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 3593,
+      "line": 3596,
       "caller": "summarize_css_modules_cross_file_resolution_with_resolution_inputs",
       "callee": "summarize_css_modules_cross_file_resolution_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -293,7 +293,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 3608,
+      "line": 3611,
       "caller": "summarize_css_modules_cross_file_resolution_with_resolution_inputs_and_identity_index",
       "callee": "style_import_reachability_edges_for_query",
       "callOrdinal": 0,
@@ -303,7 +303,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 3804,
+      "line": 3807,
       "caller": "summarize_css_modules_import_edge_resolutions_for_module_interface",
       "callee": "resolve_css_modules_import_edge_for_query",
       "callOrdinal": 0,
@@ -313,7 +313,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 3820,
+      "line": 3823,
       "caller": "summarize_css_modules_import_edge_resolutions_for_module_interface",
       "callee": "resolve_css_modules_import_edge_for_query",
       "callOrdinal": 1,
@@ -323,7 +323,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 3836,
+      "line": 3839,
       "caller": "summarize_css_modules_import_edge_resolutions_for_module_interface",
       "callee": "resolve_css_modules_import_edge_for_query",
       "callOrdinal": 2,
@@ -333,7 +333,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4085,
+      "line": 4088,
       "caller": "resolve_css_modules_import_edge_for_query",
       "callee": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -343,7 +343,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4245,
+      "line": 4248,
       "caller": "style_import_reachability_edges_for_query",
       "callee": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
       "callOrdinal": 0,
@@ -353,7 +353,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4365,
+      "line": 4368,
       "caller": "filter_import_reachable_design_token_workspace_declarations",
       "callee": "collect_omena_query_import_reachable_style_path_metadata",
       "callOrdinal": 0,
@@ -363,7 +363,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4409,
+      "line": 4412,
       "caller": "collect_omena_query_import_reachable_style_path_metadata",
       "callee": "resolve_style_module_source_with_path_mappings_and_identity_index",
       "callOrdinal": 0,
@@ -373,7 +373,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4483,
+      "line": 4486,
       "caller": "resolve_style_module_source_with_resolution_inputs_and_identity_index",
       "callee": "resolve_style_module_source_with_path_mappings_and_identity_index",
       "callOrdinal": 0,
@@ -383,7 +383,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 4506,
+      "line": 4509,
       "caller": "resolve_style_module_source_with_path_mappings_and_identity_index",
       "callee": "style_module_resolution",
       "callOrdinal": 0,
@@ -1390,7 +1390,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/transform/context.rs",
-      "line": 419,
+      "line": 422,
       "caller": "composition_graph",
       "callee": "with_resolver_identity_index",
       "callOrdinal": 0,
@@ -1400,7 +1400,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/transform/context.rs",
-      "line": 444,
+      "line": 447,
       "caller": "derive_for_emission",
       "callee": "with_resolver_identity_index",
       "callOrdinal": 0,
@@ -1459,5 +1459,5 @@
     "justifiedNoneCount": 17,
     "violationCount": 0
   },
-  "siteDigest": "sha256:95398e64a493f7b78b4ebeab0f6705eedc08d30eaee9a3a3f8c49ba3b52ef31e"
+  "siteDigest": "sha256:bb491febc2170981aa4a0e763cb8f18aab58120dfcd87f43f392c944ac355edf"
 }

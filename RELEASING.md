@@ -176,8 +176,7 @@ research contracts alone.
 
 ## Local Operator Path
 
-The local wrapper is available for reproducing extension packaging and publish
-selection, but hosted publication remains the normal path:
+Use the local wrapper to check packaging and target selection before hosted publication.
 
 ```bash
 RELEASE_CHANNEL=stable \
@@ -191,10 +190,9 @@ wrapper reads a repo-root `.env` when present; never commit credentials.
 
 ## Changesets And Maintenance
 
-User-facing changes should include a changeset. Documentation-, test-, CI-, and
-example-only pull requests may use `changeset:skip`. The Release Plan workflow
-creates the version commit; review it rather than editing generated versions in
-parallel.
+Include a changeset for user-facing changes. Pull requests limited to docs,
+tests, CI or examples may use `changeset:skip`. Review the Release Plan workflow's
+version commit and avoid concurrent edits to generated versions.
 
 Contributor extension recipes and focused validation commands live in
 [CONTRIBUTING.md](CONTRIBUTING.md). The full generated check inventory is

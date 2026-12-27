@@ -227,7 +227,7 @@ fn creatable_module(
     specifier: &str,
     candidates: &[String],
 ) -> Option<String> {
-    use crate::protocol::{file_uri_to_path, path_to_file_uri};
+    use crate::protocol::{canonicalize_path_for_identity, file_uri_to_path};
     let relative = specifier.strip_prefix("./")?;
     if !state.client_supports_create_file
         || !state.client_supports_document_changes
@@ -242,12 +242,11 @@ fn creatable_module(
     {
         return None;
     }
-    let root = file_uri_to_path(document.workspace_folder_uri.as_deref()?)?
-        .canonicalize()
-        .ok()?;
+    let workspace = file_uri_to_path(document.workspace_folder_uri.as_deref()?)?;
+    let root = canonicalize_path_for_identity(&workspace).ok()?;
     let path = file_uri_to_path(&document.uri)?.parent()?.join(relative);
     let parent = path.parent()?;
-    let physical = parent.canonicalize().ok()?;
+    let physical = canonicalize_path_for_identity(parent).ok()?;
     if !physical.starts_with(&root)
         || !physical.is_dir()
         || physical != parent
@@ -255,7 +254,8 @@ fn creatable_module(
     {
         return None;
     }
-    let uri = path_to_file_uri(&path);
+    // Do not re-resolve a missing destination through a cached directory alias.
+    let uri = omena_query::file_uri::path_to_file_uri_from_normalized_path(&path);
     if !candidates.iter().any(|candidate| {
         candidate == &uri || file_uri_to_path(candidate).is_some_and(|p| p == path)
     }) {

@@ -30,7 +30,7 @@ type Key = (&'static str, ParserRangeV0, String);
 #[derive(Default)]
 pub(in crate::style) struct Sites {
     records: BTreeMap<Key, Option<RepairTarget>>,
-    documents: BTreeMap<String, Option<OmenaQueryStyleFactEntry>>,
+    documents: BTreeMap<String, Option<RepairDocument>>,
 }
 
 fn key(diagnostic: &OmenaQueryStyleDiagnosticV0) -> Key {
@@ -48,7 +48,12 @@ impl Sites {
             self.documents
                 .entry(entry.style_path.clone())
                 .and_modify(|e| *e = None)
-                .or_insert_with(|| Some(entry.clone()));
+                .or_insert_with(|| {
+                    Some(RepairDocument {
+                        entry: entry.clone(),
+                        anchors: Default::default(),
+                    })
+                });
         }
     }
 
@@ -160,14 +165,19 @@ impl OmenaQueryStyleDiagnosticsRequestV0<'_> {
 fn project(
     d: &OmenaQueryStyleDiagnosticV0,
     site: Option<RepairTarget>,
-    sources: &BTreeMap<String, Option<OmenaQueryStyleFactEntry>>,
+    sources: &BTreeMap<String, Option<RepairDocument>>,
 ) -> Option<OmenaQueryStyleRepairV0> {
     let document = |uri: &str| {
         if uri.ends_with(".sass") {
             return None;
         }
-        let doc = sources.get(uri)?.as_ref()?.document();
-        doc.parsed().errors().is_empty().then_some(doc)
+        let doc = sources.get(uri)?.as_ref()?;
+        doc.entry
+            .document()
+            .parsed()
+            .errors()
+            .is_empty()
+            .then_some(doc)
     };
     let insert = |label, uri, range, new_text| {
         Some(OmenaQueryStyleRepairV0::Insert {
@@ -193,13 +203,16 @@ fn project(
             })
         }
         RepairTarget::Selector(uri, name) => {
-            let fix = summarize_omena_query_missing_selector_diagnostic(
-                &uri,
-                document(&uri)?.text(),
-                &name,
-                d.range,
-            )
-            .create_selector?;
+            let doc = document(&uri)?;
+            let fix =
+                source_refs::summarize_omena_query_missing_selector_diagnostic_with_line_index(
+                    &uri,
+                    doc.entry.document().text(),
+                    doc.entry.document_line_index(),
+                    &name,
+                    d.range,
+                )
+                .create_selector?;
             insert(format!(".{name}"), uri, fix.range, fix.new_text)
         }
         RepairTarget::Value(uri, name) => {
@@ -214,19 +227,36 @@ fn project(
     }
 }
 
+// The entry owns exactly one input revision. Never consult another
+// revision's positions or rescan this tree for each diagnostic.
+struct RepairDocument {
+    entry: OmenaQueryStyleFactEntry,
+    anchors: std::cell::OnceCell<Option<DefinitionAnchors>>,
+}
+
+struct DefinitionAnchors {
+    declaration: InsertionPoint,
+    value: InsertionPoint,
+    newline: &'static str,
+}
+
+struct InsertionPoint {
+    position: ParserPositionV0,
+    leading_break: bool,
+    trailing_breaks: usize,
+}
+
 // Anchor on complete top-level statements. Inserting before @charset,
 // @use or @namespace invalidates the program. Never infer their extent
 // from lines, semicolons in strings, or the text of the diagnostic.
-fn definition_site(
-    document: &omena_parser::ParsedStyleDocumentV0,
-    value: bool,
-    stub: &str,
-) -> Option<(ParserRangeV0, String)> {
+fn definition_anchors(doc: &RepairDocument) -> Option<DefinitionAnchors> {
+    let document = doc.entry.document();
     use omena_syntax::SyntaxKind as Kind;
     let source = document.text();
     let mut offset = source
         .strip_prefix('\u{feff}')
         .map_or(0, |rest| source.len() - rest.len());
+    let mut last_binding = 0;
     for node in document.parsed().syntax().descendants() {
         let prelude = matches!(
             node.kind(),
@@ -236,11 +266,10 @@ fn definition_site(
                 | Kind::ScssUseRule
                 | Kind::ScssForwardRule
         );
-        let binding = value
-            && matches!(
-                node.kind(),
-                Kind::CssModuleExportBlock | Kind::CssModuleImportBlock
-            );
+        let binding = matches!(
+            node.kind(),
+            Kind::CssModuleExportBlock | Kind::CssModuleImportBlock
+        );
         if !(prelude || binding) {
             continue;
         }
@@ -266,30 +295,63 @@ fn definition_site(
             }
             return None;
         }
-        offset = offset.max(end);
-    }
-    let pos = parser_position_for_byte_offset(source, offset);
-    let newline = if source.contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
-    let stub = stub.replace('\n', newline);
-    let mut text = String::new();
-    if offset > 0 && !source[..offset].ends_with(['\n', '\u{feff}']) {
-        text.push_str(newline)
-    }
-    text.push_str(&stub);
-    if offset == 0 || (offset < source.len() && !source[offset..].starts_with(['\r', '\n'])) {
-        text.push_str(newline);
-        if !value && !source[offset..].trim().is_empty() {
-            text.push_str(newline)
+        if binding {
+            last_binding = last_binding.max(end);
+        } else {
+            offset = offset.max(end);
         }
+    }
+    let point = |at: usize, value: bool| {
+        let trailing = at == 0 || (at < source.len() && !source[at..].starts_with(['\r', '\n']));
+        InsertionPoint {
+            position: parser_position_for_byte_offset_with_line_index(
+                source,
+                doc.entry.document_line_index(),
+                at,
+            ),
+            leading_break: at > 0 && !source[..at].ends_with(['\n', '\u{feff}']),
+            trailing_breaks: usize::from(trailing)
+                + usize::from(trailing && !value && !source[at..].trim().is_empty()),
+        }
+    };
+    Some(DefinitionAnchors {
+        declaration: point(offset, false),
+        value: point(offset.max(last_binding), true),
+        newline: if source.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        },
+    })
+}
+
+fn definition_site(
+    doc: &RepairDocument,
+    value: bool,
+    stub: &str,
+) -> Option<(ParserRangeV0, String)> {
+    let anchors = doc
+        .anchors
+        .get_or_init(|| definition_anchors(doc))
+        .as_ref()?;
+    let point = if value {
+        &anchors.value
+    } else {
+        &anchors.declaration
+    };
+    let newline = anchors.newline;
+    let mut text = String::new();
+    if point.leading_break {
+        text.push_str(newline);
+    }
+    text.push_str(&stub.replace('\n', newline));
+    for _ in 0..point.trailing_breaks {
+        text.push_str(newline);
     }
     Some((
         ParserRangeV0 {
-            start: pos,
-            end: pos,
+            start: point.position,
+            end: point.position,
         },
         text,
     ))
@@ -337,6 +399,52 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(count, edits.len(), "unexpected file creation");
         edits
+    }
+
+    #[test]
+    fn fact_entries_share_resident_coordinates_after_the_owner_is_dropped() {
+        let source = "/* 🌊 */\r\n.button { color: red }";
+        let resident = ResidentStyleV0::new("A.module.scss", source, OmenaParserStyleDialect::Scss);
+        LINE_INDEX_BUILD_COUNT.set(0);
+        let entry = resident.entry().clone();
+        assert!(std::ptr::eq(
+            entry.document_line_index(),
+            resident.line_index()
+        ));
+        drop(resident);
+        let end = end_of_source_range_with_line_index(source, entry.document_line_index());
+        assert_eq!(end.start.line, 1);
+        assert_eq!(end.start.character, ".button { color: red }".len());
+        assert_eq!(LINE_INDEX_BUILD_COUNT.get(), 1);
+    }
+
+    #[test]
+    fn repairs_share_target_index_across_selector_and_definition_sites() {
+        let base = scss("B", "/* 🐚 */ @value known: red;\r\n.alive {}");
+        let mut counts = Vec::new();
+        for n in [1, 32] {
+            let mut source = String::new();
+            for i in 0..n {
+                source.push_str(&format!("@value tone{i} from './B.module.scss';\n"));
+            }
+            source.push_str(".a { composes: ghost from './B.module.scss'; }");
+            LINE_INDEX_BUILD_COUNT.set(0);
+            let edits = insertions(proposals(&[scss("A", &source), base.clone()]));
+            counts.push(LINE_INDEX_BUILD_COUNT.get());
+            assert_eq!(edits.len(), n + 1);
+            let end = "/* 🐚 */ @value known: red;".encode_utf16().count();
+            for edit in edits {
+                assert_eq!(edit.uri, base.style_path);
+                if edit.new_text.contains(".ghost") {
+                    assert_eq!(edit.range.start.line, 1);
+                    assert_eq!(edit.range.start.character, ".alive {}".len());
+                } else {
+                    assert_eq!(edit.range.start.line, 0);
+                    assert_eq!(edit.range.start.character, end);
+                }
+            }
+        }
+        assert_eq!(counts[0], counts[1]);
     }
 
     #[test]
