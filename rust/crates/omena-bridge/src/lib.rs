@@ -14,6 +14,7 @@ use serde::Serialize;
 
 mod bundler_config_alias;
 mod cache_root;
+pub mod config_chain;
 #[cfg(any(feature = "sif-attestation", test))]
 mod external_sif_signature;
 mod promotion_evidence;
@@ -121,6 +122,7 @@ pub use style_resolution::{
     generate_omena_bridge_sif_for_resolved_style_path_with_cache_context_and_storage,
     generate_omena_bridge_sif_for_resolved_style_path_with_cache_context_storage_and_trust,
     generate_omena_bridge_sif_for_resolved_style_path_with_canonical_url_cache_context_storage_and_trust,
+    load_omena_bridge_resolution_observing_config,
     load_omena_bridge_workspace_style_resolution_inputs, observe_source_style_resolution,
     observe_style_in_view, resolve_omena_bridge_style_uri_for_specifier,
     resolve_omena_bridge_style_uri_for_specifier_with_package_manifests,

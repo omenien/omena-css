@@ -24,6 +24,7 @@ fn admitted_edge(
     target: &omena_query::OmenaQueryExternalSifInputV0,
 ) -> omena_query::OmenaQueryExternalSifResolutionEdgeV0 {
     omena_query::OmenaQueryExternalSifResolutionEdgeV0 {
+        directive: omena_query::SassDirectiveV0::Module,
         importer,
         specifier: specifier.to_string(),
         resolved_style_url: target.sif.canonical_url.clone(),
@@ -1079,5 +1080,87 @@ fn admitted_sif_legacy_json_roundtrip_loses_equality_and_contextual_selection()
         "losing all admission metadata restores legacy alias selection"
     );
     assert_ne!(before, after);
+    Ok(())
+}
+
+#[test]
+fn sass_admission_distinguishes_two_directives_for_one_url_in_both_orders()
+-> Result<(), Box<dyn std::error::Error>> {
+    use omena_query::{
+        OmenaQueryExternalSifImportOriginV0 as Origin, SassDirectiveV0 as Directive,
+    };
+    let style = OmenaQueryStyleSourceInputV0 {
+        style_path: "/project/app.scss".into(),
+        style_source: "@use 'p/t' as t;@import 'p/t';.x{color:t.$v;background:$v}".into(),
+    };
+    let mut facts = Vec::new();
+    let mut edges = Vec::new();
+    for (url, source, directive) in [
+        ("file:///project/p/_t.scss", "$v:red;", Directive::Module),
+        (
+            "file:///project/p/_t.import.scss",
+            "$v:blue;",
+            Directive::LegacyImport,
+        ),
+    ] {
+        let mut fact = omena_query::OmenaQueryExternalSifInputV0 {
+            canonical_url: "p/t".into(),
+            admitted_resolution_edges: Vec::new(),
+            sif: omena_sif::generate_static_omena_sif_v1(
+                omena_sif::OmenaSifStaticGeneratorInputV1 {
+                    canonical_url: url,
+                    source,
+                    syntax: omena_sif::OmenaSifSourceSyntaxV1::Scss,
+                },
+            )?,
+        };
+        let mut edge = admitted_edge(
+            Origin::Document {
+                style_path: style.style_path.clone(),
+            },
+            "p/t",
+            &fact,
+        );
+        edge.directive = directive;
+        fact.admitted_resolution_edges.push(edge.clone());
+        facts.push(fact);
+        edges.push(edge);
+    }
+    let select = |styles: &[OmenaQueryStyleSourceInputV0], edges: &[_]| {
+        omena_query::select_omena_workspace_snapshot_external_sifs_v0(
+            styles,
+            &Default::default(),
+            &facts,
+            &Default::default(),
+            edges,
+        )
+    };
+    for _ in 0..2 {
+        let (selected, trust, picked) = select(std::slice::from_ref(&style), &edges)?;
+        assert_eq!((selected.len(), trust.len(), picked.len()), (2, 2, 2));
+        for (text, directive) in [
+            ("@use 'p/t';", Directive::Module),
+            ("@import 'p/t';", Directive::LegacyImport),
+        ] {
+            let (selected, _, picked) = select(
+                &[OmenaQueryStyleSourceInputV0 {
+                    style_source: text.into(),
+                    ..style.clone()
+                }],
+                &edges,
+            )?;
+            assert_eq!(
+                (selected.len(), picked.len(), picked[0].directive),
+                (1, 1, directive)
+            );
+            assert_eq!(
+                selected[0].sif.canonical_url.contains(".import."),
+                directive == Directive::LegacyImport
+            );
+        }
+        edges.reverse();
+    }
+    edges[1].directive = edges[0].directive;
+    assert!(select(&[style], &edges).is_err());
     Ok(())
 }

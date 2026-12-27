@@ -213,3 +213,223 @@ fn sass_roots_keep_links_and_member_reads_on_their_own_directive() -> TestResult
     }
     Ok(())
 }
+
+#[test]
+fn sass_legacy_inventory_does_not_depend_on_open_tabs() -> TestResult {
+    let root = std::env::temp_dir().join(format!(
+        "omena-sass-inventory-{}-{}",
+        std::process::id(),
+        current_time_millis()
+    ));
+    let a = root.join("a/s/_t.scss");
+    let b = root.join("b/s/_t.scss");
+    let ws = path_to_file_uri(&root);
+    let uri = path_to_file_uri(&root.join("main.scss"));
+    let a_uri = path_to_file_uri(&a);
+    let b_uri = path_to_file_uri(&b);
+    for path in [&a, &b] {
+        fs::create_dir_all(path.parent().ok_or("parent")?)?;
+        fs::write(path, "$v:red;")?;
+    }
+    let mut state = LspShellState::default();
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":ws,"name":"inventory"}]}}),
+    );
+    index_workspace_style_files(&mut state);
+    open(&mut state, &a_uri, "scss", "$v:blue;");
+    let source = "@use 's/t.scss' as t;.p{color:t.$v}";
+    open(&mut state, &uri, "scss", source);
+    let position = parser_position_for_byte_offset(source, source.find("$v").ok_or("read")? + 1);
+    let observe = |s: &LspShellState| {
+        crate::observe_lsp_sass_route(
+            s,
+            &uri,
+            Some(&ws),
+            "s/t.scss",
+            omena_query::SassDirectiveV0::Module,
+        )
+    };
+    let ambiguous = observe(&state);
+    assert!(ambiguous.target.is_none(), "{ambiguous:?}");
+    for file in [&a_uri, &b_uri] {
+        assert!(ambiguous.candidates.contains(file), "{ambiguous:?}");
+    }
+    let rename=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":uri},"position":position,"newName":"paint"}})).ok_or("rename reply")?;
+    assert!(rename["result"].is_null(), "{rename}");
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":a_uri}}}),
+    );
+    assert!(observe(&state).target.is_none());
+    fs::remove_file(&b)?;
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":b_uri,"type":3}]}}),
+    );
+    assert_eq!(observe(&state).target.as_deref(), Some(a_uri.as_str()));
+    state.style_index_incomplete = true;
+    assert!(observe(&state).target.is_none());
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn sass_reexports_legacy_imports_but_never_wildcard_use() -> TestResult {
+    let b = "file:///workspace/_b.scss";
+    let m = "file:///workspace/_m.scss";
+    let a = "file:///workspace/app.scss";
+    let source = "@use './m' as m; .x{color:m.$v}";
+    for (middle, visible) in [
+        ("@import './b';", true),
+        ("@use './b' as *;", false),
+        (".nested{@import './b';}", false),
+        ("@media all{@import './b';}", false),
+    ] {
+        let mut state = LspShellState::default();
+        for (uri, text) in [(b, "$v:#f00;"), (m, middle), (a, source)] {
+            open(&mut state, uri, "scss", text);
+        }
+        let position =
+            parser_position_for_byte_offset(source, source.find("$v").ok_or("read")? + 1);
+        let def=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":a},"position":position}})).ok_or("definition")?;
+        assert_eq!(def["result"][0]["uri"] == b, visible, "{def}");
+        let colors=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":3,"method":"textDocument/documentColor","params":{"textDocument":{"uri":a}}})).ok_or("color")?;
+        assert_eq!(
+            colors["result"][0]["color"]["red"] == 1.0,
+            visible,
+            "{colors}"
+        );
+        let rename=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":b},"position":{"line":0,"character":1},"newName":"paint"}})).ok_or("rename")?;
+        assert_eq!(
+            rename["result"]["changes"][b][0]["newText"], "paint",
+            "{rename}"
+        );
+        assert_eq!(
+            rename["result"]["changes"][a][0]["newText"] == "$paint",
+            visible,
+            "{rename}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn sass_inherited_search_roots_rebind_cached_colors_and_foreign_members() -> TestResult {
+    let root = std::env::temp_dir().join(format!(
+        "omena-sass-policy-{}-{}",
+        std::process::id(),
+        current_time_millis()
+    ));
+    let ws = path_to_file_uri(&root);
+    let uri = path_to_file_uri(&root.join("main.scss"));
+    let base = root.join("settings/base.json");
+    let alias = root.join("omena.toml");
+    fs::create_dir_all(root.join("settings"))?;
+    fs::write(
+        &alias,
+        "extends = ['settings/default.toml','settings/base.json']\n",
+    )?;
+    fs::write(
+        root.join("settings/default.toml"),
+        "[sass]\nloadPaths=['ignored']",
+    )?;
+    for (dir, color) in [("red", "#f00"), ("blue", "#00f")] {
+        let path = root.join("node_modules").join(dir);
+        fs::create_dir_all(&path)?;
+        fs::write(path.join("_t.scss"), format!("$v:{color};"))?;
+        fs::write(path.join("_t.import.scss"), "$v:#0f0;")?;
+    }
+    let write = |dir: &str| {
+        fs::write(
+            &base,
+            json!({"sass":{"loadPaths":[format!("node_modules/{dir}")]}}).to_string(),
+        )
+    };
+    write("red")?;
+    let mut state = LspShellState::default();
+    handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":ws,"name":"config"}]}}),
+    );
+    let source = "@use 't' as t; @import 't'; .p{color:t.$v; background:$v}";
+    open(&mut state, &uri, "scss", source);
+    let request = |state: &mut LspShellState, method: &str| {
+        handle_lsp_message(
+            state,
+            json!({"jsonrpc":"2.0","id":2,"method":method,"params":{"textDocument":{"uri":uri}}}),
+        )
+    };
+    let notify = |state: &mut LspShellState, kind: u32| {
+        handle_lsp_message(
+            state,
+            json!({"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":path_to_file_uri(&base),"type":kind}]}}),
+        );
+    };
+    for (dir, event) in [("red", 0), ("blue", 2), ("red", 1)] {
+        if event != 0 {
+            if event == 1 {
+                fs::remove_file(&base)?;
+                notify(&mut state, 3);
+                let absent =
+                    request(&mut state, "textDocument/documentColor").ok_or("absent colors")?;
+                assert_eq!(absent["result"], json!([]), "{absent}");
+            }
+            write(dir)?;
+            notify(&mut state, event);
+        }
+        let links = request(&mut state, "textDocument/documentLink").ok_or("links")?;
+        let colors = request(&mut state, "textDocument/documentColor").ok_or("colors")?;
+        assert_eq!(
+            colors["result"][0]["color"][dir], 1.0,
+            "{dir} {links} {colors}"
+        );
+        assert_eq!(
+            colors["result"][1]["color"]["green"], 1.0,
+            "{dir} {links} {colors}"
+        );
+        for (n, file) in ["_t.scss", "_t.import.scss"].iter().enumerate() {
+            let target = path_to_file_uri(&root.join("node_modules").join(dir).join(file));
+            assert_eq!(links["result"][n]["target"], target, "{links}");
+            assert!(state.document(&target).is_some(), "{target}");
+        }
+    }
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn legacy_imports_bind_only_after_insertion_in_their_block() -> TestResult {
+    let a = "file:///workspace/app.scss";
+    let b = "file:///workspace/_b.scss";
+    let c = "file:///workspace/_c.scss";
+    let source = ".a{a:$v; @import './b'; b:$v} .x{c:$v} .c{@import './c'; d:$v}";
+    let mut state = LspShellState::default();
+    for (uri, text) in [(b, "$v:#f00;"), (c, "$v:#00f;"), (a, source)] {
+        open(&mut state, uri, "scss", text);
+    }
+    for ((offset, _), expected) in source
+        .match_indices("$v")
+        .zip([None, Some(b), None, Some(c)])
+    {
+        let position = parser_position_for_byte_offset(source, offset + 1);
+        let def=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":a},"position":position}})).ok_or("definition")?;
+        assert_eq!(def["result"][0]["uri"].as_str(), expected, "{offset} {def}");
+    }
+    let colors=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":3,"method":"textDocument/documentColor","params":{"textDocument":{"uri":a}}})).ok_or("color")?;
+    assert_eq!(
+        colors["result"].as_array().ok_or("array")?.len(),
+        2,
+        "{colors}"
+    );
+    assert_eq!(colors["result"][0]["color"]["red"], 1.0);
+    assert_eq!(colors["result"][1]["color"]["blue"], 1.0);
+    let rename=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":b},"position":{"line":0,"character":1},"newName":"paint"}})).ok_or("rename")?;
+    let app = rename["result"]["changes"][a].as_array().ok_or("edits")?;
+    assert_eq!(app.len(), 1, "{rename}");
+    assert_eq!(
+        app[0]["range"]["start"]["character"],
+        source.find("b:$v").ok_or("b")? + 2
+    );
+    Ok(())
+}

@@ -11,7 +11,7 @@ use super::{
     schema::{OmenaBuildConfig, OmenaConfig},
 };
 
-const CONFIG_CANDIDATES: &[&str] = &["omena.toml", "omena.config.toml", "omena.config.json"];
+use omena_query::config_chain::CONFIG_CANDIDATES;
 const PROJECT_ROOT_MARKERS: &[&str] = &[".git", "pnpm-workspace.yaml"];
 
 #[derive(Debug, Clone)]

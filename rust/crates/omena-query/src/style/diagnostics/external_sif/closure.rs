@@ -174,15 +174,21 @@ impl<'a> Walk<'a> {
         // own prefix and typed show/hide filter to the shared child surface.
         let mut loads = BTreeMap::new();
         for dep in &sif.dependencies {
-            if let Some(Some(old)) =
-                loads.insert(dep.canonical_url.as_str(), Some(&dep.interface_hash))
-                && old != &dep.interface_hash
+            if let Some(Some(old)) = loads.insert(
+                (dep.canonical_url.as_str(), crate::SassDirectiveV0::Module),
+                Some(&dep.interface_hash),
+            ) && old != &dep.interface_hash
             {
                 out.limit(Limitation::Stale);
             }
         }
         for req in &sif.source_requirements {
-            loads.entry(req.specifier.as_str()).or_insert(None);
+            loads
+                .entry((
+                    req.specifier.as_str(),
+                    crate::source::sif_directive(req.kind),
+                ))
+                .or_insert(None);
             if req.configured {
                 out.limit(Limitation::Configuration);
             }
@@ -191,10 +197,15 @@ impl<'a> Walk<'a> {
             }
         }
         for forward in &sif.exports.forwards {
-            loads.entry(forward.canonical_url.as_str()).or_insert(None);
+            loads
+                .entry((
+                    forward.canonical_url.as_str(),
+                    crate::SassDirectiveV0::Module,
+                ))
+                .or_insert(None);
         }
-        for (specifier, expected) in loads {
-            let Some(child) = find_sif_dependency(resolved, specifier, inputs) else {
+        for ((specifier, directive), expected) in loads {
+            let Some(child) = find_sif_dependency(resolved, specifier, directive, inputs) else {
                 out.limit(Limitation::Missing);
                 continue;
             };
@@ -205,12 +216,9 @@ impl<'a> Walk<'a> {
             if let Some(reason) = child.limitation {
                 out.limit(reason);
             }
-            for forward in sif
-                .exports
-                .forwards
-                .iter()
-                .filter(|f| f.canonical_url == specifier)
-            {
+            for forward in sif.exports.forwards.iter().filter(|f| {
+                directive == crate::SassDirectiveV0::Module && f.canonical_url == specifier
+            }) {
                 for ((family, name), member) in &child.members {
                     if !sif_forward_visibility_allows(forward, family, name) {
                         continue;

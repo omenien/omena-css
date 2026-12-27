@@ -654,6 +654,9 @@ pub struct LspResolutionSettings {
     pub package_manifests: Vec<OmenaQueryStylePackageManifestV0>,
     #[serde(skip)]
     pub workspace_style_resolution_inputs: BTreeMap<String, OmenaQueryStyleResolutionInputsV0>,
+    /// Includes absent extends targets so creating a missing base recovers.
+    #[serde(skip)]
+    pub(crate) config_inputs: BTreeMap<String, BTreeSet<String>>,
     /// External Sass-module SIF artifacts sourced from workspace locks and bridge generation.
     /// The diagnostics path runs in Auto mode, so source-available edges stay local while
     /// SIF-backed and unresolved foreign edges are classified per import edge.

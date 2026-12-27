@@ -1914,7 +1914,10 @@ pub(crate) fn substitute_static_css_custom_properties_with_lexer(
         // A descriptor or an at-rule prelude does not supply an element
         // on which var() can be computed. Turning invalid syntax into a
         // valid @media or @property can activate an entirely different rule.
-        if d.property_key.as_custom().is_some() || d.selector_contexts.is_empty() {
+        if d.unresolved_at_root.is_some()
+            || d.property_key.as_custom().is_some()
+            || d.selector_contexts.is_empty()
+        {
             continue;
         }
         let Some(text) = source.get(d.value_span.start..d.value_span.end) else {
@@ -2005,7 +2008,9 @@ pub(crate) fn collect_static_root_custom_property_env(
         }
         // Other selectors may bind on the subject or an ancestor. No
         // unconditional winner can then be inferred for the entire sheet.
-        let root = matches!(d.selector_contexts.as_slice(),[selector] if !selector.reset_to_root
+        let root = d.unresolved_at_root.is_none()
+            && d.emission_anchor == d.byte_span.start
+            && matches!(d.selector_contexts.as_slice(),[selector] if !selector.reset_to_root
             && !selector.selector_members.is_empty()
             && selector.selector_members.iter().all(|m|m.eq_ignore_ascii_case(":root")||m.eq_ignore_ascii_case("html"))
             && selector.selector_members.iter().any(|m|m.eq_ignore_ascii_case(":root")));

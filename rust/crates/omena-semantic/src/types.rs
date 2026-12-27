@@ -455,6 +455,10 @@ pub struct StyleLayerIndexV0 {
     /// being reclassified as unlayered without changing the wire projection.
     #[serde(skip)]
     pub discarded_block_spans: Vec<ParserByteSpanV0>,
+    /// Boundaries at which enclosing layers no longer apply. A layer
+    /// declared inside this region still owns its own declarations.
+    #[serde(skip)]
+    pub escaped_layer_spans: Vec<ParserByteSpanV0>,
     pub named_layer_count: usize,
     pub anonymous_layer_block_count: usize,
     pub unresolved_topology_count: usize,

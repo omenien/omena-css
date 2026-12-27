@@ -132,17 +132,9 @@ impl OccurrenceExternalReads {
             foreign_package_identity: foreign_identity(state, &uri),
         });
         if let Some(doc) = doc {
-            for source in &sass_binding_ranges(state, doc)
-                .sources()
-                .module_forward_sources
-            {
-                self.visit(
-                    state,
-                    doc,
-                    source.clone(),
-                    omena_query::SassDirectiveV0::Module,
-                    visited,
-                );
+            let imports = sass_binding_ranges(state, doc);
+            for (source, directive) in imports.reexport_requests().collect::<BTreeSet<_>>() {
+                self.visit(state, doc, source.to_owned(), directive, visited);
             }
         }
     }

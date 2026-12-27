@@ -290,7 +290,9 @@ pub fn resolve_omena_bridge_style_uri_for_specifier_with_package_manifests(
     );
     let inputs = OmenaBridgeStyleResolutionInputsV0 {
         package_manifests,
-        sass_load_paths: workspace_path.as_deref().and_then(sass_load_paths),
+        sass_load_paths: workspace_path
+            .as_deref()
+            .and_then(|root| sass_load_paths(root, &mut |_| {})),
         tsconfig_path_mappings: tsconfig_path_mappings_for_workspace(workspace_path.as_deref())
             .unwrap_or_default(),
         bundler_path_mappings: load_omena_bridge_workspace_bundler_path_alias_mappings(
@@ -1284,19 +1286,24 @@ pub fn load_omena_bridge_workspace_style_resolution_inputs(
     workspace_folder_uri: Option<&str>,
     configured_package_manifests: &[OmenaResolverStylePackageManifestV0],
 ) -> OmenaBridgeStyleResolutionInputsV0 {
-    let workspace_path = workspace_folder_uri
-        .and_then(file_uri_to_path)
-        .map(omena_resolver::file_uri::normalize_path_lexical);
-    load_omena_bridge_workspace_style_resolution_inputs_from_path(
-        workspace_path.as_deref(),
+    load_omena_bridge_resolution_observing_config(
+        workspace_folder_uri,
         configured_package_manifests,
+        &mut |_| {},
     )
 }
 
-fn load_omena_bridge_workspace_style_resolution_inputs_from_path(
-    workspace_path: Option<&Path>,
+/// The configuration provenance is needed for host invalidation. Never
+/// transport paths read during discovery as a substitute for a new lookup.
+pub fn load_omena_bridge_resolution_observing_config(
+    workspace_folder_uri: Option<&str>,
     configured_package_manifests: &[OmenaResolverStylePackageManifestV0],
+    observe: &mut dyn FnMut(&Path),
 ) -> OmenaBridgeStyleResolutionInputsV0 {
+    let root = workspace_folder_uri
+        .and_then(file_uri_to_path)
+        .map(omena_resolver::file_uri::normalize_path_lexical);
+    let workspace_path = root.as_deref();
     let canonical_root = workspace_path.map(|p| normalize_path(p.to_path_buf()));
     OmenaBridgeStyleResolutionInputsV0 {
         package_manifests: merge_package_manifest_lists(
@@ -1306,16 +1313,41 @@ fn load_omena_bridge_workspace_style_resolution_inputs_from_path(
         disk_style_path_identities: workspace_path
             .map(workspace_style_path_identities)
             .unwrap_or_default(),
-        ..workspace_mapping_inputs(canonical_root.as_deref())
+        ..mapping_inputs_observing_config(canonical_root.as_deref(), observe)
     }
 }
 
-fn sass_load_paths(root: &Path) -> Option<Vec<String>> {
-    let config = crate::utility_intelligence::workspace_config(root)?;
+fn sass_load_paths(root: &Path, observe: &mut dyn FnMut(&Path)) -> Option<Vec<String>> {
+    let path = crate::config_chain::CONFIG_CANDIDATES
+        .iter()
+        .map(|name| root.join(name))
+        .find(|path| {
+            observe(path);
+            path.is_file()
+        })?;
+    // This is an editor projection. A config file cannot cause it to
+    // expand process environment variables. Bundled CLI persona presets
+    // do not supply load paths (checked by the persona contract test).
+    let result = crate::config_chain::resolve_config_chain(
+        &path,
+        crate::config_chain::ConfigProjection::SassLoadPaths,
+        &mut Vec::new(),
+        &mut BTreeMap::new(),
+        &|_| None,
+        &|id| {
+            crate::config_chain::PERSONA_PRESET_IDS
+                .contains(&id)
+                .then_some("")
+        },
+        observe,
+    );
+    let Ok(config) = result else {
+        return Some(vec![String::new()]);
+    };
     let raw = config.pointer("/sass/loadPaths")?;
     // Malformed explicit inputs must never reactivate implicit discovery.
     let Some(paths) = raw.as_array() else {
-        return Some(Vec::new());
+        return Some(vec![String::new()]);
     };
     Some(
         paths
@@ -1335,8 +1367,15 @@ fn sass_load_paths(root: &Path) -> Option<Vec<String>> {
 pub fn workspace_mapping_inputs(
     workspace_path: Option<&Path>,
 ) -> OmenaBridgeStyleResolutionInputsV0 {
+    mapping_inputs_observing_config(workspace_path, &mut |_| {})
+}
+
+fn mapping_inputs_observing_config(
+    workspace_path: Option<&Path>,
+    observe: &mut dyn FnMut(&Path),
+) -> OmenaBridgeStyleResolutionInputsV0 {
     OmenaBridgeStyleResolutionInputsV0 {
-        sass_load_paths: workspace_path.and_then(sass_load_paths),
+        sass_load_paths: workspace_path.and_then(|root| sass_load_paths(root, observe)),
         tsconfig_path_mappings: tsconfig_path_mappings_for_workspace(workspace_path)
             .unwrap_or_default(),
         bundler_path_mappings: load_omena_bridge_workspace_bundler_path_alias_mappings(
@@ -3190,6 +3229,44 @@ mod tests {
         );
         assert!(prefix_uri.is_none());
         let _ = fs::remove_dir_all(root);
+        Ok(())
+    }
+
+    #[test]
+    fn editor_sass_projection_observes_only_required_interpolation_inputs()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = temp_dir("omena_bridge_editor_projection")?;
+        let config = root.join("omena.config.json");
+        fs::write(
+            &config,
+            r#"{"extends":["omena:build-integration","base.toml"],"build":{"output":"${OUT_DIR}"}}"#,
+        )?;
+        fs::write(root.join("base.toml"), "[sass]\nloadPaths = ['styles']")?;
+        let mut reads = Vec::new();
+        let actual = sass_load_paths(&root, &mut |path| reads.push(path.to_owned()));
+        assert_eq!(
+            actual,
+            Some(vec![root.join("styles").to_string_lossy().into_owned()])
+        );
+        assert!(reads.contains(&root.join("omena.toml")));
+        assert!(reads.contains(&root.join("base.toml").canonicalize()?));
+        for input in [
+            r#"{"extends":"omena:unknown"}"#,
+            r#"{"extends":"${CONFIG}"}"#,
+            r#"{"extends":"."}"#,
+            r#"{"sass":{"loadPaths":"x"}}"#,
+            r#"{"sass":{"loadPaths":["${ROOT}"]}}"#,
+        ] {
+            fs::write(&config, input)?;
+            assert_eq!(
+                sass_load_paths(&root, &mut |_| {}),
+                Some(vec![String::new()]),
+                "{input}"
+            );
+        }
+        fs::write(&config, r#"{"sass":{"loadPaths":[]}}"#)?;
+        assert_eq!(sass_load_paths(&root, &mut |_| {}), Some(Vec::new()));
+        fs::remove_dir_all(root)?;
         Ok(())
     }
 

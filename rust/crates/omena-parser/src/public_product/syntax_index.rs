@@ -1,16 +1,16 @@
-use std::collections::HashMap;
-
 use cstree::syntax::SyntaxNode;
+use omena_syntax::SyntaxKind;
 use omena_syntax::ident::{
     AuthoredPropertyTextV0, CanonicalPropertyKeyV0, PropertyNameKindV0, PropertyNameV0,
 };
-use omena_syntax::{SyntaxKind, css_keyword};
 
-use crate::{ParseResult, ParserByteSpanV0, StyleDialect, is_at_rule_node_kind, parse};
+use crate::{
+    ParseResult, ParserByteSpanV0, SassAtRootV0, StyleDialect, is_at_rule_node_kind, parse,
+};
 
 /// One selector-bearing CST ancestor of a declaration.
 ///
-/// `reset_to_root` is true only for the selector form of Sass `@at-root`.
+/// `reset_to_root` suppresses implicit nesting, leaving explicit `&` in scope.
 /// The selector members come from CST-owned rule boundaries rather than a
 /// declaration-string scan.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +32,14 @@ pub struct ParserDeclarationSyntaxFactV0 {
     pub important: bool,
     pub selector_contexts: Vec<ParserDeclarationSelectorContextV0>,
     pub condition_contexts: Vec<String>,
+    /// Start of each surviving enclosing context in this source, outermost first.
+    pub context_starts: Vec<usize>,
+    /// Stable output bucket. A declaration in an existing style rule can
+    /// be emitted before an earlier escape that created a sibling wrapper.
+    pub emission_anchor: usize,
+    /// An unresolvable filter, selector or missing style parent.
+    pub unresolved_at_root: Option<ParserByteSpanV0>,
+    /// Lexical order, unaffected by Sass output order.
     pub source_order: usize,
 }
 
@@ -44,17 +52,14 @@ impl PartialEq for ParserDeclarationSyntaxFactV0 {
             && self.important == other.important
             && self.selector_contexts == other.selector_contexts
             && self.condition_contexts == other.condition_contexts
+            && self.context_starts == other.context_starts
+            && self.emission_anchor == other.emission_anchor
+            && self.unresolved_at_root == other.unresolved_at_root
             && self.source_order == other.source_order
     }
 }
 
 impl Eq for ParserDeclarationSyntaxFactV0 {}
-
-#[derive(Default)]
-struct DeclarationContextCache {
-    selector_contexts: HashMap<(usize, usize), Option<ParserDeclarationSelectorContextV0>>,
-    condition_contexts: HashMap<(usize, usize), Option<String>>,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CssModuleValueSyntaxV0 {
@@ -73,37 +78,13 @@ pub struct ProductSyntaxIndexV0 {
 impl ProductSyntaxIndexV0 {
     pub fn new(source: &str, parsed: &ParseResult) -> Self {
         let mut index = Self::default();
-        let mut declaration_source_order = 0usize;
-        let mut declaration_context_cache = DeclarationContextCache::default();
-        for node in parsed.syntax().descendants() {
-            match node.kind() {
-                SyntaxKind::CssModuleExportBlock | SyntaxKind::CssModuleImportBlock => {
-                    index.css_module_values.push(CssModuleValueSyntaxV0 {
-                        span: node_span(node),
-                        value_span: value_span_after_colon(node),
-                    });
-                }
-                SyntaxKind::ScssForwardRule => {
-                    index.scss_forward_rules.push(node_span(node));
-                }
-                SyntaxKind::KeyframesRule => {
-                    index.keyframes_rules.push(node_span(node));
-                }
-                SyntaxKind::Declaration | SyntaxKind::CustomPropertyDeclaration => {
-                    if let Some(declaration) = declaration_syntax(
-                        source,
-                        parsed.dialect(),
-                        node,
-                        declaration_source_order,
-                        &mut declaration_context_cache,
-                    ) {
-                        index.declarations.push(declaration);
-                        declaration_source_order = declaration_source_order.saturating_add(1);
-                    }
-                }
-                _ => {}
-            }
-        }
+        index.collect(
+            source,
+            parsed.dialect(),
+            &parsed.syntax(),
+            &mut DeclarationContext::default(),
+            true,
+        );
         index
     }
 
@@ -117,17 +98,15 @@ impl ProductSyntaxIndexV0 {
         source: &str,
         parsed: &ParseResult,
     ) -> Vec<ParserDeclarationSyntaxFactV0> {
-        let mut declarations = Vec::new();
-        let root = parsed.syntax();
-        collect_declarations_from_subtree(
+        let mut index = Self::default();
+        index.collect(
             source,
             parsed.dialect(),
-            &root,
-            &mut Vec::new(),
-            &mut Vec::new(),
-            &mut declarations,
+            &parsed.syntax(),
+            &mut DeclarationContext::default(),
+            false,
         );
-        declarations
+        index.declarations
     }
 
     /// Consume the index and return its declaration projection without
@@ -211,31 +190,12 @@ pub fn collect_parser_declaration_syntax_facts(
     ProductSyntaxIndexV0::declarations_from_parse(source, &parsed)
 }
 
-fn declaration_syntax(
-    source: &str,
-    dialect: StyleDialect,
-    node: &SyntaxNode<SyntaxKind>,
-    source_order: usize,
-    context_cache: &mut DeclarationContextCache,
-) -> Option<ParserDeclarationSyntaxFactV0> {
-    let (selector_contexts, condition_contexts) = declaration_contexts(source, node, context_cache);
-    declaration_syntax_with_context(
-        source,
-        dialect,
-        node,
-        source_order,
-        selector_contexts,
-        condition_contexts,
-    )
-}
-
 fn declaration_syntax_with_context(
     source: &str,
     dialect: StyleDialect,
     node: &SyntaxNode<SyntaxKind>,
     source_order: usize,
-    selector_contexts: Vec<ParserDeclarationSelectorContextV0>,
-    condition_contexts: Vec<String>,
+    context: &DeclarationContext,
 ) -> Option<ParserDeclarationSyntaxFactV0> {
     let mut declaration_span = node_span(node);
     let declaration_end = declaration_span.end;
@@ -348,167 +308,187 @@ fn declaration_syntax_with_context(
         value_span,
         value_text,
         important: important_start.is_some(),
-        selector_contexts,
-        condition_contexts,
+        selector_contexts: context.selectors.clone(),
+        condition_contexts: context
+            .wrappers
+            .iter()
+            .filter_map(|w| w.condition.clone())
+            .collect(),
+        context_starts: context
+            .wrappers
+            .iter()
+            .filter(|w| w.indexed)
+            .map(|w| w.span.start)
+            .collect(),
+        emission_anchor: context.emission_anchor.unwrap_or(declaration_span.start),
+        unresolved_at_root: context.unresolved.or(context.reset),
         source_order,
     })
 }
 
-fn collect_declarations_from_subtree(
-    source: &str,
-    dialect: StyleDialect,
-    node: &SyntaxNode<SyntaxKind>,
-    selector_contexts: &mut Vec<ParserDeclarationSelectorContextV0>,
-    condition_contexts: &mut Vec<String>,
-    declarations: &mut Vec<ParserDeclarationSyntaxFactV0>,
-) {
-    if matches!(
-        node.kind(),
-        SyntaxKind::Declaration | SyntaxKind::CustomPropertyDeclaration
-    ) {
-        if let Some(declaration) = declaration_syntax_with_context(
-            source,
-            dialect,
-            node,
-            declarations.len(),
-            selector_contexts.clone(),
-            condition_contexts.clone(),
-        ) {
-            declarations.push(declaration);
-        }
-        return;
-    }
-
-    let selector_pushed = selector_context_for_node(source, node).is_some_and(|context| {
-        selector_contexts.push(context);
-        true
-    });
-    let condition_context = condition_context_for_node(source, node);
-    let condition_pushed = condition_context
-        .filter(|context| condition_contexts.last() != Some(context))
-        .is_some_and(|context| {
-            condition_contexts.push(context);
-            true
-        });
-
-    for child in node.children() {
-        collect_declarations_from_subtree(
-            source,
-            dialect,
-            child,
-            selector_contexts,
-            condition_contexts,
-            declarations,
-        );
-    }
-
-    if condition_pushed {
-        condition_contexts.pop();
-    }
-    if selector_pushed {
-        selector_contexts.pop();
-    }
+#[derive(Clone)]
+struct Wrapper {
+    name: String,
+    span: ParserByteSpanV0,
+    condition: Option<String>,
+    indexed: bool,
 }
 
-fn selector_context_for_node(
-    source: &str,
-    node: &SyntaxNode<SyntaxKind>,
-) -> Option<ParserDeclarationSelectorContextV0> {
-    let (reset_to_root, selector_members) = match node.kind() {
-        SyntaxKind::Rule | SyntaxKind::NestRule => (false, selector_members_for_rule(source, node)),
-        SyntaxKind::ScssAtRootRule => (true, at_root_selector_members(source, node)),
-        _ => return None,
-    };
-    (!selector_members.is_empty()).then_some(ParserDeclarationSelectorContextV0 {
-        reset_to_root,
-        selector_members,
-    })
-}
-
-fn condition_context_for_node(source: &str, node: &SyntaxNode<SyntaxKind>) -> Option<String> {
-    if !is_at_rule_node_kind(node.kind())
-        || matches!(
-            node.kind(),
-            SyntaxKind::LayerRule | SyntaxKind::ScssAtRootRule | SyntaxKind::NestRule
-        )
-    {
-        return None;
-    }
-    block_header_text(source, node)
-        .map(|header| header.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|header| !is_non_condition_wrapper_header(header))
-        .filter(|header| !header.is_empty())
-}
-
-fn declaration_contexts(
-    source: &str,
-    node: &SyntaxNode<SyntaxKind>,
-    cache: &mut DeclarationContextCache,
-) -> (Vec<ParserDeclarationSelectorContextV0>, Vec<String>) {
-    let mut ancestors = node.ancestors().skip(1).collect::<Vec<_>>();
-    ancestors.reverse();
-    let mut selector_contexts = Vec::new();
-    let mut condition_contexts = Vec::new();
-    for ancestor in ancestors {
-        let span = node_span(ancestor);
-        let key = (span.start, span.end);
-        if matches!(
-            ancestor.kind(),
-            SyntaxKind::Rule | SyntaxKind::NestRule | SyntaxKind::ScssAtRootRule
-        ) {
-            let context = cache
-                .selector_contexts
-                .entry(key)
-                .or_insert_with(|| match ancestor.kind() {
-                    SyntaxKind::Rule | SyntaxKind::NestRule => {
-                        let selector_members = selector_members_for_rule(source, ancestor);
-                        (!selector_members.is_empty()).then_some(
-                            ParserDeclarationSelectorContextV0 {
-                                reset_to_root: false,
-                                selector_members,
-                            },
-                        )
-                    }
-                    SyntaxKind::ScssAtRootRule => {
-                        let selector_members = at_root_selector_members(source, ancestor);
-                        (!selector_members.is_empty()).then_some(
-                            ParserDeclarationSelectorContextV0 {
-                                reset_to_root: true,
-                                selector_members,
-                            },
-                        )
-                    }
-                    _ => None,
-                })
-                .clone();
-            if let Some(context) = context {
-                selector_contexts.push(context);
-            }
-        }
-        if is_at_rule_node_kind(ancestor.kind())
-            && !matches!(
-                ancestor.kind(),
-                SyntaxKind::LayerRule | SyntaxKind::ScssAtRootRule | SyntaxKind::NestRule
-            )
+impl Wrapper {
+    fn from_node(source: &str, node: &SyntaxNode<SyntaxKind>) -> Option<Self> {
+        let kind = node.kind();
+        if !is_at_rule_node_kind(kind)
+            || matches!(kind, SyntaxKind::ScssAtRootRule | SyntaxKind::NestRule)
+            || (kind == SyntaxKind::AtRule
+                && node
+                    .children()
+                    .any(|child| is_at_rule_node_kind(child.kind())))
         {
-            let context = cache
-                .condition_contexts
-                .entry(key)
-                .or_insert_with(|| {
-                    block_header_text(source, ancestor)
-                        .map(|header| header.split_whitespace().collect::<Vec<_>>().join(" "))
-                        .filter(|header| !is_non_condition_wrapper_header(header))
-                        .filter(|header| !header.is_empty())
+            return None;
+        }
+        let header = block_header_text(source, node)?;
+        let keyword = node
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| !t.kind().is_trivia())?;
+        let span = byte_span(keyword.text_range());
+        let name = source
+            .get(span.start..span.end)?
+            .strip_prefix('@')?
+            .to_owned();
+        Some(Self {
+            name,
+            span: node_span(node),
+            condition: (kind != SyntaxKind::LayerRule)
+                .then(|| header.split_whitespace().collect::<Vec<_>>().join(" ")),
+            indexed: matches!(
+                kind,
+                SyntaxKind::LayerRule | SyntaxKind::ContainerRule | SyntaxKind::ScopeRule
+            ),
+        })
+    }
+}
+
+#[derive(Clone, Default)]
+struct DeclarationContext {
+    selectors: Vec<ParserDeclarationSelectorContextV0>,
+    wrappers: Vec<Wrapper>,
+    reset: Option<ParserByteSpanV0>,
+    unresolved: Option<ParserByteSpanV0>,
+    emission_anchor: Option<usize>,
+}
+
+impl DeclarationContext {
+    fn push_selector(&mut self, members: Vec<String>) {
+        self.selectors.push(ParserDeclarationSelectorContextV0 {
+            reset_to_root: self.reset.take().is_some(),
+            selector_members: members,
+        });
+    }
+
+    fn escape(&mut self, directive: SassAtRootV0) -> Self {
+        let mut next = self.clone();
+        if directive.unresolved {
+            next.unresolved.get_or_insert(directive.header);
+            return next;
+        }
+        if !directive.retains("rule") || next.selectors.is_empty() {
+            next.reset = Some(directive.header);
+        }
+        if let Some(first) = self
+            .wrappers
+            .iter()
+            .position(|w| !directive.retains(&w.name))
+        {
+            // Dart Sass adds the escape as a sibling of the outermost
+            // removed wrapper. Its existing child stays in place. A new
+            // nested rule after the escape starts a fresh wrapper instead.
+            if let Some(child) = self.wrappers.get(first + 1) {
+                next.emission_anchor = Some(child.span.end);
+            } else {
+                self.emission_anchor.get_or_insert(directive.header.start);
+                next.emission_anchor = None;
+            }
+            next.wrappers.retain(|w| directive.retains(&w.name));
+        }
+        if !directive.selector_members.is_empty() {
+            next.push_selector(directive.selector_members);
+        }
+        next
+    }
+}
+
+impl ProductSyntaxIndexV0 {
+    // Both product projections use this walk. Only a Sass escape needs a
+    // private copy of the stacks, so ordinary sibling rules share all state.
+    fn collect(
+        &mut self,
+        source: &str,
+        dialect: StyleDialect,
+        node: &SyntaxNode<SyntaxKind>,
+        context: &mut DeclarationContext,
+        full: bool,
+    ) {
+        match node.kind() {
+            SyntaxKind::CssModuleExportBlock | SyntaxKind::CssModuleImportBlock if full => {
+                self.css_module_values.push(CssModuleValueSyntaxV0 {
+                    span: node_span(node),
+                    value_span: value_span_after_colon(node),
                 })
-                .clone();
-            if let Some(context) = context
-                && condition_contexts.last() != Some(&context)
-            {
-                condition_contexts.push(context);
+            }
+            SyntaxKind::ScssForwardRule if full => self.scss_forward_rules.push(node_span(node)),
+            SyntaxKind::KeyframesRule if full => self.keyframes_rules.push(node_span(node)),
+            SyntaxKind::Declaration | SyntaxKind::CustomPropertyDeclaration => {
+                if let Some(fact) = declaration_syntax_with_context(
+                    source,
+                    dialect,
+                    node,
+                    self.declarations.len(),
+                    context,
+                ) {
+                    self.declarations.push(fact);
+                }
+                return;
+            }
+            _ => {}
+        }
+        if let Some(directive) = SassAtRootV0::from_node(source, node) {
+            let mut next = context.escape(directive);
+            for child in node.children() {
+                self.collect(source, dialect, child, &mut next, full);
+            }
+            return;
+        }
+        let reset = context.reset;
+        let anchor = context.emission_anchor;
+        let selectors = context.selectors.len();
+        let wrappers = context.wrappers.len();
+        if matches!(
+            node.kind(),
+            SyntaxKind::Rule | SyntaxKind::NestRule | SyntaxKind::SassIndentedRule
+        ) {
+            let members = selector_members_for_rule(source, node);
+            if !members.is_empty() {
+                context.push_selector(members);
+            }
+        } else if let Some(wrapper) = Wrapper::from_node(source, node) {
+            context.wrappers.push(wrapper);
+        }
+        if selectors != context.selectors.len() || wrappers != context.wrappers.len() {
+            // New output children don't join a previous style rule.
+            // Keep the enclosing deferred anchor if it lies beyond this block.
+            if anchor.is_some_and(|a| a <= node_span(node).start) {
+                context.emission_anchor = None;
             }
         }
+        for child in node.children() {
+            self.collect(source, dialect, child, context, full);
+        }
+        context.emission_anchor = anchor;
+        context.selectors.truncate(selectors);
+        context.wrappers.truncate(wrappers);
+        context.reset = reset;
     }
-    (selector_contexts, condition_contexts)
 }
 
 fn selector_members_for_rule(source: &str, node: &SyntaxNode<SyntaxKind>) -> Vec<String> {
@@ -536,39 +516,6 @@ fn selector_members_for_rule(source: &str, node: &SyntaxNode<SyntaxKind>) -> Vec
         .collect()
 }
 
-fn at_root_selector_members(source: &str, node: &SyntaxNode<SyntaxKind>) -> Vec<String> {
-    let Some(header) = block_header_text(source, node) else {
-        return Vec::new();
-    };
-    let Some(rest) = css_keyword(header.trim_start()).strip_prefix("@at-root") else {
-        return Vec::new();
-    };
-    if let Some(next) = rest.chars().next()
-        && !next.is_ascii_whitespace()
-    {
-        return Vec::new();
-    }
-    let selector = rest.trim();
-    if selector.is_empty() || selector.starts_with('(') {
-        Vec::new()
-    } else {
-        vec![selector.to_string()]
-    }
-}
-
-fn is_non_condition_wrapper_header(header: &str) -> bool {
-    ["@layer", "@at-root", "@nest"]
-        .into_iter()
-        .any(|keyword| at_rule_header_has_keyword(header, keyword))
-}
-
-fn at_rule_header_has_keyword(header: &str, keyword: &str) -> bool {
-    let Some(rest) = css_keyword(header.trim_start()).strip_prefix(keyword) else {
-        return false;
-    };
-    rest.is_empty() || rest.chars().next().is_some_and(char::is_whitespace)
-}
-
 fn append_normalized_declaration_token(
     source: &str,
     kind: SyntaxKind,
@@ -591,7 +538,12 @@ fn block_header_text<'a>(source: &'a str, node: &SyntaxNode<SyntaxKind>) -> Opti
     let open = node
         .descendants_with_tokens()
         .filter_map(|element| element.into_token())
-        .find(|token| token.kind() == SyntaxKind::LeftBrace)
+        .find(|token| {
+            matches!(
+                token.kind(),
+                SyntaxKind::LeftBrace | SyntaxKind::SassIndent | SyntaxKind::SassIndentedNewline
+            )
+        })
         .map(|token| byte_span(token.text_range()))?;
     source.get(node_span(node).start..open.start)
 }

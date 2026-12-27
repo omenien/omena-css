@@ -38,7 +38,9 @@ pub(crate) fn external_sif_sass_symbol_target_for_candidate(
         return None;
     }
     let mut selected = None;
-    for (source, directive) in bindings.member_imports(candidate.namespace.as_deref()) {
+    for (source, directive) in
+        bindings.member_imports(candidate.namespace.as_deref(), candidate.range.start)
+    {
         let legacy_url = if source.starts_with('.')
             && inputs
                 .iter()
@@ -50,7 +52,7 @@ pub(crate) fn external_sif_sass_symbol_target_for_candidate(
         };
         if let Some(member) = bindings.external_member(
             &document.uri,
-            source,
+            (source, directive),
             legacy_url.as_deref(),
             family,
             &candidate_name,

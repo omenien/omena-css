@@ -13,32 +13,14 @@ use super::{
     schema::{OmenaConfig, OmenaTranslationValidationMode},
 };
 
-const CONFIG_SECTION_NAMES: &[&str] = &[
-    "workspace",
-    "style",
-    "lint",
-    "format",
-    "minify",
-    "modules",
-    "sass",
-    "intelligence",
-    "verify",
-    "ci",
-    "build",
-];
-
+use omena_query::config_chain::{
+    self, ResolutionInput, canonical_existing_path, merge_config_values,
+};
 #[derive(Debug, Clone)]
 pub(super) struct ResolvedConfigDocument {
     pub(super) config: OmenaConfig,
     pub(super) reports: Vec<OmenaConfigReport>,
     pub(super) config_content_digest: String,
-}
-
-#[derive(Debug)]
-struct ResolutionInput {
-    kind: &'static str,
-    path: PathBuf,
-    content: Vec<u8>,
 }
 
 pub(super) fn resolve_config_document(
@@ -57,13 +39,14 @@ fn resolve_config_document_with_env(
     let target_path = absolute_path(target_path)?;
     let mut inputs = Vec::new();
     let mut env_values = BTreeMap::new();
-    let mut stack = Vec::new();
-    let mut value = resolve_extends_chain(
+    let mut value = config_chain::resolve_config_chain(
         &config_path,
-        &mut stack,
+        config_chain::ConfigProjection::Full,
         &mut inputs,
         &mut env_values,
         env_lookup,
+        &persona_preset_source,
+        &mut |_| {},
     )?;
 
     apply_matching_overrides(&mut value, &config_path, &target_path)?;
@@ -86,193 +69,6 @@ fn resolve_config_document_with_env(
         reports,
         config_content_digest,
     })
-}
-
-fn resolve_extends_chain(
-    config_path: &Path,
-    stack: &mut Vec<PathBuf>,
-    inputs: &mut Vec<ResolutionInput>,
-    env_values: &mut BTreeMap<String, String>,
-    env_lookup: &dyn Fn(&str) -> Option<String>,
-) -> Result<Value, String> {
-    let config_path = canonical_existing_path(config_path)?;
-    if let Some(index) = stack.iter().position(|path| path == &config_path) {
-        let mut cycle = stack[index..].to_vec();
-        cycle.push(config_path);
-        return Err(format!(
-            "Omena config extends cycle: {}",
-            cycle
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect::<Vec<_>>()
-                .join(" -> ")
-        ));
-    }
-
-    stack.push(config_path.clone());
-    let source = fs::read(&config_path).map_err(|error| {
-        format!(
-            "failed to read Omena config {}: {error}",
-            config_path.display()
-        )
-    })?;
-    let mut current = parse_config_input(&config_path, "config", source, inputs)?;
-    normalize_legacy_build_document(&config_path, &mut current);
-    interpolate_environment(&mut current, env_lookup, env_values)?;
-
-    let extends = extract_extends_paths(&current, &config_path)?;
-    let mut merged = Value::Object(Map::new());
-    for extends_path in extends {
-        if let Some(id) = extends_path
-            .to_str()
-            .and_then(|path| path.strip_prefix("omena:"))
-        {
-            let source = persona_preset_source(id)
-                .ok_or_else(|| format!("unknown Omena persona preset `{id}`"))?;
-            let virtual_path = PathBuf::from(format!("persona-presets/{id}.toml"));
-            let base = parse_config_input(
-                &virtual_path,
-                "persona-preset",
-                source.as_bytes().to_vec(),
-                inputs,
-            )?;
-            merge_config_values(&mut merged, base);
-            continue;
-        }
-        if extends_path
-            .to_str()
-            .is_some_and(|path| path.starts_with("http://") || path.starts_with("https://"))
-        {
-            return Err(format!(
-                "remote Omena config extends are not supported: {}",
-                extends_path.display()
-            ));
-        }
-        let base_path = if extends_path.is_absolute() {
-            extends_path
-        } else {
-            config_path
-                .parent()
-                .unwrap_or_else(|| Path::new("."))
-                .join(extends_path)
-        };
-        let base = resolve_extends_chain(&base_path, stack, inputs, env_values, env_lookup)?;
-        merge_config_values(&mut merged, base);
-    }
-    merge_config_values(&mut merged, current);
-    stack.pop();
-    Ok(merged)
-}
-
-fn parse_config_input(
-    config_path: &Path,
-    kind: &'static str,
-    source: Vec<u8>,
-    inputs: &mut Vec<ResolutionInput>,
-) -> Result<Value, String> {
-    inputs.push(ResolutionInput {
-        kind,
-        path: config_path.to_path_buf(),
-        content: source.clone(),
-    });
-    let source_text = std::str::from_utf8(&source).map_err(|error| {
-        format!(
-            "Omena config {} is not valid UTF-8: {error}",
-            config_path.display()
-        )
-    })?;
-    parse_config_document(config_path, source_text)
-}
-
-fn parse_config_document(config_path: &Path, source: &str) -> Result<Value, String> {
-    match config_path
-        .extension()
-        .and_then(|extension| extension.to_str())
-    {
-        Some("toml") => {
-            let value = toml::from_str::<toml::Value>(source).map_err(|error| {
-                format!(
-                    "failed to parse Omena TOML config {}: {error}",
-                    config_path.display()
-                )
-            })?;
-            serde_json::to_value(value).map_err(|error| {
-                format!(
-                    "failed to normalize Omena TOML config {}: {error}",
-                    config_path.display()
-                )
-            })
-        }
-        Some("json") => serde_json::from_str(source).map_err(|error| {
-            format!(
-                "failed to parse Omena JSON config {}: {error}",
-                config_path.display()
-            )
-        }),
-        _ => Err(format!(
-            "unsupported Omena config extension for {}",
-            config_path.display()
-        )),
-    }
-}
-
-fn normalize_legacy_build_document(config_path: &Path, value: &mut Value) {
-    if config_path.file_name().and_then(|name| name.to_str()) == Some("omena.toml") {
-        return;
-    }
-    let Some(object) = value.as_object() else {
-        return;
-    };
-    if object.iter().any(|(key, value)| {
-        matches!(key.as_str(), "extends" | "overrides")
-            || (CONFIG_SECTION_NAMES.contains(&key.as_str()) && value.is_object())
-    }) {
-        return;
-    }
-    let legacy = std::mem::replace(value, Value::Object(Map::new()));
-    let mut root = Map::new();
-    root.insert("build".to_string(), legacy);
-    *value = Value::Object(root);
-}
-
-fn extract_extends_paths(value: &Value, config_path: &Path) -> Result<Vec<PathBuf>, String> {
-    let Some(extends) = value.get("extends") else {
-        return Ok(Vec::new());
-    };
-    match extends {
-        Value::String(path) => Ok(vec![PathBuf::from(path)]),
-        Value::Array(paths) => paths
-            .iter()
-            .map(|path| {
-                path.as_str().map(PathBuf::from).ok_or_else(|| {
-                    format!(
-                        "Omena config {} extends entries must be strings",
-                        config_path.display()
-                    )
-                })
-            })
-            .collect(),
-        _ => Err(format!(
-            "Omena config {} extends must be a string or string array",
-            config_path.display()
-        )),
-    }
-}
-
-fn merge_config_values(target: &mut Value, incoming: Value) {
-    match (target, incoming) {
-        (Value::Object(target), Value::Object(incoming)) => {
-            for (key, value) in incoming {
-                match target.get_mut(&key) {
-                    Some(existing) => merge_config_values(existing, value),
-                    None => {
-                        target.insert(key, value);
-                    }
-                }
-            }
-        }
-        (target, incoming) => *target = incoming,
-    }
 }
 
 fn apply_matching_overrides(
@@ -461,99 +257,6 @@ fn editorconfig_declares_root(source: &[u8]) -> bool {
     })
 }
 
-fn interpolate_environment(
-    value: &mut Value,
-    env_lookup: &dyn Fn(&str) -> Option<String>,
-    env_values: &mut BTreeMap<String, String>,
-) -> Result<(), String> {
-    interpolate_value(value, "", env_lookup, env_values)
-}
-
-fn interpolate_value(
-    value: &mut Value,
-    path: &str,
-    env_lookup: &dyn Fn(&str) -> Option<String>,
-    env_values: &mut BTreeMap<String, String>,
-) -> Result<(), String> {
-    match value {
-        Value::Object(object) => {
-            for (key, value) in object {
-                let child = if path.is_empty() {
-                    key.clone()
-                } else {
-                    format!("{path}.{key}")
-                };
-                interpolate_value(value, &child, env_lookup, env_values)?;
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                interpolate_value(value, &format!("{path}[]"), env_lookup, env_values)?;
-            }
-        }
-        Value::String(source) if source.contains("${") => {
-            if !environment_path_allowed(path) {
-                return Err(format!(
-                    "environment interpolation is not allowed for Omena config key `{path}`"
-                ));
-            }
-            *source = interpolate_string(source, env_lookup, env_values)?;
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-fn environment_path_allowed(path: &str) -> bool {
-    let path = path.strip_prefix("overrides[].").unwrap_or(path);
-    matches!(
-        path,
-        "extends"
-            | "extends[]"
-            | "workspace.roots[]"
-            | "overrides[].pattern"
-            | "overrides[].patterns[]"
-            | "build.output"
-            | "build.sources[]"
-            | "build.packageManifests[]"
-            | "build.bundleEntries[]"
-            | "build.splitOutDir"
-            | "build.contextJson"
-            | "build.engineInputJson"
-    )
-}
-
-fn interpolate_string(
-    source: &str,
-    env_lookup: &dyn Fn(&str) -> Option<String>,
-    env_values: &mut BTreeMap<String, String>,
-) -> Result<String, String> {
-    let mut output = String::with_capacity(source.len());
-    let mut remainder = source;
-    while let Some(start) = remainder.find("${") {
-        output.push_str(&remainder[..start]);
-        let after = &remainder[start + 2..];
-        let end = after
-            .find('}')
-            .ok_or_else(|| format!("unterminated environment reference in `{source}`"))?;
-        let name = &after[..end];
-        if name.is_empty()
-            || !name
-                .chars()
-                .all(|character| character == '_' || character.is_ascii_alphanumeric())
-        {
-            return Err(format!("invalid environment variable name `{name}`"));
-        }
-        let resolved = env_lookup(name)
-            .ok_or_else(|| format!("environment variable `{name}` is not defined"))?;
-        env_values.insert(name.to_string(), resolved.clone());
-        output.push_str(&resolved);
-        remainder = &after[end + 1..];
-    }
-    output.push_str(remainder);
-    Ok(output)
-}
-
 fn deserialize_config(
     value: &Value,
     config_path: &Path,
@@ -701,10 +404,6 @@ fn digest_part(hasher: &mut Sha256, label: &str, bytes: &[u8]) {
     hasher.update(bytes);
 }
 
-fn canonical_existing_path(path: &Path) -> Result<PathBuf, String> {
-    fs::canonicalize(path).map_err(|error| format!("failed to resolve {}: {error}", path.display()))
-}
-
 fn absolute_path(path: &Path) -> Result<PathBuf, String> {
     let absolute = if path.is_absolute() {
         path.to_path_buf()
@@ -757,6 +456,10 @@ mod tests {
             )
             .map_err(|error| error.to_string())?;
             let resolved = resolve_config_document(&config_path, &target)?;
+            assert!(
+                resolved.config.sass.load_paths.is_none(),
+                "a preset adding load paths must also be available to editor resolution"
+            );
             assert!(
                 resolved
                     .reports

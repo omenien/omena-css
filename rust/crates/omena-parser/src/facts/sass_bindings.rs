@@ -50,6 +50,9 @@ struct Declaration {
 #[derive(Debug, Default)]
 pub struct SassLexicalBindingsV0 {
     scopes: Vec<Scope>,
+    // @import expands at its lexical insertion site. Keep the CST statement
+    // and containing block so comma peers share one visibility interval.
+    imports: BTreeMap<TextSize, (TextSize, TextSize)>,
     declarations: Vec<Declaration>,
     targets: Vec<Option<usize>>,
     // Assignments in a flow scope may write a visible outer binding.
@@ -90,6 +93,20 @@ impl SassLexicalBindingsV0 {
             .is_ok_and(|i| self.declarations[i].parameter)
     }
 
+    pub fn import_visibility(
+        &self,
+        edge: &super::ParsedSassModuleEdgeFact,
+    ) -> Option<crate::ParserByteSpanV0> {
+        if edge.kind != super::ParsedSassModuleEdgeFactKind::Import {
+            return None;
+        }
+        let (_, &(after, limit)) = self.imports.range(..=edge.range.start()).next_back()?;
+        (edge.range.end() <= after).then_some(crate::ParserByteSpanV0 {
+            start: usize::from(after),
+            end: usize::from(limit),
+        })
+    }
+
     pub fn visible_declarations(&self, offset: usize) -> impl Iterator<Item = usize> + '_ {
         self.declarations
             .iter()
@@ -106,7 +123,7 @@ impl SassLexicalBindingsV0 {
         symbols: &[Symbol],
         keyword_labels: std::collections::BTreeSet<String>,
     ) -> Self {
-        if symbols.is_empty() {
+        if symbols.is_empty() && !sink.nodes.iter().any(|n| n.kind == K::ImportRule) {
             return Self {
                 keyword_labels,
                 ..Self::default()
@@ -158,6 +175,12 @@ impl SassLexicalBindingsV0 {
             } else {
                 parent.unwrap_or(0)
             };
+            if n.kind == K::ImportRule {
+                result.imports.insert(
+                    n.range.start(),
+                    (n.range.end(), result.scopes[id].range.end()),
+                );
+            }
             scope_at.push(id);
         }
 

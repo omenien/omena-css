@@ -121,9 +121,10 @@ pub(crate) fn resolve_lsp_document_color(
 // Do not load additional documents from disk just to decorate a reference.
 const MAX_COLOR_WALK_DOCUMENTS: usize = 64;
 type Color = Option<[f64; 4]>;
+type ColorBinding = (Option<String>, String, Vec<(String, SassDirectiveV0)>);
 #[derive(Default)]
 struct SassColors {
-    reads: BTreeMap<(Option<String>, String), Color>,
+    reads: BTreeMap<ColorBinding, Color>,
     routes: BTreeMap<(String, String, SassDirectiveV0), Option<String>>,
     touched: BTreeSet<String>,
 }
@@ -139,11 +140,21 @@ impl SassColors {
         if !omena_query::sass_member_reference_allowed(candidate.namespace.as_deref(), &name) {
             return None;
         }
-        let key = (candidate.namespace.clone(), name);
+        // The same name may refer to different legacy imports in siblings.
+        let ranges = crate::sass_binding_ranges(state, doc);
+        let sources = ranges.member_imports(candidate.namespace.as_deref(), candidate.range.start);
+        let key = (
+            candidate.namespace.clone(),
+            name,
+            sources
+                .iter()
+                .map(|(source, d)| ((*source).to_owned(), *d))
+                .collect(),
+        );
         if let Some(cached) = self.reads.get(&key) {
             return *cached;
         }
-        let value = self.imported(state, doc, candidate, &key.1);
+        let value = self.imported(state, doc, candidate, &key.1, sources);
         self.reads.insert(key, value);
         value
     }
@@ -154,9 +165,9 @@ impl SassColors {
         doc: &LspTextDocumentState,
         candidate: &LspStyleHoverCandidate,
         name: &str,
+        sources: BTreeSet<(&str, SassDirectiveV0)>,
     ) -> Color {
         let ranges = crate::sass_binding_ranges(state, doc);
-        let sources = ranges.member_imports(candidate.namespace.as_deref());
         let mut selected = None;
         for &(source, directive) in &sources {
             if ranges.configured_source(source) {
@@ -219,11 +230,11 @@ impl SassColors {
         } else {
             None
         };
-        for (source, original) in bindings.forwarded_member_sources("variable", name) {
+        for (source, directive, original) in bindings.reexported_members("variable", name) {
             if bindings.configured_source(source) {
                 return None;
             }
-            let target = self.admitted(state, doc, source, SassDirectiveV0::Module)?;
+            let target = self.admitted(state, doc, source, directive)?;
             if let Some(value) = self.exported(state, target, &original, active)? {
                 if selected.is_some() {
                     return None;
@@ -299,14 +310,17 @@ pub(crate) fn resolve_lsp_color_presentation(params: Option<&Value>) -> Value {
     json!([{ "label": label }])
 }
 
-/// Parse the CSS color forms a token value realistically takes: hex
-/// (#rgb/#rgba/#rrggbb/#rrggbbaa), rgb()/rgba(), hsl()/hsla(). Anything
-/// else — named colors, gradients, further variable aliases — yields no
-/// swatch rather than a guess.
+/// SIF may shorten a hex literal to a named color. Use its value owner
+/// for both spellings. Dynamic colors and aliases have no static swatch.
 pub(crate) fn parse_css_color(value: &str) -> Option<[f64; 4]> {
     let value = value.trim().trim_end_matches("!default").trim();
-    if let Some(hex) = value.strip_prefix('#') {
-        return parse_hex_color(hex);
+    if let Some(srgb) = omena_value_lattice::parse_static_srgb_color_with_alpha(value) {
+        return Some([
+            f64::from(srgb.color.red) / 255.0,
+            f64::from(srgb.color.green) / 255.0,
+            f64::from(srgb.color.blue) / 255.0,
+            srgb.alpha.unwrap_or(1.0),
+        ]);
     }
     let lower = value.to_ascii_lowercase();
     for (prefix, is_hsl) in [
@@ -321,38 +335,6 @@ pub(crate) fn parse_css_color(value: &str) -> Option<[f64; 4]> {
         }
     }
     None
-}
-
-fn parse_hex_color(hex: &str) -> Option<[f64; 4]> {
-    if !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return None;
-    }
-    let nibble = |index: usize| u8::from_str_radix(&hex[index..=index], 16).ok();
-    let byte = |index: usize| u8::from_str_radix(&hex[index..index + 2], 16).ok();
-    let channels = match hex.len() {
-        3 | 4 => {
-            let mut channels = [255u8; 4];
-            for (slot, channel) in channels.iter_mut().take(hex.len()).enumerate() {
-                let value = nibble(slot)?;
-                *channel = value << 4 | value;
-            }
-            channels
-        }
-        6 | 8 => {
-            let mut channels = [255u8; 4];
-            for (slot, channel) in channels.iter_mut().take(hex.len() / 2).enumerate() {
-                *channel = byte(slot * 2)?;
-            }
-            channels
-        }
-        _ => return None,
-    };
-    Some([
-        f64::from(channels[0]) / 255.0,
-        f64::from(channels[1]) / 255.0,
-        f64::from(channels[2]) / 255.0,
-        f64::from(channels[3]) / 255.0,
-    ])
 }
 
 fn parse_color_function(body: &str, is_hsl: bool) -> Option<[f64; 4]> {
@@ -433,6 +415,9 @@ mod tests {
             parse_css_color("#09ab49").ok_or("6-digit hex")?,
             [9.0 / 255.0, 171.0 / 255.0, 73.0 / 255.0, 1.0],
         );
+        assert_eq!(parse_css_color("RED"), parse_css_color("#f00"));
+        assert_eq!(parse_css_color("transparent"), Some([0.0; 4]));
+        assert!(parse_css_color("currentColor").is_none());
         assert_eq!(parse_css_color("#fff").ok_or("3-digit hex")?, [1.0; 4]);
         assert_eq!(
             parse_css_color("#00000080").ok_or("8-digit hex")?[3],

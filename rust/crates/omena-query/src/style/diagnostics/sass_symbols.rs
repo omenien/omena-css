@@ -70,27 +70,99 @@ impl omena_semantic::SassModuleVisibleSymbolsResolverV0 for QueryVisibleSassSymb
     }
 }
 
+/// A given imported name can have several independent uses and insertion
+/// ranges. Only module-level occurrences contribute to transitive exports.
+#[derive(Default)]
+pub(in crate::style) struct ImportedSymbols {
+    unscoped: BTreeSet<SassSymbolKey>,
+    scoped: BTreeMap<SassSymbolKey, BTreeSet<ParserByteSpanV0>>,
+}
+
+impl ImportedSymbols {
+    pub(super) fn contains(&self, key: &SassSymbolKey, offset: usize) -> bool {
+        self.unscoped.contains(key)
+            || self.scoped.get(key).is_some_and(|spans| {
+                spans
+                    .iter()
+                    .any(|span| span.start <= offset && offset < span.end)
+            })
+    }
+
+    pub(in crate::style) fn at(self, offset: usize) -> BTreeSet<SassSymbolKey> {
+        let mut visible = self.unscoped;
+        visible.extend(self.scoped.into_iter().filter_map(|(key, spans)| {
+            spans
+                .iter()
+                .any(|span| span.start <= offset && offset <= span.end)
+                .then_some(key)
+        }));
+        visible
+    }
+}
+
 pub(in crate::style) fn collect_visible_sass_symbol_keys(
     target_style_path: &str,
     facts_by_path: &BTreeMap<&str, &OmenaQueryStyleFactEntry>,
     resolution: &OmenaQuerySassModuleCrossFileResolutionV0,
     external_sif_context: OmenaQueryExternalSifResolutionContext<'_>,
-) -> BTreeSet<SassSymbolKey> {
-    let semantic_edges =
-        semantic_sass_module_edges_from_query_resolution(resolution, facts_by_path);
+) -> ImportedSymbols {
     let resolver = QueryVisibleSassSymbolsResolver {
         facts_by_path,
         resolution,
         external_sif_context,
     };
-    omena_semantic::collect_imported_sass_symbol_keys(
-        target_style_path,
-        semantic_edges.as_slice(),
-        &resolver,
-    )
-    .into_iter()
-    .map(|key| (key.symbol_kind, key.namespace, key.name))
-    .collect()
+    // V0 import summaries collapse their ordinal to zero. Preserve *all*
+    // insertion sites for the same (importer, specifier), including a
+    // possible mix of nested and top-level imports of the same module.
+    let mut exports = BTreeSet::new();
+    let mut scopes = BTreeMap::<&str, BTreeSet<ParserByteSpanV0>>::new();
+    for (&path, entry) in facts_by_path {
+        let doc = entry.document();
+        for fact in &doc.facts().sass_module_edges {
+            if fact.kind != omena_parser::ParsedSassModuleEdgeFactKind::Import
+                || fact.is_plain_css_import(doc.text())
+            {
+                continue;
+            }
+            if fact.is_top_level {
+                exports.insert((path, fact.source.as_str()));
+            }
+            if path == target_style_path
+                && let Some(span) = doc.sass_bindings().import_visibility(fact)
+            {
+                scopes.entry(&fact.source).or_default().insert(span);
+            }
+        }
+    }
+    let (module, nested): (Vec<_>, Vec<_>) =
+        semantic_sass_module_edges_from_query_resolution(resolution, facts_by_path)
+            .into_iter()
+            .partition(|edge| {
+                edge.edge_kind != "sassImport"
+                    || exports.contains(&(edge.from_style_path.as_str(), edge.source.as_str()))
+            });
+    let mut visible = ImportedSymbols::default();
+    for edge in module
+        .iter()
+        .chain(&nested)
+        .filter(|edge| edge.from_style_path == target_style_path)
+    {
+        for key in omena_semantic::imported_sass_symbol_keys_for_edge(edge, &module, &resolver) {
+            let key = (key.symbol_kind, key.namespace, key.name);
+            if edge.edge_kind == "sassImport" {
+                if let Some(spans) = scopes.get(edge.source.as_str()) {
+                    visible
+                        .scoped
+                        .entry(key)
+                        .or_default()
+                        .extend(spans.iter().copied());
+                }
+            } else {
+                visible.unscoped.insert(key);
+            }
+        }
+    }
+    visible
 }
 
 #[cfg(test)]
@@ -129,6 +201,9 @@ pub(crate) fn collect_omena_query_visible_sass_symbol_keys_for_workspace_file(
             external_sifs,
         },
     )
+    .at(facts_by_path
+        .get(target_style_path)
+        .map_or(0, |e| e.style_source.len()))
 }
 
 // Cross-module visibility is limited to the module interface, even when
@@ -175,12 +250,22 @@ fn semantic_sass_module_edges_from_query_resolution(
             .filter(|edge| edge.kind == omena_parser::ParsedSassModuleEdgeFactKind::Forward)
             .enumerate()
         {
-            forwards.insert((path, ordinal, edge.source.as_str()), edge);
+            if edge.is_top_level {
+                forwards.insert((path, ordinal, edge.source.as_str()), edge);
+            }
         }
     }
     resolution
         .edges
         .iter()
+        .filter(|e| {
+            e.edge_kind != "sassForward"
+                || forwards.contains_key(&(
+                    e.from_style_path.as_str(),
+                    e.rule_ordinal,
+                    e.source.as_str(),
+                ))
+        })
         .map(|edge| omena_semantic::SassModuleGraphEdgeFactV0 {
             from_style_path: edge.from_style_path.clone(),
             edge_kind: edge.edge_kind,

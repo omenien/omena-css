@@ -385,10 +385,15 @@ fn apply_watched_file_change_to_index(
     change_type: u64,
 ) -> bool {
     if !is_style_document_uri(uri) {
-        if is_resolution_config_document_uri(uri) {
+        if is_resolution_config_document_uri(state, uri) {
             state.bump_source_type_fact_oracle_generation();
             state.source_type_fact_cache.clear();
             refresh_source_indexes_for_resolution_config_change(state, uri);
+            return false;
+        }
+        // Arbitrary extends filenames are allowed. Ignore unrelated
+        // configuration files before touching the source index or epoch.
+        if uri.ends_with(".toml") || uri.ends_with(".json") {
             return false;
         }
         if state.has_open_document_uri(uri) {

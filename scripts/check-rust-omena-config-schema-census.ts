@@ -153,7 +153,11 @@ for (const word of schemaVocabulary) {
   );
 }
 
-const parserCallCount = [...resolutionSource.matchAll(/\bparse_config_document\s*\(/gu)].length;
+const configChain = read("rust/crates/omena-bridge/src/config_chain.rs");
+const bridgeRoutes = read("rust/crates/omena-bridge/src/style_resolution.rs");
+assert.ok(resolutionSource.includes("config_chain::resolve_config_chain("));
+assert.ok(bridgeRoutes.includes("config_chain::resolve_config_chain("));
+const parserCallCount = [...[configChain,resolutionSource,bridgeRoutes].join("\n").matchAll(/\bparse_config_document\s*\(/gu)].length;
 assert.equal(
   parserCallCount,
   2,

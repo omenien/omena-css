@@ -151,7 +151,7 @@ pub(super) fn sass_module_sources(
     let mut module_use_edges = Vec::new();
     let mut module_forward_sources = BTreeSet::new();
     for edge in &facts.sass_module_edges {
-        if edge.is_plain_css_import(style_source) {
+        if !edge.is_top_level || edge.is_plain_css_import(style_source) {
             continue;
         }
         match edge.kind {
@@ -188,13 +188,19 @@ pub(super) fn dependency_sites(
     text: &str,
     dialect: OmenaParserStyleDialect,
     facts: &ParsedStyleFacts,
+    bindings: &omena_parser::SassLexicalBindingsV0,
+    index: &OmenaLineIndexV0,
 ) -> Vec<OmenaStyleDependencySiteV0> {
     use omena_parser::{
         ParsedCssModuleComposesFactKind as Composes, ParsedCssModuleValueFactKind as Value,
         ParsedIcssFactKind as Icss, ParsedSassModuleEdgeFactKind as Kind,
     };
     let mut sites = Vec::new();
-    let mut record = |source: &str, start: u32, end: u32, directive, namespace, wildcard| {
+    let mut record = |source: &str,
+                      start: u32,
+                      end: u32,
+                      directive,
+                      edge: Option<&omena_parser::ParsedSassModuleEdgeFact>| {
         let mut span = ParserByteSpanV0 {
             start: start as usize,
             end: end as usize,
@@ -213,8 +219,17 @@ pub(super) fn dependency_sites(
             source: source.to_owned(),
             span,
             directive,
-            namespace,
-            wildcard,
+            namespace: edge
+                .filter(|e| e.is_top_level)
+                .and_then(|e| e.namespace.clone()),
+            wildcard: edge.is_some_and(|e| {
+                e.kind == Kind::Import || (e.is_top_level && e.namespace_kind == Some("wildcard"))
+            }),
+            reexport: edge
+                .is_some_and(|e| e.is_top_level && matches!(e.kind, Kind::Import | Kind::Forward)),
+            import_range: edge
+                .and_then(|e| bindings.import_visibility(e))
+                .map(|span| parser_range_for_byte_span_with_line_index(text, index, span)),
         });
     };
     let sass = matches!(
@@ -233,8 +248,7 @@ pub(super) fn dependency_sites(
             edge.range.start().into(),
             edge.range.end().into(),
             directive,
-            edge.namespace.clone(),
-            edge.kind == Kind::Import || edge.namespace_kind == Some("wildcard"),
+            Some(edge),
         );
     }
     for (source, span) in facts
@@ -257,14 +271,7 @@ pub(super) fn dependency_sites(
                 .map(|v| (&v.name, v.range)),
         )
     {
-        record(
-            source,
-            span.start().into(),
-            span.end().into(),
-            None,
-            None,
-            false,
-        );
+        record(source, span.start().into(), span.end().into(), None, None);
     }
     sites.sort_by_key(|site| site.span);
     sites.dedup();

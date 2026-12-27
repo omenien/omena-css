@@ -1,11 +1,4 @@
-pub(super) const PERSONA_PRESET_IDS: &[&str] = &[
-    "workspace-maintenance",
-    "design-system-governance",
-    "build-integration",
-    "migration-safety",
-    "assurance-gates",
-    "semantic-research",
-];
+pub(super) use omena_query::config_chain::PERSONA_PRESET_IDS;
 
 pub(super) fn persona_preset_source(id: &str) -> Option<&'static str> {
     if !PERSONA_PRESET_IDS.contains(&id) {

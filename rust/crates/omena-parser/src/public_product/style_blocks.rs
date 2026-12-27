@@ -21,7 +21,11 @@ pub(super) fn collect_style_blocks_from_cst(
     let mut branches_by_node = BTreeMap::<(usize, usize), Vec<SelectorBranch>>::new();
 
     for node in syntax.descendants() {
-        if is_style_wrapper_node(node.kind()) {
+        let escape = crate::SassAtRootV0::from_node(source, node);
+        let selector_form = escape
+            .as_ref()
+            .is_some_and(|d| !d.unresolved && !d.selector_members.is_empty());
+        if !selector_form && is_style_wrapper_node(node.kind()) {
             if has_excluded_style_owner_ancestor(node) {
                 continue;
             }
@@ -50,7 +54,7 @@ pub(super) fn collect_style_blocks_from_cst(
             continue;
         }
 
-        if !matches!(node.kind(), SyntaxKind::Rule | SyntaxKind::NestRule)
+        if !(selector_form || matches!(node.kind(), SyntaxKind::Rule | SyntaxKind::NestRule))
             || has_excluded_style_owner_ancestor(node)
         {
             continue;
@@ -58,7 +62,7 @@ pub(super) fn collect_style_blocks_from_cst(
         let Some(bounds) = block_bounds(parsed, node) else {
             continue;
         };
-        let parent_branches = nearest_parent_branches(node, &branches_by_node);
+        let parent_branches = nearest_parent_branches(source, node, &branches_by_node, bounds.open);
         let selector_start =
             selector_header_start(node, bounds.open).unwrap_or(bounds.header_start);
         let (selector_header, branches) =
@@ -67,7 +71,7 @@ pub(super) fn collect_style_blocks_from_cst(
             .get(bounds.header_start..bounds.open)
             .unwrap_or_default()
             .trim();
-        let header = if node.kind() == SyntaxKind::NestRule {
+        let header = if selector_form || node.kind() == SyntaxKind::NestRule {
             selector_header.as_str()
         } else {
             full_header
@@ -141,7 +145,10 @@ fn header_start_from_tokens(parsed: &ParseResult, node: &SyntaxNode<SyntaxKind>)
 
 fn selector_header_start(node: &SyntaxNode<SyntaxKind>, open: usize) -> Option<usize> {
     let node_start = byte_span_for_range(node.text_range()).start;
-    if node.kind() != SyntaxKind::NestRule {
+    if !matches!(
+        node.kind(),
+        SyntaxKind::NestRule | SyntaxKind::ScssAtRootRule
+    ) {
         return Some(node_start);
     }
     node.descendants_with_tokens()
@@ -230,15 +237,33 @@ fn push_style_block_from_cst(
 }
 
 fn nearest_parent_branches(
+    source: &str,
     node: &SyntaxNode<SyntaxKind>,
     branches_by_node: &BTreeMap<(usize, usize), Vec<SelectorBranch>>,
+    open: usize,
 ) -> Vec<SelectorBranch> {
-    node.ancestors()
-        .skip(1)
-        .find(|ancestor| matches!(ancestor.kind(), SyntaxKind::Rule | SyntaxKind::NestRule))
-        .and_then(|ancestor| branches_by_node.get(&node_key(ancestor)))
-        .cloned()
-        .unwrap_or_default()
+    let mut reset = node.kind() == SyntaxKind::ScssAtRootRule;
+    for ancestor in node.ancestors().skip(1) {
+        if let Some(branches) = branches_by_node.get(&node_key(ancestor)) {
+            if reset
+                && !node
+                    .descendants_with_tokens()
+                    .filter_map(|e| e.into_token())
+                    .take_while(|t| usize::from(t.text_range().start()) < open)
+                    .any(|t| t.kind() == SyntaxKind::Ampersand)
+            {
+                return Vec::new();
+            }
+            return branches.clone();
+        }
+        if let Some(d) = crate::SassAtRootV0::from_node(source, ancestor) {
+            if d.unresolved {
+                return Vec::new();
+            }
+            reset |= !d.retains("rule");
+        }
+    }
+    Vec::new()
 }
 
 fn wrapper_context_for_node(
@@ -250,6 +275,10 @@ fn wrapper_context_for_node(
     let mut ancestors = node.ancestors().collect::<Vec<_>>();
     ancestors.reverse();
     let mut wrapper = WrapperContext::default();
+    let directives = ancestors
+        .iter()
+        .filter_map(|n| crate::SassAtRootV0::from_node(source, n))
+        .collect::<Vec<_>>();
     for ancestor in ancestors {
         if !is_style_wrapper_node(ancestor.kind()) {
             continue;
@@ -261,6 +290,30 @@ fn wrapper_context_for_node(
             .get(bounds.header_start..bounds.open)
             .unwrap_or_default()
             .trim();
+        if ancestor.kind() == SyntaxKind::ScssAtRootRule
+            && directives
+                .iter()
+                .any(|d| d.header.start == node_key(ancestor).0 && !d.unresolved)
+        {
+            continue;
+        }
+        if !directives.is_empty()
+            && let Some(keyword) = ancestor
+                .descendants_with_tokens()
+                .filter_map(|e| e.into_token())
+                .find(|t| t.kind() == SyntaxKind::AtKeyword)
+        {
+            let span = byte_span_for_range(keyword.text_range());
+            if let Some(name) = source
+                .get(span.start..span.end)
+                .and_then(|s| s.strip_prefix('@'))
+                && directives
+                    .iter()
+                    .any(|d| d.header.start > span.start && !d.retains(name))
+            {
+                continue;
+            }
+        }
         wrapper.under_media |= ancestor.kind() == SyntaxKind::MediaRule;
         wrapper.under_supports |= ancestor.kind() == SyntaxKind::SupportsRule;
         wrapper.under_layer |= ancestor.kind() == SyntaxKind::LayerRule;

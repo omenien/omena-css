@@ -76,6 +76,7 @@ pub(super) fn cascade_checker_diagnostics(
         declaration_ranges,
         math_failures,
         custom_property_ranges,
+        unresolved_at_root,
         topology_incomplete_unresolved_count,
         standard_property_value_verdicts,
     } = collect_query_checker_cascade_input(style_uri, source);
@@ -134,6 +135,16 @@ pub(super) fn cascade_checker_diagnostics(
         }];
     }
 
+    for span in unresolved_at_root {
+        diagnostics.push(OmenaQueryStyleDiagnosticV0 {
+            code:"unverifiedAtRoot",
+            severity:"information",
+            provenance:omena_query_evidence_graph_provenance!["omena-query.cascade-checker"],
+            range:parser_range_for_byte_span_with_line_index(source,&line_index,span),
+            message:"Cannot establish the emitted selector or enclosing rules for this Sass @at-root. Check the directive and its compiled CSS.".to_owned(),
+            tags:Vec::new(),create_custom_property:None,cascade_narrowing:None,cascade_confidence:None,polynomial_provenance:None,cross_file_scc:None,
+        });
+    }
     // Build product diagnostics first so `circularVar` ranges are known before theory-hint deduplication.
     for (name, (span, cause)) in invalid {
         let declaration = parser_range_for_byte_span_with_line_index(source, &line_index, span);

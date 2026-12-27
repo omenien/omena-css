@@ -137,6 +137,11 @@ impl FlattenCoverage {
             if declaration.important {
                 *self.important.entry(rule.source_span_start).or_default() += 1;
             }
+            if declaration.unresolved_at_root.is_some()
+                || declaration.emission_anchor != declaration.byte_span.start
+            {
+                return Err("Sass relocation requires compiled cascade order");
+            }
             let [selector] = declaration.selector_contexts.as_slice() else {
                 return Err("nested or missing selector requires expansion before flattening");
             };

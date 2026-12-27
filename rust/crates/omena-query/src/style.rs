@@ -813,11 +813,9 @@ pub fn summarize_omena_query_style_hover_render_parts_for_workspace_file(
             target_style_path,
             style_sources,
             package_manifests,
-            resolution_inputs.bundler_path_mappings.as_slice(),
-            resolution_inputs.tsconfig_path_mappings.as_slice(),
+            resolution_inputs,
             name,
             None,
-            resolution_inputs.sass_load_paths.as_deref(),
         );
         if !module_graph_narrowings.is_empty() {
             parts.property_value_narrowings = module_graph_narrowings;
@@ -857,11 +855,9 @@ pub fn summarize_omena_query_style_hover_render_parts_for_workspace_file_hover_p
             target_style_path,
             style_sources,
             package_manifests,
-            resolution_inputs.bundler_path_mappings.as_slice(),
-            resolution_inputs.tsconfig_path_mappings.as_slice(),
+            resolution_inputs,
             name,
             branch_scope.as_ref(),
-            resolution_inputs.sass_load_paths.as_deref(),
         );
         if !module_graph_narrowings.is_empty() {
             parts.property_value_narrowings = module_graph_narrowings;
@@ -1043,6 +1039,21 @@ impl OmenaQueryStyleCascadeNarrowingSubstrateV0 {
             .iter()
             .map(|entry| (entry.style_path.as_str(), &entry.facts))
             .collect::<BTreeMap<_, _>>();
+        let Some(entry) = self
+            .entries
+            .iter()
+            .find(|e| e.style_path == target_style_path)
+        else {
+            return BTreeSet::new();
+        };
+        let doc = entry.facts.document();
+        let Some(offset) = byte_offset_for_parser_position_with_line_index(
+            doc.text(),
+            &entry.line_index,
+            position,
+        ) else {
+            return BTreeSet::new();
+        };
         let mut visible = diagnostics::collect_visible_sass_symbol_keys(
             target_style_path,
             &facts_by_path,
@@ -1053,32 +1064,20 @@ impl OmenaQueryStyleCascadeNarrowingSubstrateV0 {
                 tsconfig_path_mappings: resolution_inputs.tsconfig_path_mappings.as_slice(),
                 external_sifs,
             },
+        )
+        .at(offset);
+        visible.extend(
+            doc.sass_bindings()
+                .visible_declarations(offset)
+                .map(|order| {
+                    let decl = &doc.facts().sass_symbols[order];
+                    (
+                        decl.symbol_kind,
+                        None,
+                        omena_semantic::fold_sass_symbol_name(&decl.name),
+                    )
+                }),
         );
-        if let Some(entry) = self
-            .entries
-            .iter()
-            .find(|e| e.style_path == target_style_path)
-        {
-            let doc = entry.facts.document();
-            if let Some(offset) = byte_offset_for_parser_position_with_line_index(
-                doc.text(),
-                &entry.line_index,
-                position,
-            ) {
-                visible.extend(
-                    doc.sass_bindings()
-                        .visible_declarations(offset)
-                        .map(|order| {
-                            let decl = &doc.facts().sass_symbols[order];
-                            (
-                                decl.symbol_kind,
-                                None,
-                                omena_semantic::fold_sass_symbol_name(&decl.name),
-                            )
-                        }),
-                );
-            }
-        }
         visible
     }
 }
@@ -1249,11 +1248,9 @@ fn selector_property_value_narrowings_for_hover_module_graph(
     target_style_path: &str,
     style_sources: &[OmenaQueryStyleSourceInputV0],
     package_manifests: &[OmenaQueryStylePackageManifestV0],
-    bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
-    tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     name: &str,
     hovered_branch_scope: Option<&HoverCascadeBranchScope>,
-    sass_load_paths: Option<&[String]>,
 ) -> Vec<AbstractPropertyValueNarrowingV0> {
     let style_source_refs = style_sources
         .iter()
@@ -1263,9 +1260,9 @@ fn selector_property_value_narrowings_for_hover_module_graph(
     let resolution = summarize_sass_module_cross_file_resolution(
         &style_fact_entries,
         package_manifests,
-        bundler_path_mappings,
-        tsconfig_path_mappings,
-        sass_load_paths,
+        &resolution_inputs.bundler_path_mappings,
+        &resolution_inputs.tsconfig_path_mappings,
+        resolution_inputs.sass_load_paths.as_deref(),
     );
     let reachable_style_paths = diagnostics::collect_sass_module_graph_reachable_style_paths(
         target_style_path,
@@ -2727,7 +2724,6 @@ fn resolve_sass_edge(
     resolver: omena_resolver::SassResolverV0<'_>,
     index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
 ) -> omena_resolver::SassResolutionV0 {
-    use omena_resolver::SassDirectiveV0;
     let path = resolver_style_path(importer);
     if !matches!(
         omena_parser_dialect_for_style_path(importer),
@@ -2753,11 +2749,7 @@ fn resolve_sass_edge(
             ambiguous: Vec::new(),
         };
     }
-    let kind = if edge_kind == "sassImport" {
-        SassDirectiveV0::LegacyImport
-    } else {
-        SassDirectiveV0::Module
-    };
+    let kind = crate::source::sass_directive(edge_kind);
     resolver.resolve_in_graph(&path, source, kind, available, index)
 }
 
@@ -2864,6 +2856,17 @@ fn summarize_sass_module_cross_file_resolution(
         }
         map
     };
+    let configurable_names_memo: RefCell<BTreeMap<String, BTreeSet<String>>> =
+        RefCell::new(BTreeMap::new());
+    let configuration_for = |source_by_path| QuerySassModuleGraphConfigurationResolver {
+        source_by_path,
+        available_style_paths: &available_style_paths,
+        package_manifests,
+        bundler_path_mappings,
+        tsconfig_path_mappings,
+        sass_load_paths,
+        configurable_names_memo: &configurable_names_memo,
+    };
     let mut edges = Vec::new();
 
     for entry in style_fact_entries {
@@ -2947,16 +2950,11 @@ fn summarize_sass_module_cross_file_resolution(
                 resolved_style_path
                     .as_deref()
                     .and_then(|target_path| {
-                        source_by_path.get(target_path).map(|target_source| {
-                            let configurable_names = transform::derive_static_scss_module_configurable_variable_names_for_resolution(
+                        source_by_path.contains_key(target_path).then(|| {
+                            let configurable_names = memoized_configurable_names(
                                 target_path,
-                                target_source,
-                                &available_style_paths,
-                                source_by_path,
-                                package_manifests,
-                                bundler_path_mappings,
-                                tsconfig_path_mappings,
-                            sass_load_paths,);
+                                &configuration_for(source_by_path),
+                            );
                             configuration_evidence
                                 .configuration_variable_names
                                 .iter()
@@ -3000,8 +2998,6 @@ fn summarize_sass_module_cross_file_resolution(
             edge.source.clone(),
         )
     });
-    let configurable_names_memo: RefCell<BTreeMap<String, BTreeSet<String>>> =
-        RefCell::new(BTreeMap::new());
     let semantic_edges = sass_module_graph_edge_facts_for_query(&edges);
     let empty_source_by_path = BTreeMap::new();
     let mut has_resolved_edge = false;
@@ -3019,15 +3015,7 @@ fn summarize_sass_module_cross_file_resolution(
     let semantic_resolution = omena_semantic::summarize_sass_module_graph_resolution(
         style_fact_entries.len(),
         semantic_edges.as_slice(),
-        &QuerySassModuleGraphConfigurationResolver {
-            source_by_path: source_by_path_ref,
-            available_style_paths: &available_style_paths,
-            package_manifests,
-            bundler_path_mappings,
-            tsconfig_path_mappings,
-            sass_load_paths,
-            configurable_names_memo: &configurable_names_memo,
-        },
+        &configuration_for(source_by_path_ref),
     );
     let graph_closure_edges = semantic_resolution
         .graph_closure_edges
@@ -3559,12 +3547,7 @@ fn memoized_configurable_names(
             transform::derive_static_scss_module_configurable_variable_names_for_resolution(
                 target_style_path,
                 target_source,
-                context.available_style_paths,
-                context.source_by_path,
-                context.package_manifests,
-                context.bundler_path_mappings,
-                context.tsconfig_path_mappings,
-                context.sass_load_paths,
+                context,
             )
         })
         .unwrap_or_default();

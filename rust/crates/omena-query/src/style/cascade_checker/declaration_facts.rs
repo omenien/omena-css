@@ -10,9 +10,8 @@ use omena_semantic::{
 };
 #[cfg(test)]
 use omena_syntax::ident::PropertyNameV0;
-use omena_syntax::ident::{AuthoredPropertyTextV0, CanonicalPropertyKeyV0, ClassNameV0};
+use omena_syntax::ident::{AuthoredPropertyTextV0, CanonicalPropertyKeyV0};
 
-use super::runtime_state::query_selector_class_names;
 use super::value_references::collect_query_var_references_in_value;
 
 /// The query-owned join of one parser declaration with its semantic wrapper
@@ -57,6 +56,7 @@ impl Eq for ParsedDeclarationFactV0 {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::style) struct ParsedDeclarationFactCollectionV0 {
     pub(in crate::style) facts: Vec<ParsedDeclarationFactV0>,
+    pub(in crate::style) unresolved_at_root: BTreeSet<ParserByteSpanV0>,
     pub(in crate::style) topology_incomplete_unresolved_count: Option<usize>,
 }
 
@@ -109,9 +109,14 @@ pub(in crate::style) fn collect_parsed_declaration_fact_collection_from_syntax_a
 ) -> ParsedDeclarationFactCollectionV0 {
     let topology_incomplete_unresolved_count = (!context_index.layer_index.topology_complete)
         .then_some(context_index.layer_index.unresolved_topology_count);
+    let unresolved_at_root = syntax_facts
+        .iter()
+        .filter_map(|f| f.unresolved_at_root)
+        .collect();
     let facts = join_declaration_syntax_and_context(source, syntax_facts, context_index);
     ParsedDeclarationFactCollectionV0 {
         facts,
+        unresolved_at_root,
         topology_incomplete_unresolved_count,
     }
 }
@@ -128,7 +133,16 @@ fn join_declaration_syntax_and_context(
     let mut checked = BTreeMap::new();
     let mut facts = Vec::new();
     let mut ordinal = 0u32;
+    let mut syntax_facts = syntax_facts;
+    if !syntax_facts.is_sorted_by_key(|f| f.emission_anchor) {
+        syntax_facts.sort_by_key(|f| f.emission_anchor);
+    }
     for syntax_fact in syntax_facts {
+        if syntax_fact.unresolved_at_root.is_some() {
+            blocked.insert(syntax_fact.property_key);
+            ordinal = ordinal.saturating_add(1);
+            continue;
+        }
         let selectors = canonical_selectors_for_syntax_fact(&syntax_fact);
         for branch in selectors {
             let source_order = ordinal;
@@ -162,9 +176,9 @@ fn join_declaration_syntax_and_context(
                 declaration_id: declaration_id_for_source_order(source_order),
                 byte_span: syntax_fact.byte_span,
                 value_span: syntax_fact.value_span,
-                semantic_context_ids: semantic_context_ids_for_selector(
+                semantic_context_ids: semantic_context_ids_for_site(
                     context_index,
-                    selector.as_str(),
+                    &syntax_fact.context_starts,
                 ),
                 selector,
                 property_name: syntax_fact.property_name.clone(),
@@ -191,21 +205,34 @@ fn join_declaration_syntax_and_context(
 fn canonical_selectors_for_syntax_fact(fact: &ParserDeclarationSyntaxFactV0) -> Vec<String> {
     let mut current = Vec::<String>::new();
     for context in &fact.selector_contexts {
-        let parents = if context.reset_to_root {
-            Vec::new()
-        } else {
-            current.clone()
-        };
         let mut next = Vec::new();
-        for member in &context.selector_members {
-            if parents.is_empty() {
-                push_unique(&mut next, member.trim().to_string());
-                continue;
+        // @at-root suppresses implicit nesting. Escaped ampersands and
+        // attribute strings do not constitute a parent reference.
+        let members = context
+            .selector_members
+            .iter()
+            .map(|member| {
+                let nest = !context.reset_to_root
+                    || omena_parser::canonical_selector_ast_from_source(member, StyleDialect::Scss)
+                        .is_some_and(|ast| ast.nesting_token_count() != 0);
+                (member, nest)
+            })
+            .collect::<Vec<_>>();
+        if current.is_empty() || members.iter().all(|(_, nest)| !*nest) {
+            for (member, _) in members {
+                push_unique(&mut next, member.trim().to_owned());
             }
-            for parent in &parents {
-                let expanded = expand_css_nested_selector(parent, member)
-                    .unwrap_or_else(|| format!("{parent} {member}"));
-                push_unique(&mut next, expanded);
+        } else {
+            for parent in &current {
+                for &(member, nest) in &members {
+                    if !nest {
+                        push_unique(&mut next, member.trim().to_owned());
+                        continue;
+                    }
+                    let expanded = expand_css_nested_selector(parent, member)
+                        .unwrap_or_else(|| format!("{parent} {member}"));
+                    push_unique(&mut next, expanded);
+                }
             }
         }
         current = next;
@@ -219,31 +246,21 @@ fn push_unique(values: &mut Vec<String>, value: String) {
     }
 }
 
-fn semantic_context_ids_for_selector(
-    context_index: &StyleContextIndexV0,
-    selector: &str,
-) -> Vec<String> {
-    let class_names = query_selector_class_names(selector)
-        .into_iter()
-        .map(ClassNameV0::new)
-        .collect::<Vec<_>>();
-    let mut ids = BTreeSet::new();
-    for membership in context_index
-        .layer_index
-        .selector_memberships
-        .iter()
-        .chain(&context_index.container_index.selector_memberships)
-        .chain(&context_index.scope_index.selector_memberships)
-    {
-        let membership_name = ClassNameV0::new(membership.selector_name.as_str());
-        if class_names
-            .iter()
-            .any(|class_name| class_name.same_as(&membership_name))
-        {
-            ids.insert(membership.context_id.clone());
-        }
+fn semantic_context_ids_for_site(index: &StyleContextIndexV0, starts: &[usize]) -> Vec<String> {
+    if starts.is_empty() {
+        return Vec::new();
     }
-    ids.into_iter().collect()
+    index
+        .layer_index
+        .block_layers
+        .iter()
+        .chain(&index.container_index.containers)
+        .chain(&index.scope_index.scopes)
+        .filter(|b| starts.contains(&b.byte_span.start))
+        .map(|b| b.id.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 fn layer_binding_for_span(
@@ -252,13 +269,7 @@ fn layer_binding_for_span(
 ) -> (Option<String>, Option<i32>) {
     let layer_index = &context_index.layer_index;
     let resolution = layer_ordinal_for_byte_span(layer_index, span.start, span.end);
-    let binding = layer_index
-        .block_bindings
-        .iter()
-        .filter(|binding| {
-            binding.byte_span.start <= span.start && span.end <= binding.byte_span.end
-        })
-        .max_by_key(|binding| binding.nesting_depth);
+    let binding = layer_index.binding_for_span(span.start, span.end);
     match resolution {
         LayerBindingResolutionV0::Resolved(ordinal) => (
             binding.map(|binding| binding.canonical_name.clone()),
@@ -474,5 +485,87 @@ mod tests {
     fn declaration_id_derivation_is_the_existing_wire_spelling() {
         assert_eq!(declaration_id_for_source_order(0), "decl-0");
         assert_eq!(declaration_id_for_source_order(41), "decl-41");
+    }
+    #[test]
+    fn sass_escapes_use_the_emitted_selector_and_surviving_wrapper_sites()
+    -> Result<(), &'static str> {
+        let source = "@layer a{@container card (width>1px){.p{@media print{@at-root (without: layer media){@layer b{.q{color:red}}} .q{color:green}}}}} .q{color:blue}";
+        let facts = collect_parsed_declaration_facts("a.scss", source, StyleDialect::Scss);
+        let red = facts.iter().find(|d| d.value == "red").ok_or("escaped")?;
+        let green = facts.iter().find(|d| d.value == "green").ok_or("nested")?;
+        let blue = facts
+            .iter()
+            .find(|d| d.value == "blue")
+            .ok_or("unrelated")?;
+        assert_eq!(red.selector.as_str(), ".p .q");
+        assert_eq!(red.layer_name.as_deref(), Some("b"));
+        assert_eq!(green.layer_name.as_deref(), Some("a"));
+        assert_eq!(red.condition_context, ["@container card (width>1px)"]);
+        assert_eq!(
+            green.condition_context,
+            ["@container card (width>1px)", "@media print"]
+        );
+        assert_eq!(red.semantic_context_ids, ["container:1", "layer:2"]);
+        assert_eq!(green.semantic_context_ids, ["container:1", "layer:0"]);
+        assert!(blue.semantic_context_ids.is_empty());
+        assert!(blue.layer_order.is_none());
+        assert!(source[red.byte_span.start..red.byte_span.end].contains("color:red"));
+        Ok(())
+    }
+
+    #[test]
+    fn sass_escape_order_tracks_siblings_without_moving_diagnostic_ranges() {
+        for source in [
+            "@media print{.p{@at-root (without: media){.q{color:red}}color:green;.q{color:blue}color:yellow}}",
+            ".p{@media print{@at-root (without: media){.q{color:red}}color:green;.q{color:blue}color:yellow}}",
+        ] {
+            let facts = collect_parsed_declaration_facts("a.scss", source, StyleDialect::Scss);
+            assert_eq!(
+                facts.iter().map(|f| f.value.as_str()).collect::<Vec<_>>(),
+                ["green", "yellow", "red", "blue"]
+            );
+            assert!(facts[2].condition_context.is_empty());
+            assert!(facts[2].byte_span.start < facts[0].byte_span.start);
+            assert!(facts[2].source_order > facts[0].source_order);
+        }
+    }
+
+    #[test]
+    fn sass_escapes_only_remove_implicit_parents_and_mark_unknowns() {
+        let source = ".p{@at-root {&.explicit{color:red}.implicit{color:purple}} @at-root .a,.b{.c,.d{color:green}} @at-root (WITH: all){color:blue}}";
+        let facts = collect_parsed_declaration_facts("a.scss", source, StyleDialect::Scss);
+        assert_eq!(
+            facts
+                .iter()
+                .map(|f| f.selector.as_str())
+                .collect::<Vec<_>>(),
+            [
+                ".p.explicit",
+                ".implicit",
+                ".a .c",
+                ".a .d",
+                ".b .c",
+                ".b .d",
+                ".p"
+            ]
+        );
+        for header in [
+            "@at-root (without: $kind)",
+            "@at-root (without: media) .bad",
+            "@at-root (with: rule,media)",
+        ] {
+            let source = format!(".p{{ color:red; {header} {{.q{{color:blue}}}} width:2px }}");
+            let collection =
+                collect_parsed_declaration_fact_collection("a.scss", &source, StyleDialect::Scss);
+            assert_eq!(collection.facts.len(), 1);
+            assert_eq!(collection.facts[0].value, "2px");
+            let spans = collection
+                .unresolved_at_root
+                .into_iter()
+                .collect::<Vec<_>>();
+            assert_eq!(spans.len(), 1, "missing or ambiguous cause for {header}");
+            let span = spans[0];
+            assert_eq!(source[span.start..span.end].trim(), header);
+        }
     }
 }

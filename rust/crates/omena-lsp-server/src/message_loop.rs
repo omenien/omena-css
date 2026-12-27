@@ -278,10 +278,6 @@ fn did_change_configuration(state: &mut LspShellState, params: Option<&Value>) {
             .deposit(crate::tide::TideRepublishDemandV0::All, tick);
     }
     if apply_resolution_settings(state, settings.get("resolution")) {
-        state.tide_input_changed(crate::tide::TideInputKindV0::ResolutionSettings);
-        state.tide_reopen_republish_window(crate::tide::TideDisownCauseV0::all(
-            crate::tide::TideInputKindV0::ResolutionSettings,
-        ));
         refresh_source_indexes_for_resolution_settings_change(state);
     }
 }

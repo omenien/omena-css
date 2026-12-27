@@ -82,6 +82,7 @@ pub(crate) use sass_unsupported::{
 };
 pub use workspace_engine::OmenaWorkspaceEngineV0;
 
+pub use omena_bridge::config_chain;
 use omena_bridge::{
     DesignTokenExternalDeclarationCandidateScopeV0, DesignTokenWorkspaceDeclarationFactV0,
     StyleSemanticGraphSummaryV0,
@@ -687,7 +688,7 @@ pub use source::{
     OmenaQueryStyleResolutionInputsV0, OmenaQueryTsconfigPathMappingV0, SourceStyleResolutionV0,
     SourceStyleViewV0, analyze_omena_query_source_document, analyze_source_in_view,
     canonicalize_omena_query_source_selector_references,
-    collect_omena_query_vue_style_module_bindings,
+    collect_omena_query_vue_style_module_bindings, load_omena_query_resolution_observing_config,
     load_omena_query_workspace_style_resolution_inputs,
     resolve_omena_query_bridge_external_sifs_for_seed_pairs_with_cache_storage_and_trust,
     resolve_omena_query_bridge_external_sifs_for_seed_pairs_with_trust,

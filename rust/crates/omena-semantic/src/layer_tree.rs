@@ -37,18 +37,35 @@ pub fn layer_ordinal_for_byte_span(
     }
 
     let ordinal = layer_index
-        .block_bindings
-        .iter()
-        .filter(|binding| {
-            binding.byte_span.start <= span_start && span_end <= binding.byte_span.end
-        })
-        .max_by_key(|binding| binding.nesting_depth)
+        .binding_for_span(span_start, span_end)
         .map(|binding| i32::try_from(binding.cascade_rank).unwrap_or(i32::MAX - 1))
         .and_then(LayerOrdinal::new);
     LayerBindingResolutionV0::Resolved(ordinal)
 }
 
+impl StyleLayerIndexV0 {
+    pub fn binding_for_span(&self, start: usize, end: usize) -> Option<&StyleLayerBlockBindingV0> {
+        let floor = layer_floor(&self.escaped_layer_spans, start, end);
+        self.block_bindings
+            .iter()
+            .filter(|b| {
+                floor <= b.byte_span.start && b.byte_span.start <= start && end <= b.byte_span.end
+            })
+            .max_by_key(|b| b.nesting_depth)
+    }
+}
+
+fn layer_floor(escapes: &[ParserByteSpanV0], start: usize, end: usize) -> usize {
+    escapes
+        .iter()
+        .filter(|s| s.start <= start && end <= s.end)
+        .map(|s| s.start)
+        .max()
+        .unwrap_or(0)
+}
+
 pub(crate) struct LayerOrderFactsV0 {
+    pub(crate) escaped_layer_spans: Vec<ParserByteSpanV0>,
     pub(crate) order_nodes: Vec<StyleLayerOrderNodeV0>,
     pub(crate) block_bindings: Vec<StyleLayerBlockBindingV0>,
     pub(crate) discarded_block_spans: Vec<ParserByteSpanV0>,
@@ -115,6 +132,17 @@ struct LayerNodeDraftV0 {
 
 pub(crate) fn summarize_layer_order_from_cst(source: &str, cst: &ParsedCst) -> LayerOrderFactsV0 {
     let invalid_layer_blocks = invalid_layer_block_spans(cst);
+    let escaped_layer_spans = cst
+        .root()
+        .descendants()
+        .filter(|n| {
+            omena_parser::SassAtRootV0::from_node(source, n).is_some_and(|d| !d.retains("layer"))
+        })
+        .map(|n| ParserByteSpanV0 {
+            start: usize::from(n.text_range().start()),
+            end: usize::from(n.text_range().end()),
+        })
+        .collect::<Vec<_>>();
     let mut all_context_order = 0usize;
     let mut blocks = Vec::<LayerBlockDraftV0>::new();
     for node in cst.root().descendants().filter(|node| {
@@ -146,7 +174,7 @@ pub(crate) fn summarize_layer_order_from_cst(source: &str, cst: &ParsedCst) -> L
 
     let mut unresolved_topology_count = 0usize;
     for index in 0..blocks.len() {
-        let parent = nearest_enclosing_block(index, blocks.as_slice());
+        let parent = nearest_enclosing_block(index, blocks.as_slice(), &escaped_layer_spans);
         let parent_path = parent.and_then(|parent| blocks[parent].canonical_path.as_ref());
         let Some(local_path) = blocks[index].local_path.as_ref() else {
             unresolved_topology_count = unresolved_topology_count.saturating_add(1);
@@ -175,7 +203,8 @@ pub(crate) fn summarize_layer_order_from_cst(source: &str, cst: &ParsedCst) -> L
         if layer_rule_has_invalid_prelude(event) {
             continue;
         }
-        let parent = nearest_enclosing_block_for_node(event, blocks.as_slice());
+        let parent =
+            nearest_enclosing_block_for_node(event, blocks.as_slice(), &escaped_layer_spans);
         if parent.is_some_and(|block| block.canonical_path.is_none()) {
             unresolved_topology_count = unresolved_topology_count.saturating_add(1);
             continue;
@@ -238,6 +267,7 @@ pub(crate) fn summarize_layer_order_from_cst(source: &str, cst: &ParsedCst) -> L
     block_bindings.sort_by_key(|binding| (binding.byte_span.start, binding.byte_span.end));
 
     LayerOrderFactsV0 {
+        escaped_layer_spans,
         topology_complete: unresolved_topology_count == 0,
         order_nodes,
         block_bindings,
@@ -252,13 +282,23 @@ fn layer_rule_has_invalid_prelude(layer_rule: &SyntaxNode) -> bool {
         .any(|node| node.kind() == SyntaxKind::BogusLayerName)
 }
 
-fn nearest_enclosing_block(index: usize, blocks: &[LayerBlockDraftV0]) -> Option<usize> {
+fn nearest_enclosing_block(
+    index: usize,
+    blocks: &[LayerBlockDraftV0],
+    escapes: &[ParserByteSpanV0],
+) -> Option<usize> {
     let range = blocks[index].node.text_range();
+    let floor = layer_floor(
+        escapes,
+        usize::from(range.start()),
+        usize::from(range.end()),
+    );
     blocks
         .iter()
         .enumerate()
         .filter(|(candidate_index, candidate)| {
             *candidate_index != index
+                && usize::from(candidate.node.text_range().start()) >= floor
                 && candidate.node.text_range().start() < range.start()
                 && range.end() < candidate.node.text_range().end()
         })
@@ -272,12 +312,19 @@ fn nearest_enclosing_block(index: usize, blocks: &[LayerBlockDraftV0]) -> Option
 fn nearest_enclosing_block_for_node<'a>(
     node: &SyntaxNode,
     blocks: &'a [LayerBlockDraftV0],
+    escapes: &[ParserByteSpanV0],
 ) -> Option<&'a LayerBlockDraftV0> {
     let range = node.text_range();
+    let floor = layer_floor(
+        escapes,
+        usize::from(range.start()),
+        usize::from(range.end()),
+    );
     blocks
         .iter()
         .filter(|block| {
             block.node.text_range() != range
+                && usize::from(block.node.text_range().start()) >= floor
                 && block.node.text_range().start() < range.start()
                 && range.end() < block.node.text_range().end()
         })

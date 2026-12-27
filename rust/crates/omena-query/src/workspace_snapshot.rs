@@ -67,32 +67,24 @@ pub fn select_omena_workspace_snapshot_external_sifs_v0(
     use crate::OmenaQueryExternalSifImportOriginV0 as Origin;
     let mut pending = VecDeque::new();
     for style in styles {
-        if let Some(summary) =
-            crate::summarize_omena_query_sass_module_sources(&style.style_path, &style.style_source)
-        {
-            for source in summary
-                .module_use_edges
-                .into_iter()
-                .map(|edge| edge.source)
-                .chain(summary.module_forward_sources)
-            {
-                pending.push_back((
-                    Origin::Document {
-                        style_path: style.style_path.clone(),
-                    },
-                    source,
-                ));
-            }
+        for (source, directive) in crate::source::sif_requests(style) {
+            pending.push_back((
+                Origin::Document {
+                    style_path: style.style_path.clone(),
+                },
+                source,
+                directive,
+            ));
         }
     }
     let mut selected = BTreeMap::new();
     let mut visited = BTreeSet::new();
     let mut selected_trust = BTreeMap::new();
     let mut selected_edges = BTreeSet::new();
-    while let Some((origin, specifier)) = pending.pop_front() {
-        let mut matches = resolution_edges
-            .iter()
-            .filter(|edge| edge.importer == origin && edge.specifier == specifier);
+    while let Some((origin, specifier, directive)) = pending.pop_front() {
+        let mut matches = resolution_edges.iter().filter(|edge| {
+            edge.importer == origin && edge.specifier == specifier && edge.directive == directive
+        });
         let Some(edge) = matches.next() else { continue };
         if matches.any(|other| other != edge) {
             return Err(snapshot_error(
@@ -146,8 +138,12 @@ pub fn select_omena_workspace_snapshot_external_sifs_v0(
             artifact_hash: edge.sif_artifact_hash.clone(),
         };
         if visited.insert(child_origin.clone()) {
-            for (dependency, _) in target.sif.dependency_specifiers() {
-                pending.push_back((child_origin.clone(), dependency.clone()));
+            for (dependency, kind) in target.sif.dependency_specifiers() {
+                pending.push_back((
+                    child_origin.clone(),
+                    dependency.clone(),
+                    crate::source::sif_directive(kind),
+                ));
             }
         }
     }
@@ -190,6 +186,7 @@ fn contextual_trust_record_key(
     serde_json::to_string(&(
         &edge.importer,
         &edge.specifier,
+        edge.directive,
         &edge.resolved_style_url,
         &edge.sif_canonical_url,
         &edge.sif_artifact_hash,
@@ -259,7 +256,10 @@ impl<'a> OmenaWorkspaceSnapshotInputsV0<'a> {
             let mut contexts = BTreeMap::new();
             for &edge in &attached {
                 if contexts
-                    .insert((&edge.importer, edge.specifier.as_str()), edge)
+                    .insert(
+                        (&edge.importer, edge.specifier.as_str(), edge.directive),
+                        edge,
+                    )
                     .is_some_and(|previous| previous != edge)
                 {
                     return Err(snapshot_error(

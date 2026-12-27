@@ -6320,3 +6320,60 @@ fn opaque_keyframe_producer_only_weakens_compatible_absence_claims() {
     );
     assert_eq!(possible[0].range.start.line, 1);
 }
+
+#[test]
+fn unresolved_at_root_is_a_local_gap_with_a_header_range() {
+    let source = ".p { @at-root (without: $where) {.child {color:blue}} width: 2px; width: 3px; }";
+    let report = crate::summarize_omena_query_style_diagnostics_for_file("a.scss", source, &[]);
+    let codes = report
+        .diagnostics
+        .iter()
+        .map(|d| d.code)
+        .collect::<Vec<_>>();
+    assert!(codes.contains(&"unverifiedAtRoot"), "{codes:?}");
+    assert!(codes.contains(&"unreachableDeclaration"), "{codes:?}");
+    for d in report
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "unverifiedAtRoot")
+    {
+        assert_eq!(d.range.start.character, 5);
+        assert_eq!(d.severity, "information");
+    }
+}
+
+#[test]
+fn legacy_import_visibility_tracks_insertion_scope_and_export_only_at_root() {
+    let check = |middle: &str, target: &str| {
+        let sources = [
+            ("/tmp/_b.scss", "$v:red;"),
+            ("/tmp/_m.scss", middle),
+            ("/tmp/user.scss", "@use './m' as m; .u{ color:m.$v; }"),
+        ]
+        .map(|(path, text)| OmenaQueryStyleSourceInputV0 {
+            style_path: path.into(),
+            style_source: text.into(),
+        });
+        crate::summarize_omena_query_missing_sass_symbol_diagnostics_for_workspace(
+            target,
+            &sources,
+            &[],
+        )
+        .into_iter()
+        .filter(|d| d.code == "missingSassSymbol")
+        .map(|d| d.range.start.character)
+        .collect::<Vec<_>>()
+    };
+    let nested = ".a{color:$v; @import './b'; color:$v}.c{color:$v}";
+    assert_eq!(
+        check(nested, "/tmp/_m.scss"),
+        [
+            nested.find("$v").unwrap_or_default(),
+            nested.rfind("$v").unwrap_or_default()
+        ]
+    );
+    assert_eq!(check(nested, "/tmp/user.scss").len(), 1);
+    let root = format!("{nested} @import './b'; .u{{color:$v;}}");
+    assert_eq!(check(&root, "/tmp/_m.scss"), check(nested, "/tmp/_m.scss"));
+    assert!(check(&root, "/tmp/user.scss").is_empty());
+}

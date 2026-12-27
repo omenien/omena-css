@@ -7,6 +7,8 @@
 pub(crate) use omena_syntax::SyntaxKind;
 pub use omena_syntax::{CssKeywordText, StyleDialect, css_keyword};
 
+mod at_root;
+pub use at_root::SassAtRootV0;
 mod canonical_selector;
 mod closed_world;
 mod cst;

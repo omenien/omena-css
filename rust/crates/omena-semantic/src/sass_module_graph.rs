@@ -244,45 +244,34 @@ pub fn collect_imported_sass_symbol_keys(
         .iter()
         .filter(|edge| edge.from_style_path == target_style_path)
     {
-        let exported =
-            exported_sass_symbol_keys_for_edge(edge, edges, resolver, &mut BTreeSet::new());
-        match edge.edge_kind {
-            "sassUse"
-                if edge.namespace_kind == Some("default")
-                    || edge.namespace_kind == Some("alias") =>
-            {
-                if let Some(namespace) = edge.namespace.clone() {
-                    visible.extend(
-                        exported
-                            .into_iter()
-                            .filter(|(_, name)| {
-                                sass_member_reference_allowed(Some(&namespace), name)
-                            })
-                            .map(|(symbol_kind, name)| {
-                                sass_symbol_key(symbol_kind, Some(namespace.clone()), name)
-                            }),
-                    );
-                }
-            }
-            "sassUse" if edge.namespace_kind == Some("wildcard") => {
-                visible.extend(
-                    exported
-                        .into_iter()
-                        .map(|(symbol_kind, name)| sass_symbol_key(symbol_kind, None, name)),
-                );
-            }
-            "sassImport" => {
-                visible.extend(
-                    exported
-                        .into_iter()
-                        .map(|(symbol_kind, name)| sass_symbol_key(symbol_kind, None, name)),
-                );
-            }
-            _ => {}
-        }
+        visible.extend(imported_sass_symbol_keys_for_edge(edge, edges, resolver));
     }
 
     visible
+}
+
+/// Resolve this occurrence in its caller's scope. Only module-level
+/// imports and forwards belong to the graph used for transitive exports.
+pub fn imported_sass_symbol_keys_for_edge(
+    edge: &SassModuleGraphEdgeFactV0,
+    module_edges: &[SassModuleGraphEdgeFactV0],
+    resolver: &impl SassModuleVisibleSymbolsResolverV0,
+) -> impl Iterator<Item = SassSymbolKeyV0> {
+    let namespace = match (edge.edge_kind, edge.namespace_kind) {
+        ("sassUse", Some("default" | "alias")) => edge.namespace.clone().map(Some),
+        ("sassUse", Some("wildcard")) | ("sassImport", _) => Some(None),
+        _ => None,
+    };
+    let exported = if namespace.is_some() {
+        exported_sass_symbol_keys_for_edge(edge, module_edges, resolver, &mut BTreeSet::new())
+    } else {
+        BTreeSet::new()
+    };
+    let namespace = namespace.flatten();
+    exported.into_iter().filter_map(move |(kind, name)| {
+        sass_member_reference_allowed(namespace.as_deref(), &name)
+            .then(|| sass_symbol_key(kind, namespace.clone(), name))
+    })
 }
 
 fn collect_exported_sass_symbol_keys(

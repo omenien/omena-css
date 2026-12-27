@@ -54,7 +54,8 @@ const expectedPersonas = [
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const manifest = readJson<PersonaManifest>("rust/crates/omena-cli/persona-presets.json");
 const verbManifest = readJson<VerbManifest>("rust/crates/omena-cli/verb-census.json");
-const personaSource = read("rust/crates/omena-cli/src/config/persona.rs");
+const personaSource = read("rust/crates/omena-bridge/src/config_chain.rs");
+assert.ok(read("rust/crates/omena-cli/src/config/persona.rs").includes("config_chain::PERSONA_PRESET_IDS"));
 
 assert.equal(manifest.schemaVersion, "0");
 assert.equal(manifest.product, "omena-cli.persona-presets");
@@ -158,7 +159,7 @@ process.stdout.write(
 );
 
 function extractPersonaIds(source: string): readonly string[] {
-  const declaration = "pub(super) const PERSONA_PRESET_IDS";
+  const declaration = "pub const PERSONA_PRESET_IDS";
   const start = source.indexOf(declaration);
   assert.notEqual(start, -1, "persona resolver must expose its embedded roster");
   const end = source.indexOf("];", start);

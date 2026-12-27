@@ -50,6 +50,7 @@ pub struct CssClassSiteV0 {
 
 #[derive(Default)]
 struct SelectorOutput<'a> {
+    sass: bool,
     module: bool,
     selectors: Vec<ParsedSelectorFact>,
     seen: BTreeSet<(ParsedSelectorFactKind, String, u32, u32)>,
@@ -126,6 +127,10 @@ pub(crate) fn collect_selector_facts_from_sink(
     sites: Option<&mut Vec<CssClassSiteV0>>,
 ) -> Vec<ParsedSelectorFact> {
     let mut out = SelectorOutput {
+        sass: matches!(
+            sink.dialect(),
+            omena_syntax::StyleDialect::Sass | omena_syntax::StyleDialect::Scss
+        ),
         module,
         sites,
         ..Default::default()
@@ -153,7 +158,15 @@ fn collect_selector_facts_in_range(
         if tokens[index].kind == SyntaxKind::AtKeyword {
             let block = find_selector_block_after_header(tokens, index, end);
             if let Some((open, close)) = block {
-                if crate::matches_ignore_ascii_case(tokens[index].text, &["@nest"]) {
+                let escape = out
+                    .sass
+                    .then(|| crate::SassAtRootV0::from_tokens(&tokens[index..open]))
+                    .flatten();
+                let has_selector = escape
+                    .as_ref()
+                    .is_some_and(|d| !d.unresolved && !d.selector_members.is_empty());
+                if has_selector || crate::matches_ignore_ascii_case(tokens[index].text, &["@nest"])
+                {
                     out.header(
                         tokens,
                         index + 1,
@@ -170,8 +183,16 @@ fn collect_selector_facts_in_range(
                             out,
                         );
                     } else {
-                        let branches =
-                            resolve_selector_header(tokens, index + 1, open, parent_branches);
+                        let parents = if has_selector
+                            && !tokens[index + 1..open]
+                                .iter()
+                                .any(|t| t.kind == SyntaxKind::Ampersand)
+                        {
+                            &[][..]
+                        } else {
+                            parent_branches
+                        };
+                        let branches = resolve_selector_header(tokens, index + 1, open, parents);
                         for branch in &branches {
                             push_selector_fact(
                                 &mut out.selectors,

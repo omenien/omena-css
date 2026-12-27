@@ -239,31 +239,15 @@ pub(super) fn normalize_query_condition_prelude(prelude: &str) -> String {
     prelude.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// RFC-0007-E4 (#45) & PW17 g167 LANG-STRUCTURE: recognize both `@at-root <selector>`
-/// and `@at-root (with: ...) <selector>` / `@at-root (without: ...) <selector>` forms,
-/// returning the trailing selector list when present. Bare block forms (`@at-root { ... }`
-/// and `@at-root (without: media) { ... }` with no trailing selector) return `None`.
+// Historical scanner comparator. The selector form and the query form
+// are mutually exclusive in Sass. Do not admit an invalid mixed form.
 pub(super) fn query_at_root_selector_from_prelude(prelude: &str) -> Option<String> {
     let rest = css_keyword(prelude.trim_start()).strip_prefix("@at-root")?;
-    // Require a boundary after the keyword so `@at-rootish` never matches.
-    if let Some(next) = rest.chars().next()
-        && !next.is_ascii_whitespace()
-    {
+    if !rest.starts_with(char::is_whitespace) {
         return None;
     }
-    let mut remainder = rest.trim();
-    if remainder.starts_with('(') {
-        let close = find_query_top_level_byte(remainder, 1, remainder.len(), b')')?;
-        let clause = css_keyword(remainder[1..close].trim());
-        if clause.strip_prefix("with:").is_none() && clause.strip_prefix("without:").is_none() {
-            return None;
-        }
-        remainder = remainder[(close + 1)..].trim();
-    }
-    if remainder.is_empty() {
-        return None;
-    }
-    Some(remainder.to_string())
+    let selector = rest.trim();
+    (!selector.is_empty() && !selector.starts_with('(')).then(|| selector.to_owned())
 }
 
 pub(super) fn find_query_top_level_byte(
@@ -415,18 +399,18 @@ mod at_root_tests {
     use super::*;
 
     #[test]
-    fn at_root_parses_plain_and_with_without_query_selectors_while_leaving_bare_blocks_none() {
+    fn at_root_accepts_only_the_selector_form_for_the_old_comparator() {
         assert_eq!(
             query_at_root_selector_from_prelude("@at-root .foo"),
             Some(".foo".to_string())
         );
         assert_eq!(
             query_at_root_selector_from_prelude("@at-root (without: media) .foo"),
-            Some(".foo".to_string())
+            None
         );
         assert_eq!(
             query_at_root_selector_from_prelude("@at-root (with: rule) .bar, .baz"),
-            Some(".bar, .baz".to_string())
+            None
         );
         assert_eq!(query_at_root_selector_from_prelude("@at-root"), None);
         assert_eq!(

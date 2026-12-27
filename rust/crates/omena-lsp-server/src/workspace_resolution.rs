@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
-use omena_query::load_omena_query_workspace_style_resolution_inputs;
+use omena_query::load_omena_query_resolution_observing_config;
 use omena_sif::compute_omena_sif_leaf_hash_v1;
 use serde_json::{Value, json};
 
@@ -62,16 +62,41 @@ pub(crate) fn refresh_workspace_resolution_inputs(state: &mut LspShellState) {
         .resolution
         .workspace_style_resolution_inputs
         .retain(|workspace_uri, _| workspace_uris.contains(workspace_uri));
+    state
+        .resolution
+        .config_inputs
+        .retain(|root, _| workspace_uris.contains(root));
     for workspace_uri in workspace_uris {
-        let inputs = load_lsp_workspace_style_resolution_inputs(
-            Some(workspace_uri.as_str()),
-            configured_package_manifests.as_slice(),
-        );
-        state
-            .resolution
-            .workspace_style_resolution_inputs
-            .insert(workspace_uri, inputs);
+        admit_workspace_configuration(state, workspace_uri, &configured_package_manifests);
     }
+}
+
+fn admit_workspace_configuration(
+    state: &mut LspShellState,
+    root: String,
+    manifests: &[omena_query::OmenaQueryStylePackageManifestV0],
+) {
+    let (inputs, paths) = load_workspace_resolution(Some(&root), manifests);
+    state.resolution.config_inputs.insert(root.clone(), paths);
+    state
+        .resolution
+        .workspace_style_resolution_inputs
+        .insert(root, inputs);
+}
+
+pub(crate) fn config_readers(state: &LspShellState, uri: &str) -> BTreeSet<String> {
+    let Some(path) = file_uri_to_path(uri) else {
+        return BTreeSet::new();
+    };
+    let key =
+        crate::protocol::path_to_file_uri(&omena_query::file_uri::normalize_path_lexical(path));
+    state
+        .resolution
+        .config_inputs
+        .iter()
+        .filter(|(_, reads)| reads.contains(&key))
+        .map(|(root, _)| root.clone())
+        .collect()
 }
 
 /// Replace just the observed candidate. A stale inventory must not
@@ -129,32 +154,45 @@ pub(crate) fn update_watched_style_identity(state: &mut LspShellState, uri: &str
 }
 
 pub(crate) fn refresh_workspace_resolution_inputs_for_uri(state: &mut LspShellState, uri: &str) {
-    let Some(workspace_uri) = resolve_workspace_folder_uri(state, uri) else {
+    let mut owners = config_readers(state, uri);
+    owners.extend(resolve_workspace_folder_uri(state, uri));
+    if owners.is_empty() {
         return;
-    };
-    let inputs = load_lsp_workspace_style_resolution_inputs(
-        Some(workspace_uri.as_str()),
-        state.resolution.package_manifests.as_slice(),
-    );
+    }
+    let manifests = state.resolution.package_manifests.clone();
     state.invalidate_sdk_snapshots_before_owner_mutation();
     state.mark_style_workspace_snapshot_changed();
-    state
-        .resolution
-        .workspace_style_resolution_inputs
-        .insert(workspace_uri, inputs);
+    for root in owners {
+        admit_workspace_configuration(state, root, &manifests);
+    }
 }
 
 pub(crate) fn load_lsp_workspace_style_resolution_inputs(
     workspace_folder_uri: Option<&str>,
     configured_package_manifests: &[omena_query::OmenaQueryStylePackageManifestV0],
 ) -> omena_query::OmenaQueryStyleResolutionInputsV0 {
-    let mut inputs = load_omena_query_workspace_style_resolution_inputs(
+    load_workspace_resolution(workspace_folder_uri, configured_package_manifests).0
+}
+
+fn load_workspace_resolution(
+    workspace_folder_uri: Option<&str>,
+    configured_package_manifests: &[omena_query::OmenaQueryStylePackageManifestV0],
+) -> (
+    omena_query::OmenaQueryStyleResolutionInputsV0,
+    BTreeSet<String>,
+) {
+    let mut reads = BTreeSet::new();
+    let mut inputs = load_omena_query_resolution_observing_config(
         workspace_folder_uri,
         configured_package_manifests,
+        &mut |path| {
+            let key = omena_query::file_uri::normalize_path_lexical(path.to_path_buf());
+            reads.insert(crate::protocol::path_to_file_uri(&key));
+        },
     );
     inputs.external_sif_cache_fingerprint =
         workspace_folder_uri.and_then(external_sif_cache_fingerprint_for_workspace_uri);
-    inputs
+    (inputs, reads)
 }
 
 fn external_sif_cache_fingerprint_for_workspace_uri(workspace_folder_uri: &str) -> Option<String> {

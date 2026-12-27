@@ -142,11 +142,9 @@ describe("client LSP server runtime config", () => {
 
   it("declares static file watchers for the Rust LSP runtime", () => {
     expect(buildRustLspFileWatcherGlobs()).toEqual([
-      "**/*.module.{scss,css,less}",
+      "**/*.{scss,sass,css,less}",
       "**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs,d.ts,vue,html,svelte,astro,md,mdx,liquid,twig,njk,nunjucks,hbs,handlebars,erb,ejs,html.eex,heex}",
-      "**/tsconfig*.json",
-      "**/jsconfig*.json",
-      "**/package.json",
+      "**/*.{json,toml}",
       "**/vite.config.{ts,mts,cts,js,mjs,cjs}",
       "**/webpack.config.{ts,mts,cts,js,mjs,cjs}",
     ]);

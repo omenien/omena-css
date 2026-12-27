@@ -95,7 +95,7 @@ pub use sass_module_graph::{
     derive_sass_module_forward_variable_overrides_at_ordinal,
     derive_sass_module_rule_variable_overrides_at_ordinal,
     filter_sass_forward_configurable_variable_names, filter_sass_forward_exports,
-    fold_sass_symbol_name, prefix_sass_forward_exports,
+    fold_sass_symbol_name, imported_sass_symbol_keys_for_edge, prefix_sass_forward_exports,
     resolve_sass_module_effective_variable_overrides, sass_forward_filter_name_matches_symbol,
     sass_forward_original_name, sass_member_reference_allowed,
     sass_module_configuration_variables_are_valid, sass_symbol_key,
@@ -803,6 +803,7 @@ fn summarize_style_context_index(
             order_nodes: layer_order.order_nodes,
             block_bindings: layer_order.block_bindings,
             discarded_block_spans: layer_order.discarded_block_spans,
+            escaped_layer_spans: layer_order.escaped_layer_spans,
             unresolved_topology_count: layer_order.unresolved_topology_count,
             topology_complete: layer_order.topology_complete,
         },
@@ -980,7 +981,7 @@ fn style_context_blocks_and_memberships_from_cst(
         if selector_names.is_empty() {
             continue;
         }
-        for context in cst_context_blocks_for_rule(rule, &context_nodes) {
+        for context in cst_context_blocks_for_rule(source, rule, &context_nodes) {
             for selector_name in &selector_names {
                 memberships.push(StyleContextSelectorMembershipV0 {
                     selector_name: selector_name.clone(),
@@ -1076,14 +1077,24 @@ fn cst_node_block_open_end(node: &SyntaxNode) -> Option<usize> {
 }
 
 fn cst_context_blocks_for_rule<'a>(
+    source: &str,
     rule: &SyntaxNode,
     contexts: &'a [(&'a SyntaxNode, StyleContextBlockV0)],
 ) -> Vec<&'a StyleContextBlockV0> {
+    let directives = rule
+        .ancestors()
+        .skip(1)
+        .filter_map(|n| omena_parser::SassAtRootV0::from_node(source, n))
+        .collect::<Vec<_>>();
     contexts
         .iter()
-        .filter(|(node, _)| {
+        .filter(|(node, context)| {
             rule.text_range().start() > node.text_range().start()
                 && rule.text_range().end() < node.text_range().end()
+                && directives.iter().all(|d| {
+                    d.header.start < context.byte_span.start
+                        || (!d.unresolved && d.retains(context.kind))
+                })
         })
         .map(|(_, context)| context)
         .collect()

@@ -511,7 +511,7 @@ fn sass_module_target_uris_for_candidate(
     // @forward alone does not bring the forwarded module into local scope.
     let bindings = sass_binding_ranges(state, document);
     bindings
-        .member_imports(candidate.namespace.as_deref())
+        .member_imports(candidate.namespace.as_deref(), candidate.range.start)
         .into_iter()
         .filter_map(|(source, directive)| {
             crate::resolve_lsp_sass_uri(state, document, source, directive)
@@ -536,13 +536,8 @@ fn sass_symbol_declarations_with_forwards(
     let binding = bindings.exported(symbol_kind, &name);
     let mut definitions =
         sass_symbol_declarations_in_document(state, document, symbol_kind, binding);
-    for (source, original) in bindings.forwarded_member_sources(symbol_kind, &name) {
-        let Some(uri) = crate::resolve_lsp_sass_uri(
-            state,
-            document,
-            source,
-            omena_query::SassDirectiveV0::Module,
-        ) else {
+    for (source, directive, original) in bindings.reexported_members(symbol_kind, &name) {
+        let Some(uri) = crate::resolve_lsp_sass_uri(state, document, source, directive) else {
             continue;
         };
         let mut target_candidate = candidate.clone();

@@ -703,7 +703,7 @@ impl<'text> Parser<'text> {
                 Some(SyntaxKind::AtKeyword) if self.current_dialect_at_rule_spec().is_some() => {
                     self.parse_dialect_at_rule()
                 }
-                Some(SyntaxKind::AtKeyword) => self.parse_at_rule(),
+                Some(SyntaxKind::AtKeyword) => self.parse_at_rule(false),
                 Some(SyntaxKind::ScssVariable)
                     if matches!(self.dialect, StyleDialect::Scss | StyleDialect::Sass) =>
                 {
@@ -1475,7 +1475,7 @@ impl<'text> Parser<'text> {
                 Some(SyntaxKind::AtKeyword) if self.current_dialect_at_rule_spec().is_some() => {
                     self.parse_dialect_at_rule()
                 }
-                Some(SyntaxKind::AtKeyword) => self.parse_at_rule(),
+                Some(SyntaxKind::AtKeyword) => self.parse_at_rule(true),
                 Some(_) if self.current_starts_less_namespace_access() => {
                     self.parse_less_namespace_access()
                 }
@@ -1974,7 +1974,7 @@ impl<'text> Parser<'text> {
 
     fn parse_dialect_at_rule(&mut self) {
         let Some(spec) = self.current_dialect_at_rule_spec() else {
-            self.parse_at_rule();
+            self.parse_at_rule(false);
             return;
         };
 
@@ -3324,7 +3324,7 @@ impl<'text> Parser<'text> {
         self.builder.finish_node();
     }
 
-    fn parse_at_rule(&mut self) {
+    fn parse_at_rule(&mut self, in_style: bool) {
         let spec = self.current_text().and_then(at_rule_spec);
         let at_rule_kind = if spec.is_none() && self.current_text() == Some("@") {
             SyntaxKind::BogusAtRule
@@ -3348,6 +3348,15 @@ impl<'text> Parser<'text> {
             self.consume_at_rule_prelude_tokens();
         }
 
+        // A nested conditional group inherits the enclosing style rule's
+        // mixed declaration list. Top-level groups still require rules.
+        let block_kind = match spec
+            .map(|spec| spec.block_kind)
+            .unwrap_or(AtRuleBlockKind::Raw)
+        {
+            AtRuleBlockKind::GroupRuleList if in_style => AtRuleBlockKind::DeclarationList,
+            other => other,
+        };
         while !self.at_end() {
             match self.current_kind() {
                 // A statement without a final semicolon ends at the
@@ -3358,10 +3367,7 @@ impl<'text> Parser<'text> {
                     break;
                 }
                 Some(SyntaxKind::LeftBrace) => {
-                    match spec
-                        .map(|spec| spec.block_kind)
-                        .unwrap_or(AtRuleBlockKind::Raw)
-                    {
+                    match block_kind {
                         AtRuleBlockKind::GroupRuleList => self.parse_group_at_rule_block(),
                         AtRuleBlockKind::DeclarationList => self.parse_declaration_block(),
                         AtRuleBlockKind::Keyframes => self.parse_keyframes_block(),
@@ -3370,10 +3376,7 @@ impl<'text> Parser<'text> {
                     break;
                 }
                 Some(SyntaxKind::SassIndent) => {
-                    self.parse_sass_indented_at_rule_block(
-                        spec.map(|spec| spec.block_kind)
-                            .unwrap_or(AtRuleBlockKind::Raw),
-                    );
+                    self.parse_sass_indented_at_rule_block(block_kind);
                     break;
                 }
                 Some(_) => self.token_current(),
@@ -4357,7 +4360,7 @@ impl<'text> Parser<'text> {
                 Some(SyntaxKind::AtKeyword) if self.current_dialect_at_rule_spec().is_some() => {
                     self.parse_dialect_at_rule()
                 }
-                Some(SyntaxKind::AtKeyword) => self.parse_at_rule(),
+                Some(SyntaxKind::AtKeyword) => self.parse_at_rule(false),
                 Some(_) => self.parse_rule(),
             }
         }

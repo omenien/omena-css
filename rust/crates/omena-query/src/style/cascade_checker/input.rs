@@ -203,6 +203,7 @@ pub(super) fn collect_query_checker_cascade_input(
         math_failures,
         invalid: facts.invalid,
         custom_property_ranges,
+        unresolved_at_root: collection.unresolved_at_root,
         topology_incomplete_unresolved_count: collection.topology_incomplete_unresolved_count,
         standard_property_value_verdicts,
     }
@@ -220,6 +221,7 @@ pub(super) struct QueryCheckerCascadeInputCollection {
     pub(super) checker_input: OmenaCheckerCascadeInputV0,
     pub(super) declaration_ranges: BTreeMap<String, ParserRangeV0>,
     pub(super) custom_property_ranges: BTreeMap<CanonicalCustomPropertyNameV0, ParserRangeV0>,
+    pub(super) unresolved_at_root: std::collections::BTreeSet<ParserByteSpanV0>,
     pub(super) topology_incomplete_unresolved_count: Option<usize>,
     pub(super) standard_property_value_verdicts: BTreeMap<String, CascadeStandardValueVerdictV0>,
 }
@@ -241,6 +243,7 @@ struct QueryCheckerCascadeScope {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct QueryCheckerCascadeDeclarationCollection {
     declarations: Vec<QueryCheckerCascadeDeclaration>,
+    unresolved_at_root: std::collections::BTreeSet<ParserByteSpanV0>,
     topology_incomplete_unresolved_count: Option<usize>,
 }
 
@@ -323,6 +326,7 @@ fn collect_query_checker_cascade_declaration_collection_from_facts(
                 value_span: fact.value_span,
             })
             .collect(),
+        unresolved_at_root: collection.unresolved_at_root,
         topology_incomplete_unresolved_count: collection.topology_incomplete_unresolved_count,
     }
 }
@@ -364,6 +368,7 @@ fn collect_query_checker_cascade_declaration_collection_from_scanner(
     }
     QueryCheckerCascadeDeclarationCollection {
         declarations,
+        unresolved_at_root: Default::default(),
         topology_incomplete_unresolved_count: (!layer_index.topology_complete)
             .then_some(layer_index.unresolved_topology_count),
     }

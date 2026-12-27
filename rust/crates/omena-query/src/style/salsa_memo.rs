@@ -1730,7 +1730,6 @@ fn memo_sass_configurable_variable_names_from_module_interface(
         package_manifests.as_slice(),
         resolution_bundler_path_mappings_for_workspace(db, workspace),
         resolution_tsconfig_path_mappings_for_workspace(db, workspace),
-        resolution_disk_style_path_identities_for_workspace(db, workspace),
         None,
         &mut visiting,
     )
@@ -1759,7 +1758,6 @@ fn memo_sass_configurable_variable_names_without_manifests_from_module_interface
         &[],
         resolution_bundler_path_mappings_for_workspace(db, workspace),
         resolution_tsconfig_path_mappings_for_workspace(db, workspace),
-        resolution_disk_style_path_identities_for_workspace(db, workspace),
         None,
         &mut visiting,
     )
@@ -1787,7 +1785,6 @@ fn memo_sass_configurable_variable_names_without_path_mappings_from_module_inter
         style_path.as_str(),
         &available_style_path_refs,
         package_manifests.as_slice(),
-        &[],
         &[],
         &[],
         None,
@@ -2318,7 +2315,6 @@ fn sass_configurable_variable_names_for_module_interface_tracked(
     package_manifests: &[OmenaQueryStylePackageManifestV0],
     bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
     tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
-    disk_style_path_identities: &[OmenaResolverStyleModuleDiskCandidateIdentityV0],
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     visiting: &mut BTreeSet<String>,
 ) -> BTreeSet<String> {
@@ -2371,7 +2367,6 @@ fn sass_configurable_variable_names_for_module_interface_tracked(
             package_manifests,
             bundler_path_mappings,
             tsconfig_path_mappings,
-            disk_style_path_identities,
             resolver_identity_index,
             visiting,
         );
@@ -3984,7 +3979,6 @@ fn build_committed_style_semantic_graph_with_identity_index(
         package_manifests,
         resolution_inputs.bundler_path_mappings.as_slice(),
         resolution_inputs.tsconfig_path_mappings.as_slice(),
-        resolution_inputs.disk_style_path_identities.as_slice(),
         resolver_identity_index,
     );
     let sass_module_resolution_without_manifests = if package_manifests.is_empty() {
@@ -3997,7 +3991,6 @@ fn build_committed_style_semantic_graph_with_identity_index(
             &[],
             resolution_inputs.bundler_path_mappings.as_slice(),
             resolution_inputs.tsconfig_path_mappings.as_slice(),
-            resolution_inputs.disk_style_path_identities.as_slice(),
             resolver_identity_index,
         )
     };
@@ -4013,7 +4006,6 @@ fn build_committed_style_semantic_graph_with_identity_index(
                 workspace,
                 module_interfaces.as_slice(),
                 package_manifests,
-                &[],
                 &[],
                 &[],
                 resolver_identity_index,
@@ -4122,7 +4114,6 @@ fn css_modules_resolution_with_identity_index_from_module_interfaces(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn sass_module_resolution_with_identity_index_from_module_interfaces(
     db: &OmenaQueryStyleMemoDatabaseV0,
     workspace: OmenaQueryStyleWorkspaceInputV0,
@@ -4130,7 +4121,6 @@ fn sass_module_resolution_with_identity_index_from_module_interfaces(
     package_manifests: &[OmenaQueryStylePackageManifestV0],
     bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
     tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
-    disk_style_path_identities: &[OmenaResolverStyleModuleDiskCandidateIdentityV0],
     resolver_identity_index: &OmenaResolverStyleModuleConfirmationIdentityIndexV0,
 ) -> OmenaQuerySassModuleCrossFileResolutionV0 {
     #[cfg(any(test, feature = "test-support"))]
@@ -4157,7 +4147,6 @@ fn sass_module_resolution_with_identity_index_from_module_interfaces(
                 package_manifests,
                 bundler_path_mappings,
                 tsconfig_path_mappings,
-                disk_style_path_identities,
                 Some(resolver_identity_index),
                 &mut visiting,
             );
@@ -8375,6 +8364,7 @@ $_private-token: changed;
             .collect::<Vec<_>>();
         let edge =
             |input: &OmenaQueryExternalSifInputV0| crate::OmenaQueryExternalSifResolutionEdgeV0 {
+                directive: crate::SassDirectiveV0::Module,
                 importer: crate::OmenaQueryExternalSifImportOriginV0::Document {
                     style_path: styles[0].style_path.clone(),
                 },

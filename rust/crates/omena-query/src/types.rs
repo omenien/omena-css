@@ -2212,6 +2212,8 @@ pub struct OmenaStyleDependencySiteV0 {
     pub directive: Option<SassDirectiveV0>,
     pub(crate) namespace: Option<String>,
     pub(crate) wildcard: bool,
+    pub(crate) reexport: bool,
+    pub(crate) import_range: Option<ParserRangeV0>,
 }
 
 /// Source-backed Sass projection. Its keys and values live in one document
@@ -2242,11 +2244,26 @@ impl OmenaSassBindingRangesV0 {
             .filter_map(|site| Some((site.source.as_str(), site.directive?)))
     }
 
-    pub fn member_imports(&self, namespace: Option<&str>) -> BTreeSet<(&str, SassDirectiveV0)> {
+    pub fn reexport_requests(&self) -> impl Iterator<Item = (&str, SassDirectiveV0)> {
+        self.dependencies
+            .iter()
+            .filter(|site| site.reexport)
+            .filter_map(|site| Some((site.source.as_str(), site.directive?)))
+    }
+
+    pub fn member_imports(
+        &self,
+        namespace: Option<&str>,
+        position: ParserPositionV0,
+    ) -> BTreeSet<(&str, SassDirectiveV0)> {
         self.dependencies
             .iter()
             .filter(|site| {
-                !site.source.starts_with("sass:")
+                (site.directive != Some(SassDirectiveV0::LegacyImport)
+                    || site
+                        .import_range
+                        .is_some_and(|r| r.start <= position && position < r.end))
+                    && !site.source.starts_with("sass:")
                     && namespace.map_or(site.wildcard, |ns| site.namespace.as_deref() == Some(ns))
             })
             .filter_map(|site| Some((site.source.as_str(), site.directive?)))
@@ -2277,6 +2294,28 @@ impl OmenaSassBindingRangesV0 {
                 .map(|edge| edge.source.as_str()),
         )
     }
+    /// Public module members include transitive legacy imports, but a
+    /// wildcard @use never republishes an imported member.
+    pub fn reexported_members(
+        &self,
+        kind: &'static str,
+        name: &str,
+    ) -> Vec<(&str, SassDirectiveV0, String)> {
+        let mut routes = self
+            .forwarded_member_sources(kind, name)
+            .into_iter()
+            .map(|(source, original)| (source, SassDirectiveV0::Module, original))
+            .collect::<Vec<_>>();
+        routes.extend(
+            self.reexport_requests()
+                .filter(|(_, d)| *d == SassDirectiveV0::LegacyImport)
+                .map(|(source, d)| (source, d, name.to_owned())),
+        );
+        routes.sort();
+        routes.dedup();
+        routes
+    }
+
     /// Only routes exporting this member, with the upstream name.
     pub fn forwarded_member_sources(&self, kind: &'static str, name: &str) -> Vec<(&str, String)> {
         self.forwards

@@ -2150,6 +2150,7 @@ mod tests {
         }
         let edge = |input: &OmenaQueryExternalSifInputV0| {
             omena_query::OmenaQueryExternalSifResolutionEdgeV0 {
+                directive: omena_query::SassDirectiveV0::Module,
                 importer: omena_query::OmenaQueryExternalSifImportOriginV0::Document {
                     style_path: FIXTURE_TARGET.to_string(),
                 },

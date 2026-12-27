@@ -568,16 +568,18 @@ pub struct ParsedImportOccurrenceFactV0 {
 }
 
 fn import_is_top_level(sink: &StyleFactSink<'_>, node: &StyleFactNodeEvent) -> bool {
-    // The CSS parser may wrap directives in AtRule nodes. A nested
+    // CSS, SCSS and indented Sass wrap @import in AtRule. A nested
     // import has an additional block or style-rule ancestor.
     node.is_top_level
-        || sink.dialect() == StyleDialect::Css
-            && sink.ancestors_inclusive(node).iter().skip(1).all(|n| {
-                matches!(
-                    n.kind,
-                    SyntaxKind::Root | SyntaxKind::Stylesheet | SyntaxKind::AtRule
-                )
-            })
+        || matches!(
+            sink.dialect(),
+            StyleDialect::Css | StyleDialect::Scss | StyleDialect::Sass
+        ) && sink.ancestors_inclusive(node).iter().skip(1).all(|n| {
+            matches!(
+                n.kind,
+                SyntaxKind::Root | SyntaxKind::Stylesheet | SyntaxKind::AtRule
+            )
+        })
 }
 
 /// CSS has one URL per rule. Strings in supports conditions and commas
@@ -1610,6 +1612,28 @@ mod tests {
         let targets = collect_extend_target_facts_from_cst(source, &parsed);
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0].name, "surface");
+    }
+
+    #[test]
+    fn import_top_level_skips_only_the_directive_wrapper() {
+        for (dialect, text) in [
+            (
+                StyleDialect::Scss,
+                "@import 'b'; .c{@import 'b';} @media all{@import 'b';}",
+            ),
+            (
+                StyleDialect::Sass,
+                "@import 'b'\n.c\n  @import 'b'\n@media all\n  @import 'b'\n",
+            ),
+        ] {
+            let parsed = parse(text, dialect);
+            let facts = collect_sass_module_edge_facts_from_cst(text, &parsed);
+            assert_eq!(
+                facts.iter().map(|e| e.is_top_level).collect::<Vec<_>>(),
+                [true, false, false],
+                "{dialect:?}"
+            );
+        }
     }
 
     #[test]

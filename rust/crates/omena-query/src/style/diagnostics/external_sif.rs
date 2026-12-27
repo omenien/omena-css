@@ -40,12 +40,16 @@ impl std::ops::Deref for ResolvedExternalSif<'_> {
 pub(super) fn find_admitted_sif<'a>(
     origin: &crate::OmenaQueryExternalSifImportOriginV0,
     specifier: &str,
+    directive: crate::SassDirectiveV0,
     inputs: &'a [OmenaQueryExternalSifInputV0],
 ) -> Option<ResolvedExternalSif<'a>> {
     let mut found: Option<ResolvedExternalSif<'a>> = None;
     for input in inputs {
         for edge in &input.admitted_resolution_edges {
-            if &edge.importer != origin || edge.specifier != specifier {
+            if &edge.importer != origin
+                || edge.specifier != specifier
+                || edge.directive != directive
+            {
                 continue;
             }
             if edge.sif_canonical_url != input.sif.canonical_url
@@ -75,6 +79,7 @@ pub(super) fn has_admitted_sif_for_edge(
             style_path: edge.from_style_path.clone(),
         },
         &edge.source,
+        crate::source::sass_directive(edge.edge_kind),
         inputs,
     )
     .is_some()
@@ -563,6 +568,7 @@ pub(super) fn find_omena_query_external_sif_for_edge<'a>(
                 style_path: edge.from_style_path.clone(),
             },
             &edge.source,
+            crate::source::sass_directive(edge.edge_kind),
             external_sifs,
         );
     }
@@ -614,18 +620,15 @@ impl crate::OmenaSassBindingRangesV0 {
     pub fn external_member(
         &self,
         style_path: &str,
-        source: &str,
+        request: (&str, crate::SassDirectiveV0),
         resolved_url: Option<&str>,
         family: &'static str,
         name: &str,
         inputs: &[OmenaQueryExternalSifInputV0],
     ) -> Option<crate::OmenaExternalSassMemberV0> {
+        let (source, directive) = request;
         if self.configured_sources.contains(source)
-            || !self
-                .sources
-                .module_use_edges
-                .iter()
-                .any(|edge| edge.source == source)
+            || !self.sass_requests().any(|observed| observed == request)
         {
             return None;
         }
@@ -638,6 +641,7 @@ impl crate::OmenaSassBindingRangesV0 {
                     style_path: style_path.to_owned(),
                 },
                 source,
+                directive,
                 inputs,
             )?
         } else {
@@ -667,6 +671,7 @@ impl crate::OmenaSassBindingRangesV0 {
 fn find_sif_dependency<'a>(
     resolved: ResolvedExternalSif<'_>,
     specifier: &str,
+    directive: crate::SassDirectiveV0,
     external_sifs: &'a [OmenaQueryExternalSifInputV0],
 ) -> Option<ResolvedExternalSif<'a>> {
     if let Some(edge) = resolved.admission {
@@ -677,6 +682,7 @@ fn find_sif_dependency<'a>(
                 artifact_hash: edge.sif_artifact_hash.clone(),
             },
             specifier,
+            directive,
             external_sifs,
         );
     }

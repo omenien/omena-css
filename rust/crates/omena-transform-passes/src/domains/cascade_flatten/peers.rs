@@ -73,7 +73,13 @@ impl Sheet {
             .into_iter()
             .map(|d| {
                 let members = match d.selector_contexts.as_slice() {
-                    [selector] if !selector.reset_to_root => selector.selector_members.clone(),
+                    [selector]
+                        if d.unresolved_at_root.is_none()
+                            && d.emission_anchor == d.byte_span.start
+                            && !selector.reset_to_root =>
+                    {
+                        selector.selector_members.clone()
+                    }
                     _ => Vec::new(),
                 };
                 (d.property_key, members)

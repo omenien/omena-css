@@ -458,7 +458,7 @@ pub(super) fn summarize_omena_query_missing_sass_symbol_diagnostics_for_workspac
             symbol.namespace.clone(),
             symbol.name.clone(),
         );
-        if visible_symbols.contains(&key) {
+        if visible_symbols.contains(&key, usize::from(symbol.range.start())) {
             continue;
         }
         if is_omena_query_sass_builtin_symbol_reference_resolved(
@@ -702,7 +702,7 @@ impl crate::OmenaWorkspaceEngineV0 {
                     return None;
                 }
                 if selected.ambiguous.is_empty() && !external_sifs.is_empty() &&
-                    super::external_sif::find_admitted_sif(&crate::OmenaQueryExternalSifImportOriginV0::Document{style_path:target_style_path.to_owned()},&fact.source,external_sifs).is_some(){
+                    super::external_sif::find_admitted_sif(&crate::OmenaQueryExternalSifImportOriginV0::Document{style_path:target_style_path.to_owned()},&fact.source,crate::source::sass_directive(kind),external_sifs).is_some(){
                     return None;
                 }
                 Some(ResolvedSassImportEdgeForDiagnostic{source:&fact.source,edge_kind:kind,status:"unresolved",ambiguous:selected.ambiguous})

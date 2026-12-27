@@ -26,11 +26,15 @@ pub(crate) fn refresh_source_indexes_for_resolution_config_change(
     state: &mut LspShellState,
     config_uri: &str,
 ) {
-    if let Some(kind) = resolution_config_input_kind(config_uri) {
+    let readers = crate::workspace_resolution::config_readers(state, config_uri);
+    if let Some(kind) = resolution_config_input_kind(config_uri).or_else(|| {
+        (!readers.is_empty()).then_some(crate::tide::TideInputKindV0::ResolutionSettings)
+    }) {
         state.tide_input_changed(kind);
         state.tide_reopen_republish_window(crate::tide::TideDisownCauseV0::all(kind));
     }
     refresh_workspace_resolution_inputs_for_uri(state, config_uri);
+    admit_foreign_style_dependencies_for_indexed_style_documents(state);
     refresh_external_sifs_for_state(state);
     let workspace_folder_uri = resolve_workspace_folder_uri(state, config_uri);
     let source_uris = state
@@ -40,6 +44,9 @@ pub(crate) fn refresh_source_indexes_for_resolution_config_change(
         .filter(|document| {
             workspace_folder_uri.as_deref().is_none_or(|workspace_uri| {
                 workspace_folder_compatible(Some(workspace_uri), document)
+                    || readers
+                        .iter()
+                        .any(|root| workspace_folder_compatible(Some(root), document))
             })
         })
         .map(|document| document.uri.clone())
@@ -63,7 +70,11 @@ pub(crate) fn refresh_source_indexes_for_resolution_config_change(
 }
 
 pub(crate) fn refresh_source_indexes_for_resolution_settings_change(state: &mut LspShellState) {
+    let kind = crate::tide::TideInputKindV0::ResolutionSettings;
+    state.tide_input_changed(kind);
+    state.tide_reopen_republish_window(crate::tide::TideDisownCauseV0::all(kind));
     refresh_workspace_resolution_inputs(state);
+    admit_foreign_style_dependencies_for_indexed_style_documents(state);
     refresh_external_sifs_for_state(state);
     let source_uris = state
         .documents
@@ -88,8 +99,9 @@ pub(crate) fn refresh_source_indexes_for_resolution_settings_change(state: &mut 
     }
 }
 
-pub(crate) fn is_resolution_config_document_uri(uri: &str) -> bool {
+pub(crate) fn is_resolution_config_document_uri(state: &LspShellState, uri: &str) -> bool {
     resolution_config_input_kind(uri).is_some()
+        || !crate::workspace_resolution::config_readers(state, uri).is_empty()
 }
 
 fn resolution_config_input_kind(uri: &str) -> Option<crate::tide::TideInputKindV0> {

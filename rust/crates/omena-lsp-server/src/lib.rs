@@ -750,11 +750,24 @@ fn observe_host_route(
     // Recorded disk identities describe a previous scan. Only overlays
     // are injected as present in a live lookup, as for JS source requests.
     if let Some(directive) = directive {
-        inputs.observe_sass_resolution_in_view(
+        let inventory = state
+            .query_documents()
+            .values()
+            .take(if state.query_style_index_incomplete() {
+                0
+            } else {
+                usize::MAX
+            })
+            .filter(|doc| {
+                is_style_document_uri(&doc.uri) && protocol::workspace_folder_compatible(root, doc)
+            })
+            .map(|doc| doc.uri.as_str());
+        inputs.observe_sass_resolution_with_inventory(
             source_uri,
             specifier,
             directive,
             &state.query_open_style_paths(),
+            inventory,
         )
     } else {
         inputs.observe_style_resolution_in_view(

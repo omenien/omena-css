@@ -830,6 +830,12 @@ $brand: red !default;
                 .collect::<Vec<_>>(),
             [false, false, false]
         );
+        // A top-level SCSS @import also has an AtRule wrapper. The
+        // original projection only saw through that wrapper in CSS.
+        let import = &mut legacy.facts.sass_module_edges[2];
+        assert_eq!(import.source, "./legacy");
+        assert!(import.is_top_level);
+        import.is_top_level = false;
         let bytes = format!("{legacy:#?}")
             .split_inclusive('\n')
             .filter(|line| line.trim() != "configured: false,")

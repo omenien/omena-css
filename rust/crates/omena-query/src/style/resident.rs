@@ -78,6 +78,8 @@ impl ResidentStyleV0 {
                         self.document.text(),
                         self.document.dialect(),
                         facts,
+                        self.document.sass_bindings(),
+                        self.line_index(),
                     ),
                     configured_sources: facts
                         .sass_module_edges
@@ -88,7 +90,10 @@ impl ResidentStyleV0 {
                     forwards: facts
                         .sass_module_edges
                         .iter()
-                        .filter(|e| e.kind == omena_parser::ParsedSassModuleEdgeFactKind::Forward)
+                        .filter(|e| {
+                            e.is_top_level
+                                && e.kind == omena_parser::ParsedSassModuleEdgeFactKind::Forward
+                        })
                         .cloned()
                         .collect(),
                     origins: BTreeMap::new(),

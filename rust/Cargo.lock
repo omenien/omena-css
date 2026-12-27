@@ -2869,6 +2869,7 @@ dependencies = [
  "omena-syntax",
  "omena-testkit",
  "omena-tsgo-client",
+ "omena-value-lattice",
  "rayon",
  "salsa",
  "serde",

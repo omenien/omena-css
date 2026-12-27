@@ -10091,7 +10091,7 @@ ParsedStyleFacts {
     icss_export_edges: [],
     at_rule_count: 0,
     at_rules: [],
-    error_count: 1,
+    error_count: 0,
 }
 case dialect=Scss sourceFingerprint=02700718dc903499
 ParsedStyleFacts {
@@ -13509,12 +13509,17 @@ case dialect=Scss sourceFingerprint=83e52ccc2f17b51d
 ParsedStyleFacts {
     product: "omena-parser.style-facts",
     dialect: Scss,
-    selector_count: 1,
+    selector_count: 2,
     selectors: [
         ParsedSelectorFact {
             kind: Class,
             name: "foo",
             range: 19..22,
+        },
+        ParsedSelectorFact {
+            kind: Class,
+            name: "bar",
+            range: 39..42,
         },
     ],
     variable_count: 0,

@@ -33,6 +33,27 @@ impl SassResolverV0<'_> {
         directive: SassDirectiveV0,
         view: &SourceStyleViewV0,
     ) -> SassResolutionV0 {
+        // A live view's present set is the overlay set. It is not evidence
+        // that an unrelated disk candidate does not exist in the workspace.
+        let inventory = view
+            .present
+            .iter()
+            .filter(|_| view.is_frozen())
+            .map(String::as_str);
+        self.resolve_with_inventory(importer, specifier, directive, view, inventory)
+    }
+
+    /// Only advanced when the old unconfigured suffix tier is reached.
+    /// The owner supplies the same complete inventory as the diagnostic
+    /// graph. Earlier exact probes still observe overlays and live disk.
+    pub fn resolve_with_inventory<'a>(
+        self,
+        importer: &str,
+        specifier: &str,
+        directive: SassDirectiveV0,
+        view: &SourceStyleViewV0,
+        inventory: impl Iterator<Item = &'a str>,
+    ) -> SassResolutionV0 {
         self.resolve(
             importer,
             specifier,
@@ -48,7 +69,7 @@ impl SassResolverV0<'_> {
                     .is_file()
                     .then(|| canonicalize_omena_resolver_style_identity_path(path))
             },
-            || view.present.iter().map(String::as_str),
+            || inventory,
         )
     }
 

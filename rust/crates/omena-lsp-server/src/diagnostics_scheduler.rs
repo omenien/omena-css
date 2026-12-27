@@ -305,7 +305,7 @@ fn independently_project_reactive_shadow_targets(
                         state,
                         uri.as_str(),
                     ));
-                } else if is_resolution_config_document_uri(uri.as_str()) {
+                } else if is_resolution_config_document_uri(state, uri.as_str()) {
                     target_uris.extend(document_uris_for_resolution_config_change_diagnostics(
                         state,
                         uri.as_str(),
@@ -481,7 +481,7 @@ fn diagnostics_for_watched_files(
     for uri in uris {
         if is_style_document_uri(uri.as_str()) {
             style_uris_to_refresh.insert(uri);
-        } else if is_resolution_config_document_uri(uri.as_str()) {
+        } else if is_resolution_config_document_uri(state, uri.as_str()) {
             config_uris_to_refresh.insert(uri);
         }
     }
@@ -1224,6 +1224,7 @@ fn document_uris_for_resolution_config_change_diagnostics(
     state: &LspShellState,
     config_uri: &str,
 ) -> Vec<String> {
+    let readers = crate::workspace_resolution::config_readers(state, config_uri);
     let workspace_folder_uri = resolve_workspace_folder_uri(state, config_uri);
     state
         .documents
@@ -1231,6 +1232,9 @@ fn document_uris_for_resolution_config_change_diagnostics(
         .filter(|document| {
             workspace_folder_uri.as_deref().is_none_or(|workspace_uri| {
                 workspace_folder_compatible(Some(workspace_uri), document)
+                    || readers
+                        .iter()
+                        .any(|r| workspace_folder_compatible(Some(r), document))
             })
         })
         .filter(|document| {
