@@ -83,12 +83,12 @@
   "exit": {
     "sourceRef": null,
     "domain": {
-      "trackedFileCount": 2561,
-      "textualFileCount": 2561,
+      "trackedFileCount": 2563,
+      "textualFileCount": 2563,
       "nulExcludedCount": 0,
       "bootstrapUntrackedFileCount": 0,
       "deletedTrackedFileCount": 0,
-      "fileListSha256": "edcc115459568803f8c272ca4bc8329c54abb5917664d1f306f7542eb4a87177"
+      "fileListSha256": "2e24fa950dd2c9631a05af56fbda689589dbabb00cd1832b4771a03d688ea83a"
     },
     "occurrenceCount": 1832,
     "dispositionCounts": {
@@ -123,7 +123,7 @@
         "compatCount": 242,
         "identityEscalationCount": 213,
         "governanceDataCount": 79,
-        "siteSetSha256": "a2051152108d2bbb616b02eb8f0a4203af20a4de9dfa5f3ca46d92d140387918"
+        "siteSetSha256": "21942b42de0c1186980085941f8380ffb818e94dd2b62d12f69536d8ec448dde"
       },
       {
         "familyId": "f04",
@@ -132,7 +132,7 @@
         "compatCount": 265,
         "identityEscalationCount": 202,
         "governanceDataCount": 98,
-        "siteSetSha256": "bbd7a18cff84be17c56c4839d57f4ad8913d9c78ee7a4dbc09bbb89c2a48e5c3"
+        "siteSetSha256": "0192621af6e844dffde28ea5c19f221cddc08f2a6f8d67c4804be299cd37a99a"
       },
       {
         "familyId": "f05",
@@ -141,7 +141,7 @@
         "compatCount": 190,
         "identityEscalationCount": 0,
         "governanceDataCount": 72,
-        "siteSetSha256": "3358dd678259daab6d081ec2058192dc3679483f0e86e56ba7718835f4042e5b"
+        "siteSetSha256": "7d6c4219b63fdf1ee3f5500e5f6506d18fa68080c703288122ecafb7d086f74d"
       },
       {
         "familyId": "f06",
@@ -150,11 +150,11 @@
         "compatCount": 153,
         "identityEscalationCount": 129,
         "governanceDataCount": 53,
-        "siteSetSha256": "f18a28031e2f215b49fd9d98be27f73f6662d7c4ae253326ab1ead9a7aafac17"
+        "siteSetSha256": "4863348f3472271b5fa617a13ca61e1cf17f6592e7d12828359d146068bb70b4"
       }
     ],
-    "siteSetSha256": "3603f828892156a638074c0ee3ffb72ff5cfda1c82f266bf12ea407652b5bab3",
-    "claimSiteSetSha256": "e7d7964e7d0f3ca185def09164bb2ff51a7569add73143078f920a36b8e77c28",
+    "siteSetSha256": "bfd20dfdebf34d5458af0062e2aa3bb634620240c63b19ce33386d8757c0c3bb",
+    "claimSiteSetSha256": "b0b27e6da9ad3f0f1a62527a6726f3e579fc2c7e9911d49de121ddfc3cc84fba",
     "compatDeclarationSetSha256": "66f601d457c5f0b17ae9241253989c98026efbcf71f77cc66a8e1b661cdff9c5",
     "identityCrateSetSha256": "301477ffa6f128519a55a9aa55d336d35400f48ae4fd73cd66b4d2fcc60ae772",
     "governanceRuleSetSha256": "7c10bd4fa049f70b4f38411296bda0c58ed6689fd594de131f04466b92cba246"
