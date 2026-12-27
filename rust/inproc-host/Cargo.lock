@@ -1136,6 +1136,7 @@ dependencies = [
  "omena-streaming-ifds",
  "omena-syntax",
  "omena-tsgo-client",
+ "omena-value-lattice",
  "rayon",
  "salsa",
  "serde",
