@@ -1397,7 +1397,7 @@
     {
       "fingerprint": "595fc50227c5bd39bceb93c3fa5f54a45e42e99eaae1c93c0ceac76bce95a98d",
       "writerScript": "scripts/check-rust-omena-ffi-boundary-typing-census.ts",
-      "line": 188,
+      "line": 204,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "unswept-registry-writer"

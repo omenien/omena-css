@@ -6,6 +6,7 @@ import path from "node:path";
 type BoundaryClass = "json-string" | "jsvalue-any" | "typed" | "unclassified";
 type BoundaryClassifierRule =
   | "napi-json-string"
+  | "napi-package-version"
   | "wasm-jsvalue"
   | "wasm-typed-value"
   | "typed-self"
@@ -71,6 +72,7 @@ const sources = [
 ] as const;
 const classifierRuleIds: readonly BoundaryClassifierRule[] = [
   "napi-json-string",
+  "napi-package-version",
   "wasm-jsvalue",
   "wasm-typed-value",
   "typed-self",
@@ -92,6 +94,12 @@ const pinnedRows: readonly BoundaryClassPin[] = [
     })),
   ),
 
+  {
+    crate: "omena-napi",
+    jsName: "nativePackageVersion",
+    signatureIncludes: "pub fn native_package_version() -> String",
+    expectedClass: "typed",
+  },
   {
     crate: "omena-napi",
     jsName: "buildStyleSourceJson",
@@ -179,6 +187,14 @@ assert.notEqual(
   classifyBoundary("omena-napi", "pub fn f(value: serde_json::Value) -> napi::Result<ExampleV0>"),
   "typed",
 );
+
+for (const signature of [
+  "pub fn arbitrary_payload() -> String",
+  "pub fn native_package_version(request: String) -> String",
+  "pub fn native_package_version() -> napi::Result<String>",
+]) {
+  assert.notEqual(classifyBoundary("omena-napi", signature), "typed");
+}
 
 const existing = readExistingCensus();
 const census = buildCensus(existing);
@@ -462,6 +478,7 @@ function classifyBoundary(crateName: CrateName, signature: string): BoundaryClas
     case "napi-json-string":
       return "json-string";
     case "typed-self":
+    case "napi-package-version":
     case "typed-versioned-struct":
     case "wasm-typed-value":
       return "typed";
@@ -474,6 +491,14 @@ function classifierRuleForBoundary(
   crateName: CrateName,
   signature: string,
 ): BoundaryClassifierRule | undefined {
+  // The loader checks this scalar against the installed package. Other String
+  // exports can transport serialized objects and need their own evidence.
+  if (
+    crateName === "omena-napi" &&
+    normalizeSignature(signature) === "pub fn native_package_version() -> String"
+  ) {
+    return "napi-package-version";
+  }
   if (crateName === "omena-wasm" && /\bJsValue\b/.test(signature)) {
     return typedWasmResult(signature) ? "wasm-typed-value" : "wasm-jsvalue";
   }
