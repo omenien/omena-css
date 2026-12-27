@@ -595,57 +595,77 @@ pub fn resolve_local_style_diagnostic_inputs(
     Vec<OmenaQueryStyleSourceInputV0>,
 ) {
     let mut state = BridgeExternalSifResolutionState::new(supplied, inputs, None);
-    let roots = inputs.sass_load_paths.as_deref().unwrap_or_default();
-    if supplied.is_empty() {
-        state.local_view = SourceStyleViewV0::live(styles.iter().map(|s| s.style_path.as_str()));
+    state.local_view = SourceStyleViewV0::live(styles.iter().map(|s| s.style_path.as_str()));
+    let disk = &inputs.disk_style_path_identities;
+    // Keep the same original live inventory and disk evidence for every
+    // importer. Newly discovered CSS files are not new overlays, nor can
+    // they change precedence for a sibling in this snapshot.
+    let available = styles
+        .iter()
+        .map(|s| s.style_path.as_str())
+        .collect::<BTreeSet<_>>();
+    let mut css = SelectedCssInputs {
+        available,
+        disk: disk.iter().map(|d| (d.style_path.as_str(), d)).collect(),
+        index: std::cell::OnceCell::new(),
+        requested: BTreeSet::new(),
+    };
+    // An explicit interface takes precedence over Sass document promotion.
+    // It has no authority over unrelated CSS Modules edges.
+    if supplied.is_empty()
+        && inputs
+            .sass_load_paths
+            .as_ref()
+            .is_some_and(|roots| !roots.is_empty())
+    {
+        state.local_sass = Some(SelectedSassInputs::new(inputs));
     }
-    if supplied.is_empty() && (!roots.is_empty() || !inputs.disk_style_path_identities.is_empty()) {
-        state.local_sources = Some(BTreeMap::new());
-    }
-    state.visit_sources(styles);
+    let mut seen = styles
+        .iter()
+        .map(|s| style_source_path_as_file_uri(&s.style_path))
+        .collect::<BTreeSet<_>>();
     let mut extra = Vec::new();
-    if let Some(mut observed) = state.local_sources.take() {
-        let physical_roots = roots
-            .iter()
-            .map(std::path::Path::new)
-            .filter(|r| r.is_absolute())
-            .map(|r| omena_resolver::file_uri::normalize_path(r.to_owned()))
-            .collect::<Vec<_>>();
-        // Only resolver-selected workspace targets can become documents.
-        // A disk identity alone says nothing about the exports in the file.
-        if !state.local_css_targets.is_empty() {
-            for identity in &inputs.disk_style_path_identities {
-                if !state.local_css_targets.contains(&identity.style_path) {
-                    continue;
-                }
-                let url = style_source_path_as_file_uri(&identity.style_path);
-                if let std::collections::btree_map::Entry::Vacant(entry) = observed.entry(url)
-                    && let Some(source) = omena_bridge::read_selected_style_source(identity)
+    let mut unread = 0;
+    loop {
+        let batch = if extra.is_empty() {
+            styles
+        } else {
+            &extra[unread..]
+        };
+        state.visit_documents(batch, Some(&mut css));
+        unread = extra.len();
+        // Each selected document becomes an importer in its own right.
+        // Reuse admitted Sass bytes and verify CSS stat identities at read.
+        // Traversal is bounded by the original disk inventory and admitted
+        // artifacts. A cycle, diamond, or failed probe never rereads a path.
+        if let Some(local) = state.local_sass.as_mut() {
+            for (url, style_source) in std::mem::take(&mut local.pending) {
+                if seen.insert(url.clone())
+                    && let Some(path) = omena_resolver::file_uri::file_uri_to_path(&url)
                 {
-                    entry.insert(source);
+                    extra.push(OmenaQueryStyleSourceInputV0 {
+                        style_path: path.to_string_lossy().into_owned(),
+                        style_source,
+                    });
                 }
             }
         }
-        for (url, source) in observed {
-            let Some(path) = omena_resolver::file_uri::file_uri_to_path(&url) else {
-                continue;
-            };
-            let style_path = path.to_string_lossy().into_owned();
-            if !state.local_css_targets.contains(&style_path)
-                && !physical_roots.iter().any(|r| path.starts_with(r))
+        for path in std::mem::take(&mut css.requested) {
+            if let Some(identity) = css.disk.remove(path.as_str())
+                && seen.insert(style_source_path_as_file_uri(&path))
+                && let Some(source) = omena_bridge::read_selected_style_source(identity)
             {
-                continue;
+                extra.push(OmenaQueryStyleSourceInputV0 {
+                    style_path: path,
+                    style_source: source,
+                });
             }
-            extra.push(OmenaQueryStyleSourceInputV0 {
-                style_path,
-                style_source: source,
-            });
         }
-        // A promoted document owns its own direct edges. The prior transitive
-        // SIF edge has a different importer. Reuse the selected artifacts but
-        // record the document-shaped admissions before building the snapshot.
-        state.visit_sources(&extra);
+        if extra.len() == unread {
+            break;
+        }
     }
+    extra.sort_by(|a, b| a.style_path.cmp(&b.style_path));
     (state.into_resolution().resolution, extra)
 }
 
@@ -747,12 +767,113 @@ fn query_trust_from_bridge(
     }
 }
 
+struct SelectedCssInputs<'a> {
+    available: BTreeSet<&'a str>,
+    disk: BTreeMap<&'a str, &'a OmenaQueryStyleModuleDiskCandidateIdentityV0>,
+    index: std::cell::OnceCell<OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+    requested: BTreeSet<String>,
+}
+
+impl SelectedCssInputs<'_> {
+    fn request(
+        &mut self,
+        importer: &str,
+        specifier: &str,
+        inputs: &OmenaQueryStyleResolutionInputsV0,
+    ) {
+        if self.disk.is_empty() {
+            return;
+        }
+        let index = self.index.get_or_init(|| {
+            build_omena_resolver_style_module_confirmation_identity_index(
+                &self.available,
+                &inputs.disk_style_path_identities,
+            )
+        });
+        if let Some(path) =
+            crate::style::resolve_style_module_source_with_resolution_inputs_and_identity_index(
+                importer,
+                specifier,
+                &self.available,
+                &inputs.package_manifests,
+                inputs,
+                Some(index),
+            )
+            && self.disk.contains_key(path.as_str())
+            && !self.available.contains(path.as_str())
+        {
+            self.requested.insert(path);
+        }
+    }
+}
+
+struct SelectedSassInputs {
+    roots: Vec<std::path::PathBuf>,
+    physical_roots: Vec<std::path::PathBuf>,
+    selected: BTreeSet<String>,
+    pending: BTreeMap<String, String>,
+}
+
+impl SelectedSassInputs {
+    fn new(inputs: &OmenaQueryStyleResolutionInputsV0) -> Self {
+        let roots = inputs
+            .sass_load_paths
+            .iter()
+            .flatten()
+            .filter_map(|r| {
+                let path = omena_resolver::file_uri::file_uri_to_path(r)
+                    .unwrap_or_else(|| std::path::PathBuf::from(r));
+                path.is_absolute()
+                    .then(|| omena_resolver::file_uri::normalize_path_lexical(path))
+            })
+            .collect::<Vec<_>>();
+        let physical_roots = roots
+            .iter()
+            .cloned()
+            .map(omena_resolver::file_uri::normalize_path)
+            .collect();
+        Self {
+            roots,
+            physical_roots,
+            selected: Default::default(),
+            pending: Default::default(),
+        }
+    }
+
+    fn select(&mut self, lexical: Option<&str>, selection: &omena_resolver::SassResolutionV0) {
+        let route = &selection.resolution;
+        let (Some(probe), Some(target)) = (lexical, route.resolved_style_path.as_deref()) else {
+            return;
+        };
+        // A linked package may physically live outside the configured root.
+        // Use only the resolver's unique winner, never an attempted candidate
+        // or a package alias as authority for sibling reads.
+        let linked = matches!(
+            route.resolution_kind,
+            "loadPathStyleModule"
+                | "relativeStyleModule"
+                | "bundlerPathStyleModule"
+                | "tsconfigPathStyleModule"
+        ) && self
+            .roots
+            .iter()
+            .any(|r| std::path::Path::new(probe).starts_with(r));
+        if linked
+            || self
+                .physical_roots
+                .iter()
+                .any(|r| std::path::Path::new(target).starts_with(r))
+        {
+            self.selected.insert(style_source_path_as_file_uri(target));
+        }
+    }
+}
+
 struct BridgeExternalSifResolutionState<'a> {
     resolution_inputs: &'a OmenaQueryStyleResolutionInputsV0,
     cache_storage: Option<&'a omena_bridge::OmenaBridgeExternalSifStorageV0>,
-    local_sources: Option<BTreeMap<String, String>>,
+    local_sass: Option<SelectedSassInputs>,
     local_view: SourceStyleViewV0,
-    local_css_targets: BTreeSet<String>,
     emitted_keys: BTreeSet<String>,
     generated_by_resolved_url: BTreeMap<(String, Option<String>), BridgeReusableSif>,
     bridge_urls: BTreeSet<String>,
@@ -776,9 +897,8 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
         Self {
             resolution_inputs,
             cache_storage,
-            local_sources: None,
+            local_sass: None,
             local_view: SourceStyleViewV0::default(),
-            local_css_targets: BTreeSet::new(),
             emitted_keys: existing_external_sifs
                 .iter()
                 .flat_map(|input| [input.canonical_url.clone(), input.sif.canonical_url.clone()])
@@ -805,27 +925,22 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
     }
 
     fn visit_sources(&mut self, style_sources: &[OmenaQueryStyleSourceInputV0]) {
+        self.visit_documents(style_sources, None);
+    }
+    fn visit_documents(
+        &mut self,
+        style_sources: &[OmenaQueryStyleSourceInputV0],
+        mut css: Option<&mut SelectedCssInputs<'_>>,
+    ) {
         let inputs = self.resolution_inputs;
-        let available = std::cell::LazyCell::new(|| {
-            style_sources
-                .iter()
-                .map(|s| s.style_path.as_str())
-                .collect::<BTreeSet<_>>()
-        });
-        let index = std::cell::LazyCell::new(|| {
-            build_omena_resolver_style_module_confirmation_identity_index(
-                &available,
-                &inputs.disk_style_path_identities,
-            )
-        });
         for source in style_sources {
             let dialect = crate::style::omena_parser_dialect_for_style_path(&source.style_path);
             let facts = crate::style::collect_omena_query_omena_parser_style_facts_raw(
                 &source.style_source,
                 dialect,
             );
-            if self.local_sources.is_some() && !inputs.disk_style_path_identities.is_empty() {
-                let requests = facts
+            if let Some(selected) = css.as_deref_mut() {
+                for specifier in facts
                     .css_module_composes_edges
                     .into_iter()
                     .filter_map(|e| e.import_source)
@@ -834,21 +949,10 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
                             .css_module_value_import_edges
                             .into_iter()
                             .map(|e| e.import_source),
-                    );
-                for specifier in requests {
-                    let Some(path) = crate::style::resolve_style_module_source_with_resolution_inputs_and_identity_index(
-                        &source.style_path,
-                        &specifier,
-                        &available,
-                        &inputs.package_manifests,
-                        inputs,
-                        Some(&index),
-                    ) else {
-                        continue;
-                    };
-                    if !available.contains(path.as_str()) {
-                        self.local_css_targets.insert(path);
-                    }
+                    )
+                    .chain(facts.icss_import_edges.into_iter().map(|e| e.import_source))
+                {
+                    selected.request(&source.style_path, &specifier, inputs);
                 }
             }
             let base = style_source_path_as_file_uri(&source.style_path);
@@ -956,8 +1060,16 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
         let manifests = self
             .route_manifests
             .get_or_init(|| resolver_manifests(&inputs.package_manifests));
-        let observed =
-            inputs.observe_sass_route(base, specifier, directive, &self.local_view, manifests);
+        let (route, probe) = inputs.sass_resolver(manifests).resolve_selected_candidate(
+            base,
+            specifier,
+            directive,
+            &self.local_view,
+        );
+        if let Some(local) = self.local_sass.as_mut() {
+            local.select(probe.as_deref(), &route);
+        }
+        let observed = OmenaQueryStyleResolutionInputsV0::host_observation(base, route);
         self.bridge_urls.extend(observed.candidates);
         observed.target.filter(|uri| uri.starts_with("file://"))
     }
@@ -1057,8 +1169,11 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
         ) else {
             return;
         };
-        if let Some(observed) = self.local_sources.as_mut() {
-            observed.entry(resolved_url.clone()).or_insert(source);
+        if let Some(local) = self.local_sass.as_mut()
+            && local.selected.contains(&resolved_url)
+            && result.sif.canonical_url == resolved_url
+        {
+            local.pending.entry(resolved_url.clone()).or_insert(source);
         }
         let trust = query_trust_from_bridge(&result);
         let sif = result.sif.clone();

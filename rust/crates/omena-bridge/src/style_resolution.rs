@@ -1312,9 +1312,9 @@ pub fn load_omena_bridge_resolution_observing_config(
         disk_style_path_identities: workspace_path
             .map(workspace_style_path_identities)
             .unwrap_or_default(),
-        // The Sass roots are candidate keys. Preserve the buffer owner's
-        // workspace spelling through the probes, even for linked roots.
-        ..mapping_inputs_observing_config(canonical_root.as_deref(), workspace_path, observe)
+        // Aliases and search paths produce lexical buffer keys. Only manifest
+        // discovery and cycle detection require physical directory identity.
+        ..mapping_inputs_observing_config(workspace_path, observe)
     }
 }
 
@@ -1368,16 +1368,15 @@ fn sass_load_paths(root: &Path, observe: &mut dyn FnMut(&Path)) -> Option<Vec<St
 pub fn workspace_mapping_inputs(
     workspace_path: Option<&Path>,
 ) -> OmenaBridgeStyleResolutionInputsV0 {
-    mapping_inputs_observing_config(workspace_path, workspace_path, &mut |_| {})
+    mapping_inputs_observing_config(workspace_path, &mut |_| {})
 }
 
 fn mapping_inputs_observing_config(
     workspace_path: Option<&Path>,
-    sass_root: Option<&Path>,
     observe: &mut dyn FnMut(&Path),
 ) -> OmenaBridgeStyleResolutionInputsV0 {
     OmenaBridgeStyleResolutionInputsV0 {
-        sass_load_paths: sass_root.and_then(|root| sass_load_paths(root, observe)),
+        sass_load_paths: workspace_path.and_then(|root| sass_load_paths(root, observe)),
         tsconfig_path_mappings: tsconfig_path_mappings_for_workspace(workspace_path)
             .unwrap_or_default(),
         bundler_path_mappings: load_omena_bridge_workspace_bundler_path_alias_mappings(
@@ -1589,7 +1588,7 @@ fn tsconfig_path_mappings_from_value(
         .get("baseUrl")
         .and_then(Value::as_str)
         .unwrap_or(".");
-    let base_path = normalize_path(config_dir.join(base_url));
+    let base_path = normalize_path_lexical(config_dir.join(base_url));
     let mut mappings = Vec::new();
     for (pattern, targets) in paths {
         let Some(targets) = targets.as_array() else {

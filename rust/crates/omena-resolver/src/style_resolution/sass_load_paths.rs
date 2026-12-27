@@ -33,6 +33,20 @@ impl SassResolverV0<'_> {
         directive: SassDirectiveV0,
         view: &SourceStyleViewV0,
     ) -> SassResolutionV0 {
+        self.resolve_selected_candidate(importer, specifier, directive, view)
+            .0
+    }
+
+    /// Return the unique lexical probe together with its selected document.
+    /// A canonical target outside a linked directory cannot identify the
+    /// winning search root. Failed and ambiguous groups have no winner.
+    pub fn resolve_selected_candidate(
+        self,
+        importer: &str,
+        specifier: &str,
+        directive: SassDirectiveV0,
+        view: &SourceStyleViewV0,
+    ) -> (SassResolutionV0, Option<String>) {
         // A live view's present set is the overlay set. It is not evidence
         // that an unrelated disk candidate does not exist in the workspace.
         let inventory = view
@@ -40,7 +54,7 @@ impl SassResolverV0<'_> {
             .iter()
             .filter(|_| view.is_frozen())
             .map(String::as_str);
-        self.resolve_with_inventory(importer, specifier, directive, view, inventory)
+        self.select_in_view(importer, specifier, directive, view, inventory)
     }
 
     /// Only advanced when the old unconfigured suffix tier is reached.
@@ -54,6 +68,18 @@ impl SassResolverV0<'_> {
         view: &SourceStyleViewV0,
         inventory: impl Iterator<Item = &'a str>,
     ) -> SassResolutionV0 {
+        self.select_in_view(importer, specifier, directive, view, inventory)
+            .0
+    }
+
+    fn select_in_view<'a>(
+        self,
+        importer: &str,
+        specifier: &str,
+        directive: SassDirectiveV0,
+        view: &SourceStyleViewV0,
+        inventory: impl Iterator<Item = &'a str>,
+    ) -> (SassResolutionV0, Option<String>) {
         self.resolve(
             importer,
             specifier,
@@ -84,7 +110,7 @@ impl SassResolverV0<'_> {
         // Borrow the caller's index. In particular, never rebuild it for each
         // absent partial, extension or directory candidate.
         let owned = std::cell::OnceCell::new();
-        let mut result = self.resolve(
+        let (mut result, _) = self.resolve(
             importer,
             specifier,
             directive,
@@ -126,7 +152,7 @@ impl SassResolverV0<'_> {
         directive: SassDirectiveV0,
         lookup: impl Fn(&str) -> Option<String>,
         inventory: impl FnOnce() -> I,
-    ) -> SassResolutionV0 {
+    ) -> (SassResolutionV0, Option<String>) {
         let native = crate::file_uri::file_uri_to_path(importer);
         let from = native.as_ref().and_then(|p| p.to_str()).unwrap_or(importer);
         let mut probes = Probes {
@@ -162,6 +188,7 @@ impl SassResolverV0<'_> {
                 probes.group(matches, "loadPathStyleModule");
             }
         }
+        let (candidate, winner) = probes.winner.unzip();
         let mut resolution = describe_style_resolution(
             from,
             specifier,
@@ -169,13 +196,16 @@ impl SassResolverV0<'_> {
             self.tsconfig,
             &[],
             probes.reads,
-            probes.winner,
+            winner,
         );
         resolution.resolution_kind = probes.kind;
-        SassResolutionV0 {
-            resolution,
-            ambiguous: probes.ambiguous,
-        }
+        (
+            SassResolutionV0 {
+                resolution,
+                ambiguous: probes.ambiguous,
+            },
+            candidate,
+        )
     }
 
     fn route(
@@ -259,7 +289,7 @@ struct Probes<F> {
     directive: SassDirectiveV0,
     reads: Vec<String>,
     seen: BTreeSet<String>,
-    winner: Option<String>,
+    winner: Option<(String, String)>,
     kind: &'static str,
     ambiguous: Vec<String>,
 }
@@ -281,7 +311,7 @@ impl<F: Fn(&str) -> Option<String>> Probes<F> {
         match matches.len() {
             0 => return false,
             1 => {
-                self.winner = matches.pop().map(|(_, found)| found);
+                self.winner = matches.pop();
                 self.kind = kind;
             }
             _ => {
