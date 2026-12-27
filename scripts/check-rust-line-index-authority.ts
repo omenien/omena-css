@@ -290,6 +290,21 @@ if (injectedScanner !== undefined) {
   );
 }
 
+{
+  const sample = `// 📘
+const A: &str = "🎨";
+#[cfg(test)] mod tests { fn hidden() { let _ = r#"🧪}"#; } }
+fn kept() { let _ = '📘'; let _ = "}"; read(); }`;
+  const masked = maskCfgTestItems(sample);
+  assert.equal(masked.length, sample.length);
+  const functions = rustFunctionSpans(masked);
+  assert.deepEqual(
+    functions.map((f) => f.name),
+    ["kept"],
+  );
+  assert.equal(functions[0]!.bodyEnd, sample.lastIndexOf("}"));
+}
+
 const sourceByPath = new Map<string, string>();
 for (const site of definitionSites) {
   if (!sourceByPath.has(site.relativePath)) {
@@ -1068,7 +1083,7 @@ function rustFunctionSpans(source: string): RustFunctionSpan[] {
 }
 
 function maskCfgTestItems(source: string): string {
-  const masked = [...maskRustLexemes(source)];
+  const masked = maskRustLexemes(source).split("");
   const snapshot = masked.join("");
   for (const match of snapshot.matchAll(/#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/g)) {
     let cursor = match.index + match[0].length;
@@ -1092,7 +1107,9 @@ function maskCfgTestItems(source: string): string {
 }
 
 function maskRustLexemes(source: string): string {
-  const output = [...source];
+  // match.index, slice and all scanner cursors use UTF-16 code units.
+  // Spreading into code points would move every later delimiter.
+  const output = source.split("");
   const blank = (start: number, end: number): void => {
     for (let index = start; index < end; index += 1) {
       if (output[index] !== "\n") output[index] = " ";
@@ -1150,7 +1167,7 @@ function maskRustLexemes(source: string): string {
     if (source[index] === "'") {
       let cursor = index + 1;
       if (source[cursor] === "\\") cursor += 2;
-      else cursor += 1;
+      else cursor += (source.codePointAt(cursor) ?? 0) > 0xffff ? 2 : 1;
       if (source[cursor] === "'") {
         blank(index, cursor + 1);
         index = cursor + 1;
