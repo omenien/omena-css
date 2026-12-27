@@ -10,9 +10,7 @@ pub use requests::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::source_language::{
-    project_source_for_language, recover_panicked_editor_source, source_type_for_language,
-};
+use crate::source_language::{recover_panicked_editor_source, source_type_for_language};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,7 +81,8 @@ fn collect_requests(
     source_language: Option<&str>,
     observe_occurrences: bool,
 ) -> SourceModuleRequestsV0 {
-    let projected_source = project_source_for_language(source_path, source, source_language);
+    let (projected_source, _) =
+        crate::source_syntax::template::project(source_path, source, source_language);
     with_source_program(
         &projected_source,
         source_type_for_language(source_path, source_language),

@@ -533,7 +533,7 @@ pub(crate) fn tag_content_ranges(
     ranges
 }
 
-fn astro_frontmatter_range(source: &str) -> Option<(usize, usize)> {
+pub(crate) fn astro_frontmatter_range(source: &str) -> Option<(usize, usize)> {
     if !source.starts_with("---") {
         return None;
     }

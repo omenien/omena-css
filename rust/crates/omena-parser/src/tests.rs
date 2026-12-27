@@ -3050,6 +3050,69 @@ fn structures_dialect_variable_references_in_values() {
 }
 
 #[test]
+fn sass_member_expressions_preserve_structure_and_css_validation_boundaries() {
+    for (dialect, text) in [
+        (
+            StyleDialect::Scss,
+            r#".a { width: meta.call(meta.get-function("div", $module: "math"), 12px, 3); color: t.$tone; height: t.clamp(1px); }"#,
+        ),
+        (
+            StyleDialect::Sass,
+            ".a\n  width: math.div($number1: 12px, $number2: 3)\n  color: t.$tone\n",
+        ),
+    ] {
+        let result = parse(text, dialect);
+        assert!(result.errors().is_empty(), "{:?}", result.errors());
+        let kinds = node_kinds(&result.syntax());
+        assert!(kinds.contains(&SyntaxKind::FunctionCall));
+        assert!(kinds.contains(&SyntaxKind::ScssVariableReference));
+        assert!(lex(text, dialect).contains_sass_module_read());
+    }
+    for (dialect, value) in [
+        (StyleDialect::Css, "t.clamp(1px)"),
+        (StyleDialect::Scss, "t.clamp"),
+        (StyleDialect::Scss, "t. $tone"),
+        (StyleDialect::Scss, "t.fn($arg:)"),
+        (StyleDialect::Scss, "t.fn("),
+        (StyleDialect::Scss, "clamp(1px)"),
+    ] {
+        assert!(
+            !parse(&format!(".a {{ color: {value}; }}"), dialect)
+                .errors()
+                .is_empty(),
+            "{value}"
+        );
+    }
+    assert!(
+        !lex(r#""t.fn()" /* t.$tone */ 1.5em"#, StyleDialect::Scss).contains_sass_module_read()
+    );
+}
+
+#[test]
+fn sass_duplicate_flags_are_scoped_to_the_declaration() {
+    for flag in ["!default", "!global"] {
+        let text = format!("$v: red {flag} /*x*/ {flag};");
+        let result = parse(&text, StyleDialect::Scss);
+        assert_eq!(result.errors().len(), 1, "{:?}", result.errors());
+        assert_eq!(
+            result
+                .errors()
+                .first()
+                .map(|e| usize::from(e.range.start())),
+            text.rfind(flag)
+        );
+    }
+    assert!(
+        parse(
+            r#"$x: "!default" !default; $y: red !default;"#,
+            StyleDialect::Scss
+        )
+        .errors()
+        .is_empty()
+    );
+}
+
+#[test]
 fn structures_scss_variable_flags() {
     let result = parse(
         "$gap: 1rem ! /* keep */ default !global;",

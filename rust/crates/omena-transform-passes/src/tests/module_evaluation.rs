@@ -880,3 +880,60 @@ fn wire_oracle_cannot_replace_an_unrelated_occurrence_or_reissue_preparation() -
     assert_eq!(run(&changed, &decoded), changed);
     Ok(())
 }
+
+#[test]
+fn sass_output_checks_module_identity_and_actual_css() -> Result<(), String> {
+    let evaluate = |source: &str| -> Result<_, String> {
+        let prepared = crate::PreparedStylesheetV0::prepare(source, StyleDialect::Scss, &[], &[])
+            .map_err(|e| format!("{e:?}"))?;
+        let ctx = TransformExecutionContextV0 {
+            scss_module_evaluation: prepared.as_ref().map(|p| p.evaluation().clone()),
+            prepared_stylesheet: prepared,
+            ..Default::default()
+        };
+        Ok(execute_transform_passes_on_source_with_dialect_and_context(
+            source,
+            StyleDialect::Scss,
+            &[TransformPassKind::ScssModuleEvaluate],
+            &ctx,
+        ))
+    };
+    for (input, expected) in [
+        (
+            r#"@use "sass:math" as m;.x{width:m.div(12px,3)}"#,
+            ".x{width:4px}",
+        ),
+        (
+            r#"@use "sass:color";.x{z-index:color.channel(#fe0000,"red")}"#,
+            ".x{z-index:254}",
+        ),
+        (
+            r#".x{z-index:red(#fe0000);content:"t.fn() @use"}"#,
+            r#".x{z-index:red(#fe0000);content:"t.fn() @use"}"#,
+        ),
+        ("$w:12px/3;.x{width:$w}", ".x{width:12px / 3}"),
+    ] {
+        let run = evaluate(input)?;
+        run.validate_sass_output("Button.module.scss")?;
+        assert_eq!(run.output_css, expected);
+    }
+    for input in [
+        r#"@use "sass:math" as m;.x{width:math.div(12px,3)}"#,
+        r#"@use "sass:math";.x{width:math.div(12px,0)}"#,
+        r#"@use "sass:math";.x{width:math.div(12px,3px)}"#,
+        r#"@use "sass:meta";.x{width:meta.call(foo,1px)}"#,
+        r#"@use "sass:math";.x{width:math.fn(1)}"#,
+        r#"@use "sass:math";.x{--width:math.div(12px,3)}"#,
+        r#"@use "./theme";.x{color:theme.$ink}"#,
+        "@if false {.a{color:blue}} @elseif true {.a{color:red}}",
+        "$x:red !default !default;.a{color:$x}",
+    ] {
+        assert!(
+            evaluate(input)?
+                .validate_sass_output("Button.module.scss")
+                .is_err(),
+            "{input}"
+        );
+    }
+    Ok(())
+}

@@ -291,24 +291,45 @@ pub fn parse_numeric_value_with_unit(text: &str) -> Option<NumericValueV0<'_>> {
     (parser.is_eof()).then_some(parsed)
 }
 
+/// Outside calculations Sass permits a unitless operand to take the
+/// other operand's unit. Slash-separated lists are handled by the caller.
+pub fn reduce_static_sass_numeric_expression(value: &str) -> Option<String> {
+    if value.contains('/') {
+        return None;
+    }
+    Some(format_numeric_value_with_unit(parse_numeric_expression(
+        value, true,
+    )?))
+}
+
 fn parse_reducible_numeric_expression(inner: &str) -> Option<NumericValueV0<'_>> {
+    parse_numeric_expression(inner, false)
+}
+
+fn parse_numeric_expression(inner: &str, sass_addition: bool) -> Option<NumericValueV0<'_>> {
     if inner.len() > 65536 || inner.bytes().filter(|b| *b == b'(').count() > 64 {
         return None;
     }
     let mut parser = NumericExpressionParser::new(inner);
+    parser.sass_addition = sass_addition;
     let parsed = parser.parse_expression()?;
     parser.skip_whitespace();
     parser.is_eof().then_some(parsed)
 }
 
 struct NumericExpressionParser<'a> {
+    sass_addition: bool,
     text: &'a str,
     index: usize,
 }
 
 impl<'a> NumericExpressionParser<'a> {
     fn new(text: &'a str) -> Self {
-        Self { text, index: 0 }
+        Self {
+            text,
+            index: 0,
+            sass_addition: false,
+        }
     }
 
     fn parse_expression(&mut self) -> Option<NumericValueV0<'a>> {
@@ -329,7 +350,15 @@ impl<'a> NumericExpressionParser<'a> {
                 return None;
             }
             self.index += operator.len_utf8();
-            let right = self.parse_term()?;
+            let mut right = self.parse_term()?;
+            if self.sass_addition {
+                if left.unit.is_empty() {
+                    left.unit = right.unit;
+                }
+                if right.unit.is_empty() {
+                    right.unit = left.unit;
+                }
+            }
             left = combine_numeric_additive(left, right, operator)?;
             if !left.value.is_finite() {
                 return None;

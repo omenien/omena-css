@@ -1627,7 +1627,11 @@ impl<'text> Parser<'text> {
                     .is_some_and(|(_, kind)| !value_recovery.contains(&kind));
                 self.builder.start_node(SyntaxKind::Value);
                 if has_value {
+                    let start = self.position;
                     self.parse_value_or_value_list_until(&value_recovery);
+                    if kind == SyntaxKind::ScssVariableDeclaration {
+                        self.check_sass_variable_flags(start);
+                    }
                 } else {
                     self.empty_bogus_node(
                         SyntaxKind::BogusValue,
@@ -2464,7 +2468,7 @@ impl<'text> Parser<'text> {
 
     fn parse_value_or_value_list_until(&mut self, recovery: &[SyntaxKind]) {
         if self.current_value_has_top_level_comma_before(recovery) {
-            self.parse_value_list_until(recovery);
+            self.parse_value_list_until(recovery, false);
         } else {
             self.parse_value_until(recovery);
         }
@@ -2537,7 +2541,25 @@ impl<'text> Parser<'text> {
         self.builder.finish_node();
     }
 
-    fn parse_value_list_until(&mut self, recovery: &[SyntaxKind]) {
+    fn consume_sass_argument_label(&mut self, recovery: &[SyntaxKind]) {
+        self.eat_value_trivia();
+        if self.current_kind() == Some(SyntaxKind::ScssVariable)
+            && self.next_non_trivia_kind() == Some(SyntaxKind::Colon)
+        {
+            self.token_current();
+            self.eat_value_trivia();
+            self.token_current();
+            self.eat_value_trivia();
+            if self.current_kind().is_none_or(|k| recovery.contains(&k)) {
+                self.error_at_current(
+                    ParseErrorCode::ExpectedValue,
+                    "expected named Sass argument value",
+                );
+            }
+        }
+    }
+
+    fn parse_value_list_until(&mut self, recovery: &[SyntaxKind], sass_arguments: bool) {
         self.builder
             .start_node(if self.current_value_list_is_bogus(recovery) {
                 SyntaxKind::BogusValueList
@@ -2545,11 +2567,19 @@ impl<'text> Parser<'text> {
                 SyntaxKind::ValueList
             });
         let item_recovery = value_list_item_recovery(recovery);
+        let mut argument_start = sass_arguments;
         while !self.at_end() {
             self.eat_value_trivia();
+            if argument_start {
+                self.consume_sass_argument_label(&item_recovery);
+                argument_start = false;
+            }
             match self.current_kind() {
                 Some(kind) if recovery.contains(&kind) => break,
-                Some(SyntaxKind::Comma) => self.token_current(),
+                Some(SyntaxKind::Comma) => {
+                    self.token_current();
+                    argument_start = sass_arguments;
+                }
                 Some(_) => self.parse_value_expression(0, &item_recovery),
                 None => break,
             }
@@ -2712,6 +2742,12 @@ impl<'text> Parser<'text> {
         }
     }
 
+    fn sass_member_kind(&self) -> Option<SyntaxKind> {
+        crate::lex::sass_member_kind(self.dialect, |offset| {
+            self.tokens.get(self.position + offset).map(|t| t.kind)
+        })
+    }
+
     fn parse_value_prefix(&mut self, recovery: &[SyntaxKind]) {
         match self.current_kind() {
             Some(SyntaxKind::Plus | SyntaxKind::Minus) => {
@@ -2727,6 +2763,19 @@ impl<'text> Parser<'text> {
                 self.token_current();
                 self.parse_value_expression(UNARY_PREFIX_RIGHT_BINDING_POWER, recovery);
                 self.builder.finish_node();
+            }
+            Some(SyntaxKind::Ident) if self.sass_member_kind() == Some(SyntaxKind::Ident) => {
+                self.parse_function_call(recovery);
+            }
+            Some(SyntaxKind::Ident)
+                if self.sass_member_kind() == Some(SyntaxKind::ScssVariable) =>
+            {
+                self.builder.start_node(SyntaxKind::IdentifierValue);
+                self.token_current();
+                self.builder.finish_node();
+                self.token_current();
+                // Preserve the member's own span for symbol references.
+                self.parse_value_prefix(recovery);
             }
             Some(SyntaxKind::Ident)
                 if dialect_allows_value_logical_operators(self.dialect)
@@ -2903,6 +2952,34 @@ impl<'text> Parser<'text> {
         self.builder.finish_node();
     }
 
+    fn check_sass_variable_flags(&mut self, start: usize) {
+        // Only annotations at the end of this declaration are flags. A
+        // literal, comment, or a flag in another declaration cannot claim one.
+        let mut tokens = self.tokens[start..self.position]
+            .iter()
+            .rev()
+            .filter(|t| !t.kind.is_trivia());
+        let mut seen = [None, None];
+        while let (Some(name), Some(bang)) = (tokens.next(), tokens.next()) {
+            if bang.text != "!" || name.kind != SyntaxKind::Ident {
+                break;
+            }
+            let flag = match name.text {
+                "default" => 0,
+                "global" => 1,
+                _ => break,
+            };
+            let range = TextRange::new(bang.range.start(), name.range.end());
+            if let Some(repeated) = seen[flag].replace(range) {
+                self.errors.push(ParseError {
+                    code: ParseErrorCode::UnexpectedCharacter,
+                    range: repeated,
+                    message: "duplicate Sass variable flag",
+                });
+            }
+        }
+    }
+
     fn parse_scss_variable_flag_annotation(&mut self) {
         self.builder.start_node(SyntaxKind::ScssVariableFlag);
         self.token_current();
@@ -2928,7 +3005,16 @@ impl<'text> Parser<'text> {
                 .copied()
                 .filter(|kind| !matches!(kind, SyntaxKind::Comma | SyntaxKind::RightParen)),
         );
-        let function_name = self.current_text().map(str::to_owned);
+        let start = self.builder.checkpoint();
+        let function_name = if self.sass_member_kind() == Some(SyntaxKind::Ident) {
+            // Keep the entire call together, but never apply CSS built-in
+            // arity, argument grammar or specialization to a module member.
+            self.token_current();
+            self.token_current();
+            None
+        } else {
+            self.current_text().map(str::to_owned)
+        };
         // A branch separator is part of the function during lookahead too.
         // Classifying the call as bogus would let later projections treat it
         // as the end of the surrounding declaration.
@@ -2965,7 +3051,7 @@ impl<'text> Parser<'text> {
             SyntaxKind::BogusFunctionArguments
         };
 
-        self.builder.start_node(function_kind);
+        self.builder.start_node_at(start, function_kind);
         if let Some(kind) = specialized_kind {
             self.builder.start_node(kind);
         }
@@ -2976,6 +3062,13 @@ impl<'text> Parser<'text> {
             argument_recovery.push(SyntaxKind::RightParen);
             if uses_component_value_arguments {
                 self.parse_component_value_list_until(&argument_recovery);
+            } else if matches!(self.dialect, StyleDialect::Scss | StyleDialect::Sass) {
+                if self.current_value_has_top_level_comma_before(&argument_recovery) {
+                    self.parse_value_list_until(&argument_recovery, true);
+                } else {
+                    self.consume_sass_argument_label(&argument_recovery);
+                    self.parse_value_until(&argument_recovery);
+                }
             } else {
                 self.parse_value_or_value_list_until(&argument_recovery);
             }

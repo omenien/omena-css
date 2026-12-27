@@ -27,6 +27,7 @@ pub(super) fn verify_step(
     if !doc.parsed().errors().is_empty() {
         return Err(format!("Invalid syntax in module input {path:?}"));
     }
+    execution.validate_sass_output(path)?;
     for step in &execution.decisions {
         let pass = step.compatibility_outcome().pass_id;
         // Several linked modules can share a plan. A module without

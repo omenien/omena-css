@@ -61,7 +61,7 @@ pub(super) fn extract_static_stylesheet_variable_declaration(
     let (value, is_default, is_global) = parse_static_stylesheet_declaration_value(
         source.get(value_start..value_end)?,
         variable_kind,
-    );
+    )?;
     Some(StaticStylesheetVariableDeclaration {
         value,
         span_start: variable_start,
@@ -99,7 +99,7 @@ fn static_stylesheet_variable_value_and_span_end(
 fn parse_static_stylesheet_declaration_value(
     value: &str,
     variable_kind: StaticStylesheetVariableKind,
-) -> (String, bool, bool) {
+) -> Option<(String, bool, bool)> {
     let mut value = value.trim();
     let mut is_default = false;
     let mut is_global = false;
@@ -111,6 +111,9 @@ fn parse_static_stylesheet_declaration_value(
                     .next_back()
                     .is_some_and(char::is_whitespace)
             {
+                if is_default {
+                    return None;
+                }
                 is_default = true;
                 value = before_flag.trim_end();
                 continue;
@@ -121,6 +124,9 @@ fn parse_static_stylesheet_declaration_value(
                     .next_back()
                     .is_some_and(char::is_whitespace)
             {
+                if is_global {
+                    return None;
+                }
                 is_global = true;
                 value = before_flag.trim_end();
                 continue;
@@ -128,7 +134,7 @@ fn parse_static_stylesheet_declaration_value(
             break;
         }
     }
-    (value.to_string(), is_default, is_global)
+    Some((value.to_string(), is_default, is_global))
 }
 
 fn merge_static_stylesheet_duplicate_declaration(

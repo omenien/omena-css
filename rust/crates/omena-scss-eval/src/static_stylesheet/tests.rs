@@ -3,6 +3,24 @@ use crate::value_eval::static_scss_bang_usage_is_comparison_only;
 use std::fmt::Write as _;
 
 #[test]
+fn sass_slash_lists_and_numeric_division_have_different_owners() {
+    for (input, expected) in [
+        ("12px/3", "12px / 3"),
+        ("(12px/3)", "12px / 3"),
+        ("10px/2 + 1px", "10px / 3px"),
+        ("math.div(12px,3)", "4px"),
+        ("calc(12px/3)", "4px"),
+        ("\"12px/3\"", "\"12px/3\""),
+    ] {
+        assert_eq!(
+            crate::value_eval::reduce_static_scss_value(input.to_owned()),
+            expected,
+            "{input}"
+        );
+    }
+}
+
+#[test]
 fn static_stylesheet_oracle_corpus_reports_native_product_output_with_legacy_oracle()
 -> Result<(), Box<dyn std::error::Error>> {
     let report = summarize_static_stylesheet_oracle_corpus()?;

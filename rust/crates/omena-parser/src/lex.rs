@@ -54,6 +54,17 @@ impl LexResult {
         }
     }
 
+    /// A module member is an authored Sass read, never a CSS function or
+    /// an ICSS identifier. Keep adjacency and dialect checks with the parser.
+    pub fn contains_sass_module_read(&self) -> bool {
+        self.tokens.iter().enumerate().any(|(i, _)| {
+            sass_member_kind(self.dialect, |offset| {
+                self.tokens.get(i + offset).map(|t| t.kind)
+            })
+            .is_some()
+        })
+    }
+
     pub fn tokens(&self) -> &[LexedToken] {
         &self.tokens
     }
@@ -72,6 +83,23 @@ pub struct LexedToken {
     pub kind: SyntaxKind,
     pub range: TextRange,
     pub text: String,
+}
+
+pub(crate) fn sass_member_kind(
+    dialect: StyleDialect,
+    at: impl Fn(usize) -> Option<SyntaxKind>,
+) -> Option<SyntaxKind> {
+    if !matches!(dialect, StyleDialect::Scss | StyleDialect::Sass)
+        || at(0) != Some(SyntaxKind::Ident)
+        || at(1) != Some(SyntaxKind::Dot)
+    {
+        return None;
+    }
+    match at(2)? {
+        SyntaxKind::ScssVariable => Some(SyntaxKind::ScssVariable),
+        SyntaxKind::Ident if at(3) == Some(SyntaxKind::LeftParen) => Some(SyntaxKind::Ident),
+        _ => None,
+    }
 }
 
 /// Candidate references for CSS Modules value substitution. A function

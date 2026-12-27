@@ -3213,3 +3213,49 @@ fn symbol_closure_cannot_replace_the_other_stylesheets_when_erasing_wrappers() -
     }
     Ok(())
 }
+
+#[test]
+fn disjoint_current_rewrites_do_not_authorize_an_unordered_semantic_conflict() {
+    use TransformPassKind::*;
+    let source =
+        "/*remove*/.a {color:color-mix(in srgb,red,blue)} .b {background:color(srgb 1 0 0)}";
+    let run = |passes: &[TransformPassKind]| {
+        execute_transform_passes_on_source_with_dialect_and_context(
+            source,
+            StyleDialect::Css,
+            passes,
+            &TransformExecutionContextV0::default(),
+        )
+    };
+    let mix = run(&[CommentStrip, ColorMixLowering]);
+    let function = run(&[CommentStrip, ColorFunctionLowering]);
+    assert!(
+        mix.output_css.contains("color(srgb") && !mix.output_css.contains("color-mix"),
+        "{}",
+        mix.output_css
+    );
+    assert!(
+        function.output_css.contains("color-mix") && !function.output_css.contains("color(srgb"),
+        "{}",
+        function.output_css
+    );
+    for (a, b) in [
+        (ColorMixLowering, ColorFunctionLowering),
+        (ColorFunctionLowering, ColorMixLowering),
+    ] {
+        let refused = run(&[CommentStrip, a, b, PrintCss]);
+        assert_eq!(refused.mutation_count, 0);
+        assert!(refused.executed_pass_ids.is_empty());
+        assert_eq!(refused.output_css, source);
+        assert!(!refused.decisions.is_empty());
+        assert!(refused.decisions.iter().all(|decision| matches!(
+            decision,
+            crate::TransformDecision::Blocked {
+                reason: crate::TransformBlockedReasonV0::Planning {
+                    error: TransformPassPlanningErrorV0::UnorderedPassConflict { .. }
+                },
+                ..
+            }
+        )));
+    }
+}

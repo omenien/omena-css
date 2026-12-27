@@ -2066,3 +2066,90 @@ fn selector_reference_name<'a>(
         .as_deref()
         .unwrap_or(&source[reference.byte_span.start..reference.byte_span.end])
 }
+
+#[test]
+fn component_directives_use_script_symbols_at_the_original_byte_positions() {
+    let imports = r#"import s from "./A.module.css";"#;
+    let uri = "file:///workspace/A.module.css";
+    for (family, script, attr) in [
+        (
+            "svelte",
+            format!("<script>{imports}</script>"),
+            "class:enabled",
+        ),
+        ("astro", format!("---\r\n{imports}\r\n---"), "class:list"),
+        ("vue", format!("<script setup>{imports}</script>"), ":class"),
+    ] {
+        let expression = r#"[s.hero, (s => s.shadow)(x), 's.quoted', /* } s.comment */ {on: s['item-alt']}, s[key]]"#;
+        let value = if family == "vue" {
+            format!("\"{expression}\"")
+        } else {
+            format!("{{{expression}}}")
+        };
+        let source = format!(
+            "{script}\r\n<!--🌐 <x class={{s.comment}}/> --> class={{s.prose}}\n<style>.x{{content:'class={{s.style}}'}}</style>\n<x data-x='class={{s.attr}}' {attr}={value} />"
+        );
+        let index = summarize_omena_bridge_source_syntax_index_for_source_language(
+            &format!("file:///workspace/Main.{family}"),
+            &source,
+            Some(family),
+            vec![SourceImportedStyleBindingV0 {
+                binding: "s".into(),
+                style_uri: uri.into(),
+            }],
+            vec![],
+        );
+        let mut names = vec![];
+        let mut unknown = 0;
+        for read in &index.module_accesses {
+            assert_eq!(read.target_style_uri, uri);
+            if let Some(name) = read.name.as_deref() {
+                assert_eq!(
+                    source.get(read.key_span.start..read.key_span.end),
+                    Some(name),
+                    "{family}"
+                );
+                names.push(name);
+            } else {
+                unknown += 1;
+            }
+        }
+        assert_eq!(names, ["hero", "item-alt"], "{family}");
+        assert_eq!(unknown, 1, "{family}");
+        assert_eq!(
+            index
+                .selector_references
+                .iter()
+                .filter(|r| r.target_style_uri.as_deref() == Some(uri))
+                .count(),
+            2,
+            "{family}"
+        );
+    }
+}
+
+#[test]
+fn component_directives_share_aliases_but_not_foreign_attribute_syntax() {
+    let source = r#"<script>import * as m from "./A.module.css";const classes=m.default;</script>
+        <div class:list={[m.default.foreign]} class:active={classes.active && m.classExports.foo} />
+        <p other:class={classes.other} class={classes.real} />"#;
+    let index = summarize_omena_bridge_source_syntax_index_for_source_language(
+        "File.svelte",
+        source,
+        Some("svelte"),
+        vec![SourceImportedStyleBindingV0 {
+            binding: "m".into(),
+            style_uri: "file:///workspace/A.module.css".into(),
+        }],
+        vec![],
+    );
+    // Svelte class:list toggles a class literally named "list".
+    assert_eq!(
+        index
+            .module_accesses
+            .iter()
+            .filter_map(|read| read.name.as_deref())
+            .collect::<Vec<_>>(),
+        ["foreign", "active", "foo", "real"]
+    );
+}

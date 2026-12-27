@@ -12,6 +12,20 @@ use omena_value_lattice::{
 
 pub(crate) fn reduce_static_numeric_value(value: String) -> String {
     let trimmed = value.trim();
+    // Sass 2 parses a top-level slash as a list separator. Only explicit
+    // math.div and calculation contexts own numeric division.
+    if trimmed.len() > 65536 || trimmed.bytes().filter(|b| matches!(b, b'(' | b'[')).count() > 64 {
+        return value;
+    }
+    if trimmed.contains('/')
+        && let Some(mut list) = super::parse_static_scss_list_value(trimmed)
+        && matches!(list.separator, super::StaticScssListSeparator::Slash)
+    {
+        for item in &mut list.items {
+            *item = reduce_static_numeric_value(std::mem::take(item));
+        }
+        return super::static_scss_render_list_value(&list).unwrap_or(value);
+    }
     if let Some(reduced) = substitute_static_css_function_references_in_value_until_stable(
         trimmed,
         &[
@@ -33,16 +47,7 @@ pub(crate) fn reduce_static_numeric_value(value: String) -> String {
     ) {
         return reduced;
     }
-    if let Some(reduced) = reduce_static_numeric_expression(trimmed) {
-        return reduced;
-    }
-    let Some(inner) = trimmed
-        .strip_prefix('(')
-        .and_then(|without_left| without_left.strip_suffix(')'))
-    else {
-        return value;
-    };
-    reduce_static_numeric_expression(inner.trim()).unwrap_or(value)
+    omena_value_lattice::number::reduce_static_sass_numeric_expression(trimmed).unwrap_or(value)
 }
 
 pub(crate) fn reduce_static_less_numeric_value(value: String) -> String {

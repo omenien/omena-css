@@ -25,6 +25,7 @@ use oxc_semantic::{Scoping, SemanticBuilder, SymbolId};
 use oxc_span::{GetSpan, Span};
 use serde::Serialize;
 mod module_access;
+pub(crate) mod template;
 pub use module_access::{
     SourceKeySyntaxV0, SourceModuleAccessV0, SourceModuleNamespaceV0, observe_isolated_module_reads,
 };
@@ -951,7 +952,7 @@ fn analyze_source(
     observe_occurrences: bool,
     resolve: impl FnOnce(&SourceModuleRequestsV0) -> Vec<SourceStyleImportResolutionV0>,
 ) -> Analysis {
-    let projected = project_source_for_language(source_path, source, source_language);
+    let (projected, classes) = template::project(source_path, source, source_language);
     let source_type = source_type_for_language(source_path, source_language);
     let (requests, context, mut facts) =
         with_source_program(&projected, source_type, |program, end, complete| {
@@ -989,7 +990,7 @@ fn analyze_source(
         source_language,
         &projected,
         context.imported_style_bindings,
-        &context.style_targets,
+        classes,
         &mut facts,
     );
     Analysis {
@@ -1006,7 +1007,7 @@ fn syntax_from_facts(
     source_language: Option<&str>,
     projected_source: &str,
     imported_style_bindings: Vec<SourceImportedStyleBindingV0>,
-    imported_style_targets: &[SourceStyleBindingTarget],
+    classes: template::TemplateClasses,
     ast_facts: &mut SourceSyntaxAstFacts,
 ) -> SourceSyntaxIndexWithTypeFactAttemptsV0 {
     let class_string_literals = std::mem::take(&mut ast_facts.class_string_literals);
@@ -1112,19 +1113,24 @@ fn syntax_from_facts(
             );
         }
     }
-    collect_template_class_attribute_selector_references(
-        source_path,
-        source,
-        source_language,
-        &mut index.selector_references,
-    );
-    collect_template_class_expression_selector_references(
-        source_path,
-        source,
-        source_language,
-        imported_style_targets,
-        &mut index.selector_references,
-    );
+    let delimiter_family = server_template_delimiter_family(source_path, source_language);
+    for span in classes.literals {
+        if let Some(family) = delimiter_family {
+            push_server_template_class_attribute_selector_references(
+                source,
+                span,
+                family,
+                &mut index.selector_references,
+            );
+        } else {
+            push_string_literal_selector_references(
+                source,
+                span,
+                None,
+                &mut index.selector_references,
+            );
+        }
+    }
     canonicalize_source_selector_references(&mut index.selector_references);
     index.type_fact_target_skipped_count = index.type_fact_target_skipped.len();
     type_fact_attempts.sort_by(|left, right| {
@@ -1155,7 +1161,7 @@ pub(crate) fn summarize_source_control_flow_graph_with_semantic(
     reference_byte_offset: usize,
     demand: crate::source_cfg::Demand,
 ) -> Option<crate::source_cfg::SourceFlowResolutionV0> {
-    let projected_source = project_source_for_language(source_path, source, source_language);
+    let (projected_source, _) = template::project(source_path, source, source_language);
     let allocator = Allocator::default();
     let ParserReturn {
         program,
@@ -1567,71 +1573,6 @@ pub fn canonicalize_source_selector_references(
     *references = canonical;
 }
 
-fn collect_template_class_attribute_selector_references(
-    source_path: &str,
-    source: &str,
-    source_language: Option<&str>,
-    references: &mut Vec<SourceSelectorReferenceFactV0>,
-) {
-    let Some(scan_scope) = template_source_scan_scope(source_path, source, source_language) else {
-        return;
-    };
-    let delimiter_family = server_template_delimiter_family(source_path, source_language);
-
-    let mut suppressed_ranges = tag_content_ranges(source, "<script", "</script>");
-    suppressed_ranges.extend(tag_content_ranges(source, "<style", "</style>"));
-    suppressed_ranges.sort_unstable();
-
-    for value_span in template_class_attribute_value_spans(
-        source,
-        scan_scope.as_ranges(),
-        suppressed_ranges.as_slice(),
-        delimiter_family.is_some(),
-    ) {
-        if let Some(family) = delimiter_family {
-            push_server_template_class_attribute_selector_references(
-                source, value_span, family, references,
-            );
-        } else {
-            push_string_literal_selector_references(source, value_span, None, references);
-        }
-    }
-}
-
-fn collect_template_class_expression_selector_references(
-    source_path: &str,
-    source: &str,
-    source_language: Option<&str>,
-    style_targets: &[SourceStyleBindingTarget],
-    references: &mut Vec<SourceSelectorReferenceFactV0>,
-) {
-    if style_targets.is_empty() {
-        return;
-    }
-    let Some(scan_scope) = template_source_scan_scope(source_path, source, source_language) else {
-        return;
-    };
-
-    let mut suppressed_ranges = tag_content_ranges(source, "<script", "</script>");
-    suppressed_ranges.extend(tag_content_ranges(source, "<style", "</style>"));
-    suppressed_ranges.sort_unstable();
-
-    for expression_span in template_class_expression_spans(
-        source,
-        scan_scope.as_ranges(),
-        suppressed_ranges.as_slice(),
-    ) {
-        for target in style_targets {
-            push_style_binding_selector_references_from_expression(
-                source,
-                expression_span,
-                target,
-                references,
-            );
-        }
-    }
-}
-
 fn is_html_like_template_source(source_path: &str, source_language: Option<&str>) -> bool {
     is_vue_source(source_path, source_language)
         || is_html_source(source_path, source_language)
@@ -1654,109 +1595,6 @@ fn template_source_scan_scope(
         )));
     }
     None
-}
-
-fn template_class_attribute_value_spans(
-    source: &str,
-    scan_ranges: Option<&[(usize, usize)]>,
-    suppressed_ranges: &[(usize, usize)],
-    allow_server_template_interpolation: bool,
-) -> Vec<ParserByteSpanV0> {
-    let lower = source.to_ascii_lowercase();
-    let bytes = source.as_bytes();
-    let mut cursor = 0usize;
-    let mut spans = Vec::new();
-
-    while let Some(relative_start) = lower[cursor..].find("class") {
-        let attr_start = cursor + relative_start;
-        cursor = attr_start + "class".len();
-        if !byte_in_optional_ranges(attr_start, scan_ranges)
-            || byte_in_ranges(attr_start, suppressed_ranges)
-            || !is_template_class_attribute_name(source, attr_start)
-        {
-            continue;
-        }
-
-        let mut index = skip_ascii_whitespace_bytes(bytes, attr_start + "class".len());
-        if bytes.get(index) != Some(&b'=') {
-            continue;
-        }
-        index = skip_ascii_whitespace_bytes(bytes, index + 1);
-        let Some((value_start, value_end)) = template_attribute_value_span(bytes, index) else {
-            continue;
-        };
-        if value_start < value_end
-            && (allow_server_template_interpolation
-                || is_static_template_class_attribute_value(source, value_start, value_end))
-        {
-            spans.push(ParserByteSpanV0 {
-                start: value_start,
-                end: value_end,
-            });
-        }
-        cursor = value_end;
-    }
-
-    spans
-}
-
-fn template_class_expression_spans(
-    source: &str,
-    scan_ranges: Option<&[(usize, usize)]>,
-    suppressed_ranges: &[(usize, usize)],
-) -> Vec<ParserByteSpanV0> {
-    let lower = source.to_ascii_lowercase();
-    let bytes = source.as_bytes();
-    let mut cursor = 0usize;
-    let mut spans = Vec::new();
-
-    while let Some(relative_start) = lower[cursor..].find("class") {
-        let attr_start = cursor + relative_start;
-        cursor = attr_start + "class".len();
-        if !byte_in_optional_ranges(attr_start, scan_ranges)
-            || byte_in_ranges(attr_start, suppressed_ranges)
-        {
-            continue;
-        }
-
-        let is_dynamic_attr = is_template_dynamic_class_attribute_name(source, attr_start);
-        let is_literal_attr = is_template_class_attribute_name(source, attr_start);
-        if !is_dynamic_attr && !is_literal_attr {
-            continue;
-        }
-
-        let mut index = skip_ascii_whitespace_bytes(bytes, attr_start + "class".len());
-        if bytes.get(index) != Some(&b'=') {
-            continue;
-        }
-        index = skip_ascii_whitespace_bytes(bytes, index + 1);
-        let Some((value_start, value_end)) = template_attribute_value_span(bytes, index) else {
-            continue;
-        };
-        let expression_span = if is_dynamic_attr {
-            ParserByteSpanV0 {
-                start: value_start,
-                end: value_end,
-            }
-        } else if value_start < value_end
-            && bytes.get(value_start) == Some(&b'{')
-            && bytes.get(value_end - 1) == Some(&b'}')
-        {
-            ParserByteSpanV0 {
-                start: value_start + 1,
-                end: value_end - 1,
-            }
-        } else {
-            continue;
-        };
-        let (start, end) = trim_js_expression(source, expression_span.start, expression_span.end);
-        if start < end {
-            spans.push(ParserByteSpanV0 { start, end });
-        }
-        cursor = value_end;
-    }
-
-    spans
 }
 
 fn markdown_html_template_ranges(source: &str) -> Vec<(usize, usize)> {
@@ -1854,50 +1692,6 @@ fn markdown_fence_marker_for_template_scan(line: &str) -> Option<(char, usize)> 
     } else {
         None
     }
-}
-
-fn is_template_class_attribute_name(source: &str, attr_start: usize) -> bool {
-    let bytes = source.as_bytes();
-    let before = attr_start
-        .checked_sub(1)
-        .and_then(|index| bytes.get(index))
-        .copied();
-    if before.is_some_and(is_html_attribute_name_byte) {
-        return false;
-    }
-    let after = attr_start + "class".len();
-    bytes
-        .get(after)
-        .is_none_or(|byte| !is_html_attribute_name_byte(*byte))
-}
-
-fn is_template_dynamic_class_attribute_name(source: &str, attr_start: usize) -> bool {
-    let bytes = source.as_bytes();
-    if attr_start >= 1
-        && bytes.get(attr_start - 1) == Some(&b':')
-        && attr_start
-            .checked_sub(2)
-            .and_then(|index| bytes.get(index))
-            .is_none_or(|byte| !is_html_attribute_name_byte(*byte))
-    {
-        return true;
-    }
-    let prefix = "v-bind:";
-    if attr_start < prefix.len() {
-        return false;
-    }
-    let prefix_start = attr_start - prefix.len();
-    source
-        .get(prefix_start..attr_start)
-        .is_some_and(|candidate| candidate.eq_ignore_ascii_case(prefix))
-        && prefix_start
-            .checked_sub(1)
-            .and_then(|index| bytes.get(index))
-            .is_none_or(|byte| !is_html_attribute_name_byte(*byte))
-}
-
-fn is_html_attribute_name_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'-' | b'_' | b'.')
 }
 
 fn skip_ascii_whitespace_bytes(bytes: &[u8], mut index: usize) -> usize {
@@ -2063,77 +1857,6 @@ fn adjacent_without_ascii_whitespace(source: &str, left_end: usize, right_start:
     source
         .get(left_end..right_start)
         .is_some_and(|between| !between.chars().any(|ch| ch.is_ascii_whitespace()))
-}
-
-fn push_style_binding_selector_references_from_expression(
-    source: &str,
-    expression_span: ParserByteSpanV0,
-    target: &SourceStyleBindingTarget,
-    references: &mut Vec<SourceSelectorReferenceFactV0>,
-) {
-    let Some(expression) = source.get(expression_span.start..expression_span.end) else {
-        return;
-    };
-    let mut cursor = 0usize;
-    while let Some(relative_start) = expression[cursor..].find(target.binding.as_str()) {
-        let binding_start = expression_span.start + cursor + relative_start;
-        let binding_end = binding_start + target.binding.len();
-        cursor += relative_start + target.binding.len();
-        if !is_js_identifier_boundary(source, binding_start, binding_end) {
-            continue;
-        }
-
-        let access_start = skip_ascii_whitespace(source, binding_end);
-        if source.as_bytes().get(access_start) == Some(&b'.') {
-            let property_start = skip_ascii_whitespace(source, access_start + 1);
-            if let Some((_, property_end)) = read_js_identifier(source, property_start) {
-                let span = ParserByteSpanV0 {
-                    start: property_start,
-                    end: property_end,
-                };
-                if source[span.start..span.end]
-                    .chars()
-                    .all(is_css_identifier_continue)
-                {
-                    push_selector_reference(
-                        SourceKeySyntaxV0::Direct,
-                        span,
-                        Some(source[span.start..span.end].to_string()),
-                        SourceSelectorReferenceMatchKindV0::Exact,
-                        target.target_style_uri.as_deref(),
-                        references,
-                    );
-                }
-            }
-            continue;
-        }
-
-        if let Some((literal_start, literal_end, _)) =
-            bracket_string_literal_access(source, access_start)
-        {
-            push_selector_reference(
-                SourceKeySyntaxV0::StringContent,
-                ParserByteSpanV0 {
-                    start: literal_start,
-                    end: literal_end,
-                },
-                Some(source[literal_start..literal_end].to_string()),
-                SourceSelectorReferenceMatchKindV0::Exact,
-                target.target_style_uri.as_deref(),
-                references,
-            );
-        }
-    }
-}
-
-fn is_js_identifier_boundary(source: &str, start: usize, end: usize) -> bool {
-    let before = start
-        .checked_sub(1)
-        .and_then(|index| source.get(index..start))
-        .and_then(|text| text.chars().next());
-    let after = source.get(end..).and_then(|text| text.chars().next());
-    before.is_none_or(|ch| !is_js_identifier_continue(ch))
-        && after.is_none_or(|ch| !is_js_identifier_continue(ch))
 }
 
 fn byte_in_ranges(byte_offset: usize, ranges: &[(usize, usize)]) -> bool {
@@ -6489,6 +6212,12 @@ fn matching_js_block_end(source: &str, open_offset: usize, open: u8, close: u8) 
     let mut depth = 1usize;
     while cursor < source.len() {
         match source.as_bytes().get(cursor).copied()? {
+            b'/' if source.as_bytes().get(cursor + 1) == Some(&b'/') => {
+                cursor = skip_js_line_comment(source, cursor + 2, source.len());
+            }
+            b'/' if source.as_bytes().get(cursor + 1) == Some(&b'*') => {
+                cursor = skip_js_block_comment(source, cursor + 2, source.len());
+            }
             b'\'' | b'"' | b'`' => {
                 cursor = skip_js_string_literal(source, cursor, source.len())?;
             }

@@ -181,7 +181,10 @@ pub(super) fn collect_with_bindings(
             let value = d.input.value.as_str();
             // An authored Sass/Less expression is not the emitted CSS token stream.
             let verdict = if dialect != StyleDialect::Css
-                && omena_query_core::type_css_math_v0(name, value).is_some()
+                && (omena_query_core::type_css_math_v0(name, value).is_some()
+                    || (matches!(dialect, StyleDialect::Sass | StyleDialect::Scss)
+                        && value.contains('.')
+                        && omena_parser::lex(value, dialect).contains_sass_module_read()))
             {
                 CascadeStandardValueVerdictV0::Unknown
             } else {
@@ -893,6 +896,22 @@ mod layer_binding_tests {
             ComputedCascadeValueStatusV0::InvalidAtComputedValueTime
         );
         assert!(computed.invalid_at_computed_value_time);
+    }
+
+    #[test]
+    fn sass_members_defer_only_the_authored_read() {
+        let collection = collect_query_checker_cascade_input(
+            "file:///tmp/valid.scss",
+            r#"@use "./tokens" as t; .a { color: t.t-ink(); background-color: t.$tone; box-sizing: inline-box; color: "t.t-ink()"; }"#,
+        );
+        let verdicts = collection
+            .checker_input
+            .declarations
+            .iter()
+            .map(|decl| &collection.standard_property_value_verdicts[&decl.declaration_id])
+            .collect::<Vec<_>>();
+        use CascadeStandardValueVerdictV0::{Unknown, Unmatched};
+        assert_eq!(verdicts, vec![&Unknown, &Unknown, &Unmatched, &Unmatched]);
     }
 
     #[test]

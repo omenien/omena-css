@@ -17,6 +17,7 @@ use omena_value_lattice::{
     substitute_static_css_function_references_in_value_until_stable,
 };
 
+pub(crate) mod builtins;
 mod collection;
 mod map;
 mod numeric;

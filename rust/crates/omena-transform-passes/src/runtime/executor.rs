@@ -5694,7 +5694,8 @@ mod dispatch_table_tests {
         );
         assert!(applied_receipt.output_preserved_content_signature.is_none());
 
-        let rejected_source = ".card { color: tokens.$accent; }";
+        // A qualified variable is valid Sass. Use an incomplete member.
+        let rejected_source = ".card { color: tokens.; }";
         let mut rejected_ir = lower_transform_ir_from_source(
             rejected_source,
             StyleDialect::Scss,

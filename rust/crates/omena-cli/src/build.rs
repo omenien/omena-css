@@ -552,6 +552,15 @@ pub(crate) fn build_file(options: BuildFileOptions) -> Result<(), String> {
         ));
     }
 
+    if let Some(scope) = &bundle_execution_scope {
+        for module in &scope.bundle_execution.module_executions {
+            module
+                .execution
+                .validate_sass_output(module.module_instance.module().as_str())?;
+        }
+    } else {
+        summary.execution.validate_sass_output(&style_path)?;
+    }
     let native_output_css = summary.execution.output_css.clone();
     let mut postcss_native_differential = None;
     let postcss_compat_report = if let Some(plugin_id) = postcss_compat.as_deref() {

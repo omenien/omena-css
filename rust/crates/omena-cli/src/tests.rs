@@ -3308,6 +3308,8 @@ fn build_scss_module_mode_preserves_repeated_source_configuration_conflict() -> 
     )
     .map_err(|error| format!("fixture target source should be writable: {error}"))?;
 
+    let prior = ".last-known-good { color: green; }";
+    fs::write(&output_path, prior).map_err(|error| error.to_string())?;
     let result = run(Cli {
         command: Command::Build {
             path: target_path.clone(),
@@ -3338,19 +3340,14 @@ fn build_scss_module_mode_preserves_repeated_source_configuration_conflict() -> 
         },
     });
 
-    assert!(result.is_ok(), "{result:?}");
-    let output = fs::read_to_string(&output_path)
-        .map_err(|error| format!("build output should be readable: {error}"))?;
-    assert_eq!(output.matches(".base { color: red; }").count(), 1);
-    assert!(!output.contains(".base { color: blue; }"), "{output}");
-    assert!(
-        output.contains(r#"@use "./tokens" as blueTokens with ($brand: blue)"#),
-        "{output}"
+    // A report may retain an unresolved @use for inspection. A CSS
+    // artifact must never combine that residual Sass with the first config.
+    assert!(result.is_err_and(|message| message.contains("scss-module-evaluate")));
+    assert_eq!(
+        fs::read_to_string(&output_path).map_err(|e| e.to_string())?,
+        prior
     );
-    assert!(
-        output.contains(".button { color: red; border-color: blueTokens.$brand; }"),
-        "{output}"
-    );
+    assert_eq!(fs::read_dir(&root).map_err(|e| e.to_string())?.count(), 3);
 
     cleanup_dir(&root);
     Ok(())

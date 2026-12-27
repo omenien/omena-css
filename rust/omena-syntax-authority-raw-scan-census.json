@@ -70,7 +70,7 @@
   "sites": [
     {
       "path": "rust/crates/omena-bridge/src/source_syntax.rs",
-      "line": 1932,
+      "line": 1726,
       "idiom": "brace-contains",
       "family": "engine-support",
       "disposition": "named-exempt",
@@ -942,7 +942,7 @@
       "reason": "Shared transform helpers remain visible until their callers consume typed CST spans."
     }
   ],
-  "siteDigest": "sha256:ec23709b673d6fe81d15bc8bb8a201b66a0f3046426dd9b3e76aa9893ac08c6b",
+  "siteDigest": "sha256:e75344c0a81727f5907dffa0284aef87782eb5a988037dafc33dc4c7db95e878",
   "classSelectorScanner": {
     "policy": "decrease-only",
     "baselineSiteCount": 3,

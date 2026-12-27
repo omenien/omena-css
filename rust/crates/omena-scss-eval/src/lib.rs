@@ -13,6 +13,7 @@ mod scss_metadata;
 mod static_loop_frames;
 mod static_stylesheet;
 mod value_eval;
+pub use value_eval::builtins::prepare_static_sass_builtins;
 
 use cstree::syntax::SyntaxNode;
 use omena_abstract_value::{

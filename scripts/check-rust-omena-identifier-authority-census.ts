@@ -2194,6 +2194,12 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
   {
+    from: "sha256:18cd553cbfbbcd3249bff89da19eb1c9e4acff5afb4a6a92f7a7f242aba9ac3d",
+    to: "sha256:86c4bbbf1c9d0533a5b06d2fe3c8c1481fdee4cb4c9239d2776126ee860c89e6",
+    reason:
+      "Template projection records literal and expression spans. Literal spans feed syntax_from_facts directly and OXC owns expression reads. Removed three manual vector paths. The new assignments store duplicate Sass flag ranges and slash-list items. Selector bounds moved to a borrowed slice in verify_declaration_sites. The Sass module map resolves the receiver before reducing a builtin. No new unresolved edges, identity flows or dispatch.",
+  },
+  {
     from: "sha256:4143af90d9a8276752da12695d1fb2d8da5a467bd7036d985613b12b7b8da599",
     to: "sha256:18cd553cbfbbcd3249bff89da19eb1c9e4acff5afb4a6a92f7a7f242aba9ac3d",
     reason:

@@ -394,6 +394,9 @@ impl DeclarationBindings {
         dialect: omena_parser::StyleDialect,
     ) -> Option<std::borrow::Cow<'a, str>> {
         let lexed = omena_parser::lex(text, dialect);
+        if lexed.contains_sass_module_read() {
+            return None;
+        }
         let mut rendered = String::new();
         let mut cursor = 0;
         let mut length = text.len();

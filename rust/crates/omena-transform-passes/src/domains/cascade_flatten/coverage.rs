@@ -104,19 +104,7 @@ impl FlattenCoverage {
         ir_sites.sort_unstable();
         let mut sites = declarations.iter().collect::<Vec<_>>();
         sites.sort_unstable_by_key(|d| d.byte_span.start);
-        if ir_sites.len() != sites.len()
-            || sites.iter().zip(ir_sites).any(|(d, (a, b))| {
-                a > d.value_span.start
-                    || d.value_span.end > b
-                    || d.byte_span.end < a
-                    || d.byte_span.start >= b
-                    || !selector_sites
-                        .iter()
-                        .any(|&(start, end)| start <= d.value_span.start && d.value_span.end <= end)
-            })
-        {
-            return Err("declaration sites do not correspond to the source CST");
-        }
+        verify_declaration_sites(&sites, &ir_sites, &selector_sites)?;
         let layers = if layered {
             let blocks = semantic_layer_blocks(text, dialect).ok_or("incomplete layer topology")?;
             if blocks.len() != rules.len() {
@@ -301,5 +289,77 @@ pub(super) fn properties_may_overlap(
     match (property_effects(a), property_effects(b)) {
         (Some(x), Some(y)) => !x.is_disjoint(&y),
         _ => true,
+    }
+}
+
+/// Compare independently recovered occurrences before considering properties.
+/// A repeated broad range cannot pay for two different source declarations.
+fn verify_declaration_sites(
+    sites: &[&omena_parser::ParserDeclarationSyntaxFactV0],
+    ir_sites: &[(usize, usize)],
+    selector_sites: &[(usize, usize)],
+) -> Result<(), &'static str> {
+    if ir_sites.len() != sites.len()
+        || ir_sites.windows(2).any(|p| p[0].1 > p[1].0)
+        || sites.iter().zip(ir_sites).any(|(d, &(a, b))| {
+            a > d.value_span.start
+                || d.value_span.end > b
+                || d.byte_span.end < a
+                || d.byte_span.start >= b
+                || !selector_sites
+                    .iter()
+                    .any(|&(start, end)| start <= d.value_span.start && d.value_span.end <= end)
+        })
+    {
+        return Err("declaration sites do not correspond to the source CST");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn competing_sites_cannot_be_replaced_by_a_count_or_a_covering_span() -> Result<(), &'static str>
+    {
+        let source = "@layer tea {.btn {color:red;}} .btn {color:blue;}";
+        let parsed = parse_only(source, StyleDialect::Css);
+        let declarations = ProductSyntaxIndexV0::declarations_from_parse(source, &parsed);
+        let sites = declarations.iter().collect::<Vec<_>>();
+        assert_eq!(sites.len(), 2);
+        let ir =
+            omena_transform_cst::lower_transform_ir_from_source(source, StyleDialect::Css, "a.css");
+        let mut ranges = ir
+            .nodes()
+            .iter()
+            .filter(|node| node.kind == IrNodeKindV0::Declaration)
+            .map(|node| (node.source_span_start, node.source_span_end))
+            .collect::<Vec<_>>();
+        ranges.sort_unstable();
+        let selectors = ir
+            .nodes()
+            .iter()
+            .filter(|n| n.kind == IrNodeKindV0::StyleRule)
+            .filter_map(|n| n.block_span)
+            .map(|s| (s.body_start, s.body_end))
+            .collect::<Vec<_>>();
+        verify_declaration_sites(&sites, &ranges, &selectors)?;
+        let [left, right] = ranges.as_slice() else {
+            return Err("expected two IR declarations");
+        };
+        for inventory in [
+            vec![*left],
+            vec![*right],
+            vec![*left, *left],
+            vec![*left, (left.0, right.1)],
+            vec![(left.0, right.1); 2],
+        ] {
+            assert!(
+                verify_declaration_sites(&sites, &inventory, &selectors).is_err(),
+                "{inventory:?}"
+            );
+        }
+        assert!(verify_declaration_sites(&sites, &ranges, &selectors[..1]).is_err());
+        Ok(())
     }
 }

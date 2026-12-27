@@ -94,6 +94,26 @@ fn derive_static_stylesheet_module_evaluation_for_transform_context(
         dialect,
         scss_module_uses,
     );
+    // @use ordinals for workspace modules belong to the authored source.
+    // Only lower built-ins once these occurrences have been consumed.
+    let evaluation_source = if matches!(
+        dialect,
+        OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass
+    ) && evaluation_source.contains("sass:")
+        && omena_parser::lex(evaluation_source.as_ref(), dialect)
+            .tokens()
+            .iter()
+            .any(|t| t.kind == omena_syntax::SyntaxKind::AtKeyword && t.text == "@use")
+    {
+        let Some(reduced) =
+            omena_scss_eval::prepare_static_sass_builtins(evaluation_source.as_ref(), dialect)
+        else {
+            return Ok(None);
+        };
+        Cow::Owned(reduced)
+    } else {
+        evaluation_source
+    };
     if let Some(evaluation) =
         derive_static_stylesheet_module_evaluation(evaluation_source.as_ref(), dialect)?
     {
@@ -400,5 +420,58 @@ impl TransformModuleEvaluationV0 {
             .is_none_or(|native| *native == output)
             && self.native_output_matches_retained_oracle(&output))
         .then_some(output)
+    }
+}
+
+impl TransformExecutionSummaryV0 {
+    /// Reports may retain source when a pass is unavailable. Hosts promising
+    /// CSS must additionally validate the actual product, including after a
+    /// later transform. Plain CSS in a Sass file needs no evaluation.
+    pub fn validate_sass_output(&self, path: &str) -> Result<(), String> {
+        use omena_parser::StyleDialect::{Sass, Scss};
+        use omena_syntax::SyntaxKind;
+        if !matches!(omena_parser::dialect_for_path(path), Scss | Sass)
+            || !self.requested_pass_ids.contains(&"scss-module-evaluate")
+        {
+            return Ok(());
+        }
+        let tokens = omena_parser::lex(&self.output_css, Scss);
+        let unresolved = tokens.contains_sass_module_read()
+            || tokens.tokens().iter().any(|t| match t.kind {
+                SyntaxKind::AtKeyword => matches!(
+                    t.text.as_str(),
+                    "@use"
+                        | "@forward"
+                        | "@mixin"
+                        | "@include"
+                        | "@extend"
+                        | "@return"
+                        | "@at-root"
+                        | "@content"
+                        | "@if"
+                        | "@else"
+                        | "@each"
+                        | "@for"
+                        | "@while"
+                        | "@error"
+                        | "@debug"
+                        | "@warn"
+                ),
+                SyntaxKind::ScssVariable
+                | SyntaxKind::ScssInterpolationStart
+                | SyntaxKind::ScssSilentComment
+                | SyntaxKind::ScssPlaceholder => true,
+                _ => false,
+            });
+        if unresolved
+            || !omena_parser::parse(&self.output_css, OmenaParserStyleDialect::Css)
+                .errors()
+                .is_empty()
+        {
+            return Err(format!(
+                "Cannot emit {path}: scss-module-evaluate did not produce CSS; supply the preprocessed input from a Sass provider"
+            ));
+        }
+        Ok(())
     }
 }
