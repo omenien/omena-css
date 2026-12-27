@@ -16,11 +16,11 @@
     "rust/crates/omena-lsp-server/src/sdk_workflow.rs"
   ],
   "summary": {
-    "siteCount": 71,
+    "siteCount": 72,
     "surfaceCounts": {
       "napi": 32,
       "wasm": 28,
-      "cli": 8,
+      "cli": 9,
       "lsp": 3
     },
     "classCounts": {
@@ -29,7 +29,7 @@
       "resolution": 0,
       "analysis": 4,
       "transform": 12,
-      "unsupported": 3,
+      "unsupported": 4,
       "internal": 12,
       "unknown": 4
     }
@@ -42,7 +42,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 369,
+      "line": 374,
       "source": "napi::Error::from_reason(format!(\"invalid source request: {error}\"))",
       "errorClass": "input"
     },
@@ -53,7 +53,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 385,
+      "line": 390,
       "source": "napi::Error::from_reason(format!(\"invalid bundler host request: {error}\"))",
       "errorClass": "input"
     },
@@ -64,7 +64,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 660,
+      "line": 665,
       "source": ".map_err(napi::Error::from_reason)?;",
       "errorClass": "transform"
     },
@@ -75,7 +75,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1089,
+      "line": 1103,
       "source": ".map_err(napi::Error::from_reason)?;",
       "errorClass": "transform"
     },
@@ -86,7 +86,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1114,
+      "line": 1128,
       "source": ".map_err(napi::Error::from_reason)",
       "errorClass": "transform"
     },
@@ -97,7 +97,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1133,
+      "line": 1147,
       "source": ".map_err(napi::Error::from_reason)",
       "errorClass": "transform"
     },
@@ -108,7 +108,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1202,
+      "line": 1216,
       "source": ".map_err(napi::Error::from_reason)?;",
       "errorClass": "transform"
     },
@@ -119,7 +119,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1233,
+      "line": 1247,
       "source": ".map_err(napi::Error::from_reason)?;",
       "errorClass": "transform"
     },
@@ -130,7 +130,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1306,
+      "line": 1320,
       "source": "napi::Error::from_reason(format!(\"failed to read style candidates for {path}\"))",
       "errorClass": "analysis"
     },
@@ -141,7 +141,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1363,
+      "line": 1377,
       "source": "napi::Error::from_reason(format!(",
       "errorClass": "analysis"
     },
@@ -152,7 +152,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1375,
+      "line": 1389,
       "source": "napi::Error::from_reason(format!(\"failed to read style candidates for {path}\"))",
       "errorClass": "workspace"
     },
@@ -163,7 +163,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1486,
+      "line": 1500,
       "source": "napi::Error::from_reason(\"source import byte-span start exceeds u32\")",
       "errorClass": "input"
     },
@@ -174,7 +174,7 @@
       "emitter": "napi-error",
       "ordinal": 2,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1489,
+      "line": 1503,
       "source": "napi::Error::from_reason(\"source import byte-span end exceeds u32\")",
       "errorClass": "input"
     },
@@ -185,7 +185,7 @@
       "emitter": "napi-error",
       "ordinal": 3,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1499,
+      "line": 1513,
       "source": ".map_err(|_| napi::Error::from_reason(\"source import declaration count exceeds u32\"))?,",
       "errorClass": "input"
     },
@@ -196,7 +196,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1527,
+      "line": 1541,
       "source": "napi::Error::from_reason(format!(\"failed to parse target options JSON: {error}\"))",
       "errorClass": "input"
     },
@@ -207,7 +207,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1538,
+      "line": 1552,
       "source": "napi::Error::from_reason(format!(\"failed to parse transform context JSON: {error}\"))",
       "errorClass": "input"
     },
@@ -218,7 +218,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1544,
+      "line": 1558,
       "source": "napi::Error::from_reason(format!(\"failed to parse style sources JSON: {error}\"))",
       "errorClass": "input"
     },
@@ -229,7 +229,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1555,
+      "line": 1569,
       "source": "napi::Error::from_reason(format!(\"failed to parse source documents JSON: {error}\"))",
       "errorClass": "input"
     },
@@ -240,7 +240,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1566,
+      "line": 1580,
       "source": "napi::Error::from_reason(format!(\"failed to parse package manifests JSON: {error}\"))",
       "errorClass": "input"
     },
@@ -251,7 +251,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1577,
+      "line": 1591,
       "source": "napi::Error::from_reason(format!(",
       "errorClass": "input"
     },
@@ -262,7 +262,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1593,
+      "line": 1607,
       "source": "napi::Error::from_reason(format!(\"failed to parse external SIFs JSON: {error}\"))",
       "errorClass": "input"
     },
@@ -273,7 +273,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1605,
+      "line": 1619,
       "source": "Some(other) => Err(napi::Error::from_reason(format!(",
       "errorClass": "unsupported"
     },
@@ -284,7 +284,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1613,
+      "line": 1627,
       "source": "napi::Error::from_reason(format!(\"failed to parse engine input JSON: {error}\"))",
       "errorClass": "input"
     },
@@ -295,7 +295,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1621,
+      "line": 1635,
       "source": "napi::Error::from_reason(format!(",
       "errorClass": "input"
     },
@@ -306,7 +306,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1634,
+      "line": 1648,
       "source": "napi::Error::from_reason(format!(",
       "errorClass": "input"
     },
@@ -317,7 +317,7 @@
       "emitter": "napi-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/lib.rs",
-      "line": 1666,
+      "line": 1680,
       "source": "napi::Error::from_reason(format!(\"failed to serialize Omena CSS result: {error}\"))",
       "errorClass": "internal"
     },
@@ -339,7 +339,7 @@
       "emitter": "napi-boundary-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-napi/src/engine_napi_contract_idl_generated.rs",
-      "line": 49,
+      "line": 90,
       "source": "napi::Error::from_reason(serde_json::to_string(&body).unwrap_or(fallback))",
       "errorClass": "unknown"
     },
@@ -746,7 +746,18 @@
       "emitter": "typed-sdk-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-cli/src/sdk.rs",
-      "line": 128,
+      "line": 97,
+      "source": "return Err(OmenaError::new(",
+      "errorClass": "unsupported"
+    },
+    {
+      "siteId": "cli:execute_transport_request:typed-sdk-error:2",
+      "surface": "cli",
+      "method": "execute_transport_request",
+      "emitter": "typed-sdk-error",
+      "ordinal": 2,
+      "sourcePath": "rust/crates/omena-cli/src/sdk.rs",
+      "line": 140,
       "source": "_ => Err(OmenaError::new(",
       "errorClass": "unsupported"
     },
@@ -757,7 +768,7 @@
       "emitter": "typed-sdk-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-cli/src/sdk.rs",
-      "line": 150,
+      "line": 176,
       "source": "OmenaError::new(",
       "errorClass": "workspace"
     },
@@ -768,7 +779,7 @@
       "emitter": "typed-sdk-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-cli/src/sdk.rs",
-      "line": 164,
+      "line": 190,
       "source": "OmenaError::new(",
       "errorClass": "internal"
     },
@@ -779,7 +790,7 @@
       "emitter": "typed-sdk-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-cli/src/sdk.rs",
-      "line": 182,
+      "line": 208,
       "source": "OmenaError::new(",
       "errorClass": "input"
     },
@@ -812,7 +823,7 @@
       "emitter": "typed-sdk-error",
       "ordinal": 1,
       "sourcePath": "rust/crates/omena-lsp-server/src/sdk_workflow.rs",
-      "line": 422,
+      "line": 447,
       "source": "OmenaError::new(",
       "errorClass": "unknown"
     }

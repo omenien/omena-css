@@ -428,7 +428,7 @@ function validateReexportBoundaryReconstruction(candidate: VisibilityExperiment)
   };
   assert.equal(pickupSemverRegister.intents?.length ?? 0, 0);
   assert.equal(reconstruction.pickupEntryGate.semverIntentCount, 0);
-  assert.equal(currentSemverRegister.intents?.length ?? 0, 14);
+  assert.equal(currentSemverRegister.intents?.length ?? 0, 16);
 
   const replay = reconstruction.explicitReexportReplay;
   assert.equal(replay.pickupWildcardReexportCount, 15);

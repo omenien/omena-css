@@ -315,6 +315,17 @@ pub struct TransformIrIdentityRoundTripEquivalenceReportV0 {
     pub closed_gates: Vec<&'static str>,
 }
 
+/// The frozen collector had no formal-parameter category. Each permitted
+/// refinement is tied to an authored signature and an exact byte range.
+/// The original and observed sides remain available on the report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SassFormalRefinementV1 {
+    pub owner: &'static str,
+    pub name: &'static str,
+    pub start: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ParserCstFactAuthorityCategoryReportV0 {
@@ -324,6 +335,8 @@ pub struct ParserCstFactAuthorityCategoryReportV0 {
     pub cst_values: Vec<String>,
     pub legacy_spans: Vec<String>,
     pub cst_spans: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sass_formal_refinements: Vec<SassFormalRefinementV1>,
     pub values_match: bool,
     pub spans_match: bool,
 }
@@ -2162,7 +2175,7 @@ fn parser_cst_fact_authority_reports_for_fixture(
     let dialect = fixture.dialect.as_omena_dialect();
     let parsed = parse(fixture.source, dialect);
     let cst = facts_from_cst(fixture.source, &parsed);
-    style_fact_category_reports(fixture.label, snapshot, &cst)
+    style_fact_category_reports(fixture.label, fixture.source, snapshot, &cst)
 }
 
 fn parser_cst_fact_authority_snapshot() -> ParserCstFactAuthoritySnapshotV0 {
@@ -2235,8 +2248,87 @@ fn parser_cst_fact_value_signature(source: &str, dialect: StyleDialect) -> Vec<S
     ))
 }
 
+fn reviewed_sass_formals(fixture: &str) -> &'static [SassFormalRefinementV1] {
+    match fixture {
+        "scss-use-forward-import-and-mixin" => &[SassFormalRefinementV1 {
+            owner: "@mixin raised(",
+            name: "$depth",
+            start: 103,
+        }],
+        "scss-modules-symbols-and-extends" => &[
+            SassFormalRefinementV1 {
+                owner: "@mixin raised(",
+                name: "$depth",
+                start: 99,
+            },
+            SassFormalRefinementV1 {
+                owner: "@function double(",
+                name: "$value",
+                start: 158,
+            },
+        ],
+        "scss-interpolation-token-contexts" => &[SassFormalRefinementV1 {
+            owner: "@mixin paint(",
+            name: "$value",
+            start: 28,
+        }],
+        _ => &[],
+    }
+}
+
+fn matches_formal_refinements(
+    formals: &[SassFormalRefinementV1],
+    source: &str,
+    cst: &ParsedStyleFacts,
+    legacy_values: &[String],
+    legacy_spans: &[String],
+    cst_values: &[String],
+    cst_spans: &[String],
+) -> (bool, bool) {
+    if formals.is_empty() {
+        return (legacy_values == cst_values, legacy_spans == cst_spans);
+    }
+    let mut expected_values = legacy_values.to_vec();
+    let mut expected_spans = legacy_spans.to_vec();
+    for &SassFormalRefinementV1 { owner, name, start } in formals {
+        let end = start + name.len();
+        let signature = format!("{owner}{name})");
+        let range = format!("{start}..{end}");
+        if source.get(start.saturating_sub(owner.len())..=end) != Some(signature.as_str())
+            || cst
+                .variables
+                .iter()
+                .filter(|v| {
+                    v.kind == omena_parser::ParsedVariableFactKind::ScssParameter
+                        && v.name.as_non_property() == Some(name)
+                        && !v.has_fallback
+                        && usize::from(v.range.start()) == start
+                        && usize::from(v.range.end()) == end
+                })
+                .count()
+                != 1
+        {
+            return (false, false);
+        }
+        let old_value = format!("ScssDeclaration:{name}:fallback=false");
+        let old_span = format!("ScssDeclaration:{range}");
+        let Some(value) = expected_values.iter_mut().find(|v| **v == old_value) else {
+            return (false, false);
+        };
+        let Some(span) = expected_spans.iter_mut().find(|v| **v == old_span) else {
+            return (false, false);
+        };
+        *value = format!("ScssParameter:{name}:fallback=false");
+        *span = format!("ScssParameter:{range}");
+    }
+    expected_values.sort();
+    expected_spans.sort();
+    (expected_values == cst_values, expected_spans == cst_spans)
+}
+
 fn style_fact_category_reports(
     fixture: &'static str,
+    source: &str,
     snapshot: &ParserCstFactAuthoritySnapshotV0,
     cst: &ParsedStyleFacts,
 ) -> Vec<ParserCstFactAuthorityCategoryReportV0> {
@@ -2261,9 +2353,22 @@ fn style_fact_category_reports(
                         Vec::new(),
                     ),
                 };
-            let values_match = legacy_values == cst_values;
-            let spans_match = legacy_spans == cst_spans;
+            let formals = if category == "variables" {
+                reviewed_sass_formals(fixture)
+            } else {
+                &[]
+            };
+            let (values_match, spans_match) = matches_formal_refinements(
+                formals,
+                source,
+                cst,
+                &legacy_values,
+                &legacy_spans,
+                &cst_values,
+                &cst_spans,
+            );
             ParserCstFactAuthorityCategoryReportV0 {
+                sass_formal_refinements: formals.to_vec(),
                 fixture,
                 category,
                 legacy_values,
@@ -7992,8 +8097,69 @@ code: missingCustomProperty
     }
 
     #[test]
+    fn parser_sass_formal_refinement_requires_owner_range_and_new_kind() -> Result<(), &'static str>
+    {
+        let snapshot = parser_cst_fact_authority_snapshot();
+        let mut sites = 0;
+        for fixture in PARSER_LEGACY_SEED_FIXTURES
+            .iter()
+            .chain(PARSER_FACT_AUTHORITY_FIXTURES)
+        {
+            let parsed = parse(fixture.source, fixture.dialect.as_omena_dialect());
+            let cst = facts_from_cst(fixture.source, &parsed);
+            let check = |source: &str, facts: &ParsedStyleFacts| {
+                style_fact_category_reports(fixture.label, source, &snapshot, facts)
+                    .into_iter()
+                    .any(|row| row.category == "variables" && row.values_match && row.spans_match)
+            };
+            assert!(check(fixture.source, &cst));
+            for formal in reviewed_sass_formals(fixture.label) {
+                sites += 1;
+                let wrong_owner =
+                    fixture
+                        .source
+                        .replacen(formal.owner, &" ".repeat(formal.owner.len()), 1);
+                assert!(!check(&wrong_owner, &cst));
+                let mut reverted = cst.clone();
+                let v = reverted
+                    .variables
+                    .iter_mut()
+                    .find(|v| usize::from(v.range.start()) == formal.start)
+                    .ok_or("reviewed parameter missing")?;
+                v.kind = omena_parser::ParsedVariableFactKind::ScssDeclaration;
+                assert!(!check(fixture.source, &reverted));
+                let mut shifted = cst.clone();
+                shifted.variables.reverse();
+                let original_range = shifted
+                    .variables
+                    .iter()
+                    .find(|v| usize::from(v.range.start()) != formal.start)
+                    .map(|v| v.range);
+                if let Some(range) = original_range {
+                    for v in &mut shifted.variables {
+                        if usize::from(v.range.start()) == formal.start {
+                            v.range = range;
+                        }
+                    }
+                    assert!(!check(fixture.source, &shifted));
+                }
+            }
+        }
+        assert_eq!(sites, 4);
+        Ok(())
+    }
+
+    #[test]
     fn parser_cst_fact_authority_matches_legacy_collectors() {
         let report = summarize_parser_cst_fact_authority_equivalence_v0();
+        assert_eq!(
+            report
+                .comparisons
+                .iter()
+                .map(|r| r.sass_formal_refinements.len())
+                .sum::<usize>(),
+            4
+        );
 
         assert_eq!(
             report.product,

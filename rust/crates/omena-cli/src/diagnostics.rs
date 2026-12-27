@@ -177,7 +177,7 @@ pub(crate) fn style_diagnostics_summary(
             CliSifInputV0::CurrentDocuments,
             CliExternalSifLockFailureModeV0::SurfaceDiagnostic,
         )?;
-        workspace_sources.append(&mut authority.selected_sources);
+        workspace_sources.extend(std::mem::take(&mut authority.selected_sources));
         let mut host = OmenaQueryStyleMemoHostV0::new();
         let mut summary = if let Some(selector) = host.workspace_revision_selector(
             workspace_sources.as_slice(),
@@ -266,7 +266,7 @@ fn workspace_style_diagnostics_summaries_with_identity_index_mode(
         CliExternalSifLockFailureModeV0::Refuse,
     )?;
 
-    workspace_sources.append(&mut external_sif_authority.selected_sources);
+    workspace_sources.extend(std::mem::take(&mut external_sif_authority.selected_sources));
     let resolver_identity_index = thread_identity_index.then(|| {
         let available_style_paths = workspace_sources
             .iter()

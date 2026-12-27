@@ -1,13 +1,17 @@
 {
   "schemaVersion": "0",
   "product": "omena.literal-evidence-census",
-  "fieldNameClasses": ["within_source", "verified", "parity"],
+  "fieldNameClasses": [
+    "within_source",
+    "verified",
+    "parity"
+  ],
   "excludedTestSurfaces": [
-    "rust/crates/omena-sif/src/lib.rs:2555:verified=true",
-    "rust/crates/omena-sif/src/lib.rs:2609:verified=true",
-    "rust/crates/omena-sif/src/lib.rs:2794:verified=true",
-    "rust/crates/omena-sif/src/lib.rs:2912:verified=true",
-    "rust/crates/omena-sif/src/lib.rs:2967:verified=true"
+    "rust/crates/omena-sif/src/lib.rs:2599:verified=true",
+    "rust/crates/omena-sif/src/lib.rs:2653:verified=true",
+    "rust/crates/omena-sif/src/lib.rs:2838:verified=true",
+    "rust/crates/omena-sif/src/lib.rs:2956:verified=true",
+    "rust/crates/omena-sif/src/lib.rs:3011:verified=true"
   ],
   "dispositions": [
     {

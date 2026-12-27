@@ -192,10 +192,27 @@ if (!writeMode) {
   );
 }
 
-const rows = discovered.map((site): MappingRow => ({
-  ...site,
-  errorClass: existingById.get(site.siteId)?.errorClass ?? classifySite(site),
-}));
+const rows = discovered.map((site): MappingRow => {
+  // Inserting a match arm can change ordinals. A typed constructor carries
+  // its actual class even if the previous site with this ID was different.
+  const explicit =
+    site.emitter === "typed-sdk-error" && site.source.includes("OmenaError::new(")
+      ? (/OmenaError::new\(\s*OmenaErrorClassV0::([A-Za-z]+)\s*,/u
+          .exec(
+            fs
+              .readFileSync(path.join(repoRoot, site.sourcePath), "utf8")
+              .split("\n")
+              .slice(site.line - 1, site.line + 1)
+              .join("\n"),
+          )?.[1]
+          ?.toLowerCase() as ErrorClass | undefined)
+      : undefined;
+  if (explicit) assert.ok(validClasses.has(explicit), "unmapped error class for " + site.siteId);
+  return {
+    ...site,
+    errorClass: explicit ?? existingById.get(site.siteId)?.errorClass ?? classifySite(site),
+  };
+});
 const census = buildCensus(rows);
 const serialized = `${JSON.stringify(census, null, 2)}\n`;
 

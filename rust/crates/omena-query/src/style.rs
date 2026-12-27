@@ -721,7 +721,7 @@ fn summarize_omena_query_style_hover_render_parts_with_branch_scope(
     position: ParserPositionV0,
     selector_branch_scope: Option<HoverCascadeBranchScope>,
     precollected_target_declarations: Option<&[cascade_checker::QueryCheckerCascadeDeclaration]>,
-    document: Option<&omena_parser::ParsedStyleDocumentV0>,
+    entry: Option<&StyleCascadeNarrowingSubstrateEntry>,
 ) -> OmenaQueryStyleHoverRenderPartsV0 {
     let mut parts = OmenaQueryStyleHoverRenderPartsV0 {
         schema_version: "0",
@@ -731,6 +731,15 @@ fn summarize_omena_query_style_hover_render_parts_with_branch_scope(
         signature: None,
         property_value_narrowings: Vec::new(),
         render_source: "lineSnippet",
+    };
+
+    // A hover may need both a line snippet and an exact declaration range.
+    // Keep them on one revision and reuse its UTF-16 index.
+    let local_index = std::cell::OnceCell::new();
+    let index = || {
+        entry
+            .map(|e| &e.line_index)
+            .unwrap_or_else(|| local_index.get_or_init(|| omena_query_line_index(source)))
     };
 
     match kind {
@@ -756,15 +765,15 @@ fn summarize_omena_query_style_hover_render_parts_with_branch_scope(
             };
         }
         "customPropertyReference" | "customPropertyDeclaration" => {
-            parts.snippet = line_snippet_at_position(source, position).unwrap_or_default();
+            parts.snippet = line_snippet_at_position(source, index(), position).unwrap_or_default();
         }
         kind if is_sass_symbol_candidate_kind(kind) => {
-            parts.snippet = line_snippet_at_position(source, position).unwrap_or_default();
+            parts.snippet = line_snippet_at_position(source, index(), position).unwrap_or_default();
             if sass_symbol_kind_from_candidate_kind(kind) == Some("variable")
                 && is_sass_symbol_declaration_kind(kind)
             {
                 let parsed;
-                let doc = match document {
+                let doc = match entry.map(|e| e.facts.document()) {
                     Some(doc) => doc,
                     None => {
                         parsed = omena_parser::ParsedStyleDocumentV0::new(
@@ -774,13 +783,13 @@ fn summarize_omena_query_style_hover_render_parts_with_branch_scope(
                         &parsed
                     }
                 };
-                parts.value = sass_variable_declaration_at_position(doc, position);
+                parts.value = sass_variable_declaration_at_position(doc, index(), position);
             } else if matches!(
                 sass_symbol_kind_from_candidate_kind(kind),
                 Some("mixin" | "function")
             ) && is_sass_symbol_declaration_kind(kind)
                 && let Some((signature, snippet)) =
-                    sass_callable_definition_render_parts(source, position)
+                    sass_callable_definition_render_parts(source, index(), position)
             {
                 parts.signature = Some(signature);
                 parts.snippet = snippet;
@@ -946,14 +955,9 @@ fn summarize_omena_query_style_hover_render_parts_for_target_with_substrate(
         position,
         branch_scope.clone(),
         substrate.declarations_for_style_path(target_style_path),
-        substrate
-            .entries
-            .iter()
-            .find(|entry| {
-                entry.style_path == target_style_path
-                    && entry.facts.style_source == target_style_source
-            })
-            .map(|entry| entry.facts.document()),
+        substrate.entries.iter().find(|entry| {
+            entry.style_path == target_style_path && entry.facts.style_source == target_style_source
+        }),
     );
     if kind == "selector" {
         let module_graph_narrowings =
@@ -4841,9 +4845,10 @@ fn sass_symbol_reference_candidate_kind(symbol_kind: &str, role: &str) -> &'stat
 
 fn sass_variable_declaration_at_position(
     document: &omena_parser::ParsedStyleDocumentV0,
+    index: &OmenaLineIndexV0,
     position: ParserPositionV0,
 ) -> Option<String> {
-    let offset = byte_offset_for_parser_position(document.text(), position)?;
+    let offset = byte_offset_for_parser_position_with_line_index(document.text(), index, position)?;
     document
         .facts()
         .variables
@@ -4859,10 +4864,12 @@ fn sass_variable_declaration_at_position(
 
 fn sass_callable_definition_render_parts(
     source: &str,
+    index: &OmenaLineIndexV0,
     position: ParserPositionV0,
 ) -> Option<(String, String)> {
-    let line_start = byte_offset_for_parser_position(
+    let line_start = byte_offset_for_parser_position_with_line_index(
         source,
+        index,
         ParserPositionV0 {
             line: position.line,
             character: 0,
@@ -4944,9 +4951,14 @@ fn rule_snippet_around_position(source: &str, position: ParserPositionV0) -> Opt
     None
 }
 
-fn line_snippet_at_position(source: &str, position: ParserPositionV0) -> Option<String> {
-    let line_start = byte_offset_for_parser_position(
+fn line_snippet_at_position(
+    source: &str,
+    index: &OmenaLineIndexV0,
+    position: ParserPositionV0,
+) -> Option<String> {
+    let line_start = byte_offset_for_parser_position_with_line_index(
         source,
+        index,
         ParserPositionV0 {
             line: position.line,
             character: 0,

@@ -640,7 +640,7 @@ fn conditional_value_separator_belongs_to_the_function() {
 }
 
 #[test]
-fn an_independent_owner_consumes_a_pending_escape_only_inside_it() {
+fn an_independent_owner_consumes_a_pending_escape_only_inside_it() -> Result<(), &'static str> {
     for body in [
         "@keyframes spin{to{opacity:1}}",
         "@font-face{font-family:demo;src:url(a.woff2)}",
@@ -650,7 +650,7 @@ fn an_independent_owner_consumes_a_pending_escape_only_inside_it() {
         let css = format!(".card{{@at-root{{{body}}}color:red}}");
         let facts = collect_parser_declaration_syntax_facts(&css, StyleDialect::Scss);
         assert!(facts.len() >= 2, "{css}: {facts:?}");
-        let (sibling, inner) = facts.split_last().expect("sibling");
+        let (sibling, inner) = facts.split_last().ok_or("missing sibling")?;
         assert!(
             inner
                 .iter()
@@ -664,4 +664,5 @@ fn an_independent_owner_consumes_a_pending_escape_only_inside_it() {
         StyleDialect::Scss,
     );
     assert!(unresolved.iter().any(|d| d.unresolved_at_root.is_some()));
+    Ok(())
 }

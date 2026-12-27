@@ -100,6 +100,7 @@ Canonical `omena.toml` keys use camelCase. Nested override entries are shown wit
 | `overrides[].modules.interfaceFile`                | `OmenaModulesConfig`          |
 | `overrides[].modules.typedDefinitions`             | `OmenaModulesConfig`          |
 | `overrides[].patterns`                             | `OmenaConfigOverride`         |
+| `overrides[].sass.loadPaths`                       | `OmenaSassConfig`             |
 | `overrides[].sass.oracle`                          | `OmenaSassConfig`             |
 | `overrides[].sass.sif`                             | `OmenaSassConfig`             |
 | `overrides[].style.languages`                      | `OmenaStyleConfig`            |
@@ -112,6 +113,7 @@ Canonical `omena.toml` keys use camelCase. Nested override entries are shown wit
 | `overrides[].workspace.session.idleTimeoutMs`      | `OmenaWorkspaceSessionConfig` |
 | `overrides[].workspace.session.maxResponseBytes`   | `OmenaWorkspaceSessionConfig` |
 | `overrides[].workspace.session.requestDeadlineMs`  | `OmenaWorkspaceSessionConfig` |
+| `sass.loadPaths`                                   | `OmenaSassConfig`             |
 | `sass.oracle`                                      | `OmenaSassConfig`             |
 | `sass.sif`                                         | `OmenaSassConfig`             |
 | `style.languages`                                  | `OmenaStyleConfig`            |

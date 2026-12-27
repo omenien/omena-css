@@ -2029,6 +2029,13 @@ function cascadeAxisOrderSiteDispositionsV0(): readonly AxisOrderSiteDisposition
       reentry: "the ordering self-check axis family changes",
     },
     {
+      id: "rust/crates/omena-query/src/style/cascade_checker/declaration_facts.rs#join_declaration_syntax_and_context",
+      disposition: "structural",
+      owner: "query declaration facts",
+      reentry:
+        "the declaration join starts comparing layer or source order instead of preserving both inputs",
+    },
+    {
       id: "rust/crates/omena-query/src/style/cascade_checker/confidence.rs#query_cascade_confidence_axis_weight_basis_points",
       disposition: "consumer",
     },

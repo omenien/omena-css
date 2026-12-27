@@ -1549,11 +1549,10 @@ fn local_css_module_reads_follow_selected_edges_with_an_unrelated_explicit_inter
             .map(|d| {
                 std::path::Path::new(&d.style_path)
                     .file_name()
-                    .unwrap()
-                    .to_str()
-                    .unwrap()
+                    .and_then(|file| file.to_str())
+                    .ok_or("invalid resolved style input path")
             })
-            .collect::<std::collections::BTreeSet<_>>();
+            .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
         assert_eq!(
             names,
             [
@@ -1581,7 +1580,8 @@ fn local_css_module_reads_follow_selected_edges_with_an_unrelated_explicit_inter
 }
 
 #[test]
-fn property_grammar_reads_bound_values_without_borrowing_foreign_coordinates() {
+fn property_grammar_reads_bound_values_without_borrowing_foreign_coordinates()
+-> Result<(), &'static str> {
     let doc = |name: &str, text: &str| OmenaQueryStyleSourceInputV0 {
         style_path: format!("/workspace/{name}.module.css"),
         style_source: text.into(),
@@ -1609,67 +1609,68 @@ fn property_grammar_reads_bound_values_without_borrowing_foreign_coordinates() {
         ];
         for mut inputs in [docs.clone(), docs.into_iter().rev().collect()] {
             #[allow(unused_mut)]
-            let mut check = |inputs: &[OmenaQueryStyleSourceInputV0]| {
-                let result = crate::summarize_omena_query_style_diagnostics_for_workspace_file(
-                    "/workspace/app.module.css",
-                    inputs,
-                    &[],
-                    &[],
-                    None,
-                )
-                .unwrap();
-                let locations = |report: &crate::OmenaQueryStyleDiagnosticsForFileV0| {
-                    let mut ranges = report
-                        .diagnostics
-                        .iter()
-                        .filter(|d| d.code == "invalidPropertyValue")
-                        .map(|d| {
-                            (
-                                d.range.start.line,
-                                d.range.start.character,
-                                d.range.end.line,
-                                d.range.end.character,
-                            )
-                        })
-                        .collect::<Vec<_>>();
-                    ranges.sort();
-                    ranges
-                };
-                let ranges = locations(&result);
-                #[cfg(feature = "salsa-memo")]
-                {
-                    let path = "/workspace/app.module.css";
-                    let config = crate::OmenaQueryStyleResolutionInputsV0::default();
-                    let memo = host
-                        .workspace_style_diagnostics(path, inputs, &[], &[], &[], &config)
-                        .unwrap();
-                    assert_eq!(locations(&memo), ranges, "memo {leaf}");
-                    let committed = host
-                        .workspace_revision_selector(inputs, &[], &[], &[], &config)
-                        .unwrap()
-                        .workspace_style_diagnostics(path)
-                        .unwrap();
-                    assert_eq!(locations(&committed), ranges, "committed {leaf}");
-                }
-                for &(line, start, end_line, end) in &ranges {
-                    assert_eq!(line, end_line);
-                    if line == 6 {
-                        assert_eq!(
-                            start, 3,
-                            "the generated math locus is not an authored position"
-                        );
-                        assert!(end <= 26);
+            let mut check =
+                |inputs: &[OmenaQueryStyleSourceInputV0]| -> Result<Vec<_>, &'static str> {
+                    let result = crate::summarize_omena_query_style_diagnostics_for_workspace_file(
+                        "/workspace/app.module.css",
+                        inputs,
+                        &[],
+                        &[],
+                        None,
+                    )
+                    .ok_or("workspace diagnostics must include the app")?;
+                    let locations = |report: &crate::OmenaQueryStyleDiagnosticsForFileV0| {
+                        let mut ranges = report
+                            .diagnostics
+                            .iter()
+                            .filter(|d| d.code == "invalidPropertyValue")
+                            .map(|d| {
+                                (
+                                    d.range.start.line,
+                                    d.range.start.character,
+                                    d.range.end.line,
+                                    d.range.end.character,
+                                )
+                            })
+                            .collect::<Vec<_>>();
+                        ranges.sort();
+                        ranges
+                    };
+                    let ranges = locations(&result);
+                    #[cfg(feature = "salsa-memo")]
+                    {
+                        let path = "/workspace/app.module.css";
+                        let config = crate::OmenaQueryStyleResolutionInputsV0::default();
+                        let memo = host
+                            .workspace_style_diagnostics(path, inputs, &[], &[], &[], &config)
+                            .ok_or("memoized diagnostics must include the app")?;
+                        assert_eq!(locations(&memo), ranges, "memo {leaf}");
+                        let committed = host
+                            .workspace_revision_selector(inputs, &[], &[], &[], &config)
+                            .ok_or("commit must succeed for the current input generation")?
+                            .workspace_style_diagnostics(path)
+                            .ok_or("committed diagnostics must include the app")?;
+                        assert_eq!(locations(&committed), ranges, "committed {leaf}");
                     }
-                }
-                ranges.into_iter().map(|r| r.0).collect::<Vec<_>>()
-            };
+                    for &(line, start, end_line, end) in &ranges {
+                        assert_eq!(line, end_line);
+                        if line == 6 {
+                            assert_eq!(
+                                start, 3,
+                                "the generated math locus is not an authored position"
+                            );
+                            assert!(end <= 26);
+                        }
+                    }
+                    Ok(ranges.into_iter().map(|r| r.0).collect::<Vec<_>>())
+                };
             cases.push((
                 leaf,
-                check(&inputs),
+                check(&inputs)?,
                 if invalid { vec![2, 3, 4, 6] } else { vec![4] },
             ));
             inputs.retain(|d| !d.style_path.contains("leaf."));
-            cases.push(("unavailable", check(&inputs), vec![4]));
+            cases.push(("unavailable", check(&inputs)?, vec![4]));
         }
     }
     let wrong = cases
@@ -1677,4 +1678,5 @@ fn property_grammar_reads_bound_values_without_borrowing_foreign_coordinates() {
         .filter(|(_, found, expected)| found != expected)
         .collect::<Vec<_>>();
     assert!(wrong.is_empty(), "{wrong:?}");
+    Ok(())
 }

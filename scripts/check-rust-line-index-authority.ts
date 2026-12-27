@@ -249,7 +249,8 @@ const productPassSites: readonly ProductPassSite[] = [
     relativePath: "rust/crates/omena-lsp-server/src/document_links.rs",
     functionName: "resolve_lsp_document_links",
     buildPattern: /OmenaLineIndexV0::new\s*\(/g,
-    conversionPattern: /quoted_occurrence_ranges\s*\(/g,
+    conversionPattern:
+      /let\s+position\s*=\s*\|offset\|\s*parser_position_for_byte_offset_with_line_index\s*\(\s*&document\.text,\s*&index,\s*offset\s*\)[\s\S]*?position\(site\.span\.start\)[\s\S]*?position\(site\.span\.end\)/g,
   },
   {
     id: "lsp-vue-embedded-hover",

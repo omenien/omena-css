@@ -80,7 +80,9 @@ assert.doesNotMatch(
   "the Sass product surface must view query-owned facts instead of parsing sources directly",
 );
 for (const binding of [
-  "summarize_omena_query_sass_module_cross_file_resolution_for_workspace",
+  "summarize_omena_query_sass_module_cross_file_resolution_with_inputs",
+  "OmenaQueryStyleResolutionInputsV0::for_explicit_files(",
+  "inputs.sass_load_paths = configured_sass_paths(config.as_deref())?",
   "unresolved_module_edge_count",
   "visibility_filter_count",
   "visibility_filter_kind",
@@ -149,7 +151,7 @@ for (const binding of [
   "compiled by dart-sass",
   "ExternalToolRunWitnessV0",
   "FamilyStampV0::external_tool(&witness)",
-  "summarize_omena_query_sass_module_cross_file_resolution_for_workspace",
+  "summarize_omena_query_sass_module_cross_file_resolution_with_inputs",
 ]) {
   const source = binding.startsWith("summarize_") ? cliSassSource : compileSource;
   assert.ok(source.includes(binding), `missing delegated Sass compile binding: ${binding}`);
