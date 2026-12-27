@@ -137,18 +137,41 @@ pub fn summarize_omena_query_style_completion_for_workspace_file_with_substrate(
             &[],
         );
     };
-    let candidates = summarize_omena_query_style_hover_candidates(
-        target.style_path.as_str(),
-        target.style_source.as_str(),
-    )
-    .map(|summary| summary.candidates)
-    .unwrap_or_default();
+    let Some(entry) = substrate.entries.iter().find(|entry| {
+        entry.style_path == target_style_path && entry.facts.style_source == target.style_source
+    }) else {
+        let mut result = summarize_omena_query_style_completion_at_position(
+            target_style_path,
+            &target.style_source,
+            position,
+            &[],
+        );
+        result.is_incomplete = true;
+        return result;
+    };
+    let doc = entry.facts.document();
+    let candidates =
+        hover_candidates_with_line_index(doc.text(), doc.facts(), &entry.line_index).candidates;
     let mut completion = summarize_omena_query_style_completion_at_position(
         target.style_path.as_str(),
         target.style_source.as_str(),
         position,
         candidates.as_slice(),
     );
+    if completion.context_kind == "styleDocument"
+        && matches!(
+            doc.dialect(),
+            OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass
+        )
+        && let Some(offset) =
+            byte_offset_for_parser_position_with_line_index(doc.text(), &entry.line_index, position)
+        && let Some(prefix) = sass_function_value_prefix(doc, offset)
+    {
+        completion.context_kind = "sassFunctionReference";
+        completion.prefix = Some(prefix);
+        completion.items.clear();
+        completion.item_count = 0;
+    }
     let visible_symbols = substrate.visible_sass_symbol_keys_for_workspace_file(
         target_style_path,
         position,
@@ -260,6 +283,29 @@ fn style_completion_ranking(
     (format!("50-{label}"), "label")
 }
 
+// Limit unqualified function suggestions to the identifier at the
+// cursor in a parsed value. Strings, custom properties and selectors
+// cannot become callable prefixes because of punctuation in a line.
+fn sass_function_value_prefix(
+    doc: &omena_parser::ParsedStyleDocumentV0,
+    offset: usize,
+) -> Option<String> {
+    use omena_syntax::SyntaxKind as K;
+    let root = doc.parsed().syntax();
+    let node = root.descendants().find(|node| {
+        node.kind() == K::IdentifierValue
+            && usize::from(node.text_range().start()) < offset
+            && offset <= usize::from(node.text_range().end())
+    })?;
+    if !node.ancestors().any(|n| n.kind() == K::Value) {
+        return None;
+    }
+    let start = usize::from(node.text_range().start());
+    let prefix = doc.text().get(start..offset)?;
+    (!prefix.starts_with("--") && !doc.text().get(..start)?.ends_with('.'))
+        .then(|| prefix.to_owned())
+}
+
 fn extend_style_completion_with_visible_sass_symbols(
     completion: &mut OmenaQueryCompletionAtPositionV0,
     visible_symbols: &BTreeSet<diagnostics::SassSymbolKey>,
@@ -308,9 +354,18 @@ fn style_sass_symbol_completion_item(
     }
     let mut label = render_sass_completion_label(symbol_kind, namespace.as_deref(), name.as_str())?;
     if let Some(prefix) = prefix {
-        let folded_label = label.replace('_', "-");
-        let folded_prefix = prefix.replace('_', "-");
-        if !folded_label.starts_with(folded_prefix.as_str()) {
+        let (member, typed) = if let Some(ns) = namespace.as_deref() {
+            let (typed_ns, typed) = prefix.split_once('.')?;
+            if ns != typed_ns {
+                return None;
+            }
+            (label.split_once('.')?.1, typed)
+        } else {
+            (label.as_str(), prefix)
+        };
+        if !omena_semantic::fold_sass_symbol_name(member)
+            .starts_with(&omena_semantic::fold_sass_symbol_name(typed))
+        {
             return None;
         }
         if !label.starts_with(prefix)
@@ -345,7 +400,10 @@ fn sass_completion_context_allows_symbol(
     match context_kind {
         "sassVariableReference" => symbol_kind == "variable",
         "sassMixinReference" => symbol_kind == "mixin",
-        "sassMemberReference" => namespace.is_some(),
+        "sassMemberReference" => {
+            namespace.is_some() && matches!(symbol_kind, "variable" | "function")
+        }
+        "sassFunctionReference" => namespace.is_none() && symbol_kind == "function",
         _ => false,
     }
 }

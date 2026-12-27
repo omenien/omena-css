@@ -65,7 +65,8 @@ pub fn omena_workspace_moniker(input: OmenaWorkspaceMonikerInput<'_>) -> String 
         } => {
             let scope = workspace_folder_uri.unwrap_or("global");
             let namespace = namespace.unwrap_or("*");
-            format!("sass-symbol-unresolved:{scope}#{family}:{namespace}:{name}")
+            let member = omena_semantic::fold_sass_symbol_name(name);
+            format!("sass-symbol-unresolved:{scope}#{family}:{namespace}:{member}")
         }
     }
 }

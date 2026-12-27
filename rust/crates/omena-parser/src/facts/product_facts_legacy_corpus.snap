@@ -13344,7 +13344,7 @@ ParsedStyleFacts {
     variable_count: 2,
     variables: [
         ParsedVariableFact {
-            kind: ScssDeclaration,
+            kind: ScssParameter,
             name: "$value",
             property_key: None,
             range: 14..20,
@@ -13566,7 +13566,7 @@ ParsedStyleFacts {
     variable_count: 2,
     variables: [
         ParsedVariableFact {
-            kind: ScssDeclaration,
+            kind: ScssParameter,
             name: "$color",
             property_key: None,
             range: 12..18,
@@ -13685,7 +13685,7 @@ ParsedStyleFacts {
     variable_count: 4,
     variables: [
         ParsedVariableFact {
-            kind: ScssDeclaration,
+            kind: ScssParameter,
             name: "$color",
             property_key: None,
             range: 12..18,
@@ -13695,7 +13695,7 @@ ParsedStyleFacts {
             is_top_level: false,
         },
         ParsedVariableFact {
-            kind: ScssDeclaration,
+            kind: ScssParameter,
             name: "$gap",
             property_key: None,
             range: 20..24,
@@ -13851,7 +13851,7 @@ ParsedStyleFacts {
     variable_count: 2,
     variables: [
         ParsedVariableFact {
-            kind: ScssDeclaration,
+            kind: ScssParameter,
             name: "$enabled",
             property_key: None,
             range: 12..20,
@@ -14013,6 +14013,7 @@ ParsedStyleFacts {
             visibility_filter_names: [],
             visibility_filter_export_names: [],
             media_qualified: false,
+            configured: false,
             range: 5..16,
             is_top_level: true,
         },
@@ -14123,6 +14124,7 @@ ParsedStyleFacts {
             visibility_filter_names: [],
             visibility_filter_export_names: [],
             media_qualified: false,
+            configured: false,
             range: 5..15,
             is_top_level: true,
         },
@@ -14190,6 +14192,7 @@ ParsedStyleFacts {
             visibility_filter_names: [],
             visibility_filter_export_names: [],
             media_qualified: false,
+            configured: false,
             range: 5..18,
             is_top_level: true,
         },

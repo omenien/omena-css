@@ -82,15 +82,26 @@ pub(super) fn style_sass_symbol_moniker_for_uri(
     candidate: &LspStyleHoverCandidate,
 ) -> String {
     if let Some(moniker) = style_foreign_sass_symbol_moniker(state, uri, candidate) {
-        return moniker;
+        // Keep the versioned package identity for a public member. A
+        // private or nested declaration is local to the admitted text.
+        let Some(doc) = state.document(uri) else {
+            return moniker;
+        };
+        let ranges = crate::sass_binding_ranges(state, doc);
+        let origin = ranges.origin(candidate.range).unwrap_or(candidate.range);
+        if sass_symbol_kind_from_candidate_kind(candidate.kind)
+            .and_then(|kind| ranges.exported(kind, &candidate.identity_name()))
+            == Some(origin)
+        {
+            return moniker;
+        }
+        return format!("{moniker}@{}:{}", origin.start.line, origin.start.character);
     }
     // Distinguish local declarations that have the same spelling. A write
     // in a Sass flow scope shares the original declaration's identity.
-    let binding = state
+    let origin = state
         .document(uri)
-        .and_then(|doc| doc.sass_bindings.as_ref());
-    let origin = binding
-        .and_then(|b| b.origin(candidate.range))
+        .and_then(|doc| crate::sass_binding_ranges(state, doc).origin(candidate.range))
         .unwrap_or(candidate.range);
     format!(
         "{}@{}:{}",

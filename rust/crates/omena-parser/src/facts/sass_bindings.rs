@@ -108,12 +108,22 @@ impl SassLexicalBindingsV0 {
         for n in nodes {
             let parent = n.parent.map(|i| scope_at[i]);
             let deferred = matches!(n.kind, K::ScssMixinDeclaration | K::ScssFunctionDeclaration);
+            // Callable parameters and its body share a lexical scope. The
+            // declaration list is a CST boundary, not a nested block.
+            let callable_body = matches!(n.kind, K::RuleList | K::DeclarationList)
+                && n.parent.is_some_and(|p| {
+                    matches!(
+                        nodes[p].kind,
+                        K::ScssMixinDeclaration | K::ScssFunctionDeclaration | K::ScssIncludeRule
+                    )
+                });
             let id = if parent.is_none()
                 || deferred
-                || matches!(
-                    n.kind,
-                    K::DeclarationList | K::RuleList | K::ScssIncludeRule
-                ) {
+                || (!callable_body
+                    && matches!(
+                        n.kind,
+                        K::DeclarationList | K::RuleList | K::ScssIncludeRule
+                    )) {
                 let id = result.scopes.len();
                 result.scopes.push(Scope {
                     parent,
@@ -161,6 +171,24 @@ impl SassLexicalBindingsV0 {
             let Some(&index) = ancestors.last() else {
                 continue;
             };
+            // Names in show/hide and configuration keys are not local
+            // declarations. A config value can still read an outer variable.
+            if ancestors
+                .iter()
+                .any(|i| nodes[*i].kind == K::ScssForwardRule)
+                && !ancestors
+                    .iter()
+                    .any(|i| nodes[*i].kind == K::ScssModuleConfig)
+                || symbol.kind == Kind::VariableDeclaration
+                    && ancestors.iter().any(|i| {
+                        matches!(
+                            nodes[*i].kind,
+                            K::ScssModuleConfig | K::BogusScssModuleConfig
+                        )
+                    })
+            {
+                continue;
+            }
             let scope = scope_at[index];
             let key = sass_symbol_key(
                 symbol.symbol_kind,
@@ -248,7 +276,6 @@ impl SassLexicalBindingsV0 {
             let mut origin = order;
             if assignment {
                 let mut lookup = (if global { 0 } else { decl.scope }, key.clone());
-                let flow = result.scopes[decl.scope].flow;
                 loop {
                     if let Some(d) = by_scope.get(&lookup).and_then(|g| g.last())
                         && d.visible_from <= start
@@ -256,7 +283,9 @@ impl SassLexicalBindingsV0 {
                         origin = result.origins[&d.order];
                         break;
                     }
-                    if !flow || global {
+                    // A flow assignment can find its first enclosing non-flow
+                    // block's own variable but cannot cross that lexical boundary.
+                    if !result.scopes[lookup.0].flow || global {
                         break;
                     }
                     let Some(parent) = result.scopes[lookup.0].parent else {

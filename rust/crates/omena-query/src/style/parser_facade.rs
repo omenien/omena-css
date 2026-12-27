@@ -175,6 +175,7 @@ pub(super) fn summarize_omena_query_omena_parser_style_facts_from_facts(
     for variable in facts.variables {
         match variable.kind {
             ParsedVariableFactKind::ScssDeclaration
+            | ParsedVariableFactKind::ScssParameter
             | ParsedVariableFactKind::ScssReference
             | ParsedVariableFactKind::LessDeclaration
             | ParsedVariableFactKind::LessReference => {

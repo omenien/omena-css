@@ -533,6 +533,9 @@ pub struct ParsedSassModuleEdgeFact {
     /// non-`Comma` significant token after the target String marks the qualifier.
     /// Always `false` for `Use`/`Forward` edges (media qualifiers are `@import`-only).
     pub media_qualified: bool,
+    /// This occurrence requires configuration evaluation. A plain module
+    /// spelling or a variable override count cannot establish its absence.
+    pub configured: bool,
     pub range: TextRange,
     pub is_top_level: bool,
 }
@@ -1084,6 +1087,7 @@ fn collect_sass_module_edge_facts_from_rule_tokens(
                         edges,
                         seen,
                         ParsedSassModuleEdgeFact {
+                            configured: false,
                             kind,
                             source,
                             namespace_kind: None,
@@ -1149,6 +1153,9 @@ fn collect_sass_module_edge_facts_from_rule_tokens(
                 visibility_filter_names,
                 visibility_filter_export_names,
                 media_qualified: false,
+                configured: top_level_token_text_index(tokens, source_index + 1, end, "with")
+                    .and_then(|i| next_non_trivia_token_index_until(tokens, i + 1, end))
+                    .is_some_and(|i| tokens[i].kind == SyntaxKind::LeftParen),
                 range: source.range,
                 is_top_level,
             },
@@ -1184,6 +1191,7 @@ fn collect_sass_import_module_edges(
                 seen,
                 ParsedSassModuleEdgeFact {
                     kind: ParsedSassModuleEdgeFactKind::Import,
+                    configured: false,
                     source: item.source,
                     namespace_kind: None,
                     namespace: None,
@@ -1217,6 +1225,7 @@ fn collect_sass_import_module_edges(
             seen,
             ParsedSassModuleEdgeFact {
                 kind: ParsedSassModuleEdgeFactKind::Import,
+                configured: false,
                 source: css_module_value_source_name(token),
                 namespace_kind: None,
                 namespace: None,

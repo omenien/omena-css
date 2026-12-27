@@ -12,11 +12,8 @@ use crate::protocol::document_uri_from_params;
 use crate::state::{LspQueryReadView, LspStyleHoverCandidate, LspTextDocumentState};
 use crate::style_hover_candidates_for_document;
 use omena_query::{
-    resolve_omena_query_sass_forward_sources,
-    resolve_omena_query_sass_module_use_sources_for_candidate,
-    summarize_omena_query_sass_module_sources,
+    fold_sass_symbol_name, resolve_omena_query_sass_module_use_sources_for_candidate,
 };
-use omena_syntax::{OmenaLineIndexV0, ident::CanonicalCustomPropertyNameV0};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -69,19 +66,11 @@ pub(crate) fn resolve_lsp_document_color(
     if color_candidates.is_empty() {
         return json!([]);
     }
-    // Cross-request cache: documentColor re-fires on every edit and scroll,
-    // and the resolution walk below reads unadmitted dependency chains from
-    // disk. The key is honest, not minimal — ANY corpus text or membership
-    // move invalidates — because the declarations backing these values can
-    // live in any reachable module.
+    // Any admitted dependency may contribute a literal. Include changes
+    // to external interfaces, resolution policy, roots and membership.
     let cache_key = (
         document.version,
-        state
-            .query_tide_ledger()
-            .mark(crate::tide::TideInputKindV0::DocumentText),
-        state
-            .query_tide_ledger()
-            .mark(crate::tide::TideInputKindV0::DocumentSet),
+        crate::tide::TideInputKindV0::ALL.map(|kind| state.query_tide_ledger().mark(kind)),
     );
     if let Ok(cache) = state.query_document_color_cache().lock()
         && let Some((cached_key, cached)) = cache.get(document_uri.as_str())
@@ -90,25 +79,20 @@ pub(crate) fn resolve_lsp_document_color(
         return cached.clone();
     }
 
-    // ONE declaration walk per request: same-named references resolve
-    // identically, and every name shares the namespace's transitive module
-    // closure — resolving per name would re-read and re-parse unadmitted
-    // dependency chains from disk once per variable (measured at seconds
-    // per tab open on a large workspace).
-    let mut declarations = SassVariableDeclarationIndexV0::default();
-    let mut color_by_name: BTreeMap<
-        (Option<String>, CanonicalCustomPropertyNameV0),
-        Option<[f64; 4]>,
-    > = BTreeMap::new();
+    let mut lookups = SassColors::default();
+    let local = crate::sass_binding_ranges(state, document);
     let mut informations = Vec::new();
     for candidate in color_candidates {
-        let key = (candidate.namespace.clone(), candidate.name.to_custom_key());
-        let color = *color_by_name.entry(key).or_insert_with(|| {
-            declarations
-                .resolve_value(state, document, candidate)
-                .as_deref()
+        let color = if local.origin(candidate.range).is_some() {
+            local
+                .static_value(candidate.range)
                 .and_then(parse_css_color)
-        });
+        } else if local.is_deferred(candidate.range) {
+            None
+        } else {
+            let name = fold_sass_symbol_name(&candidate.identity_name());
+            lookups.resolve(state, document, candidate, name)
+        };
         if let Some([red, green, blue, alpha]) = color {
             informations.push(json!({
                 "range": candidate.range,
@@ -135,193 +119,152 @@ pub(crate) fn resolve_lsp_document_color(
     informations
 }
 
-/// Lazily-built per-request declaration index: for each namespace the
-/// requesting document can reach, walk the transitive module closure ONCE
-/// (the same targets + forward expansion the symbol resolver uses) and
-/// collect every variable declaration into a name map. Value extraction
-/// runs the document-local hover render at the declaration — the same
-/// authority that fills the hover's `Value:` line.
+// A color request may use admitted text and reviewed external interfaces.
+// Do not load additional documents from disk just to decorate a reference.
+const MAX_COLOR_WALK_DOCUMENTS: usize = 64;
+type Color = Option<[f64; 4]>;
 #[derive(Default)]
-struct SassVariableDeclarationIndexV0 {
-    by_namespace: BTreeMap<Option<String>, BTreeMap<CanonicalCustomPropertyNameV0, Option<String>>>,
+struct SassColors {
+    reads: BTreeMap<(Option<String>, String), Color>,
+    routes: BTreeMap<(String, String), Option<String>>,
+    touched: BTreeSet<String>,
 }
 
-impl SassVariableDeclarationIndexV0 {
-    fn resolve_value(
+impl SassColors {
+    fn resolve(
         &mut self,
         state: &dyn LspQueryReadView,
-        document: &LspTextDocumentState,
+        doc: &LspTextDocumentState,
         candidate: &LspStyleHoverCandidate,
-    ) -> Option<String> {
-        // External token facts first: their exported value representation
-        // is a plain map lookup, and they are exactly the names whose
-        // filesystem resolution would be the expensive failure path.
-        if let Some(target) =
-            external_sif_sass_symbol_target_for_candidate(state, document, candidate)
-            && target.value_repr.is_some()
-        {
-            return target.value_repr;
+        name: String,
+    ) -> Color {
+        let key = (candidate.namespace.clone(), name);
+        if let Some(cached) = self.reads.get(&key) {
+            return *cached;
         }
-        let namespace = candidate.namespace.clone();
-        if !self.by_namespace.contains_key(&namespace) {
-            let values = collect_reachable_variable_values(state, document, candidate);
-            self.by_namespace.insert(namespace.clone(), values);
-        }
-        self.by_namespace
-            .get(&namespace)
-            .and_then(|values| values.get(&candidate.name.to_custom_key()))
-            .cloned()
-            .flatten()
+        let value = self.imported(state, doc, candidate, &key.1);
+        self.reads.insert(key, value);
+        value
     }
-}
 
-/// Decorations may not cost what analysis costs: the walk stays inside the
-/// ADMITTED corpus (no disk document rebuilds) and resolves only RELATIVE
-/// specifiers (non-relative ones are the resolver's expensive failure
-/// path, and their values arrive through external token facts above). A
-/// name this bounded walk cannot see simply gets no swatch.
-const MAX_COLOR_WALK_DOCUMENTS: usize = 64;
-
-fn collect_reachable_variable_values(
-    state: &dyn LspQueryReadView,
-    document: &LspTextDocumentState,
-    candidate: &LspStyleHoverCandidate,
-) -> BTreeMap<CanonicalCustomPropertyNameV0, Option<String>> {
-    let mut values = BTreeMap::new();
-    // Unnamespaced references see the requesting document's own
-    // declarations first — same precedence as the symbol resolver.
-    if candidate.namespace.is_none() {
-        collect_document_variable_values(document, &mut values);
+    fn imported(
+        &mut self,
+        state: &dyn LspQueryReadView,
+        doc: &LspTextDocumentState,
+        candidate: &LspStyleHoverCandidate,
+        name: &str,
+    ) -> Color {
+        let ranges = crate::sass_binding_ranges(state, doc);
+        let sources = resolve_omena_query_sass_module_use_sources_for_candidate(
+            ranges.sources(),
+            candidate.namespace.as_deref(),
+        );
+        let mut selected = None;
+        for source in &sources {
+            if ranges.configured_source(source) {
+                return None;
+            }
+            if let Some(module) = self.relative(state, doc, source) {
+                let mut active = BTreeSet::new();
+                if let Some(value) = self.exported(state, module, name, &mut active)? {
+                    if selected.is_some() {
+                        return None;
+                    }
+                    selected = Some(value);
+                }
+            } else if sources.len() == 1 {
+                return external_sif_sass_symbol_target_for_candidate(state, doc, candidate)?
+                    .value_repr
+                    .as_deref()
+                    .and_then(parse_css_color);
+            } else {
+                return None;
+            }
+        }
+        selected
     }
-    let mut visited = BTreeSet::from([document.uri.clone()]);
-    let mut queue = relative_module_target_uris(state, document, candidate.namespace.as_deref());
-    while let Some(target_uri) = queue.pop() {
-        if visited.len() > MAX_COLOR_WALK_DOCUMENTS {
-            break;
+
+    fn relative<'a>(
+        &mut self,
+        state: &'a dyn LspQueryReadView,
+        doc: &LspTextDocumentState,
+        source: &str,
+    ) -> Option<&'a LspTextDocumentState> {
+        if !source.starts_with('.') {
+            return None;
         }
-        if !visited.insert(target_uri.clone()) {
-            continue;
+        let uri = self
+            .routes
+            .entry((doc.uri.clone(), source.to_owned()))
+            .or_insert_with(|| crate::resolve_lsp_style_uri_for_specifier(state, doc, source))
+            .as_deref()?;
+        state.document(uri)
+    }
+
+    // The outer Option records whether the walk was complete. An ambiguous
+    // path, cycle or missing input cannot be treated as an empty module.
+    fn exported(
+        &mut self,
+        state: &dyn LspQueryReadView,
+        doc: &LspTextDocumentState,
+        name: &str,
+        active: &mut BTreeSet<String>,
+    ) -> Option<Color> {
+        self.touched.insert(doc.uri.clone());
+        if self.touched.len() > MAX_COLOR_WALK_DOCUMENTS || !active.insert(doc.uri.clone()) {
+            return None;
         }
-        let Some(target_document) = state.document(target_uri.as_str()) else {
-            continue;
+        let bindings = crate::sass_binding_ranges(state, doc);
+        let mut selected = if let Some(definition) = bindings.exported("variable", name) {
+            Some(parse_css_color(bindings.static_value(definition)?)?)
+        } else {
+            None
         };
-        collect_document_variable_values(target_document, &mut values);
-        // Follow @use and @forward chains, still relative-only.
-        queue.extend(relative_module_target_uris(state, target_document, None));
-    }
-    values
-}
-
-/// The requesting document's `@use`/`@forward` targets, restricted to
-/// relative specifiers resolved through the same resolver navigation uses.
-fn relative_module_target_uris(
-    state: &dyn LspQueryReadView,
-    document: &LspTextDocumentState,
-    namespace: Option<&str>,
-) -> Vec<String> {
-    let Some(sources) =
-        summarize_omena_query_sass_module_sources(document.uri.as_str(), document.text.as_str())
-    else {
-        return Vec::new();
-    };
-    let mut uris = Vec::new();
-    let mut push_relative = |specifier: &str| {
-        if !specifier.starts_with('.') {
-            return;
+        for (source, original) in bindings.forwarded_member_sources("variable", name) {
+            if bindings.configured_source(source) {
+                return None;
+            }
+            let target = self.relative(state, doc, source)?;
+            if let Some(value) = self.exported(state, target, &original, active)? {
+                if selected.is_some() {
+                    return None;
+                }
+                selected = Some(value);
+            }
         }
-        if let Some(uri) = crate::resolve_lsp_style_uri_for_specifier(state, document, specifier) {
-            uris.push(uri);
-        }
-    };
-    for source in resolve_omena_query_sass_module_use_sources_for_candidate(&sources, namespace) {
-        push_relative(source.as_str());
+        active.remove(&doc.uri);
+        Some(selected)
     }
-    for forward_source in resolve_omena_query_sass_forward_sources(&sources) {
-        push_relative(forward_source.as_str());
-    }
-    uris
-}
-
-fn collect_document_variable_values(
-    document: &LspTextDocumentState,
-    values: &mut BTreeMap<CanonicalCustomPropertyNameV0, Option<String>>,
-) {
-    let mut has_sass_variable_declaration = false;
-    for candidate in &document.style_candidates {
-        if candidate.kind == "sassVariableDeclaration" {
-            has_sass_variable_declaration = true;
-            break;
-        }
-    }
-    if !has_sass_variable_declaration {
-        return;
-    }
-    let line_index = OmenaLineIndexV0::new(document.text.as_str());
-    for declaration in document
-        .style_candidates
-        .iter()
-        .filter(|declaration| declaration.kind == "sassVariableDeclaration")
-    {
-        values
-            .entry(declaration.name.to_custom_key())
-            .or_insert_with(|| {
-                sass_variable_declaration_value_with_line_index(
-                    document.text.as_str(),
-                    &line_index,
-                    declaration.range.start,
-                )
-            });
-    }
-}
-
-fn sass_variable_declaration_value_with_line_index(
-    source: &str,
-    line_index: &OmenaLineIndexV0,
-    position: omena_query::ParserPositionV0,
-) -> Option<String> {
-    let line_start = line_index.byte_offset_for_position(source, position.line, 0)?;
-    let line_end = source[line_start..]
-        .find('\n')
-        .map(|offset| line_start + offset)
-        .unwrap_or(source.len());
-    let line = source[line_start..line_end].trim();
-    let (_, value) = line.split_once(':')?;
-    let value = value
-        .trim()
-        .trim_end_matches(';')
-        .trim()
-        .trim_end_matches("!default")
-        .trim();
-    (!value.is_empty()).then(|| value.to_string())
 }
 
 #[cfg(test)]
 mod line_index_tests {
-    use super::*;
-
     #[test]
     fn shared_index_value_extraction_matches_the_query_hover_oracle() {
-        for source in [
-            "$accent: #ff0066;\n",
-            "$accent: rgb(1 2 3) !default;\n",
-            "$accent: ;\n",
+        let engine = omena_query::OmenaWorkspaceEngineV0::default();
+        for (source, expected) in [
+            ("$accent: #ff0066;\n", Some("#ff0066")),
+            ("$accent: rgb(1 2 3) !default;\n", Some("rgb(1 2 3)")),
+            ("$accent: ;\n", None),
+            ("$a: #123; $accent: #456;\n", Some("#456")),
         ] {
+            let bindings = engine.sass_binding_ranges("/style.scss", source);
+            let actual = bindings
+                .exported("variable", "accent")
+                .and_then(|range| bindings.static_value(range));
+            assert_eq!(actual, expected, "{source}");
             let position = omena_query::ParserPositionV0 {
                 line: 0,
-                character: 0,
+                character: source.find("$accent").unwrap_or_default(),
             };
-            let line_index = OmenaLineIndexV0::new(source);
-            let actual =
-                sass_variable_declaration_value_with_line_index(source, &line_index, position);
-            let expected =
+            let hover =
                 omena_query::summarize_omena_query_style_hover_render_parts_for_hover_position(
                     source,
                     "sassVariableDeclaration",
                     "$accent",
                     position,
-                )
-                .value;
-            assert_eq!(actual, expected);
+                );
+            assert_eq!(hover.value.as_deref(), expected, "{source}");
         }
     }
 }

@@ -2190,7 +2190,7 @@ const fn stable_ir_selector_kind(kind: ParsedSelectorFactKind) -> StableTransfor
 
 const fn stable_ir_variable_kind(kind: ParsedVariableFactKind) -> StableTransformIrNodeKindV0 {
     match kind {
-        ParsedVariableFactKind::ScssDeclaration => {
+        ParsedVariableFactKind::ScssDeclaration | ParsedVariableFactKind::ScssParameter => {
             StableTransformIrNodeKindV0::ScssVariableDeclaration
         }
         ParsedVariableFactKind::ScssReference => StableTransformIrNodeKindV0::ScssVariableReference,

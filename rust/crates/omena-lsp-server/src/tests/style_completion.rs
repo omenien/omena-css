@@ -241,3 +241,57 @@ fn completion_labels(
         .map(ToString::to_string)
         .collect())
 }
+
+#[test]
+fn sass_completion_keeps_namespaces_exact_and_callables_in_their_own_contexts() -> TestResult {
+    let uri = "file:///workspace-a/app.scss";
+    for (rule, expr, want, absent) in [
+        (
+            "@use './tokens' as theme_x;",
+            "color:theme_x.",
+            "theme_x.tone",
+            "theme_x.mix",
+        ),
+        (
+            "@use './tokens' as theme_x;",
+            "color:theme-x.",
+            "",
+            "theme-x.tone",
+        ),
+        (
+            "@use './tokens' as theme_x;",
+            "@include theme_x.",
+            "theme_x.mix",
+            "theme_x.func",
+        ),
+        (
+            "@use './tokens' as theme_x;",
+            "color:theme_x.$fo_o",
+            "theme_x.$fo_o",
+            "theme_x.$secret",
+        ),
+        ("@use './tokens' as *;", "color:to", "tone", "mix"),
+        ("@function tone(){@return red}", "color:to", "tone", "mix"),
+        ("@function tone(){@return red}", "content:'to", "", "tone"),
+    ] {
+        let text = format!("{rule}\n.a{{{expr};}}");
+        let mut state = LspShellState::default();
+        open_style_document(&mut state, uri, &text, 1);
+        open_style_document(
+            &mut state,
+            "file:///workspace-a/_tokens.scss",
+            "@mixin mix{} @mixin tone{} @function tone(){@return red} @function func(){@return red} $fo-o:red;",
+            1,
+        );
+        let labels = completion_labels(
+            &mut state,
+            uri,
+            parser_position_for_byte_offset(&text, text.len() - 2),
+        )?;
+        if !want.is_empty() {
+            assert!(labels.iter().any(|s| s == want), "{text}: {labels:?}");
+        }
+        assert!(!labels.iter().any(|s| s == absent), "{text}: {labels:?}");
+    }
+    Ok(())
+}

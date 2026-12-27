@@ -687,7 +687,7 @@ pub fn summarize_omena_query_style_hover_render_parts(
     position: ParserPositionV0,
 ) -> OmenaQueryStyleHoverRenderPartsV0 {
     summarize_omena_query_style_hover_render_parts_with_branch_scope(
-        source, kind, name, position, None, None,
+        source, kind, name, position, None, None, None,
     )
 }
 
@@ -707,6 +707,7 @@ pub fn summarize_omena_query_style_hover_render_parts_for_hover_position(
         position,
         branch_scope,
         None,
+        None,
     )
 }
 
@@ -717,6 +718,7 @@ fn summarize_omena_query_style_hover_render_parts_with_branch_scope(
     position: ParserPositionV0,
     selector_branch_scope: Option<HoverCascadeBranchScope>,
     precollected_target_declarations: Option<&[cascade_checker::QueryCheckerCascadeDeclaration]>,
+    document: Option<&omena_parser::ParsedStyleDocumentV0>,
 ) -> OmenaQueryStyleHoverRenderPartsV0 {
     let mut parts = OmenaQueryStyleHoverRenderPartsV0 {
         schema_version: "0",
@@ -758,7 +760,18 @@ fn summarize_omena_query_style_hover_render_parts_with_branch_scope(
             if sass_symbol_kind_from_candidate_kind(kind) == Some("variable")
                 && is_sass_symbol_declaration_kind(kind)
             {
-                parts.value = sass_variable_value_from_declaration_line(parts.snippet.as_str());
+                let parsed;
+                let doc = match document {
+                    Some(doc) => doc,
+                    None => {
+                        parsed = omena_parser::ParsedStyleDocumentV0::new(
+                            source,
+                            OmenaParserStyleDialect::Scss,
+                        );
+                        &parsed
+                    }
+                };
+                parts.value = sass_variable_declaration_at_position(doc, position);
             } else if matches!(
                 sass_symbol_kind_from_candidate_kind(kind),
                 Some("mixin" | "function")
@@ -834,6 +847,7 @@ pub fn summarize_omena_query_style_hover_render_parts_for_workspace_file_hover_p
         name,
         position,
         branch_scope.clone(),
+        None,
         None,
     );
     if kind == "selector" {
@@ -931,6 +945,14 @@ fn summarize_omena_query_style_hover_render_parts_for_target_with_substrate(
         position,
         branch_scope.clone(),
         substrate.declarations_for_style_path(target_style_path),
+        substrate
+            .entries
+            .iter()
+            .find(|entry| {
+                entry.style_path == target_style_path
+                    && entry.facts.style_source == target_style_source
+            })
+            .map(|entry| entry.facts.document()),
     );
     if kind == "selector" {
         let module_graph_narrowings =
@@ -1878,6 +1900,18 @@ struct StyleFactData {
 }
 
 impl OmenaQueryStyleFactEntry {
+    // The host's import inventory still contains CSS requests. Sass
+    // symbol resolution, configuration and its incremental view see only
+    // evaluated Sass edges, in exactly the parser's occurrence order.
+    fn evaluated_sass_edges(&self) -> impl Iterator<Item = &OmenaQuerySassModuleEdgeFactV0> {
+        self.facts
+            .sass_module_edges
+            .iter()
+            .zip(&self.document().facts().sass_module_edges)
+            .filter(|(_, edge)| !edge.is_plain_css_import(&self.style_source))
+            .map(|(edge, _)| edge)
+    }
+
     fn document(&self) -> &omena_parser::ParsedStyleDocumentV0 {
         &self.parser_materialization.0
     }
@@ -2350,7 +2384,7 @@ fn module_interface_projection_for_query(
         custom_property_decl_names: custom_property_decl_names_for_query(entry),
         custom_property_ref_names: custom_property_ref_names_for_query(entry),
         style_dependency_sources: collect_style_module_dependency_sources_from_facts(&entry.facts),
-        sass_module_edges: entry.facts.sass_module_edges.clone(),
+        sass_module_edges: entry.evaluated_sass_edges().cloned().collect(),
         sass_module_configurable_variable_names: sass_module_configurable_variable_names_for_query(
             entry,
         ),
@@ -2514,7 +2548,7 @@ fn sass_module_rule_configuration_surfaces_for_query(
     let mut surfaces = Vec::new();
     let mut sass_use_rule_ordinal = 0usize;
     let mut sass_forward_rule_ordinal = 0usize;
-    for edge in &entry.facts.sass_module_edges {
+    for edge in entry.evaluated_sass_edges() {
         match edge.kind {
             "sassUse" => {
                 surfaces.push(OmenaQuerySassModuleRuleConfigurationSurfaceV0 {
@@ -2672,7 +2706,7 @@ fn summarize_sass_module_cross_file_resolution(
 
     let mut has_any_sass_module_edges = false;
     for entry in style_fact_entries {
-        if !entry.facts.sass_module_edges.is_empty() {
+        if entry.evaluated_sass_edges().next().is_some() {
             has_any_sass_module_edges = true;
             break;
         }
@@ -2776,7 +2810,7 @@ fn summarize_sass_module_cross_file_resolution(
     for entry in style_fact_entries {
         let mut sass_use_rule_ordinal = 0usize;
         let mut sass_forward_rule_ordinal = 0usize;
-        for edge in &entry.facts.sass_module_edges {
+        for edge in entry.evaluated_sass_edges() {
             let rule_ordinal = match edge.kind {
                 "sassUse" => {
                     let rule_ordinal = sass_use_rule_ordinal;
@@ -4750,15 +4784,22 @@ fn sass_symbol_reference_candidate_kind(symbol_kind: &str, role: &str) -> &'stat
     }
 }
 
-fn sass_variable_value_from_declaration_line(line: &str) -> Option<String> {
-    let (_, value) = line.split_once(':')?;
-    let value = value
-        .trim()
-        .trim_end_matches(';')
-        .trim()
-        .trim_end_matches("!default")
-        .trim();
-    (!value.is_empty()).then(|| value.to_string())
+fn sass_variable_declaration_at_position(
+    document: &omena_parser::ParsedStyleDocumentV0,
+    position: ParserPositionV0,
+) -> Option<String> {
+    let offset = byte_offset_for_parser_position(document.text(), position)?;
+    document
+        .facts()
+        .variables
+        .iter()
+        .find(|fact| {
+            fact.kind == omena_parser::ParsedVariableFactKind::ScssDeclaration
+                && (usize::from(fact.range.start())..=usize::from(fact.range.end()))
+                    .contains(&offset)
+        })
+        .and_then(|fact| fact.value_repr.as_deref())
+        .map(str::to_owned)
 }
 
 fn sass_callable_definition_render_parts(

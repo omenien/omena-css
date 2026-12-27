@@ -1,0 +1,229 @@
+//! Simulate edits in a read snapshot. Source order, not offsets shifted by
+//! the edits, identifies each declaration while comparing both revisions.
+use std::collections::{BTreeMap, BTreeSet};
+
+use omena_query::{OmenaWorkspaceOccurrenceV0, ParserRangeV0, fold_sass_symbol_name as fold};
+use omena_syntax::OmenaLineIndexV0;
+use serde_json::{Value, json};
+
+use super::{sass_binding_ranges, sass_symbol_definitions_for_candidate, symbol_candidates};
+use crate::{
+    LspDocumentOrigin, LspQueryReadView, LspShellState, LspStyleHoverCandidate,
+    LspTextDocumentState, is_sass_symbol_candidate_kind, resolution_inputs_for_workspace_uri,
+    sass_symbol_kind_from_candidate_kind as family,
+};
+
+pub(crate) fn writable_target(
+    state: &dyn LspQueryReadView,
+    doc: &LspTextDocumentState,
+    candidate: &LspStyleHoverCandidate,
+) -> bool {
+    if doc.origin != LspDocumentOrigin::Local {
+        return false;
+    }
+    let defs = sass_symbol_definitions_for_candidate(state, doc, candidate);
+    let [(uri, decl)] = defs.as_slice() else {
+        return false;
+    };
+    state.document(uri).is_some_and(|owner| {
+        owner.origin == LspDocumentOrigin::Local
+            && sass_binding_ranges(state, owner)
+                .origin(decl.range)
+                .is_some()
+    }) && fold(&candidate.identity_name()) == fold(&decl.identity_name())
+}
+
+type Ordinal = (String, usize);
+
+/// Discard a plan if an occurrence starts or stops resolving, or if a
+/// read would silently select a different same-spelled definition.
+fn binding(
+    state: &dyn LspQueryReadView,
+    doc: &LspTextDocumentState,
+    candidate: &LspStyleHoverCandidate,
+) -> Option<BTreeSet<Ordinal>> {
+    let mut result = BTreeSet::new();
+    for (uri, decl) in sass_symbol_definitions_for_candidate(state, doc, candidate) {
+        let target = state.document(&uri)?;
+        let origin = sass_binding_ranges(state, target).origin(decl.range)?;
+        let order = symbol_candidates(state, target)
+            .iter()
+            .filter(|c| is_sass_symbol_candidate_kind(c.kind))
+            .position(|c| c.range == origin && family(c.kind) == family(decl.kind))?;
+        result.insert((uri, order));
+    }
+    Some(result)
+}
+
+fn current_disk_or_overlay(state: &LspShellState, doc: &LspTextDocumentState) -> bool {
+    state.has_open_document_uri(&doc.uri)
+        || crate::file_uri_to_path(&doc.uri)
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .is_some_and(|s| s == doc.text)
+}
+
+pub(super) fn checked_rename(
+    state: &LspShellState,
+    doc: &LspTextDocumentState,
+    selected: &LspStyleHoverCandidate,
+    occurrences: &[&OmenaWorkspaceOccurrenceV0],
+    new_name: &str,
+) -> Option<Value> {
+    let kind = family(selected.kind)?;
+    let old = fold(&selected.identity_name());
+    let new = fold(new_name);
+    let target = binding(state, doc, selected)?;
+    if target.len() != 1 {
+        return None;
+    }
+    let mut plan: BTreeMap<&str, BTreeMap<ParserRangeV0, &OmenaWorkspaceOccurrenceV0>> =
+        BTreeMap::new();
+    for &occurrence in occurrences {
+        if !occurrence.rename_target || fold(&occurrence.name) != old {
+            return None;
+        }
+        plan.entry(&occurrence.uri)
+            .or_default()
+            .insert(occurrence.range, occurrence);
+    }
+    let (owner_uri, _) = target.first()?;
+    let owner = state.document(owner_uri)?;
+    if !plan.contains_key(owner.uri.as_str()) {
+        return None;
+    }
+    let exported = sass_binding_ranges(state, owner)
+        .exported(kind, &old)
+        .is_some();
+    if exported && new.starts_with('-') {
+        return None;
+    }
+    let mut proposed = state.query_snapshot();
+    let mut changes = BTreeMap::new();
+    let view = crate::document_state::open_style_view(state);
+    for (&uri, edits) in &plan {
+        let original = state.document(uri)?;
+        if !current_disk_or_overlay(state, original) {
+            return None;
+        }
+        let index = OmenaLineIndexV0::new(&original.text);
+        let mut text = original.text.clone();
+        let mut last = text.len();
+        let mut response = Vec::new();
+        for (range, occurrence) in edits.iter().rev() {
+            let offset = |position| {
+                crate::protocol::byte_offset_for_parser_position_with_line_index(
+                    &original.text,
+                    &index,
+                    position,
+                )
+            };
+            let start = offset(range.start)?;
+            let end = offset(range.end)?;
+            if end > last || start >= end {
+                return None;
+            }
+            let raw = original.text.get(start..end)?;
+            let sigil = if occurrence.kind
+                == omena_query::OmenaWorkspaceOccurrenceKindV0::SassVariableReference
+            {
+                "$"
+            } else {
+                ""
+            };
+            if raw.strip_prefix(sigil)? != occurrence.name {
+                return None;
+            }
+            let replacement = format!("{sigil}{new_name}");
+            text.replace_range(start..end, &replacement);
+            last = start;
+            response.push(json!({"range":range,"newText":replacement}));
+        }
+        let inputs =
+            resolution_inputs_for_workspace_uri(state, original.workspace_folder_uri.as_deref());
+        let edited = proposed.state.document_mut(uri)?;
+        edited.text = text;
+        crate::query_reuse::refresh_document_reusable_indexes(edited, &inputs, &view);
+        response.reverse();
+        changes.insert(uri, response);
+    }
+    for original in state.query_documents().values() {
+        let touched = plan.get(original.uri.as_str());
+        if touched.is_none() && (!exported || !crate::is_style_document_uri(&original.uri)) {
+            continue;
+        }
+        let scope = sass_binding_ranges(state, original);
+        // V0 occurrence edits do not include filter/configuration tokens.
+        // Do not publish half a rename across an affected module boundary.
+        if exported
+            && scope.sensitive_module_sources().any(|source| {
+                crate::resolve_lsp_style_uri_for_specifier(state, original, source).is_some_and(
+                    |uri| {
+                        uri == *owner_uri
+                            || super::sass_symbol_declarations_for_uri(state, &uri, kind, selected)
+                                .iter()
+                                .any(|(path, _)| path == owner_uri)
+                    },
+                )
+            })
+        {
+            return None;
+        }
+        let edited = proposed.state.document(&original.uri)?;
+        let before = symbol_candidates(state, original);
+        let after = symbol_candidates(&proposed, edited);
+        let mut after = after
+            .iter()
+            .filter(|c| is_sass_symbol_candidate_kind(c.kind));
+        let mut observed = 0;
+        let mut owners = BTreeMap::new();
+        for c in before
+            .iter()
+            .filter(|c| is_sass_symbol_candidate_kind(c.kind))
+        {
+            let next = after.next()?;
+            if c.kind != next.kind || c.namespace != next.namespace {
+                return None;
+            }
+            let changed = touched.is_some_and(|edits| edits.contains_key(&c.range));
+            let name = c.identity_name();
+            if next.identity_name() != if changed { new_name } else { &name } {
+                return None;
+            }
+            if family(c.kind) != Some(kind) {
+                continue;
+            }
+            let folded = fold(&name);
+            if changed {
+                observed += 1;
+            }
+            if !changed && folded != old && folded != new {
+                continue;
+            }
+            if scope.is_deferred(c.range)
+                || sass_binding_ranges(&proposed, edited).is_deferred(next.range)
+            {
+                return None;
+            }
+            let start = binding(state, original, c)?;
+            let end = binding(&proposed, edited, next)?;
+            if start != end
+                || changed != (start == target)
+                || (start.len() > 1 && start.intersection(&target).next().is_some())
+            {
+                return None;
+            }
+            // Reject capture by a same-scope declaration even without a read.
+            if let Some(origin) = end.first()
+                && fold(&next.identity_name()) == new
+                && let Some(other) = owners.insert(origin.clone(), folded.clone())
+                && other != folded
+            {
+                return None;
+            }
+        }
+        if after.next().is_some() || observed != touched.map_or(0, BTreeMap::len) {
+            return None;
+        }
+    }
+    Some(json!({"changes":changes}))
+}

@@ -8,7 +8,7 @@ use omena_resolver::{
 };
 
 use super::super::diagnostic_suppressions::OmenaStrictnessLevelV0;
-use super::super::parser_facade::collect_omena_query_omena_parser_style_facts_raw;
+mod closure;
 use super::sass_symbols::{
     apply_sass_forward_prefix, fold_sass_symbol_name, sass_forward_filter_name_matches_symbol,
 };
@@ -132,32 +132,32 @@ pub(super) fn collect_omena_query_external_top_any_sass_symbol_ranges(
         tsconfig_path_mappings,
         external_sifs,
     };
-    let facts = collect_omena_query_omena_parser_style_facts_raw(
-        target.style_source.as_str(),
-        omena_parser_dialect_for_style_path(target_style_path),
-    );
+    let Some(entry) = substrate.style_fact_entries.iter().find(|entry| {
+        entry.style_path == target_style_path && entry.style_source == target.style_source
+    }) else {
+        return Default::default();
+    };
+    let facts = entry.document().facts();
     let line_index = omena_query_line_index(target.style_source.as_str());
     // The protocol lattice is the single source of truth: a namespace is TopAny iff its
     // external edge classifies to a `top == TopAny` state (Missing/Partial/Stale). A
     // Resolved (TopOpaque) edge, backed by a complete SIF, stays subject to ordinary
     // missing-symbol checking.
-    let top_any_namespaces = facts
-        .sass_module_edges
-        .iter()
-        .filter(|edge| {
-            resolution_edge_for_parser_fact(resolution, target_style_path, edge)
+    let top_any_namespaces = evaluated_edges(facts, &target.style_source)
+        .filter(|(ordinal, edge)| {
+            resolution_edge_for_parser_fact(resolution, target_style_path, edge, *ordinal)
                 .and_then(|resolution_edge| {
                     classify_external_boundary_state_for_edge(
                         edge,
                         resolution_edge,
                         external_sif_context,
-                        &facts,
+                        facts,
                         external_sifs,
                     )
                 })
                 .is_some_and(|state| state.top == OmenaResolverBoundaryTopV0::TopAny)
         })
-        .filter_map(|edge| match edge.kind {
+        .filter_map(|(_, edge)| match edge.kind {
             ParsedSassModuleEdgeFactKind::Use
                 if edge.namespace_kind == Some("default")
                     || edge.namespace_kind == Some("alias") =>
@@ -177,7 +177,7 @@ pub(super) fn collect_omena_query_external_top_any_sass_symbol_ranges(
 
     facts
         .sass_symbols
-        .into_iter()
+        .iter()
         .filter(|symbol| omena_query_sass_symbol_fact_kind_is_reference(symbol.kind))
         .filter(|symbol| top_any_namespaces.contains(&symbol.namespace))
         .map(|symbol| {
@@ -218,23 +218,17 @@ fn classify_external_boundary_state(
         url: edge.source.clone(),
     };
 
-    if let Some(dependency) = sif.sif.dependencies.iter().find(|dependency| {
-        find_sif_dependency(sif, dependency.canonical_url.as_str(), external_sifs)
-            .map(|dependency_sif| {
-                dependency_sif.sif.fingerprints.interface_hash != dependency.interface_hash
-            })
-            .unwrap_or(false)
-    }) {
-        return OmenaResolverBoundaryStateV0::stale(
-            canonical_url,
-            format!(
-                "external SIF dependency '{}' interface hash drifted from the lockfile-recorded hash",
-                dependency.canonical_url
-            ),
-        );
+    let surface = closure::selected(sif, external_sifs);
+    if let Some(problem) = surface.limitation {
+        if problem == closure::Limitation::Stale {
+            return OmenaResolverBoundaryStateV0::stale(canonical_url, problem.reason());
+        }
+        return OmenaResolverBoundaryStateV0::partial(problem.reason());
     }
-
-    let exported = collect_sif_exported_sass_symbol_keys(sif, external_sifs);
+    if edge.configured {
+        return OmenaResolverBoundaryStateV0::partial(closure::Limitation::Configuration.reason());
+    }
+    let exported = &surface.members;
     let mut referenced = 0usize;
     let mut covered = 0usize;
     for symbol in &target_facts.sass_symbols {
@@ -245,7 +239,7 @@ fn classify_external_boundary_state(
             continue;
         }
         referenced += 1;
-        if exported.contains(&(symbol.symbol_kind, fold_sass_symbol_name(&symbol.name))) {
+        if exported.contains_key(&(symbol.symbol_kind, fold_sass_symbol_name(&symbol.name))) {
             covered += 1;
         }
     }
@@ -273,9 +267,9 @@ fn sass_symbol_reference_belongs_to_edge(
         ParsedSassModuleEdgeFactKind::Use if edge.namespace_kind == Some("wildcard") => {
             reference_namespace.is_none()
         }
-        ParsedSassModuleEdgeFactKind::Import | ParsedSassModuleEdgeFactKind::Forward => {
-            reference_namespace.is_none()
-        }
+        // Forwarded members are exposed to callers, never introduced as
+        // unqualified bindings of the forwarding module.
+        ParsedSassModuleEdgeFactKind::Import => reference_namespace.is_none(),
         _ => false,
     }
 }
@@ -306,30 +300,27 @@ pub(super) fn summarize_omena_query_external_sif_boundary_diagnostics(
         tsconfig_path_mappings,
         external_sifs,
     };
-    let facts = collect_omena_query_omena_parser_style_facts_raw(
-        target.style_source.as_str(),
-        omena_parser_dialect_for_style_path(target_style_path),
-    );
+    let Some(entry) = substrate.style_fact_entries.iter().find(|entry| {
+        entry.style_path == target_style_path && entry.style_source == target.style_source
+    }) else {
+        return Default::default();
+    };
+    let facts = entry.document().facts();
     let line_index = omena_query_line_index(target.style_source.as_str());
-    let mut emitted = BTreeSet::new();
     let mut diagnostics = Vec::new();
-    for edge in &facts.sass_module_edges {
-        if edge.is_plain_css_import(&target.style_source) {
-            continue;
-        }
-        if !emitted.insert((edge.kind, edge.source.clone())) {
-            continue;
-        }
-        let Some(state) = resolution_edge_for_parser_fact(resolution, target_style_path, edge)
-            .and_then(|resolution_edge| {
-                classify_external_boundary_state_for_edge(
-                    edge,
-                    resolution_edge,
-                    external_sif_context,
-                    &facts,
-                    external_sifs,
-                )
-            })
+    for (ordinal, edge) in evaluated_edges(facts, &target.style_source) {
+        let Some(state) =
+            resolution_edge_for_parser_fact(resolution, target_style_path, edge, ordinal).and_then(
+                |resolution_edge| {
+                    classify_external_boundary_state_for_edge(
+                        edge,
+                        resolution_edge,
+                        external_sif_context,
+                        facts,
+                        external_sifs,
+                    )
+                },
+            )
         else {
             continue;
         };
@@ -361,10 +352,15 @@ pub(super) fn summarize_omena_query_external_sif_boundary_diagnostics(
                 },
             ),
             message: format!(
-                "External Sass module '{}' is {} ({}); {}",
+                "External Sass module '{}' is {} ({}); {}{}",
                 edge.source,
                 state.state_name,
                 state.top_name,
+                if state.state == OmenaResolverBoundaryStateKindV0::Partial {
+                    format!("{}. ", state.reason)
+                } else {
+                    String::new()
+                },
                 external_boundary_remediation_hint(state.state)
             ),
             tags: Vec::new(),
@@ -387,7 +383,7 @@ fn external_boundary_remediation_hint(state: OmenaResolverBoundaryStateKindV0) -
             "regenerate the SIF/lockfile so its dependency interface hashes match."
         }
         OmenaResolverBoundaryStateKindV0::Partial => {
-            "some referenced symbols are absent from the SIF interface; regenerate the SIF or fix the reference."
+            "supply the selected dependencies and check the interface, configuration and references."
         }
         OmenaResolverBoundaryStateKindV0::Unresolved => {
             "the resolver cannot canonicalize this reference; fix the specifier or add it to the workspace."
@@ -496,14 +492,39 @@ fn classify_external_boundary_state_for_edge(
     }
 }
 
+// Ordinals are per rule kind, as in the resolver and configuration table.
+fn evaluated_edges<'a>(
+    facts: &'a omena_parser::ParsedStyleFacts,
+    source: &'a str,
+) -> impl Iterator<Item = (usize, &'a ParsedSassModuleEdgeFact)> {
+    let (mut uses, mut forwards) = (0, 0);
+    facts
+        .sass_module_edges
+        .iter()
+        .filter(move |edge| !edge.is_plain_css_import(source))
+        .map(move |edge| {
+            let count = match edge.kind {
+                ParsedSassModuleEdgeFactKind::Use => &mut uses,
+                ParsedSassModuleEdgeFactKind::Forward => &mut forwards,
+                ParsedSassModuleEdgeFactKind::Import => return (0, edge),
+            };
+            let ordinal = *count;
+            *count += 1;
+            (ordinal, edge)
+        })
+}
+
 fn resolution_edge_for_parser_fact<'a>(
     resolution: &'a OmenaQuerySassModuleCrossFileResolutionV0,
     target_style_path: &str,
     parser_edge: &ParsedSassModuleEdgeFact,
+    ordinal: usize,
 ) -> Option<&'a OmenaQuerySassModuleEdgeResolutionV0> {
     resolution.edges.iter().find(|resolution_edge| {
         resolution_edge.from_style_path == target_style_path
             && resolution_edge.source == parser_edge.source
+            && resolution_edge.rule_ordinal == ordinal
+            && resolution_edge.namespace == parser_edge.namespace
             && parser_sass_module_edge_kind_label(parser_edge.kind) == resolution_edge.edge_kind
     })
 }
@@ -570,75 +591,67 @@ pub(super) fn collect_sif_exported_sass_symbol_keys(
     resolved: ResolvedExternalSif<'_>,
     external_sifs: &[OmenaQueryExternalSifInputV0],
 ) -> BTreeSet<(&'static str, String)> {
-    let mut visiting = BTreeSet::new();
-    collect_sif_exported_sass_symbol_keys_inner(resolved, external_sifs, &mut visiting)
+    closure::selected(resolved, external_sifs)
+        .members
+        .keys()
+        .cloned()
+        .collect()
 }
 
-fn collect_sif_exported_sass_symbol_keys_inner(
-    resolved: ResolvedExternalSif<'_>,
-    external_sifs: &[OmenaQueryExternalSifInputV0],
-    visiting: &mut BTreeSet<(String, String)>,
-) -> BTreeSet<(&'static str, String)> {
-    let sif = &resolved.sif;
-    let visit_key = resolved
-        .admission
-        .map(|edge| {
-            (
-                edge.resolved_style_url.clone(),
-                edge.sif_artifact_hash.clone(),
-            )
-        })
-        .unwrap_or_else(|| (sif.canonical_url.clone(), String::new()));
-    if !visiting.insert(visit_key.clone()) {
-        return BTreeSet::new();
-    }
-    let mut exported = BTreeSet::new();
-    exported.extend(sif.exports.variables.iter().map(|variable| {
-        (
-            "variable",
-            fold_sass_symbol_name(variable.name.trim_start_matches('$')),
-        )
-    }));
-    exported.extend(
-        sif.exports
-            .mixins
-            .iter()
-            .map(|mixin| ("mixin", fold_sass_symbol_name(mixin.name.as_str()))),
-    );
-    exported.extend(
-        sif.exports
-            .functions
-            .iter()
-            .map(|function| ("function", fold_sass_symbol_name(function.name.as_str()))),
-    );
-    exported.extend(sif.exports.placeholders.iter().map(|placeholder| {
-        (
-            "placeholder",
-            fold_sass_symbol_name(placeholder.name.trim_start_matches('%')),
-        )
-    }));
-    for forward in &sif.exports.forwards {
-        let Some(forwarded_sif) =
-            find_sif_dependency(resolved, &forward.canonical_url, external_sifs)
-        else {
-            continue;
-        };
-        let forwarded_exports =
-            collect_sif_exported_sass_symbol_keys_inner(forwarded_sif, external_sifs, visiting);
-        for (symbol_kind, name) in forwarded_exports {
-            if !sif_forward_visibility_allows(forward, symbol_kind, name.as_str()) {
-                continue;
-            }
-            exported.insert((
-                symbol_kind,
-                fold_sass_symbol_name(
-                    apply_sass_forward_prefix(forward.prefix.as_deref(), name.as_str()).as_str(),
-                ),
-            ));
+impl crate::OmenaSassBindingRangesV0 {
+    /// Resolve in the importing document's admission context. Only legacy
+    /// inputs without any admission edges may use a host-resolved URL.
+    pub fn external_member(
+        &self,
+        style_path: &str,
+        source: &str,
+        resolved_url: Option<&str>,
+        family: &'static str,
+        name: &str,
+        inputs: &[OmenaQueryExternalSifInputV0],
+    ) -> Option<crate::OmenaExternalSassMemberV0> {
+        if self.configured_sources.contains(source)
+            || !self
+                .sources
+                .module_use_edges
+                .iter()
+                .any(|edge| edge.source == source)
+        {
+            return None;
         }
+        let resolved = if inputs
+            .iter()
+            .any(|input| !input.admitted_resolution_edges.is_empty())
+        {
+            find_admitted_sif(
+                &crate::OmenaQueryExternalSifImportOriginV0::Document {
+                    style_path: style_path.to_owned(),
+                },
+                source,
+                inputs,
+            )?
+        } else {
+            let input = find_omena_query_external_sif(source, inputs)
+                .or_else(|| find_omena_query_external_sif(resolved_url?, inputs))?;
+            ResolvedExternalSif {
+                input,
+                admission: None,
+            }
+        };
+        let surface = closure::selected(resolved, inputs);
+        if surface.limitation.is_some() {
+            return None;
+        }
+        surface
+            .members
+            .get(&(family, fold_sass_symbol_name(name)))?
+            .as_deref()
+            .cloned()
     }
-    visiting.remove(&visit_key);
-    exported
+
+    pub fn configured_source(&self, source: &str) -> bool {
+        self.configured_sources.contains(source)
+    }
 }
 
 fn find_sif_dependency<'a>(
@@ -659,10 +672,13 @@ fn find_sif_dependency<'a>(
     }
     let candidates =
         collect_sif_forward_canonical_url_candidates(&resolved.sif.canonical_url, specifier);
-    candidates
+    let mut matching = candidates
         .iter()
-        .find_map(|candidate| find_omena_query_external_sif(candidate, external_sifs))
-        .map(|input| ResolvedExternalSif {
+        .filter_map(|candidate| find_omena_query_external_sif(candidate, external_sifs));
+    let input = matching.next()?;
+    matching
+        .all(|other| other.sif == input.sif)
+        .then_some(ResolvedExternalSif {
             input,
             admission: None,
         })
@@ -734,13 +750,15 @@ fn find_omena_query_external_sif<'a>(
     canonical_url: &str,
     external_sifs: &'a [OmenaQueryExternalSifInputV0],
 ) -> Option<&'a OmenaQueryExternalSifInputV0> {
-    external_sifs.iter().find(|input| {
+    let mut matches = external_sifs.iter().filter(|input| {
         omena_query_external_sif_canonical_urls_match(input.canonical_url.as_str(), canonical_url)
             || omena_query_external_sif_canonical_urls_match(
                 input.sif.canonical_url.as_str(),
                 canonical_url,
             )
-    })
+    });
+    let first = matches.next()?;
+    matches.all(|other| other.sif == first.sif).then_some(first)
 }
 
 #[cfg(test)]

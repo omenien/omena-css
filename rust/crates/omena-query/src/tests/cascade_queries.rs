@@ -629,12 +629,12 @@ fn tracked_style_var_sites_have_the_pinned_product_status_distribution() {
     }
     conditional.insert(("next-dashboard-shell.module.scss".to_owned(), 21), 1);
     assert_eq!(uncertain, conditional);
-    assert_eq!(site_count, 40, "the git-tracked var() site census changed");
+    assert_eq!(site_count, 41, "the git-tracked var() site census changed");
     assert_eq!(
         statuses,
         BTreeMap::from([
             ("indeterminate".to_string(), 12),
-            ("invalidAtComputedValueTime".to_string(), 16),
+            ("invalidAtComputedValueTime".to_string(), 17),
             ("resolved".to_string(), 12),
         ]),
         "the product status distribution for tracked var() sites changed"
@@ -694,13 +694,13 @@ fn tracked_style_diagnostics_preserve_the_pinned_rule_census() {
     }
 
     println!("trackedStyleDiagnosticsFileCount={analyzed_file_count} ruleCounts={counts:?}");
-    assert_eq!(analyzed_file_count, 200);
+    assert_eq!(analyzed_file_count, 201);
     assert_eq!(
         counts,
         BTreeMap::from([
             ("deprecatedSassImport".to_string(), 1),
             ("invalidPropertyValue".to_string(), 13),
-            ("missingCustomProperty".to_string(), 13),
+            ("missingCustomProperty".to_string(), 14),
             ("missingKeyframes".to_string(), 1),
             ("missingSassSymbol".to_string(), 5),
             ("unreachableDeclaration".to_string(), 9),

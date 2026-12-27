@@ -760,10 +760,16 @@ fn resolve_lsp_prepare_rename(state: &dyn LspQueryReadView, params: Option<&Valu
         });
     }
 
-    let Some((_, candidate, _)) = style_candidates_for_params(state, params) else {
+    let Some((uri, candidate, _)) = style_candidates_for_params(state, params) else {
         return Value::Null;
     };
-
+    if is_sass_symbol_candidate_kind(candidate.kind)
+        && !state.document(&uri).is_some_and(|document| {
+            style_symbol_provider::sass_edit::writable_target(state, document, &candidate)
+        })
+    {
+        return Value::Null;
+    }
     json!({
         "range": candidate.range,
         "placeholder": rename_placeholder(&candidate),

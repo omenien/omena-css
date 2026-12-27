@@ -111,6 +111,8 @@ impl Eq for ParsedVariableFact {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ParsedVariableFactKind {
     ScssDeclaration,
+    /// A callable or content-block binding. Never a standalone assignment to erase.
+    ScssParameter,
     ScssReference,
     LessDeclaration,
     LessReference,
@@ -163,7 +165,10 @@ fn variable_facts_from_token_view(tokens: &[Token<'_>]) -> Vec<ParsedVariableFac
             SyntaxKind::ScssVariable => match scss_variable_role(tokens, index) {
                 SassVariableRole::Label => continue,
                 SassVariableRole::Reference => ParsedVariableFactKind::ScssReference,
-                _ => ParsedVariableFactKind::ScssDeclaration,
+                SassVariableRole::Parameter => ParsedVariableFactKind::ScssParameter,
+                SassVariableRole::Loop | SassVariableRole::Declaration => {
+                    ParsedVariableFactKind::ScssDeclaration
+                }
             },
             SyntaxKind::LessVariable => {
                 if next_non_trivia_token(tokens, index + 1)

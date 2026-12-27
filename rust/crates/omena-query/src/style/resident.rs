@@ -74,6 +74,12 @@ impl ResidentStyleV0 {
                 let facts = self.document.facts();
                 let mut result = OmenaSassBindingRangesV0 {
                     sources: sass::sass_module_sources(self.document.text(), facts),
+                    configured_sources: facts
+                        .sass_module_edges
+                        .iter()
+                        .filter(|edge| edge.configured)
+                        .map(|edge| edge.source.clone())
+                        .collect(),
                     forwards: facts
                         .sass_module_edges
                         .iter()
@@ -81,6 +87,7 @@ impl ResidentStyleV0 {
                         .cloned()
                         .collect(),
                     origins: BTreeMap::new(),
+                    literals: BTreeMap::new(),
                     public: BTreeMap::new(),
                     deferred: BTreeSet::new(),
                 };
@@ -97,6 +104,19 @@ impl ResidentStyleV0 {
                         },
                     )
                 };
+                let variables = facts
+                    .variables
+                    .iter()
+                    .filter(|fact| {
+                        fact.kind == omena_parser::ParsedVariableFactKind::ScssDeclaration
+                    })
+                    .map(|fact| {
+                        (
+                            (fact.range.start(), fact.range.end()),
+                            fact.value_repr.as_deref(),
+                        )
+                    })
+                    .collect::<BTreeMap<_, _>>();
                 for (order, symbol) in symbols.iter().enumerate() {
                     let occurrence = range(order);
                     if bindings.possible_capture_for_read(order) {
@@ -108,6 +128,20 @@ impl ResidentStyleV0 {
                     };
                     let definition = range(origin);
                     result.origins.insert(occurrence, definition);
+                    if symbol.kind == omena_parser::ParsedSassSymbolFactKind::VariableDeclaration {
+                        // The variable token includes the '$', the declaration
+                        // name range used by rename deliberately excludes it.
+                        let value = u32::from(symbol.range.start())
+                            .checked_sub(1)
+                            .and_then(|start| variables.get(&(start.into(), symbol.range.end())))
+                            .copied()
+                            .flatten();
+                        result
+                            .literals
+                            .entry(definition)
+                            .and_modify(|existing| *existing = None)
+                            .or_insert_with(|| value.map(str::to_owned));
+                    }
                     if bindings.is_module_declaration(order)
                         && let Some(name) = canonical_public_sass_member_name(&symbol.name)
                     {

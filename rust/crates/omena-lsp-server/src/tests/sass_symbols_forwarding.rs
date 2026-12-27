@@ -284,6 +284,86 @@ fn sass_forward_filters_preserve_prefix_and_exposed_member_kind_in_definitions()
             assert_eq!(result[0]["range"]["start"]["line"], 0);
         }
     }
+    for (id, uri, line, character) in [(7, &target, 0, 2), (8, &src, 1, 21)] {
+        let response=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":id,"method":"textDocument/rename","params":{"textDocument":{"uri":uri},"position":{"line":line,"character":character},"newName":"paint"}})).ok_or("rename")?;
+        assert!(
+            response["result"].is_null(),
+            "prefix/filter must not be stripped: {response:?}"
+        );
+    }
     fs::remove_dir_all(workspace)?;
+    Ok(())
+}
+
+#[test]
+fn sass_checked_rename_respects_flow_parameter_capture_and_collision_boundaries() -> TestResult {
+    let uri = "file:///workspace/edit.scss";
+    for (text, needle, replacement, count) in [
+        (
+            "$x:red;@function f(){@if true{$x:blue;@return $x;}}.b{color:$x}",
+            "return $x",
+            "tmp",
+            2,
+        ),
+        (
+            "$x:red;@function f(){@if true{$x:blue;}@return $x;}.b{color:$x}",
+            "return $x",
+            "tone",
+            3,
+        ),
+        (
+            "@function inc($p){$p:$p + 1;@return $p;}",
+            "return $p",
+            "arg",
+            4,
+        ),
+        (
+            "$x:red; @if true{@if true{$x:blue;}}.b{color:$x}",
+            "color:$x",
+            "tone",
+            3,
+        ),
+        ("$x:red;$y:blue;.a{color:$x}", "color:$x", "y", 0),
+        ("$x:red;.a{$y:blue;color:$x}", "color:$x", "y", 0),
+        (
+            "@mixin m(){color:$x} $x:red;.a{@include m()}",
+            "$x:red",
+            "tone",
+            0,
+        ),
+        (
+            "$ink:red; .a{content:'😀';color:$ink}",
+            "color:$ink",
+            "a-b",
+            2,
+        ),
+        (
+            "$a_b:red;$target:blue; .a{color:$target}",
+            "color:$target",
+            "a-b",
+            0,
+        ),
+    ] {
+        let mut state = LspShellState::default();
+        handle_lsp_message(
+            &mut state,
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{
+            "textDocument":{"uri":uri,"languageId":"scss","version":1,"text":text}}}),
+        );
+        let offset = text.find(needle).ok_or("needle")? + needle.find('$').ok_or("sigil")? + 1;
+        let response=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{
+            "textDocument":{"uri":uri},"position":parser_position_for_byte_offset(text,offset),"newName":replacement}})).ok_or("rename")?;
+        let result = &response["result"];
+        if count == 0 {
+            assert!(result.is_null(), "{text}: {result:?}");
+        } else {
+            assert_eq!(
+                result["changes"][uri].as_array().map(Vec::len),
+                Some(count),
+                "{text}: {result:?}"
+            );
+        }
+        assert_eq!(state.document(uri).map(|doc| doc.text.as_str()), Some(text));
+    }
     Ok(())
 }

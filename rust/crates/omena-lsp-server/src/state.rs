@@ -742,7 +742,13 @@ pub(crate) struct LspWorkspaceOccurrenceDocumentMemoEntry {
 }
 
 /// documentColor cache rows: uri -> (freshness key, rendered informations).
-pub(crate) type LspDocumentColorCacheV0 = BTreeMap<String, ((i64, u64, u64), serde_json::Value)>;
+pub(crate) type LspDocumentColorCacheV0 = BTreeMap<
+    String,
+    (
+        (i64, [u64; crate::tide::ledger::TIDE_INPUT_KIND_COUNT]),
+        serde_json::Value,
+    ),
+>;
 
 #[cfg(feature = "salsa-style-diagnostics")]
 #[derive(Debug, Clone, PartialEq, Eq)]

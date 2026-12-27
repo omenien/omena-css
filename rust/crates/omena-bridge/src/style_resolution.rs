@@ -39,7 +39,7 @@ use serde_json::{Value, json};
 const WORKSPACE_PACKAGE_MANIFEST_SCAN_LIMIT: usize = 1024;
 const EXTERNAL_SIF_CACHE_SCHEMA_VERSION: &str = "1";
 const EXTERNAL_SIF_CACHE_LEGACY_SCHEMA_VERSION: &str = "0";
-const EXTERNAL_SIF_CACHE_KEY_SCHEMA_VERSION: &str = "0";
+const EXTERNAL_SIF_CACHE_KEY_SCHEMA_VERSION: &str = "1";
 const EXTERNAL_SIF_CACHE_PRODUCT: &str = "omena-bridge.external-sif-cache-shard";
 const EXTERNAL_SIF_CACHE_DIR: &str = "external-sif-v0";
 const EXTERNAL_SIF_CACHE_ENV_KILL_SWITCH: &str = "OMENA_BRIDGE_EXTERNAL_SIF_CACHE";

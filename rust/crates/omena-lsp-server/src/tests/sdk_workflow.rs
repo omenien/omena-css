@@ -370,6 +370,10 @@ fn bound_sdk_two_roots_keep_reachable_sif_and_trust_inputs_reconstructable() -> 
     assert!(!a_trust.is_empty());
     assert!(!b_trust.is_empty());
     let a_first = exported_binding(&a)?;
+    let alias = format!("{a_uri}/./");
+    let alternate = export_bound_snapshot(&mut state, &alias)?;
+    assert_eq!(alternate, a, "one root must have one owner and revision");
+    assert_eq!(state.sdk_snapshot_publishers.borrow().len(), 2);
     let reader = state
         .sdk_snapshot_publishers
         .borrow()

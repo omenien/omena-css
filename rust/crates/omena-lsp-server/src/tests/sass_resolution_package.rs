@@ -523,22 +523,12 @@ fn indexes_foreign_package_forward_chain_for_references_without_opening_dependen
             },
         }),
     );
-    let changes = rename
-        .as_ref()
-        .and_then(|response| response.pointer("/result/changes"))
-        .and_then(Value::as_object)
-        .ok_or_else(|| std::io::Error::other("rename should return local edits"))?;
-    assert!(
-        changes
-            .keys()
-            .any(|uri| file_uri_equivalent(uri.as_str(), source_uri.as_str())),
-        "rename should edit the local reference: {rename:?}"
-    );
-    assert!(
-        !changes
-            .keys()
-            .any(|uri| file_uri_equivalent(uri.as_str(), primitives_uri.as_str())),
-        "rename must not edit foreign package declarations: {rename:?}"
+    // The foreign declaration cannot be renamed. A local-only rewrite
+    // to a non-existent export would break the use site.
+    assert_eq!(
+        rename.as_ref().and_then(|r| r.get("result")),
+        Some(&Value::Null),
+        "{rename:?}"
     );
     assert_no_foreign_path_leak(
         "foreign Sass rename response",

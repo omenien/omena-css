@@ -101,7 +101,7 @@ pub(crate) fn resolve_lsp_sdk_workflow(
         "snapshot" | "exportSnapshot" => {
             let request =
                 parse_request::<OmenaSdkSnapshotRequestV0>(envelope.request, "snapshot request")?;
-            if request.workspace_root != envelope.workspace_root {
+            if !workspace_folder_uri_equivalent(&request.workspace_root, &envelope.workspace_root) {
                 return Err(sdk_error(
                     OmenaErrorClassV0::Workspace,
                     "snapshot request root does not match the LSP workspace root",
@@ -157,6 +157,25 @@ pub(crate) fn bound_lsp_workspace(
         OmenaWorkspaceSnapshotInputsV0, OmenaWorkspaceSnapshotSettingsV0,
         OmenaWorkspaceSnapshotSourceV0, OmenaWorkspaceSnapshotTransferV0,
     };
+    // One registered project owns the input set, its completeness and its
+    // publication clock even when a client spells the root as an alias.
+    let inputs = state
+        .resolution
+        .workspace_style_resolution_inputs
+        .keys()
+        .find(|owner| workspace_folder_uri_equivalent(root, owner));
+    let owner = state
+        .workspace_runtime_registry
+        .folders()
+        .find(|folder| workspace_folder_uri_equivalent(root, &folder.uri))
+        .map(|folder| folder.uri.as_str())
+        .or_else(|| inputs.map(String::as_str));
+    let fallback = if owner.is_none() {
+        crate::protocol::canonical_file_uri(root)
+    } else {
+        None
+    };
+    let root = owner.or(fallback.as_deref()).unwrap_or(root);
     let mut styles = lsp_style_sources(state, root);
     let mut documents = state
         .documents
@@ -278,10 +297,7 @@ pub(crate) fn bound_lsp_workspace(
             && state.workspace_index_revision != 0
             && !state.index_pending
             && !crate::workspace_index::IndexCoverage::from_view(state).any()
-            && state
-                .resolution
-                .workspace_style_resolution_inputs
-                .contains_key(root),
+            && inputs.is_some(),
     };
     let languages = transfer
         .sources

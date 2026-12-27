@@ -667,6 +667,7 @@ pub fn summarize_omena_parser_style_facts(
     for variable in facts.variables {
         match variable.kind {
             ParsedVariableFactKind::ScssDeclaration
+            | ParsedVariableFactKind::ScssParameter
             | ParsedVariableFactKind::ScssReference
             | ParsedVariableFactKind::LessDeclaration
             | ParsedVariableFactKind::LessReference => {
@@ -1527,6 +1528,7 @@ fn parser_semantic_name_candidates(facts: &ParsedStyleFacts) -> Vec<ParserSemant
                 .as_ref()
                 .map(|property_key| (NameKind::CustomPropertyName, property_key.as_str())),
             ParsedVariableFactKind::ScssDeclaration
+            | ParsedVariableFactKind::ScssParameter
             | ParsedVariableFactKind::ScssReference
             | ParsedVariableFactKind::LessDeclaration
             | ParsedVariableFactKind::LessReference => variable

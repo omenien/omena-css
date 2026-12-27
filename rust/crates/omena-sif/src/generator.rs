@@ -25,8 +25,8 @@ pub struct OmenaSifStaticGeneratorInputV1<'a> {
 pub fn generate_static_omena_sif_v1(
     input: OmenaSifStaticGeneratorInputV1<'_>,
 ) -> Result<OmenaSifV1, serde_json::Error> {
-    let exports = parse_static_sass_exports_for_syntax_v1(input.source, &input.syntax);
-    OmenaSifV1::from_static_exports(
+    let (exports, requirements) = static_sass_interface(input.source, &input.syntax);
+    let mut sif = OmenaSifV1::from_static_exports(
         input.canonical_url,
         default_static_omena_sif_generator_v1(),
         OmenaSifSourceV1 {
@@ -35,7 +35,9 @@ pub fn generate_static_omena_sif_v1(
         exports,
         Vec::new(),
         input.source.as_bytes(),
-    )
+    )?;
+    sif.source_requirements = requirements;
+    Ok(sif)
 }
 
 pub fn generate_static_omena_lif_exports_v1(
@@ -75,18 +77,48 @@ fn parse_static_sass_exports_for_syntax_v1(
     source: &str,
     syntax: &OmenaSifSourceSyntaxV1,
 ) -> OmenaSifExportsV1 {
+    static_sass_interface(source, syntax).0
+}
+
+fn static_sass_interface(
+    source: &str,
+    syntax: &OmenaSifSourceSyntaxV1,
+) -> (OmenaSifExportsV1, Vec<crate::OmenaSifSourceRequirementV1>) {
     let dialect = match syntax {
         OmenaSifSourceSyntaxV1::Sass => StyleDialect::Sass,
         _ => StyleDialect::Scss,
     };
-    parse_static_sass_exports_from_facts_v1(source, dialect)
+    let facts = collect_style_facts(source, dialect);
+    use crate::OmenaSifSourceRequirementKindV1 as Kind;
+    let mut requirements = Vec::new();
+    for edge in &facts.sass_module_edges {
+        if edge.is_plain_css_import(source) || edge.source.starts_with("sass:") && !edge.configured
+        {
+            continue;
+        }
+        let kind = match edge.kind {
+            ParsedSassModuleEdgeFactKind::Use => Kind::Use,
+            ParsedSassModuleEdgeFactKind::Import => Kind::Import,
+            ParsedSassModuleEdgeFactKind::Forward if edge.configured => Kind::Forward,
+            ParsedSassModuleEdgeFactKind::Forward => continue,
+        };
+        requirements.push(crate::OmenaSifSourceRequirementV1 {
+            specifier: edge.source.clone(),
+            kind,
+            configured: edge.configured,
+        });
+    }
+    (static_sass_exports(&facts), requirements)
 }
 
 fn parse_static_sass_exports_from_facts_v1(
     source: &str,
     dialect: StyleDialect,
 ) -> OmenaSifExportsV1 {
-    let facts = collect_style_facts(source, dialect);
+    static_sass_exports(&collect_style_facts(source, dialect))
+}
+
+fn static_sass_exports(facts: &omena_parser::ParsedStyleFacts) -> OmenaSifExportsV1 {
     let variables = facts
         .variables
         .iter()

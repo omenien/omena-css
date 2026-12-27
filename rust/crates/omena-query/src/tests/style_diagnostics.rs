@@ -5981,3 +5981,170 @@ fn sass_forward_filters_match_the_exposed_kind_and_fold_only_members() {
         );
     }
 }
+
+#[test]
+fn sass_static_interface_requires_selected_dependencies_even_when_its_lock_matches()
+-> Result<(), Box<dyn std::error::Error>> {
+    use omena_sif::{
+        OmenaSifSourceSyntaxV1, OmenaSifStaticGeneratorInputV1, generate_static_omena_sif_v1,
+        read_omena_sif_json_v1, write_omena_sif_json_v1,
+    };
+    let make = |url: &str,
+                source: &str|
+     -> Result<crate::OmenaQueryExternalSifInputV0, serde_json::Error> {
+        let artifact = generate_static_omena_sif_v1(OmenaSifStaticGeneratorInputV1 {
+            source,
+            canonical_url: url,
+            syntax: OmenaSifSourceSyntaxV1::Scss,
+        })?;
+        Ok(crate::OmenaQueryExternalSifInputV0 {
+            canonical_url: url.into(),
+            sif: read_omena_sif_json_v1(&write_omena_sif_json_v1(&artifact)?)?,
+            admitted_resolution_edges: vec![],
+        })
+    };
+    let base = make(
+        "brand/base",
+        "$t_ink:#f00 !default; $-secret:#fff; @mixin t_ink {} @function t_ink(){@return 1}",
+    )?;
+    let root = make(
+        "brand/index",
+        "@forward 'brand/base' as ui_x-* show $ui-x-t_ink; $own:red;",
+    )?;
+    let plain = make("brand/index", "@use 'brand/base' as base; $own:red;")?;
+    let cycle = make("brand/base", "@forward 'brand/index'; $t-ink:red;")?;
+    let configured = make(
+        "brand/index",
+        "@forward 'brand/base' with ($t-ink:#00f); $own:red;",
+    )?;
+    let composed = make("brand/index", "@forward 'brand/bridge'; $own:red;")?;
+    let intermediate = make("brand/bridge", "@use 'brand/base' as b;")?;
+    for artifact in [&root, &plain, &configured] {
+        let bytes = write_omena_sif_json_v1(&artifact.sif)?;
+        let lock = omena_sif::OmenaLockV1::new(vec![omena_sif::build_omena_lock_sif_entry_v1(
+            "index.json",
+            &artifact.sif,
+        )?]);
+        assert!(omena_sif::verify_omena_lock_frozen_v1(&lock, |_| Ok(bytes.clone())).verified);
+    }
+    let path = "/tmp/App.module.scss";
+    let own = "@use 'brand/index' as t; .a{color:t.$own}";
+    let diagnostics = |text: &str, sifs: &[crate::OmenaQueryExternalSifInputV0]| {
+        crate::summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs(
+            path,&[OmenaQueryStyleSourceInputV0{style_path:path.into(),style_source:text.into()}],&[],&[],None,
+            crate::OmenaQueryExternalModuleModeV0::Sif,sifs)
+            .map(|result|result.diagnostics).ok_or("no diagnostics")
+    };
+    let use_base = "@use 'brand/base' as t; .a{color:t.$t-ink}";
+    let prefix = "@use 'brand/index' as t; .a{color:t.$ui_x-t-ink}";
+    for (text, inputs, reason) in [
+        (own, vec![&plain], "absent"),
+        (own, vec![&root], "absent"),
+        (own, vec![&composed, &intermediate], "absent"),
+        (own, vec![&cycle, &root], "cycle"),
+        (own, vec![&configured, &base], "configuration"),
+        (
+            "@use 'brand/base' as t with ($t-ink:#0f0);.a{color:t.$t-ink}",
+            vec![&base],
+            "configuration",
+        ),
+        (
+            "@use 'brand/base' as t;.a{color:t.$-secret}",
+            vec![&base],
+            "only 0/1",
+        ),
+        (
+            "@use 'brand/index' as t;.a{@include t.ui-x-t-ink}",
+            vec![&root, &base],
+            "only 0/1",
+        ),
+        (use_base, vec![&base], ""),
+        (prefix, vec![&root, &base], ""),
+        (own, vec![&plain, &base], ""),
+        (own, vec![&composed, &base, &intermediate], ""),
+    ] {
+        let mut inputs = inputs.into_iter().cloned().collect::<Vec<_>>();
+        for _ in 0..2 {
+            let actual = diagnostics(text, &inputs)?;
+            let boundaries: Vec<_> = actual
+                .iter()
+                .filter(|d| d.code.ends_with("ExternalSif") || d.code == "missingSassSymbol")
+                .collect();
+            assert_eq!(
+                boundaries.len(),
+                usize::from(!reason.is_empty()),
+                "{text}, {reason}, {actual:?}"
+            );
+            if !reason.is_empty() {
+                assert_eq!(boundaries[0].code, "partialExternalSif");
+                assert!(boundaries[0].message.contains(reason), "{actual:?}");
+            }
+            inputs.reverse();
+        }
+    }
+    // Two occurrences of the same specifier need separate coverage reports.
+    let two =
+        "@use 'brand/base' as a;\n@use 'brand/base' as b; .a{color:a.$t-ink; color:b.$unknown}";
+    let actual = diagnostics(two, std::slice::from_ref(&base))?;
+    assert_eq!(
+        actual
+            .iter()
+            .filter(|d| d.code == "partialExternalSif")
+            .map(|d| d.range.start.line)
+            .collect::<Vec<_>>(),
+        [1]
+    );
+    let mut tampered = base;
+    tampered.sif.exports.variables.clear();
+    assert!(
+        diagnostics(use_base, &[tampered])?
+            .iter()
+            .any(|d| d.code == "staleExternalSif")
+    );
+    Ok(())
+}
+
+#[test]
+fn sass_plain_import_neither_introduces_members_nor_claims_arbitrary_unqualified_reads()
+-> Result<(), &'static str> {
+    let path = "/tmp/Button.module.scss";
+    for request in [
+        "'./theme.css'",
+        "'./theme' screen",
+        "url('https://example.com/a.css')",
+        "'https://example.com/x.css'",
+        "'./theme'",
+    ] {
+        let sources = [
+            OmenaQueryStyleSourceInputV0 {
+                style_path: path.into(),
+                style_source: format!(
+                    "@import {request};\n.x{{color:$brand; background:$unknown}}"
+                ),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "/tmp/_theme.scss".into(),
+                style_source: "$brand:red;".into(),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: "/tmp/theme.css".into(),
+                style_source: ".brand{color:red}".into(),
+            },
+        ];
+        let actual=crate::summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs(
+            path,&sources,&[],&[],None,crate::OmenaQueryExternalModuleModeV0::Sif,&[])
+            .ok_or("no diagnostics")?;
+        let missing = actual
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "missingSassSymbol")
+            .count();
+        assert_eq!(
+            missing,
+            if request == "'./theme'" { 1 } else { 2 },
+            "{request}: {:?}",
+            actual.diagnostics
+        );
+    }
+    Ok(())
+}

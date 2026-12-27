@@ -30,6 +30,19 @@
     "exports": {
       "$ref": "#/$defs/exports"
     },
+    "sourceRequirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["specifier", "kind", "configured"],
+        "properties": {
+          "specifier": { "type": "string", "minLength": 1 },
+          "kind": { "enum": ["use", "import", "forward"] },
+          "configured": { "type": "boolean" }
+        }
+      }
+    },
     "dependencies": {
       "type": "array",
       "items": {

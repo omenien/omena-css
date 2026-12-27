@@ -516,6 +516,8 @@ pub(crate) fn is_at_rule_prelude_boundary(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::LeftBrace
+            | SyntaxKind::RightBrace
+            | SyntaxKind::SassDedent
             | SyntaxKind::SassIndent
             | SyntaxKind::Semicolon
             | SyntaxKind::SassOptionalSemicolon

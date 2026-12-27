@@ -1045,8 +1045,9 @@ pub use types::OmenaQueryLawvereTransformExecuteSummaryV0;
 #[cfg(feature = "transform-catalog-trace")]
 pub use types::OmenaQueryTransformCatalogTransformExecuteSummaryV0;
 pub use types::{
-    AnalyzedGraphV0, OmenaQueryBuildAdmissionRequirementsV0, OmenaQueryBuildVerificationProfileV0,
-    OmenaQueryBundleArtifactV0, OmenaQueryBundleEmissionPathV0, OmenaQueryBundleEvidenceManifestV0,
+    AnalyzedGraphV0, OmenaExternalSassMemberV0, OmenaQueryBuildAdmissionRequirementsV0,
+    OmenaQueryBuildVerificationProfileV0, OmenaQueryBundleArtifactV0,
+    OmenaQueryBundleEmissionPathV0, OmenaQueryBundleEvidenceManifestV0,
     OmenaQueryBundleExecutionScopeEvidenceV0, OmenaQueryBundleResultV0,
     OmenaQueryBundleWithEvidenceV0, OmenaQueryCascadeAtPositionV0, OmenaQueryClosedWorldOutcomeV0,
     OmenaQueryCodeActionPlanV0, OmenaQueryCodeActionV0, OmenaQueryCompletionAtPositionV0,

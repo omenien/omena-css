@@ -1996,6 +1996,9 @@ impl<'text> Parser<'text> {
         self.parse_scss_control_condition_prelude(spec.node_kind);
         while !self.at_end() {
             match self.current_kind() {
+                // A statement without a final semicolon ends at the
+                // enclosing list. Its caller owns the closing delimiter.
+                Some(SyntaxKind::RightBrace | SyntaxKind::SassDedent) => break,
                 Some(kind) if is_statement_end(kind) => {
                     self.token_current();
                     break;
@@ -2091,11 +2094,7 @@ impl<'text> Parser<'text> {
         self.validate_scss_module_prelude(node_kind);
         while !self.at_end() {
             match self.current_kind() {
-                Some(kind)
-                    if is_statement_end(kind)
-                        || kind == SyntaxKind::LeftBrace
-                        || kind == SyntaxKind::SassIndent =>
-                {
+                Some(kind) if is_at_rule_prelude_boundary(kind) => {
                     break;
                 }
                 Some(SyntaxKind::Ident | SyntaxKind::KeywordWith)
@@ -3347,6 +3346,9 @@ impl<'text> Parser<'text> {
 
         while !self.at_end() {
             match self.current_kind() {
+                // A statement without a final semicolon ends at the
+                // enclosing list. Its caller owns the closing delimiter.
+                Some(SyntaxKind::RightBrace | SyntaxKind::SassDedent) => break,
                 Some(kind) if is_statement_end(kind) => {
                     self.token_current();
                     break;

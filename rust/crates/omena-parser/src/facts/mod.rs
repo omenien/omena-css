@@ -790,7 +790,31 @@ $brand: red !default;
         assert_eq!(edges[0].target_names, ["base"]);
         edges[0].target_names.extend(global.target_names);
         legacy.facts.css_module_composes_edge_count = edges.len();
-        let bytes = format!("{legacy:#?}");
+        // The old inventory counted formals as standalone assignments.
+        // Pin their true owners before projecting them into that vocabulary.
+        let mut formals = Vec::new();
+        for v in &mut legacy.facts.variables {
+            if v.kind == ParsedVariableFactKind::ScssParameter {
+                formals.push(v.name.as_non_property());
+                v.kind = ParsedVariableFactKind::ScssDeclaration;
+            }
+        }
+        assert_eq!(formals, [Some("$tone"), Some("$value")]);
+        // Project just the added configuration bit out of the historical
+        // Debug transcript. Assert all of those bits separately.
+        assert_eq!(
+            legacy
+                .facts
+                .sass_module_edges
+                .iter()
+                .map(|e| e.configured)
+                .collect::<Vec<_>>(),
+            [false, false, false]
+        );
+        let bytes = format!("{legacy:#?}")
+            .split_inclusive('\n')
+            .filter(|line| line.trim() != "configured: false,")
+            .collect::<String>();
         let fingerprint = bytes.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
         });

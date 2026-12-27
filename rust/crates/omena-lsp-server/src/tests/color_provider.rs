@@ -256,3 +256,47 @@ fn hover_substrate_warmup_dispatch_resolves_silently() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn sass_color_decorates_the_bound_variable_and_only_visible_unconfigured_exports() -> TestResult {
+    let uri = "file:///workspace-a/app.scss";
+    let mut state = LspShellState::default();
+    let app = "@use './index' as theme; @use './tokens' as configured with ($t-ink:#00f);\n$accent:#f00; $base:#abc;\n.x{$accent:#00f; color:$accent; background:$base}\n.y{color:$accent; background:theme.$ui-t_ink; border:theme.$ui-secret; fill:configured.$t-ink; outline:theme.$ui--private;}";
+    for (doc, text) in [
+        (uri, app),
+        (
+            "file:///workspace-a/_tokens.scss",
+            "$t_ink:#0f0 !default; $secret:#456; $-private:#fff;",
+        ),
+        (
+            "file:///workspace-a/_index.scss",
+            "@forward './tokens' as ui-* show $ui-t-ink;",
+        ),
+    ] {
+        handle_lsp_message(
+            &mut state,
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":
+            {"uri":doc,"languageId":"scss","version":1,"text":text}}}),
+        );
+    }
+    let colors=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":20,"method":"textDocument/documentColor","params":{"textDocument":{"uri":uri}}})).ok_or("color response")?;
+    let values = colors["result"].as_array().ok_or("swatches")?;
+    assert_eq!(values.len(), 4, "{colors:?}");
+    for (entry, (line, rgb)) in values.iter().zip([
+        (2, [0, 0, 255]),
+        (2, [170, 187, 204]),
+        (3, [255, 0, 0]),
+        (3, [0, 255, 0]),
+    ]) {
+        assert_eq!(entry["range"]["start"]["line"], line);
+        for (channel, value) in ["red", "green", "blue"].into_iter().zip(rgb) {
+            assert!(
+                (entry["color"][channel].as_f64().ok_or("channel")? * 255.0 - f64::from(value))
+                    .abs()
+                    < 1e-5,
+                "{entry:?}"
+            );
+        }
+    }
+    Ok(())
+}

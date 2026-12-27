@@ -76,8 +76,29 @@ pub struct OmenaSifV1 {
     pub generator: OmenaSifGeneratorV1,
     pub source: OmenaSifSourceV1,
     pub exports: OmenaSifExportsV1,
+    /// Source-level loads not described by the V1 forward table. These
+    /// identify requirements, never a claim that the compiler evaluated a
+    /// configuration. Absent on legacy SIFs and ordinary no-input artifacts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_requirements: Vec<OmenaSifSourceRequirementV1>,
     pub dependencies: Vec<OmenaSifDependencyInterfaceHashV1>,
     pub fingerprints: OmenaSifFingerprintChainV1,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OmenaSifSourceRequirementV1 {
+    pub specifier: String,
+    pub kind: OmenaSifSourceRequirementKindV1,
+    pub configured: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OmenaSifSourceRequirementKindV1 {
+    Use,
+    Import,
+    Forward,
 }
 
 impl OmenaSifV1 {
@@ -101,6 +122,7 @@ impl OmenaSifV1 {
             generator,
             source,
             exports,
+            source_requirements: Vec::new(),
             dependencies: sorted_omena_sif_dependencies_v1(dependencies),
             fingerprints,
         })

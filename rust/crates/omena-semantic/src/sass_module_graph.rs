@@ -462,7 +462,7 @@ pub fn sass_forward_original_name(
     let prefix = fold_sass_symbol_name(prefix.unwrap_or_default());
     let (before, after) = prefix.split_once('*').unwrap_or((&prefix, ""));
     let member = exposed.strip_prefix(before)?.strip_suffix(after)?;
-    if member.is_empty() {
+    if member.is_empty() || member.starts_with('-') || exposed.starts_with('-') {
         return None;
     }
     let matches =

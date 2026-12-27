@@ -121,7 +121,20 @@ pub(super) fn parse_omena_query_style_strictness_level(
             let Some(tail) = tail.trim_start().strip_prefix(':') else {
                 continue;
             };
-            if let Some(parsed) = OmenaStrictnessLevelV0::from_token(tail.trim()) {
+            let tail = tail
+                .trim_end_matches(|c: char| c.is_ascii_whitespace() || c == '*')
+                .trim_start();
+            let (value, suffix) = tail.split_once(char::is_whitespace).unwrap_or((tail, ""));
+            let suffix = suffix.trim();
+            if (suffix.is_empty()
+                || suffix
+                    .strip_prefix("-- ")
+                    .is_some_and(|r| !r.trim().is_empty())
+                || (suffix.starts_with("[reason:")
+                    && suffix.ends_with(']')
+                    && parse_omena_query_diagnostic_directive_reason(suffix).is_some()))
+                && let Some(parsed) = OmenaStrictnessLevelV0::from_token(value)
+            {
                 level = parsed;
             }
         }
@@ -602,6 +615,11 @@ mod pragma_comment_token_tests {
 
     #[test]
     fn pragma_dialect_spelling_and_last_valid_level() {
+        for tail in [" -- audited", " [reason: preflight]", " *"] {
+            let text =
+                format!("/** @omena-strict: closed{tail}*/ /* @omena-strict: relaxed unknown */");
+            assert_eq!(style_diagnostic_strictness_label("a.scss", &text), "closed");
+        }
         let source = r#"/* @omena-strict: strict */
         // @omena-strict: closed
         /* x@omena-strict: relaxed */

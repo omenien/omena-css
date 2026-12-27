@@ -2189,13 +2189,26 @@ pub struct OmenaQueryIcssExportEdgeFactV0 {
     pub reference_names: Vec<String>,
 }
 
-/// Position-only Sass projection. Its keys and values live in one document
+/// The declaration selected in its actual leaf interface. Values are
+/// present only for unconfigured, fully supplied static graphs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OmenaExternalSassMemberV0 {
+    pub canonical_url: String,
+    pub interface_hash: String,
+    pub family: &'static str,
+    pub name: String,
+    pub value_repr: Option<String>,
+}
+
+/// Source-backed Sass projection. Its keys and values live in one document
 /// revision. It has no authority over names in a different document.
 #[derive(Debug, PartialEq, Eq)]
 pub struct OmenaSassBindingRangesV0 {
     pub(crate) sources: OmenaQuerySassModuleSourcesV0,
     pub(crate) forwards: Vec<omena_parser::ParsedSassModuleEdgeFact>,
+    pub(crate) configured_sources: BTreeSet<String>,
     pub(crate) origins: BTreeMap<ParserRangeV0, ParserRangeV0>,
+    pub(crate) literals: BTreeMap<ParserRangeV0, Option<String>>,
     pub(crate) public: BTreeMap<(&'static str, String), ParserRangeV0>,
     pub(crate) deferred: BTreeSet<ParserRangeV0>,
 }
@@ -2203,6 +2216,18 @@ pub struct OmenaSassBindingRangesV0 {
 impl OmenaSassBindingRangesV0 {
     pub fn sources(&self) -> &OmenaQuerySassModuleSourcesV0 {
         &self.sources
+    }
+    /// A rename crossing these routes needs an edit for the module
+    /// header in addition to declaration and reference edits.
+    pub fn sensitive_module_sources(&self) -> impl Iterator<Item = &str> {
+        self.configured_sources.iter().map(String::as_str).chain(
+            self.forwards
+                .iter()
+                .filter(|edge| {
+                    edge.forward_prefix.is_some() || edge.visibility_filter_kind.is_some()
+                })
+                .map(|edge| edge.source.as_str()),
+        )
     }
     /// Only routes exporting this member, with the upstream name.
     pub fn forwarded_member_sources(&self, kind: &'static str, name: &str) -> Vec<(&str, String)> {
@@ -2227,6 +2252,12 @@ impl OmenaSassBindingRangesV0 {
             })
             .collect()
     }
+    /// A single lexical declaration with no competing writes. Configuration
+    /// and import evaluation are checked at the module boundary.
+    pub fn static_value(&self, occurrence: ParserRangeV0) -> Option<&str> {
+        self.literals.get(&self.origin(occurrence)?)?.as_deref()
+    }
+
     pub fn origin(&self, occurrence: ParserRangeV0) -> Option<ParserRangeV0> {
         self.origins.get(&occurrence).copied()
     }

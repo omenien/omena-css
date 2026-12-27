@@ -111,7 +111,7 @@ async function main(): Promise<void> {
     napi: runNodeSurface("napi", napiModule),
     wasm: runNodeSurface("wasm", wasmModule),
     cli: runCliSurface(cliBinary),
-    lsp: await runLspSurface(lspBinary),
+    lsp: await runLspSurface(lspBinary, cliBinary),
   };
 
   if (process.env.OMENA_SDK_PARITY_TEST_DROP_FIELD === "1") {
@@ -415,6 +415,22 @@ for(const adapter of isNapi?["Workspace","CachedWorkspace"]:["Workspace"]) {
     const expected={...before,snapshotId:{value:before.snapshotId.value+1}};
     const changed=replace(replacement);
     assert.deepEqual(changed,expected,adapter+":"+operation+" complete changed payload");
+    // The cached adapter only exposes replacements here. Exercise its
+    // public query peer on both sides of the transition, including V0 stale reads.
+    if(adapter==="Workspace") {
+      const query=(snapshotId)=>{
+        const request={...input.requests.query,snapshotId};
+        return isNapi?JSON.parse(instance.queryJson(JSON.stringify(request))):instance.query(request);
+      };
+      const now=query(changed.snapshotId);
+      assert.deepEqual(now.snapshotId,changed.snapshotId);
+      const freshStyles=operation==="replaceStyleSources"?replacement:input.styleSources;
+      const fresh=new m.Workspace(input.workspaceRoot,isNapi?JSON.stringify(freshStyles):freshStyles);
+      const control=isNapi?JSON.parse(fresh.queryJson(JSON.stringify(input.requests.query))):fresh.query(input.requests.query);
+      assert.deepEqual(now,{...control,snapshotId:changed.snapshotId},operation+" fresh query");
+      if(operation==="replaceStyleSources") assert.notDeepEqual(now,{...workflows.query,snapshotId:changed.snapshotId});
+      assert.throws(()=>query(before.snapshotId),e=>normalizeError(e).code==="workspace.snapshot-mismatch");
+    }
     const noop=replace(replacement);
     assert.deepEqual(noop,expected,adapter+":"+operation+" complete no-op payload");
     assert.deepEqual(snapshot(),expected,adapter+":"+operation+" current payload");
@@ -481,6 +497,7 @@ function runCliRequest(
     readonly stylePath: string;
     readonly styleSource: string;
   }[] = styleSources,
+  bound?: { contractVersion: "1"; snapshotBinding: unknown; snapshotInputs: unknown },
 ): unknown {
   const requestPath = path.join(
     workDir,
@@ -488,7 +505,7 @@ function runCliRequest(
   );
   fs.writeFileSync(
     requestPath,
-    JSON.stringify({ workspaceRoot, styleSources: sourceEntries, operation, request }),
+    JSON.stringify({ workspaceRoot, styleSources: sourceEntries, operation, request, ...bound }),
   );
   const result = spawnSync(binary, ["sdk", requestPath], {
     cwd: repoRoot,
@@ -504,7 +521,7 @@ function runCliRequest(
   return envelope.payload;
 }
 
-async function runLspSurface(binary: string): Promise<SurfaceResult> {
+async function runLspSurface(binary: string, cliBinary: string): Promise<SurfaceResult> {
   const child = spawn(binary, [], {
     cwd: repoRoot,
     stdio: ["pipe", "pipe", "inherit"],
@@ -521,8 +538,10 @@ async function runLspSurface(binary: string): Promise<SurfaceResult> {
     conn.onNotification("textDocument/publishDiagnostics", ({ uri, diagnostics }) => {
       if (uri !== stylePath) return;
       for (const { code, data } of diagnostics) {
-        if (code !== "missingCustomProperty" || !data?.snapshotId) continue;
-        publications.push(data);
+        if (code !== "missingCustomProperty") continue;
+        // A diagnostic without an ID is itself a failure, even if a later
+        // notification carries the expected ID.
+        publications.push({ snapshotId: data?.snapshotId });
         resolve();
       }
     });
@@ -570,6 +589,86 @@ async function runLspSurface(binary: string): Promise<SurfaceResult> {
         errors[kind] = normalizedError(e.data);
       }
     }
+    // The transferable V1 owner is LSP. CLI reconstructs from the exact
+    // exported input, including the settings and indexed corpus commitment.
+    type Binding = {
+      workspaceRoot: string;
+      snapshotId: typeof snapshotId;
+      inputCommitment: unknown;
+    };
+    type Export = {
+      contractVersion: "1";
+      snapshotBinding: Binding;
+      response: {
+        snapshot: typeof snapshot;
+        styleSources: typeof styleSources;
+        snapshotInputs: unknown;
+      };
+    };
+    const bound = (
+      operation: Workflow | "exportSnapshot",
+      request: unknown,
+      snapshotBinding?: Binding,
+      root = workspaceRoot,
+    ) =>
+      conn.sendRequest("omena/sdkWorkflow", {
+        workspaceRoot: root,
+        contractVersion: "1",
+        operation,
+        request,
+        snapshotBinding,
+      });
+    const transfer = (await bound("exportSnapshot", { workspaceRoot })) as Export;
+    assert.equal(transfer.contractVersion, "1");
+    const { snapshotBinding, response } = transfer;
+    assert.deepEqual(response.snapshot.snapshotId, snapshotBinding.snapshotId);
+    assert.equal(snapshotBinding.workspaceRoot, workspaceRoot);
+    assert.deepEqual(response.styleSources, styleSources);
+    const alias = workspaceRoot + "/./";
+    assert.deepEqual(
+      await bound("exportSnapshot", { workspaceRoot: alias }, undefined, alias),
+      transfer,
+    );
+    const envelope = {
+      contractVersion: "1" as const,
+      snapshotBinding,
+      snapshotInputs: response.snapshotInputs,
+    };
+    const entitled = requests(snapshotBinding.snapshotId);
+    const boundResults = await Promise.all(
+      workflows.map((operation) => bound(operation, entitled[operation], snapshotBinding)),
+    );
+    for (const [index, operation] of workflows.entries()) {
+      const expected = boundResults[index];
+      const actual = runCliRequest(
+        cliBinary,
+        operation,
+        entitled[operation],
+        false,
+        response.styleSources,
+        envelope,
+      );
+      assert.deepEqual(actual, expected, "CLI reconstruction of bound LSP " + operation);
+    }
+    const obsolete = {
+      ...snapshotBinding,
+      snapshotId: { value: snapshotBinding.snapshotId.value + 1 },
+    };
+    await assert.rejects(
+      bound("query", entitled.query, obsolete),
+      (e: unknown) =>
+        e instanceof ResponseError &&
+        e.data?.error?.context?.code === "workspace.snapshot-mismatch",
+    );
+    const altered = runCliRequest(
+      cliBinary,
+      "query",
+      entitled.query,
+      true,
+      [{ stylePath, styleSource: styleSource + "/* changed */" }],
+      envelope,
+    ) as { code: string };
+    assert.equal(altered.code, "workspace.snapshot-binding-mismatch");
     await conn.sendRequest("shutdown");
     await conn.sendNotification("exit");
     child.stdin.end();

@@ -5769,3 +5769,31 @@ fn nested_function_commas_belong_to_the_innermost_arguments() {
         assert!(!document.parsed().errors().is_empty(), "{source}");
     }
 }
+
+#[test]
+fn final_sass_statement_preserves_following_sibling_scope() {
+    for statement in [
+        "@function tone(){@return red}",
+        "@mixin show{@include theme}",
+        ".a{@debug 1}",
+        ".a{@unknown 1}",
+        ".a{@return #{$color}}",
+    ] {
+        let text = format!("{statement} $fo-o: red;");
+        let doc = ParsedStyleDocumentV0::new(&text, StyleDialect::Scss);
+        let facts = doc.facts();
+        let declaration = facts.sass_symbols.iter().position(|s| s.name == "fo-o");
+        assert!(
+            declaration.is_some_and(|i| doc.sass_bindings().is_module_declaration(i)),
+            "{text}: {:?}",
+            facts.sass_symbols
+        );
+        assert!(
+            facts
+                .variables
+                .iter()
+                .any(|v| v.is_top_level && v.value_repr.as_deref() == Some("red")),
+            "{text}"
+        );
+    }
+}

@@ -1,4 +1,5 @@
 use super::*;
+pub(crate) mod sass_edit;
 mod workspace_occurrence_read_set;
 
 use crate::occurrence_mapping::{
@@ -161,13 +162,13 @@ pub(crate) fn style_symbol_reference_locations_from_documents(
 }
 
 pub(crate) fn resolve_style_symbol_rename(
-    state: &dyn LspQueryReadView,
+    state: &LspShellState,
     document: &LspTextDocumentState,
     candidate: &LspStyleHoverCandidate,
     new_name: &str,
 ) -> Value {
-    if is_sass_symbol_reference_kind(candidate.kind)
-        && sass_symbol_definitions_for_candidate(state, document, candidate).len() != 1
+    if is_sass_symbol_candidate_kind(candidate.kind)
+        && !sass_edit::writable_target(state, document, candidate)
     {
         return Value::Null;
     }
@@ -193,7 +194,12 @@ pub(crate) fn resolve_style_symbol_rename(
     {
         return Value::Null;
     }
-    for occurrence in occurrences_for_monikers(&occurrence_index, &monikers) {
+    let occurrences = occurrences_for_monikers(&occurrence_index, &monikers);
+    if is_sass_symbol_candidate_kind(candidate.kind) {
+        return sass_edit::checked_rename(state, document, candidate, &occurrences, new_name)
+            .unwrap_or(Value::Null);
+    }
+    for occurrence in occurrences {
         if !occurrence.rename_target {
             continue;
         }
@@ -208,15 +214,7 @@ pub(crate) fn resolve_style_symbol_rename(
             continue;
         }
         let edit_uri = external_document_uri_for_query_uri(state, occurrence.uri.as_str());
-        // Parser declaration ranges exclude the sigil. A reference owns its
-        // complete variable token, including the sigil after a namespace.
-        let replacement = if occurrence.kind
-            == omena_query::OmenaWorkspaceOccurrenceKindV0::SassVariableReference
-        {
-            format!("${new_name}")
-        } else {
-            new_name.to_owned()
-        };
+        let replacement = new_name.to_owned();
         changes.entry(edit_uri).or_default().push(json!({
             "range": occurrence.range,
             "newText": replacement,

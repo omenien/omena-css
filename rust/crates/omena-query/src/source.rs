@@ -695,6 +695,7 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
                 .iter()
                 .map(|entry| &entry.canonical_url)
                 .chain(sif.dependencies.iter().map(|entry| &entry.canonical_url))
+                .chain(sif.source_requirements.iter().map(|entry| &entry.specifier))
             {
                 if !bridge_external_sif_specifier_is_readable(specifier) {
                     continue;
