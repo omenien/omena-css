@@ -111,13 +111,13 @@ impl Eq for ParsedVariableFact {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ParsedVariableFactKind {
     ScssDeclaration,
-    /// A callable or content-block binding. Never a standalone assignment to erase.
-    ScssParameter,
     ScssReference,
     LessDeclaration,
     LessReference,
     CustomPropertyDeclaration,
     CustomPropertyReference,
+    /// A callable or content-block binding. Never a standalone assignment to erase.
+    ScssParameter,
 }
 
 #[cfg(test)]

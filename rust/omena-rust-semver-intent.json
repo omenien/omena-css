@@ -46,13 +46,35 @@
     {
       "crate": "omena-parser",
       "releaseClass": "pre1MinorBreaking",
-      "reason": "Retire raw module path constructors. Import occurrence facts are additive. Authority-bearing module and instance decoders require a normalized resolver identity, a recomputed digest and configuration. SDK output projections retain V0 paths.",
+      "reason": "Retire raw module path constructors. Import occurrence facts are additive. Authority-bearing module and instance decoders require a normalized resolver identity, a recomputed digest and configuration. SDK output projections retain V0 paths. Declaration facts carry their resolved context and emission anchors. Sass edges preserve configuration and parameter bindings are distinct from assignments. New variants append after existing discriminants.",
       "expectedFailures": [
         {
           "lint": "inherent_method_missing",
           "evidenceNeedles": ["ModuleIdV0::new, previously in file"],
           "witnessLinePrefix": "  ",
           "expectedWitnesses": ["ModuleIdV0::new"]
+        },
+        {
+          "lint": "constructible_struct_adds_field",
+          "evidenceNeedles": [
+            "field ParsedSassModuleEdgeFact.configured in",
+            "field ParserDeclarationSyntaxFactV0.context_starts in",
+            "field ParserDeclarationSyntaxFactV0.emission_anchor in",
+            "field ParserDeclarationSyntaxFactV0.unresolved_at_root in"
+          ],
+          "witnessLinePrefix": "  field ",
+          "expectedWitnesses": [
+            "ParsedSassModuleEdgeFact.configured",
+            "ParserDeclarationSyntaxFactV0.context_starts",
+            "ParserDeclarationSyntaxFactV0.emission_anchor",
+            "ParserDeclarationSyntaxFactV0.unresolved_at_root"
+          ]
+        },
+        {
+          "lint": "enum_variant_added",
+          "evidenceNeedles": ["variant ParsedVariableFactKind:ScssParameter in"],
+          "witnessLinePrefix": "  variant ",
+          "expectedWitnesses": ["ParsedVariableFactKind:ScssParameter"]
         }
       ],
       "expectedRuntimeValueChanges": [
@@ -283,7 +305,7 @@
     {
       "crate": "omena-bridge",
       "releaseClass": "pre1MinorBreaking",
-      "reason": "The next pre-1.0 minor makes unavailable offline SIF attestation verification an explicit refusal instead of silently retaining the former host-only trust closure on every consumer. The syntax index now carries binding-specific reads and accesses, including whether a reference denotes writable literal content or only an inferred value.",
+      "reason": "The next pre-1.0 minor makes unavailable offline SIF attestation verification an explicit refusal instead of silently retaining the former host-only trust closure on every consumer. The syntax index now carries binding-specific reads and accesses, including whether a reference denotes writable literal content or only an inferred value. Resolution input literals must specify sass_load_paths. It remains optional on the wire.",
       "expectedFailures": [
         {
           "lint": "enum_variant_added",
@@ -294,12 +316,14 @@
         {
           "lint": "constructible_struct_adds_field",
           "evidenceNeedles": [
+            "field OmenaBridgeStyleResolutionInputsV0.sass_load_paths in",
             "field SourceSelectorReferenceFactV0.syntax in",
             "field SourceSyntaxIndexV0.module_accesses in",
             "field SourceSyntaxIndexV0.module_reads in"
           ],
           "witnessLinePrefix": "  field ",
           "expectedWitnesses": [
+            "OmenaBridgeStyleResolutionInputsV0.sass_load_paths",
             "SourceSelectorReferenceFactV0.syntax",
             "SourceSyntaxIndexV0.module_accesses",
             "SourceSyntaxIndexV0.module_reads"
@@ -1232,31 +1256,46 @@
     {
       "crate": "omena-transform-passes",
       "releaseClass": "pre1MinorBreaking",
-      "reason": "Retire the expired semantic-string node-key compatibility API and migrate all consumers to exact u64 identities. Affected wire payloads explicitly advance to schema 1 and serialize keys as lossless decimal strings; consumers must rebuild old identity caches. Publish only in the declared pre-1.0 breaking minor release. The execution contract records closure, root, preprocessing stage, module output and key issuance refusal.",
+      "reason": "Retire the expired semantic-string node-key compatibility API and migrate all consumers to exact u64 identities. Affected wire payloads explicitly advance to schema 1 and serialize keys as lossless decimal strings; consumers must rebuild old identity caches. Publish only in the declared pre-1.0 breaking minor release. The execution contract records closure, root, preprocessing stage, module output and key issuance refusal. Consumers now supply resolved syntax, prepared input and competing cascade rules. Exhaustive matches must handle missing syntax evidence and planning refusals.",
       "expectedFailures": [
         {
           "lint": "constructible_struct_adds_field",
           "evidenceNeedles": [
-            "field TransformExecutionContextV0.closed_style_world in",
-            "field TransformExecutionContextV0.node_key_issuance_error in",
             "field TransformExecutionContextV0.bundle_workspace_root in",
+            "field TransformExecutionContextV0.cascade_peers in",
+            "field TransformExecutionContextV0.closed_style_world in",
             "field TransformExecutionContextV0.emit_module_css in",
-            "field TransformExecutionContextV0.preprocessed_css_paths in"
+            "field TransformExecutionContextV0.node_key_issuance_error in",
+            "field TransformExecutionContextV0.prepared_stylesheet in",
+            "field TransformExecutionContextV0.preprocessed_css_paths in",
+            "field TransformExecutionContextV0.resolved_target_syntax in"
           ],
           "witnessLinePrefix": "  field ",
           "expectedWitnesses": [
             "TransformExecutionContextV0.bundle_workspace_root",
+            "TransformExecutionContextV0.cascade_peers",
             "TransformExecutionContextV0.closed_style_world",
             "TransformExecutionContextV0.emit_module_css",
             "TransformExecutionContextV0.node_key_issuance_error",
-            "TransformExecutionContextV0.preprocessed_css_paths"
+            "TransformExecutionContextV0.prepared_stylesheet",
+            "TransformExecutionContextV0.preprocessed_css_paths",
+            "TransformExecutionContextV0.resolved_target_syntax"
           ]
         },
         {
           "lint": "enum_variant_added",
           "evidenceNeedles": [
             "variant TransformBlockedReasonV0:NodeKeyIssuance in",
+            "variant TransformBlockedReasonV0:Planning in",
+            "variant TransformNoChangeReasonV0:UnverifiedTargetSyntax in",
             "variant TransformRejectionReasonV0:NodeKeyIssuance in"
+          ],
+          "witnessLinePrefix": "  variant ",
+          "expectedWitnesses": [
+            "TransformBlockedReasonV0:NodeKeyIssuance",
+            "TransformBlockedReasonV0:Planning",
+            "TransformNoChangeReasonV0:UnverifiedTargetSyntax",
+            "TransformRejectionReasonV0:NodeKeyIssuance"
           ]
         }
       ],
@@ -1293,6 +1332,50 @@
               "struct": "OmenaScssEvalControlFlowBlockV0"
             }
           ]
+        }
+      ]
+    },
+    {
+      "crate": "omena-sif",
+      "releaseClass": "pre1MinorBreaking",
+      "reason": "Source requirements record additional loads that the forward table cannot describe. Rust literals now provide source_requirements. Older wire payloads decode to an empty list, which is omitted when serialized.",
+      "expectedFailures": [
+        {
+          "lint": "constructible_struct_adds_field",
+          "evidenceNeedles": ["field OmenaSifV1.source_requirements in"],
+          "witnessLinePrefix": "  field ",
+          "expectedWitnesses": ["OmenaSifV1.source_requirements"]
+        }
+      ]
+    },
+    {
+      "crate": "omena-semantic",
+      "releaseClass": "pre1MinorBreaking",
+      "reason": "Layer index literals now carry escaped layer boundaries for correct at-root ownership. This parser evidence is skipped on the wire. Sass keys and their constructors moved to the parser with the same root exports in omena_semantic. Rustdoc reports the original definitions as removed.",
+      "expectedFailures": [
+        {
+          "lint": "constructible_struct_adds_field",
+          "evidenceNeedles": ["field StyleLayerIndexV0.escaped_layer_spans in"],
+          "witnessLinePrefix": "  field ",
+          "expectedWitnesses": ["StyleLayerIndexV0.escaped_layer_spans"]
+        },
+        {
+          "lint": "function_missing",
+          "evidenceNeedles": [
+            "function omena_semantic::fold_sass_symbol_name, previously in file",
+            "function omena_semantic::sass_symbol_key, previously in file"
+          ],
+          "witnessLinePrefix": "  function ",
+          "expectedWitnesses": [
+            "omena_semantic::fold_sass_symbol_name",
+            "omena_semantic::sass_symbol_key"
+          ]
+        },
+        {
+          "lint": "struct_missing",
+          "evidenceNeedles": ["struct omena_semantic::SassSymbolKeyV0, previously in file"],
+          "witnessLinePrefix": "  struct ",
+          "expectedWitnesses": ["omena_semantic::SassSymbolKeyV0"]
         }
       ]
     }

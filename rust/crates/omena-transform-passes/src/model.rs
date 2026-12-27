@@ -148,15 +148,15 @@ pub struct TransformPlanDependencyCycleV0 {
 )]
 /// Typed failures returned by checked transform-pass planning.
 pub enum TransformPassPlanningErrorV0 {
-    InvalidRegistry {
-        pass_id: &'static str,
-        prerequisite: Option<&'static str>,
-    },
     DependencyCycle {
         cycle: TransformPlanDependencyCycleV0,
     },
     UnorderedPassConflict {
         conflict: TransformPlanPassConflictV0,
+    },
+    InvalidRegistry {
+        pass_id: &'static str,
+        prerequisite: Option<&'static str>,
     },
 }
 
@@ -279,7 +279,6 @@ pub enum TransformPreconditionV0 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TransformNoChangeReasonV0 {
-    UnverifiedTargetSyntax,
     NoMutation,
     EmissionBoundary,
     ProfileNotApplicable {
@@ -287,6 +286,7 @@ pub enum TransformNoChangeReasonV0 {
     },
     NoMatchingSelectorRewrite,
     DialectNotApplicable,
+    UnverifiedTargetSyntax,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -296,9 +296,6 @@ pub enum TransformNoChangeReasonV0 {
     rename_all_fields = "camelCase"
 )]
 pub enum TransformBlockedReasonV0 {
-    Planning {
-        error: TransformPassPlanningErrorV0,
-    },
     MissingPrecondition {
         precondition: TransformPreconditionV0,
     },
@@ -319,6 +316,9 @@ pub enum TransformBlockedReasonV0 {
     },
     NodeKeyIssuance {
         error: omena_transform_cst::StableNodeKeyCollisionErrorV0,
+    },
+    Planning {
+        error: TransformPassPlanningErrorV0,
     },
 }
 

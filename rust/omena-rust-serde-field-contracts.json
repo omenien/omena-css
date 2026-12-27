@@ -11,7 +11,7 @@
     "limitation": "A field insertion can move later declaration lines and make that census drift, but it cannot identify the changed field or its semver class; regeneration can therefore launder the contract change."
   },
   "crateCount": 2,
-  "sourceFileCount": 29,
+  "sourceFileCount": 30,
   "types": [
     {
       "crate": "omena-bridge",
@@ -635,6 +635,18 @@
           "deserializeKey": "packageManifests",
           "typeExpression": "Vec<OmenaResolverStylePackageManifestV0>",
           "optional": false,
+          "flatten": false,
+          "skipSerializing": false,
+          "skipDeserializing": false
+        },
+        {
+          "memberPath": "sass_load_paths",
+          "memberKind": "field",
+          "rustName": "sass_load_paths",
+          "serializeKey": "sassLoadPaths",
+          "deserializeKey": "sassLoadPaths",
+          "typeExpression": "Option<Vec<String>>",
+          "optional": true,
           "flatten": false,
           "skipSerializing": false,
           "skipDeserializing": false

@@ -1213,7 +1213,7 @@
     {
       "fingerprint": "7ab7e022ccc45d55f81d56493d918915304068f838d9f5c470cd9966853fe230",
       "writerScript": "scripts/check-rust-omena-config-schema-census.ts",
-      "line": 196,
+      "line": 200,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(fixtureRoot, \"src\", \"input.css\")",
       "disposition": "outside-registry-writer"
@@ -1221,7 +1221,7 @@
     {
       "fingerprint": "36d28d6383f0db0a583d0a1934cc84300d4d92359165ed335c20b305aee0c0d7",
       "writerScript": "scripts/check-rust-omena-config-schema-census.ts",
-      "line": 197,
+      "line": 201,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(fixtureRoot, \"omena.toml\")",
       "disposition": "outside-registry-writer"
