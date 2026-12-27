@@ -183,10 +183,10 @@ impl OmenaQueryStyleDiagnosticsForFileV0 {
                 let input = single_file::FileFacts::new(uri, text);
                 super::sass::dependency_sites(
                     text,
-                    input.doc.dialect(),
-                    input.doc.facts(),
-                    input.doc.sass_bindings(),
-                    &input.lines,
+                    input.resident.document.dialect(),
+                    input.resident.document.facts(),
+                    input.resident.document.sass_bindings(),
+                    input.resident.line_index(),
                 )
             })
         };
@@ -245,25 +245,20 @@ pub fn summarize_omena_query_style_diagnostics_for_file_with_deep_analysis(
     candidates: &[OmenaQueryStyleHoverCandidateV0],
     deep_analysis: bool,
 ) -> OmenaQueryStyleDiagnosticsForFileV0 {
-    let local = super::module_values::DiagnosticValues::for_file(style_uri, source);
-    diagnostics_with_values(
-        style_uri,
-        source,
-        candidates,
-        deep_analysis,
-        local.get(style_uri),
-    )
+    let input = single_file::FileFacts::new(style_uri, source);
+    let local = super::module_values::DiagnosticValues::for_file(&input.resident);
+    diagnostics_with_values(&input, candidates, deep_analysis, local.get(style_uri))
 }
 
 fn diagnostics_with_values(
-    style_uri: &str,
-    source: &str,
+    input: &single_file::FileFacts<'_>,
     candidates: &[OmenaQueryStyleHoverCandidateV0],
     deep_analysis: bool,
     values: Option<&super::module_values::DeclarationBindings>,
 ) -> OmenaQueryStyleDiagnosticsForFileV0 {
-    let input = single_file::FileFacts::new(style_uri, source);
-    let mut diagnostics = single_file::custom_properties(&input, candidates);
+    let style_uri = input.uri;
+    let source = input.resident.document.text();
+    let mut diagnostics = single_file::custom_properties(input, candidates);
     diagnostics.extend(super::cascade_checker::cascade_checker_diagnostics(
         style_uri,
         source,
@@ -271,10 +266,10 @@ fn diagnostics_with_values(
         candidates,
         values,
     ));
-    diagnostics.extend(single_file::keyframes(&input));
-    diagnostics.extend(sass::import_hints(&input));
-    diagnostics.extend(sass::symbols(&input));
-    diagnostics.extend(sass::extend_targets(&input));
+    diagnostics.extend(single_file::keyframes(input));
+    diagnostics.extend(sass::import_hints(input));
+    diagnostics.extend(sass::symbols(input));
+    diagnostics.extend(sass::extend_targets(input));
     apply_omena_query_checker_product_gate_to_style_diagnostics(&mut diagnostics);
     let mut summary = OmenaQueryStyleDiagnosticsForFileV0 {
         schema_version: "0",
@@ -633,8 +628,7 @@ pub(in crate::style) fn summarize_omena_query_style_diagnostics_for_workspace_fi
     let candidates =
         summarize_omena_query_style_hover_candidates(target_style_path, &target.style_source)?;
     let mut summary = diagnostics_with_values(
-        target_style_path,
-        &target.style_source,
+        &single_file::FileFacts::new(target_style_path, &target.style_source),
         candidates.candidates.as_slice(),
         false,
         substrate.values.get(target_style_path),

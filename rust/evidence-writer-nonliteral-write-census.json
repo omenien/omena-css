@@ -709,7 +709,7 @@
     {
       "fingerprint": "a15e332eda347e879b18af760b879fee3fa4cd91ed9e0cfdf6742bd23a747717",
       "writerScript": "scripts/check-rust-line-index-authority.ts",
-      "line": 578,
+      "line": 579,
       "writeApi": "writeFileSync",
       "writeExpression": "baselinePath",
       "disposition": "declared-writer-sweep"
@@ -717,7 +717,7 @@
     {
       "fingerprint": "ef2af20f8d10ed03e80de2d8799953d22b689d5230241f2ba76e3a9456d405eb",
       "writerScript": "scripts/check-rust-line-index-authority.ts",
-      "line": 579,
+      "line": 580,
       "writeApi": "writeFileSync",
       "writeExpression": "publicApiSnapshotPath",
       "disposition": "declared-writer-sweep"
@@ -1301,7 +1301,7 @@
     {
       "fingerprint": "c49f2c32af612a8f253229849b9afe695a19688174064d4aa700ad39b942d28d",
       "writerScript": "scripts/check-rust-omena-custom-property-fixed-point-formalization.ts",
-      "line": 1113,
+      "line": 1119,
       "writeApi": "writeFileSync",
       "writeExpression": "mutationTarget",
       "disposition": "outside-registry-writer"
@@ -1429,7 +1429,7 @@
     {
       "fingerprint": "a48acbc63088f31f0c7e83f3cbeec5b0690fd00aa18d6b70da2057717796bae2",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.ts",
-      "line": 2354,
+      "line": 2353,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "declared-writer-sweep"
@@ -1973,7 +1973,7 @@
     {
       "fingerprint": "82e3b22f3222e31850f901f6196ea2f173b81719dae8f13b9256a03f59a07ad7",
       "writerScript": "scripts/check-rust-omena-sdk-error-mapping-census.ts",
-      "line": 203,
+      "line": 220,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "unswept-registry-writer"

@@ -114,16 +114,14 @@ impl ModuleValues {
                 let target = resolutions
                     .entry((path, specifier))
                     .or_insert_with(|| resolve(path, specifier));
-                let rhs = if let Some(target) = target {
+                // Keep binding identity separate from rendered failure text.
+                // Even an unresolved import shadows an ordinary CSS identifier.
+                let rhs = target.as_ref().map_or(Rhs::Unresolved, |target| {
                     Rhs::Remote(target.clone(), remote.clone())
-                } else {
-                    // Reserve the local name even when it has no definition.
-                    // Readers of it cannot complete. An unrelated diagnostic can.
-                    if diagnostics.is_none() {
-                        error = Some(format!("Cannot resolve {specifier:?} for value {name:?}"));
-                    }
-                    Rhs::Unresolved
-                };
+                });
+                if target.is_none() && diagnostics.is_none() {
+                    error = Some(format!("Cannot resolve {specifier:?} for value {name:?}"));
+                }
                 if local.insert(name.clone(), rhs).is_some() {
                     error = Some(format!("Ambiguous imported value {name:?}"));
                 }
@@ -316,12 +314,12 @@ pub(super) struct DiagnosticValues(BTreeMap<String, DeclarationBindings>);
 pub(super) struct DeclarationBindings(BTreeMap<String, Option<String>>);
 
 impl DiagnosticValues {
-    pub(super) fn for_file(path: &str, text: &str) -> Self {
-        if !text.contains('@') && !text.contains(":import") {
+    pub(super) fn for_file(resident: &super::ResidentStyleV0) -> Self {
+        let facts = resident.document.facts();
+        if facts.css_module_value_count == 0 && facts.icss_import_edges.is_empty() {
             return Self::default();
         }
-        let entry = super::collect_omena_query_style_fact_entry(path, text);
-        Self::resolve(&[entry], |_, _| None)
+        Self::resolve(std::slice::from_ref(resident.entry()), |_, _| None)
     }
     pub(super) fn resolve(
         entries: &[Entry],

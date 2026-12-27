@@ -109,7 +109,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 44,
+      "line": 64,
       "function": "collect_css_module_value_literals_from_cst",
       "idiom": "equals",
       "keyword": "@value",
@@ -120,7 +120,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 106,
+      "line": 125,
       "function": "collect_css_module_value_statement_facts",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "@value",
@@ -131,7 +131,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 114,
+      "line": 133,
       "function": "collect_css_module_value_statement_facts",
       "idiom": "top-level-token-text-index",
       "keyword": "from",
@@ -142,7 +142,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 163,
+      "line": 182,
       "function": "collect_css_module_value_path_aliases_from_statement_tokens",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "@value",
@@ -153,7 +153,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 174,
+      "line": 193,
       "function": "collect_css_module_value_path_aliases_from_statement_tokens",
       "idiom": "top-level-token-text-index",
       "keyword": "from",
@@ -164,7 +164,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 286,
+      "line": 305,
       "function": "collect_css_module_value_import_edge_statement_facts",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "@value",
@@ -175,7 +175,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 294,
+      "line": 313,
       "function": "collect_css_module_value_import_edge_statement_facts",
       "idiom": "top-level-token-text-index",
       "keyword": "from",
@@ -186,7 +186,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 335,
+      "line": 354,
       "function": "collect_css_module_value_definition_edge_statement_facts",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "@value",
@@ -197,7 +197,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 343,
+      "line": 362,
       "function": "collect_css_module_value_definition_edge_statement_facts",
       "idiom": "top-level-token-text-index",
       "keyword": "from",
@@ -208,7 +208,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 471,
+      "line": 490,
       "function": "collect_css_module_value_import_edges",
       "idiom": "equals",
       "keyword": "as",
@@ -219,7 +219,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 480,
+      "line": 499,
       "function": "collect_css_module_value_import_edges",
       "idiom": "equals",
       "keyword": "as",
@@ -230,7 +230,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 515,
+      "line": 534,
       "function": "collect_css_module_value_import_names",
       "idiom": "equals",
       "keyword": "as",
@@ -241,7 +241,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 518,
+      "line": 537,
       "function": "collect_css_module_value_import_names",
       "idiom": "equals",
       "keyword": "as",
@@ -252,7 +252,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 693,
+      "line": 712,
       "function": "css_module_value_name_token_can_define",
       "idiom": "equals",
       "keyword": "as",
@@ -263,7 +263,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 694,
+      "line": 713,
       "function": "css_module_value_name_token_can_define",
       "idiom": "equals",
       "keyword": "from",
@@ -274,7 +274,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 814,
+      "line": 833,
       "function": "collect_css_module_composes_statement_facts",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "composes",
@@ -285,7 +285,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 828,
+      "line": 847,
       "function": "collect_css_module_composes_statement_facts",
       "idiom": "top-level-token-text-index",
       "keyword": "from",
@@ -296,7 +296,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 943,
+      "line": 962,
       "function": "collect_immediate_css_module_composes_edge_facts",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "composes",
@@ -307,7 +307,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 959,
+      "line": 978,
       "function": "collect_immediate_css_module_composes_edge_facts",
       "idiom": "top-level-token-text-index",
       "keyword": "from",
@@ -318,7 +318,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 1101,
+      "line": 1120,
       "function": "push_css_module_composes_target_name",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "from",
@@ -329,7 +329,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/css_modules.rs",
-      "line": 1130,
+      "line": 1149,
       "function": "push_css_module_composes_target_fact",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "from",
@@ -428,7 +428,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/selectors.rs",
-      "line": 133,
+      "line": 141,
       "function": "prelude",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "@scope",
@@ -439,7 +439,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/selectors.rs",
-      "line": 135,
+      "line": 143,
       "function": "prelude",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "@supports",
@@ -615,7 +615,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/public_product.rs",
-      "line": 2209,
+      "line": 2139,
       "function": "sass_module_forward_prefix_from_statement",
       "idiom": "find",
       "keyword": "as",
@@ -637,7 +637,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/summaries.rs",
-      "line": 1238,
+      "line": 1241,
       "function": "classify_omena_parser_at_rule_kind",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "supports",
@@ -648,7 +648,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/summaries.rs",
-      "line": 1240,
+      "line": 1243,
       "function": "classify_omena_parser_at_rule_kind",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "layer",
@@ -659,7 +659,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/summaries.rs",
-      "line": 1242,
+      "line": 1245,
       "function": "classify_omena_parser_at_rule_kind",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "keyframes",
@@ -670,7 +670,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/summaries.rs",
-      "line": 1244,
+      "line": 1247,
       "function": "classify_omena_parser_at_rule_kind",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "value",
@@ -681,7 +681,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/summaries.rs",
-      "line": 1246,
+      "line": 1249,
       "function": "classify_omena_parser_at_rule_kind",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "at-root",
@@ -692,7 +692,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/summaries.rs",
-      "line": 1272,
+      "line": 1275,
       "function": "classify_omena_parser_declaration_kind",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "composes",
@@ -835,7 +835,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 1612,
+      "line": 1616,
       "function": "hover_layer_name_from_prelude",
       "idiom": "strip-prefix",
       "keyword": "@layer",
@@ -934,7 +934,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/custom_bindings.rs",
-      "line": 449,
+      "line": 452,
       "function": "select_in",
       "idiom": "eq-ignore-ascii-case",
       "keyword": ":root",
@@ -945,7 +945,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/custom_bindings.rs",
-      "line": 510,
+      "line": 513,
       "function": "select_in",
       "idiom": "eq-ignore-ascii-case",
       "keyword": "@supports",
@@ -967,7 +967,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 4516,
+      "line": 4551,
       "function": "committed_css_modules_graph_resolves_alias_targets_and_reachability",
       "idiom": "direct-equality",
       "keyword": "composes",
@@ -978,7 +978,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 6852,
+      "line": 6945,
       "function": "css_modules_import_edges_from_module_interface_projection_recompute_only_import_dependents",
       "idiom": "direct-equality",
       "keyword": "composes",
@@ -1473,7 +1473,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 491,
+      "line": 453,
       "function": "collect_resolved_css_module_composes_replacements",
       "idiom": "equals",
       "keyword": "composes",
@@ -1484,7 +1484,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 531,
+      "line": 493,
       "function": "collect_resolved_css_module_composes_replacements_from_ir",
       "idiom": "equals",
       "keyword": "composes",
@@ -1495,7 +1495,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 696,
+      "line": 658,
       "function": "collect_css_module_class_name_rewrite_replacements",
       "idiom": "equals",
       "keyword": "@scope",
@@ -1506,7 +1506,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 697,
+      "line": 659,
       "function": "collect_css_module_class_name_rewrite_replacements",
       "idiom": "equals",
       "keyword": "@supports",
@@ -1517,7 +1517,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 703,
+      "line": 665,
       "function": "collect_css_module_class_name_rewrite_replacements",
       "idiom": "equals",
       "keyword": "@scope",
@@ -1528,7 +1528,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 762,
+      "line": 724,
       "function": "collect_css_module_class_name_rewrite_replacements",
       "idiom": "equals",
       "keyword": "composes",
@@ -1539,7 +1539,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 819,
+      "line": 781,
       "function": "collect_css_module_class_name_rewrite_replacements_from_ir",
       "idiom": "equals",
       "keyword": "@scope",
@@ -1550,7 +1550,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 863,
+      "line": 825,
       "function": "collect_css_module_class_name_rewrite_replacements_from_ir",
       "idiom": "equals",
       "keyword": "composes",
@@ -1561,7 +1561,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 934,
+      "line": 896,
       "function": "composes_declaration_from_body_segment",
       "idiom": "equals",
       "keyword": "composes",
@@ -1572,7 +1572,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 1024,
+      "line": 986,
       "function": "css_module_class_hashing_at_rule_prelude_from_ir",
       "idiom": "eq-ignore-ascii-case",
       "keyword": "@scope",
@@ -1583,7 +1583,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 1029,
+      "line": 991,
       "function": "css_module_class_hashing_at_rule_prelude_from_ir",
       "idiom": "eq-ignore-ascii-case",
       "keyword": "@supports",
@@ -1594,7 +1594,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 1309,
+      "line": 1271,
       "function": "rewrite_local_composes_value",
       "idiom": "eq-ignore-ascii-case",
       "keyword": "from",
@@ -1605,7 +1605,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 1363,
+      "line": 1325,
       "function": "local_composes_names",
       "idiom": "eq-ignore-ascii-case",
       "keyword": "from",
@@ -1616,7 +1616,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 1416,
+      "line": 1378,
       "function": "collect_local_css_module_composes_edges",
       "idiom": "equals",
       "keyword": "composes",
@@ -1627,7 +1627,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_classes.rs",
-      "line": 1460,
+      "line": 1422,
       "function": "collect_local_css_module_composes_edges_from_ir",
       "idiom": "equals",
       "keyword": "composes",
@@ -1638,7 +1638,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 304,
+      "line": 307,
       "function": "query_prelude_ident_is_css_modules_value_reference",
       "idiom": "eq-ignore-ascii-case",
       "keyword": "@scope",
@@ -1649,7 +1649,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/css_modules_values.rs",
-      "line": 888,
+      "line": 883,
       "function": "ir_value_at_rule_tokens",
       "idiom": "eq-ignore-ascii-case",
       "keyword": "@value",
@@ -1660,7 +1660,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1513,
+      "line": 1481,
       "function": "simple_declaration_from_ir",
       "idiom": "eq-ignore-ascii-case",
       "keyword": "!important",
@@ -1671,7 +1671,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1839,
+      "line": 1807,
       "function": "collect_static_root_custom_property_env",
       "idiom": "eq-ignore-ascii-case",
       "keyword": ":root",
@@ -1682,7 +1682,7 @@
     },
     {
       "path": "rust/crates/omena-transform-passes/src/domains/custom_property.rs",
-      "line": 1840,
+      "line": 1808,
       "function": "collect_static_root_custom_property_env",
       "idiom": "eq-ignore-ascii-case",
       "keyword": ":root",
@@ -2341,7 +2341,7 @@
       "evidence": ".all(|removal| removal.symbol_kind == \"keyframes\")"
     }
   ],
-  "siteDigest": "sha256:72a4c691b9e0a630545268124ad7081253df153639c58f910d2fba8376441a87",
+  "siteDigest": "sha256:fb441ff821f15577e0740f0765d318578f00dcb30f25d21bd3fd79163c423f13",
   "helperAuthority": {
     "helper": "css_keyword",
     "functionKeys": [

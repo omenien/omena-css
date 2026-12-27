@@ -2,18 +2,17 @@ use super::shared::*;
 
 pub(super) struct FileFacts<'a> {
     pub uri: &'a str,
-    pub doc: omena_parser::ParsedStyleDocumentV0,
-    pub lines: OmenaLineIndexV0,
+    pub resident: super::super::ResidentStyleV0,
 }
 impl<'a> FileFacts<'a> {
     pub(super) fn new(uri: &'a str, source: &str) -> Self {
         Self {
             uri,
-            doc: omena_parser::ParsedStyleDocumentV0::new(
+            resident: super::super::ResidentStyleV0::new(
+                uri,
                 source,
                 omena_parser_dialect_for_style_path(uri),
             ),
-            lines: omena_query_line_index(source),
         }
     }
 }
@@ -30,7 +29,7 @@ pub(super) fn custom_properties(
     input: &FileFacts<'_>,
     candidates: &[OmenaQueryStyleHoverCandidateV0],
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
-    let source = input.doc.text();
+    let source = input.resident.document.text();
     let style_uri = input.uri;
     let declaration_names = candidates
         .iter()
@@ -47,7 +46,7 @@ pub(super) fn custom_properties(
     // `parser_range_for_byte_span`, so matching on the rendered range scopes the suppression
     // to the exact `var()` argument (a nested fallback-less `var(--b)` in
     // `var(--a, var(--b))` stays a live candidate).
-    let facts = input.doc.facts();
+    let facts = input.resident.document.facts();
     let fallback_ranges = facts
         .variables
         .iter()
@@ -61,12 +60,16 @@ pub(super) fn custom_properties(
             };
             Some((
                 fact.name.as_custom_property()?.to_custom_key(),
-                parser_range_for_byte_span_with_line_index(source, &input.lines, byte_span),
+                parser_range_for_byte_span_with_line_index(
+                    source,
+                    input.resident.line_index(),
+                    byte_span,
+                ),
             ))
         })
         .collect::<BTreeSet<_>>();
 
-    let insertion_range = end_of_source_range_with_line_index(source, &input.lines);
+    let insertion_range = end_of_source_range_with_line_index(source, input.resident.line_index());
     candidates
         .iter()
         .filter_map(|candidate| {
@@ -129,7 +132,12 @@ pub fn summarize_omena_query_cascade_aware_style_diagnostics_with_deep_analysis(
     candidates: &[OmenaQueryStyleHoverCandidateV0],
     deep_analysis: bool,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
-    let local = super::super::module_values::DiagnosticValues::for_file(style_uri, source);
+    let resident = super::super::ResidentStyleV0::new(
+        style_uri,
+        source,
+        omena_parser_dialect_for_style_path(style_uri),
+    );
+    let local = super::super::module_values::DiagnosticValues::for_file(&resident);
     super::super::cascade_checker::cascade_checker_diagnostics(
         style_uri,
         source,
@@ -148,39 +156,41 @@ pub fn summarize_omena_query_missing_keyframes_diagnostics(
 
 pub(super) fn keyframes(input: &FileFacts<'_>) -> Vec<OmenaQueryStyleDiagnosticV0> {
     use omena_parser::KeyframeDefinitionV0 as Definition;
-    let source = input.doc.text();
+    let source = input.resident.document.text();
     input
-        .doc
+        .resident
+        .document
         .facts()
         .animations
         .iter()
         .filter(|a| a.kind == ParsedAnimationFactKind::AnimationNameReference)
         .filter_map(|a| {
-            let (code, severity, message) = match input.doc.keyframe_definition(&a.name) {
-                Definition::Defined(_) => return None,
-                Definition::Absent => (
-                    "missingKeyframes",
-                    "warning",
-                    format!("@keyframes '{}' not found in this file.", a.name),
-                ),
-                Definition::Possible { reason, range } => {
-                    let origin = parser_position_for_byte_offset_with_line_index(
-                        source,
-                        &input.lines,
-                        usize::from(range.start()),
-                    );
-                    (
-                        "unverifiedKeyframes",
-                        "information",
-                        format!(
-                            "Cannot verify @keyframes '{}' because of {reason} at {}:{}.",
-                            a.name,
-                            origin.line + 1,
-                            origin.character + 1
-                        ),
-                    )
-                }
-            };
+            let (code, severity, message) =
+                match input.resident.document.keyframe_definition(&a.name) {
+                    Definition::Defined(_) => return None,
+                    Definition::Absent => (
+                        "missingKeyframes",
+                        "warning",
+                        format!("@keyframes '{}' not found in this file.", a.name),
+                    ),
+                    Definition::Possible { reason, range } => {
+                        let origin = parser_position_for_byte_offset_with_line_index(
+                            source,
+                            input.resident.line_index(),
+                            usize::from(range.start()),
+                        );
+                        (
+                            "unverifiedKeyframes",
+                            "information",
+                            format!(
+                                "Cannot verify @keyframes '{}' because of {reason} at {}:{}.",
+                                a.name,
+                                origin.line + 1,
+                                origin.character + 1
+                            ),
+                        )
+                    }
+                };
             Some(OmenaQueryStyleDiagnosticV0 {
                 code,
                 severity,
@@ -191,7 +201,7 @@ pub(super) fn keyframes(input: &FileFacts<'_>) -> Vec<OmenaQueryStyleDiagnosticV
                 ],
                 range: parser_range_for_byte_span_with_line_index(
                     source,
-                    &input.lines,
+                    input.resident.line_index(),
                     ParserByteSpanV0 {
                         start: usize::from(a.range.start()),
                         end: usize::from(a.range.end()),

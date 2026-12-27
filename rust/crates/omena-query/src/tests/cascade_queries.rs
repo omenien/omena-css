@@ -696,16 +696,15 @@ fn tracked_style_diagnostics_preserve_the_pinned_rule_census() {
                 diagnostic.range.start.line + 1,
                 diagnostic.range.start.character + 1,
             );
-            match diagnostic.code {
-                "invalidPropertyValue" => assert_eq!(
+            if diagnostic.code == "invalidPropertyValue" {
+                assert_eq!(
                     at,
                     (
                         "scripts/fixtures/real-workspace-lint-corpus/src/styles/Card.module.scss",
                         12,
                         3
                     )
-                ),
-                _ => {}
+                );
             }
             *counts.entry(diagnostic.code.to_string()).or_default() += 1;
         }

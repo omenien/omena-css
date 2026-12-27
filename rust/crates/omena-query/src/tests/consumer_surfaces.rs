@@ -1540,7 +1540,8 @@ fn local_sass_aliases_and_linked_packages_use_the_selected_logical_candidate()
     let live = omena_resolver::SourceStyleViewV0::live(paths.iter().copied());
     let frozen = omena_resolver::SourceStyleViewV0::frozen(paths.iter().copied(), &[]);
     let result = resolver.resolve_in_view(at, "real/c", kind, &live);
-    let graph = resolver.resolve_in_graph(at, "real/c", kind, &paths, None);
+    let index = crate::build_omena_resolver_style_module_confirmation_identity_index(&paths, &[]);
+    let graph = resolver.resolve_in_graph(at, "real/c", kind, &paths, Some(&index));
     assert_eq!(result.ambiguous.len(), 2);
     assert_eq!(result.ambiguous, graph.ambiguous);
     assert!(graph.resolution.resolved_style_path.is_none());

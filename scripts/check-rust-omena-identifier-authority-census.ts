@@ -1213,13 +1213,6 @@ const idiomExemptions: readonly ExemptionRule[] = [
     reason: "This compares set cardinalities to detect fixed-point convergence, not identifiers.",
   },
   {
-    path: "rust/crates/omena-parser/src/facts/selectors.rs",
-    function: "resolve_selector_group",
-    operation: "str-eq",
-    evidence: "&& class_names.len() == 1",
-    reason: "This is a cardinality check, not class-name equality.",
-  },
-  {
     path: "rust/crates/omena-lsp-server/src/code_actions.rs",
     function: "resolve_lsp_code_actions",
     operation: "map-get",
@@ -2200,6 +2193,12 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
   });
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
+  {
+    from: "sha256:281e69829191f8739db656c073c52625f99152d37c53fdafdec031048e85e7c3",
+    to: "sha256:d10c6638bdb0cfd0fde803b31061acaf874845c144155c916cab2a436e0921eb",
+    reason:
+      "Reviewed 34 new and 23 retired modeled observations in selector suffix handling, diagnostic bindings, selected input traversal and Sass ownership. Two obsolete assignment findings matched feature attributes on Vec projections. No changes to sanctions, unresolved call or binding edges or dispatch. The eight relocated solve messages render values only.",
+  },
   {
     from: "sha256:863af5fe71c0766bb9116f7b3fa247bb8a156f8deb90a4e265c7d6ca588914a1",
     to: "sha256:281e69829191f8739db656c073c52625f99152d37c53fdafdec031048e85e7c3",

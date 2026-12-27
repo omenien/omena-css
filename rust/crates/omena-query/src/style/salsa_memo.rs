@@ -2447,6 +2447,9 @@ pub struct OmenaQueryStyleMemoHostV0 {
     workspace: Option<OmenaQueryStyleWorkspaceInputV0>,
     committed_revision: IncrementalRevisionV0,
     committed_graph: Option<OmenaQueryCommittedStyleSemanticGraphV0>,
+    // Direct queries may advance the mutable input mirror without publishing
+    // a graph. Only a successful transaction can make them coincide again.
+    mirror_matches_commit: bool,
     committed_module_interface_changed_paths: BTreeSet<String>,
     resolver_identity_index: Option<OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     cached_workspace_diagnostics_paths: Vec<String>,
@@ -2535,6 +2538,7 @@ impl OmenaQueryStyleMemoHostV0 {
             workspace: None,
             committed_revision: IncrementalRevisionV0 { value: 0 },
             committed_graph: None,
+            mirror_matches_commit: false,
             committed_module_interface_changed_paths: BTreeSet::new(),
             resolver_identity_index: None,
             cached_workspace_diagnostics_paths: Vec::new(),
@@ -2592,9 +2596,8 @@ impl OmenaQueryStyleMemoHostV0 {
         memo_source_element_computed_value(&self.db, workspace, target, property)
     }
 
-    /// Sync the in-hand inputs into the database (diff-only), commit a graph,
-    /// and run diagnostics for `target_style_path` through that committed
-    /// graph. Returns `None` exactly when the straight-line entry point would
+    /// Sync inputs into the mutable mirror and evaluate the direct substrate
+    /// without committing a graph. Returns `None` exactly when the straight-line entry point would
     /// (target not in the corpus / no hover candidates).
     ///
     /// A corpus with DUPLICATE `style_path` entries cannot be mirrored as
@@ -2884,7 +2887,8 @@ impl OmenaQueryStyleMemoHostV0 {
         validate_workspace_transaction(&transaction)?;
         let changed_style_paths = self.changed_style_paths_for_transaction(&transaction);
         let workspace_inputs_changed = self.workspace_inputs_changed_for_transaction(&transaction);
-        if changed_style_paths.is_empty()
+        if self.mirror_matches_commit
+            && changed_style_paths.is_empty()
             && !workspace_inputs_changed
             && let (Some(workspace), Some(committed_graph)) =
                 (self.workspace, self.committed_graph.clone())
@@ -2916,15 +2920,21 @@ impl OmenaQueryStyleMemoHostV0 {
                 committed_graph,
             });
         }
+        // A direct diagnostic read can already have overwritten or removed
+        // the old Salsa input. Take the previous surface from the last
+        // successful publication, including entries absent from this mirror.
         let previous_module_interfaces = self
-            .workspace
-            .map(|workspace| {
-                self.module_interface_projections_for_workspace_paths(
-                    workspace,
-                    &changed_style_paths,
+            .committed_graph
+            .iter()
+            .flat_map(|graph| &graph.style_fact_entries)
+            .filter(|entry| changed_style_paths.contains(&entry.style_path))
+            .map(|entry| {
+                (
+                    entry.style_path.clone(),
+                    module_interface_change_projection_for_query(entry),
                 )
             })
-            .unwrap_or_default();
+            .collect::<BTreeMap<_, _>>();
         let workspace = self.sync_workspace(
             transaction.style_sources.as_slice(),
             transaction.source_documents.as_slice(),
@@ -2976,6 +2986,7 @@ impl OmenaQueryStyleMemoHostV0 {
             ),
         };
         self.committed_graph = Some(committed_graph.clone());
+        self.mirror_matches_commit = true;
         self.committed_module_interface_changed_paths = changed_module_interface_paths.clone();
         self.resolver_identity_index = transaction.resolver_identity_index.clone();
         self.source_corpus_complete = transaction.source_corpus_complete;
@@ -3000,37 +3011,20 @@ impl OmenaQueryStyleMemoHostV0 {
         &self,
         transaction: &OmenaQueryStyleWorkspaceTransactionV0,
     ) -> BTreeSet<String> {
-        let mut changed = BTreeSet::new();
-        let incoming_paths = transaction
+        let mut incoming = transaction
             .style_sources
             .iter()
-            .map(|source| source.style_path.as_str())
-            .collect::<BTreeSet<_>>();
-        let Some(workspace) = self.workspace else {
-            changed.extend(
-                transaction
-                    .style_sources
-                    .iter()
-                    .map(|source| source.style_path.clone()),
-            );
-            return changed;
-        };
-
-        for source in &transaction.style_sources {
-            match self.files_by_path.get(source.style_path.as_str()) {
-                Some(file) if file.style_source(&self.db) == &source.style_source => {}
-                _ => {
-                    changed.insert(source.style_path.clone());
+            .map(|source| (source.style_path.as_str(), source.style_source.as_str()))
+            .collect::<BTreeMap<_, _>>();
+        let mut changed = BTreeSet::new();
+        if let Some(graph) = &self.committed_graph {
+            for entry in &graph.style_fact_entries {
+                if incoming.remove(entry.style_path.as_str()) != Some(entry.style_source.as_str()) {
+                    changed.insert(entry.style_path.clone());
                 }
             }
         }
-        for file in workspace.files(&self.db) {
-            let style_path = file.style_path(&self.db);
-            if !incoming_paths.contains(style_path.as_str()) {
-                changed.insert(style_path.clone());
-            }
-        }
-
+        changed.extend(incoming.into_keys().map(str::to_owned));
         changed
     }
 
@@ -3103,6 +3097,9 @@ impl OmenaQueryStyleMemoHostV0 {
                 changed.push((*file, index));
             }
         }
+        if !changed.is_empty() {
+            self.mirror_matches_commit = false;
+        }
         for (file, index) in changed {
             file.set_style_source(db)
                 .to(style_sources[index].style_source.clone());
@@ -3126,6 +3123,26 @@ impl OmenaQueryStyleMemoHostV0 {
             resolution_inputs,
         ) {
             return workspace;
+        }
+        if self.mirror_matches_commit
+            && let Some(workspace) = self.workspace
+        {
+            // The slow path also handles unchanged inputs with JS sources,
+            // manifests or external interfaces. Retain a real no-op there.
+            self.mirror_matches_commit = workspace.source_documents(&self.db).as_slice()
+                == source_documents
+                && workspace.package_manifests(&self.db).as_slice() == package_manifests
+                && workspace.external_sifs(&self.db).as_slice() == external_sifs
+                && workspace.resolution_inputs(&self.db) == resolution_inputs
+                && workspace.files(&self.db).len() == style_sources.len()
+                && workspace
+                    .files(&self.db)
+                    .iter()
+                    .zip(style_sources)
+                    .all(|(f, s)| {
+                        f.style_path(&self.db) == &s.style_path
+                            && f.style_source(&self.db) == &s.style_source
+                    });
         }
         // Salsa inputs live as long as the database. Bound churn from
         // disappearing paths without resetting the database on every edit.
@@ -3353,6 +3370,7 @@ impl OmenaQueryStyleMemoHostV0 {
         match self.workspace {
             Some(workspace) => {
                 if workspace.source_documents(&self.db).as_slice() != source_documents {
+                    self.mirror_matches_commit = false;
                     workspace
                         .set_source_documents(&mut self.db)
                         .to(source_documents.to_vec());
@@ -4743,6 +4761,64 @@ const cls = styles.root;"#
             style_fact_entry_probe::read(),
             set_of(["/workspace/src/App.module.scss"]),
             "transaction commit must preserve the per-file salsa firewall",
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn direct_reads_cannot_relabel_an_older_graph_as_current() -> Result<(), &'static str> {
+        let mut host = OmenaQueryStyleMemoHostV0::new();
+        let config = OmenaQueryStyleResolutionInputsV0::default();
+        let mut corpus = source_workspace_projection_style_corpus();
+        let path = corpus[0].style_path.clone();
+        let commit = |host: &mut OmenaQueryStyleMemoHostV0,
+                      styles: &[OmenaQueryStyleSourceInputV0],
+                      sources: &[OmenaQuerySourceDocumentInputV0]| {
+            let mut tx = OmenaQueryStyleWorkspaceTransactionV0::new();
+            tx.register_style_sources(styles).set_workspace_inputs(
+                styles,
+                sources,
+                &[],
+                &[],
+                &config,
+            );
+            tx.commit_revision(host).map_err(|_| "commit failed")
+        };
+        let first = commit(&mut host, &corpus, &[])?;
+        corpus[0].style_source = ".new { color:blue; }".into();
+        host.workspace_style_diagnostics(&path, &corpus, &[], &[], &[], &config)
+            .ok_or("missing direct result")?;
+        let next = commit(&mut host, &corpus, &[])?;
+        assert_eq!(next.revision.value, first.revision.value + 1);
+        assert_eq!(next.changed_style_paths, BTreeSet::from([path.clone()]));
+        assert_eq!(
+            next.changed_module_interface_paths,
+            next.changed_style_paths
+        );
+        let docs = [source_workspace_projection_document(
+            "/workspace/src/App.tsx",
+            "new",
+            "one",
+        )];
+        host.sync_source_workspace(&docs);
+        let read = commit(&mut host, &corpus, &docs)?;
+        assert_eq!(read.revision.value, next.revision.value + 1);
+        assert!(read.changed_style_paths.is_empty());
+        assert_eq!(
+            read.selector.committed_style_semantic_graph(),
+            commit(&mut OmenaQueryStyleMemoHostV0::new(), &corpus, &docs)?
+                .selector
+                .committed_style_semantic_graph()
+        );
+        host.workspace_style_diagnostics(&path, &corpus, &docs, &[], &[], &config)
+            .ok_or("missing warm result")?;
+        assert_eq!(commit(&mut host, &corpus, &docs)?.revision, read.revision);
+        host.sync_workspace(&[], &[], &[], &[], &config);
+        let empty = commit(&mut host, &[], &[])?;
+        assert_eq!(empty.changed_style_paths, BTreeSet::from([path.clone()]));
+        assert_eq!(
+            empty.changed_module_interface_paths,
+            empty.changed_style_paths
         );
         Ok(())
     }

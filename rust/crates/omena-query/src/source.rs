@@ -604,10 +604,15 @@ pub fn resolve_local_style_diagnostic_inputs(
         .iter()
         .map(|s| s.style_path.as_str())
         .collect::<BTreeSet<_>>();
+    // Capture this exact inventory once. No canonicalization for a Sass-only
+    // closure or an empty disk inventory, and never a new index per edge.
+    let index = std::cell::LazyCell::new(|| {
+        build_omena_resolver_style_module_confirmation_identity_index(&available, disk)
+    });
     let mut css = SelectedCssInputs {
-        available,
+        available: &available,
         disk: disk.iter().map(|d| (d.style_path.as_str(), d)).collect(),
-        index: std::cell::OnceCell::new(),
+        index: &index,
         requested: BTreeSet::new(),
     };
     // An explicit interface takes precedence over Sass document promotion.
@@ -768,9 +773,9 @@ fn query_trust_from_bridge(
 }
 
 struct SelectedCssInputs<'a> {
-    available: BTreeSet<&'a str>,
+    available: &'a BTreeSet<&'a str>,
     disk: BTreeMap<&'a str, &'a OmenaQueryStyleModuleDiskCandidateIdentityV0>,
-    index: std::cell::OnceCell<OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+    index: &'a dyn std::ops::Deref<Target = OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     requested: BTreeSet<String>,
 }
 
@@ -784,20 +789,14 @@ impl SelectedCssInputs<'_> {
         if self.disk.is_empty() {
             return;
         }
-        let index = self.index.get_or_init(|| {
-            build_omena_resolver_style_module_confirmation_identity_index(
-                &self.available,
-                &inputs.disk_style_path_identities,
-            )
-        });
         if let Some(path) =
             crate::style::resolve_style_module_source_with_resolution_inputs_and_identity_index(
                 importer,
                 specifier,
-                &self.available,
+                self.available,
                 &inputs.package_manifests,
                 inputs,
-                Some(index),
+                Some(self.index.deref()),
             )
             && self.disk.contains_key(path.as_str())
             && !self.available.contains(path.as_str())

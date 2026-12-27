@@ -4642,7 +4642,6 @@
         "rust/crates/omena-lsp-server/src/state.rs",
         "rust/crates/omena-lsp-server/src/style_symbol_provider.rs",
         "rust/crates/omena-parser/src/closed_world/contract.rs",
-        "rust/crates/omena-parser/src/facts/selectors.rs",
         "rust/crates/omena-parser/src/public_product.rs",
         "rust/crates/omena-parser/src/summaries.rs",
         "rust/crates/omena-query-core/src/lib.rs",
