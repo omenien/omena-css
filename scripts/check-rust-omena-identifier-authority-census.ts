@@ -5965,8 +5965,8 @@ function applyAuthoredEscapeProbeMutations(sources: MutableRustSource[]): void {
     replaceTrackedSourceMutation(
       sources,
       "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-      "let base_identity = SourceWinnerIdentity::new(candidate);\n        let scenario_witness_id = base_identity.witness_id();",
-      'let candidate_property_key = &candidate.property;\n        let base_identity = format!(\n            "{}|{candidate_property_key:?}|{}|{}",\n            candidate.selector, candidate.value, candidate.important\n        );\n        let scenario_witness_id = base_identity.clone();',
+      "let ordinal = occurrences\n            .entry((declaration.clone(), layer_rank, context.clone()))",
+      'let candidate_property_key = &candidate.property;\n        let base_identity = format!(\n            "{}|{candidate_property_key:?}|{}|{}",\n            candidate.selector, candidate.value, candidate.important\n        );\n        let ordinal = occurrences\n            .entry((base_identity, layer_rank, context.clone()))',
       "multiline debug escape identity mutation target",
     );
   }

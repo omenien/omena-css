@@ -1,11 +1,17 @@
 import { resolveScanSurfaceForScanner } from "../packages/check-orchestrator/src/evidence/scan-surface-manifest";
 import { strict as assert } from "node:assert";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
+import {
+  createMessageConnection,
+  ResponseError,
+  StreamMessageReader,
+  StreamMessageWriter,
+} from "vscode-jsonrpc/node";
 import { nativeRustBuildEnv } from "./lib/native-rust-toolchain";
 
 const evidenceScanSurface = resolveScanSurfaceForScanner(import.meta.url);
@@ -73,8 +79,12 @@ assert.equal(
   path.join(repoRoot, "owned/parity-target"),
 );
 const targetDir = selectTargetDir(repoRoot, process.env.CARGO_TARGET_DIR);
-const workspaceRoot = "file:///virtual/omena-sdk-workspace";
-const stylePath = `${workspaceRoot}/src/card.module.scss`;
+// A nonexistent root has incomplete coverage and cannot prove a missing
+// property. Use one real, isolated workspace on all four surfaces.
+const fixture = path.join(workDir, "workspace");
+const styleFile = path.join(fixture, "src", "card.module.scss");
+const workspaceRoot = pathToFileURL(fixture).href;
+const stylePath = pathToFileURL(styleFile).href;
 const styleSource = ":root { --known: red; } .card { color: var(--missing); }";
 const styleSources = [{ stylePath, styleSource }];
 const snapshotId = { value: 1 };
@@ -83,138 +93,170 @@ const surfaces = ["napi", "wasm", "cli", "lsp"] as const;
 const errorCases = ["input", "workspace", "resolution", "unsupported"] as const;
 const writeMode = process.argv.includes("--write");
 
-assertGeneratedResponseAuthority();
-const cliBinary = buildRustBinary("omena-cli", "omena");
-const lspBinary = buildRustBinary("omena-lsp-server", "omena-lsp-server");
-const napiModule = buildNapiModule();
-const wasmModule = buildWasmModule();
+void main().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});
 
-const results: Record<Surface, SurfaceResult> = {
-  napi: runNodeSurface("napi", napiModule),
-  wasm: runNodeSurface("wasm", wasmModule),
-  cli: runCliSurface(cliBinary),
-  lsp: runLspSurface(lspBinary),
-};
+async function main(): Promise<void> {
+  fs.mkdirSync(path.dirname(styleFile), { recursive: true });
+  fs.writeFileSync(styleFile, styleSource);
+  assertGeneratedResponseAuthority();
+  const cliBinary = buildRustBinary("omena-cli", "omena");
+  const lspBinary = buildRustBinary("omena-lsp-server", "omena-lsp-server");
+  const napiModule = buildNapiModule();
+  const wasmModule = buildWasmModule();
 
-if (process.env.OMENA_SDK_PARITY_TEST_DROP_FIELD === "1") {
-  const diagnostics = results.wasm.workflows.diagnostics as Record<string, unknown>;
-  const summary = diagnostics.summary as Record<string, unknown>;
-  delete summary.classSelectorCount;
-}
-if (process.env.OMENA_SDK_PARITY_TEST_CHANGE_ERROR === "1") {
-  const error = results.wasm.errors.workspace as Record<string, unknown>;
-  error.code = "workspace.unregistered-error";
-}
-if (process.env.OMENA_SDK_PARITY_TEST_CHANGE_ERROR_EVIDENCE === "1") {
-  const error = results.wasm.errors.input as Record<string, unknown>;
-  error.evidence = [
-    {
-      queryIdentity: "unregisteredQuery",
-      inputIdentity: "unregisteredInput",
-    },
-  ];
-}
-if (process.env.OMENA_SDK_PARITY_TEST_CHANGE_NORMALIZED_PATH === "1") {
-  const diagnostics = results.wasm.emptyPathNormalization as Record<string, unknown>;
-  const summary = diagnostics.summary as Record<string, unknown>;
-  summary.stylePath = "unregistered.css";
-}
-
-for (const workflow of workflows) {
-  const expected = canonicalize(results.cli.workflows[workflow]);
-  for (const surface of surfaces) {
-    assert.deepEqual(
-      canonicalize(results[surface].workflows[workflow]),
-      expected,
-      `${workflow} response diverged on ${surface}`,
-    );
-  }
-}
-
-for (const errorCase of errorCases) {
-  const expected = canonicalize(results.cli.errors[errorCase]);
-  for (const surface of surfaces) {
-    assert.deepEqual(
-      canonicalize(results[surface].errors[errorCase]),
-      expected,
-      `${errorCase} error diverged on ${surface}`,
-    );
-  }
-}
-
-const canonicalBuild = results.cli.workflows.build as {
-  readonly summary: {
-    readonly sourceMapV3: { readonly sources: readonly string[]; readonly mappings: string };
+  const results: Record<Surface, SurfaceResult> = {
+    napi: runNodeSurface("napi", napiModule),
+    wasm: runNodeSurface("wasm", wasmModule),
+    cli: runCliSurface(cliBinary),
+    lsp: await runLspSurface(lspBinary),
   };
-};
-assert.ok(canonicalBuild.summary.sourceMapV3.sources.includes(stylePath));
-assert.ok(canonicalBuild.summary.sourceMapV3.mappings.length > 0);
-const canonicalExplain = results.cli.workflows.explain as {
-  readonly report: { readonly sourceIdentity: { readonly originalSource: string } };
-};
-assert.equal(canonicalExplain.report.sourceIdentity.originalSource, stylePath);
 
-const normalizedEmptyPath = canonicalize(results.cli.emptyPathNormalization);
-for (const surface of ["napi", "wasm"] as const) {
-  assert.deepEqual(
-    canonicalize(results[surface].emptyPathNormalization),
-    normalizedEmptyPath,
-    `empty style-path normalization diverged on ${surface}`,
-  );
-}
-assert.equal(
-  (results.cli.emptyPathNormalization as { summary: { stylePath: string } }).summary.stylePath,
-  "style.css",
-  "empty style paths must normalize to the shared logical path",
-);
-
-assert.deepEqual(
-  canonicalize(results.lsp.publicationSnapshotId),
-  canonicalize((results.lsp.workflows.diagnostics as Record<string, unknown>).snapshotId),
-  "LSP diagnostics publication and typed workflow must read the same snapshot",
-);
-
-for (const surface of ["napi", "wasm"] as const) {
-  const entries = results[surface].replacementEntries;
-  assert.ok(entries, `${surface} actual replacement evidence is missing`);
-  assert.deepEqual(
-    entries.map(({ adapter, operation }) => `${adapter}:${operation}`).toSorted(),
-    (surface === "napi" ? ["Workspace", "CachedWorkspace"] : ["Workspace"])
-      .flatMap((adapter) =>
-        ["replaceStyleSources", "replaceStyleResolutionInputs"].map(
-          (operation) => `${adapter}:${operation}`,
-        ),
-      )
-      .toSorted(),
-    `${surface} replacement coverage must include each real adapter and both methods exactly once`,
-  );
-}
-
-const expectedMatrix = buildMatrix();
-if (writeMode) {
-  fs.writeFileSync(matrixPath, `${JSON.stringify(expectedMatrix, null, 2)}\n`);
-  execFileSync("pnpm", ["exec", "oxfmt", matrixPath], {
-    cwd: repoRoot,
-    stdio: "ignore",
-  });
-} else {
-  const matrix = JSON.parse(fs.readFileSync(matrixPath, "utf8")) as ParityMatrix;
-  if (process.env.OMENA_SDK_PARITY_TEST_CLAIM_EXTRA_COVERAGE === "1") {
-    (matrix.entries as CoverageEntry[]).push({
-      workflow: "query",
-      surface: "cli",
-      status: "covered",
-      evidence: "process",
-    });
+  if (process.env.OMENA_SDK_PARITY_TEST_DROP_FIELD === "1") {
+    const diagnostics = results.wasm.workflows.diagnostics as Record<string, unknown>;
+    const summary = diagnostics.summary as Record<string, unknown>;
+    delete summary.classSelectorCount;
   }
-  assert.deepEqual(matrix, expectedMatrix, "committed SDK workflow coverage matrix drifted");
+  if (process.env.OMENA_SDK_PARITY_TEST_CHANGE_ERROR === "1") {
+    const error = results.wasm.errors.workspace as Record<string, unknown>;
+    error.code = "workspace.unregistered-error";
+  }
+  if (process.env.OMENA_SDK_PARITY_TEST_CHANGE_ERROR_EVIDENCE === "1") {
+    const error = results.wasm.errors.input as Record<string, unknown>;
+    error.evidence = [
+      {
+        queryIdentity: "unregisteredQuery",
+        inputIdentity: "unregisteredInput",
+      },
+    ];
+  }
+  if (process.env.OMENA_SDK_PARITY_TEST_CHANGE_NORMALIZED_PATH === "1") {
+    const diagnostics = results.wasm.emptyPathNormalization as Record<string, unknown>;
+    const summary = diagnostics.summary as Record<string, unknown>;
+    summary.stylePath = "unregistered.css";
+  }
+
+  if (process.env.OMENA_SDK_PARITY_TEST_CHANGE_SNAPSHOT === "1") {
+    (results.lsp.workflows.build as { snapshotId: typeof snapshotId }).snapshotId = { value: 0 };
+  }
+  for (const workflow of workflows) {
+    const expected = comparableResponse(results.cli, workflow, "cli");
+    for (const surface of surfaces) {
+      assert.deepEqual(
+        comparableResponse(results[surface], workflow, surface),
+        expected,
+        `${workflow} response diverged on ${surface}`,
+      );
+    }
+  }
+
+  for (const errorCase of errorCases) {
+    const expected = canonicalize(results.cli.errors[errorCase]);
+    for (const surface of surfaces) {
+      assert.deepEqual(
+        canonicalize(results[surface].errors[errorCase]),
+        expected,
+        `${errorCase} error diverged on ${surface}`,
+      );
+    }
+  }
+
+  const canonicalBuild = results.cli.workflows.build as {
+    readonly summary: {
+      readonly sourceMapV3: { readonly sources: readonly string[]; readonly mappings: string };
+    };
+  };
+  assert.ok(canonicalBuild.summary.sourceMapV3.sources.includes(stylePath));
+  assert.ok(canonicalBuild.summary.sourceMapV3.mappings.length > 0);
+  const canonicalExplain = results.cli.workflows.explain as {
+    readonly report: { readonly sourceIdentity: { readonly originalSource: string } };
+  };
+  assert.equal(canonicalExplain.report.sourceIdentity.originalSource, stylePath);
+
+  const normalizedEmptyPath = canonicalize(results.cli.emptyPathNormalization);
+  for (const surface of ["napi", "wasm"] as const) {
+    assert.deepEqual(
+      canonicalize(results[surface].emptyPathNormalization),
+      normalizedEmptyPath,
+      `empty style-path normalization diverged on ${surface}`,
+    );
+  }
+  assert.equal(
+    (results.cli.emptyPathNormalization as { summary: { stylePath: string } }).summary.stylePath,
+    "style.css",
+    "empty style paths must normalize to the shared logical path",
+  );
+
+  assert.deepEqual(
+    canonicalize(results.lsp.publicationSnapshotId),
+    canonicalize((results.lsp.workflows.diagnostics as Record<string, unknown>).snapshotId),
+    "LSP diagnostics publication and typed workflow must read the same snapshot",
+  );
+
+  for (const surface of ["napi", "wasm"] as const) {
+    const entries = results[surface].replacementEntries;
+    assert.ok(entries, `${surface} actual replacement evidence is missing`);
+    assert.deepEqual(
+      entries.map(({ adapter, operation }) => `${adapter}:${operation}`).toSorted(),
+      (surface === "napi" ? ["Workspace", "CachedWorkspace"] : ["Workspace"])
+        .flatMap((adapter) =>
+          ["replaceStyleSources", "replaceStyleResolutionInputs"].map(
+            (operation) => `${adapter}:${operation}`,
+          ),
+        )
+        .toSorted(),
+      `${surface} replacement coverage must include each real adapter and both methods exactly once`,
+    );
+  }
+
+  const expectedMatrix = buildMatrix();
+  if (writeMode) {
+    fs.writeFileSync(matrixPath, `${JSON.stringify(expectedMatrix, null, 2)}\n`);
+    execFileSync("pnpm", ["exec", "oxfmt", matrixPath], {
+      cwd: repoRoot,
+      stdio: "ignore",
+    });
+  } else {
+    const matrix = JSON.parse(fs.readFileSync(matrixPath, "utf8")) as ParityMatrix;
+    if (process.env.OMENA_SDK_PARITY_TEST_CLAIM_EXTRA_COVERAGE === "1") {
+      (matrix.entries as CoverageEntry[]).push({
+        workflow: "query",
+        surface: "cli",
+        status: "covered",
+        evidence: "process",
+      });
+    }
+    assert.deepEqual(matrix, expectedMatrix, "committed SDK workflow coverage matrix drifted");
+  }
+
+  process.stdout.write(
+    `Omena SDK workflow parity OK: workflows=${workflows.length} surfaces=${surfaces.length} errors=${errorCases.length}\n`,
+  );
 }
 
-process.stdout.write(
-  `Omena SDK workflow parity OK: workflows=${workflows.length} surfaces=${surfaces.length} errors=${errorCases.length}\n`,
-);
+// Revision numbers belong to one workspace owner. Check every response
+// against that owner's actual snapshot before substituting a common label.
+// Nested IDs, field presence, payloads and revision errors remain observable.
+function comparableResponse(result: SurfaceResult, operation: Workflow, surface: Surface): unknown {
+  const issued = (result.workflows.snapshot as { snapshotId: typeof snapshotId }).snapshotId;
+  assert.ok(
+    Number.isSafeInteger(issued?.value) && issued.value > 0,
+    surface + " did not issue a revision",
+  );
+  assert.deepEqual(issued, { value: issued.value });
+  if (surface !== "lsp") assert.deepEqual(issued, snapshotId, surface + " initial revision");
+  const response = result.workflows[operation] as { snapshotId: typeof snapshotId };
+  assert.deepEqual(
+    response.snapshotId,
+    issued,
+    surface + " " + operation + " read a different revision",
+  );
+  return canonicalize({ ...response, snapshotId: { value: "issued" } });
+}
 
-function requests(): Readonly<Record<Workflow, unknown>> {
+function requests(snapshotId: { value: number }): Readonly<Record<Workflow, unknown>> {
   return {
     snapshot: { workspaceRoot },
     query: {
@@ -232,7 +274,9 @@ function requests(): Readonly<Record<Workflow, unknown>> {
   };
 }
 
-function errorRequests(): Readonly<Record<ErrorCase, { operation: Workflow; request: unknown }>> {
+function errorRequests(snapshotId: {
+  value: number;
+}): Readonly<Record<ErrorCase, { operation: Workflow; request: unknown }>> {
   return {
     input: {
       operation: "build",
@@ -240,7 +284,11 @@ function errorRequests(): Readonly<Record<ErrorCase, { operation: Workflow; requ
     },
     workspace: {
       operation: "query",
-      request: { snapshotId: { value: 2 }, queryKind: "styleSummary", input: { stylePath } },
+      request: {
+        snapshotId: { value: snapshotId.value + 1 },
+        queryKind: "styleSummary",
+        input: { stylePath },
+      },
     },
     resolution: {
       operation: "query",
@@ -304,7 +352,12 @@ function runNodeSurface(surface: "napi" | "wasm", modulePath: string): SurfaceRe
   const inputPath = path.join(workDir, `${surface}-workspace-input.json`);
   fs.writeFileSync(
     inputPath,
-    JSON.stringify({ workspaceRoot, styleSources, requests: requests(), errors: errorRequests() }),
+    JSON.stringify({
+      workspaceRoot,
+      styleSources,
+      requests: requests(snapshotId),
+      errors: errorRequests(snapshotId),
+    }),
   );
   const script = `
 const fs=require("fs");
@@ -395,10 +448,15 @@ process.stdout.write(JSON.stringify({workflows,errors,emptyPathNormalization,rep
 function runCliSurface(binary: string): SurfaceResult {
   const workflowOutputs = {} as Record<Workflow, unknown>;
   for (const workflow of workflows) {
-    workflowOutputs[workflow] = runCliRequest(binary, workflow, requests()[workflow], false);
+    workflowOutputs[workflow] = runCliRequest(
+      binary,
+      workflow,
+      requests(snapshotId)[workflow],
+      false,
+    );
   }
   const errors = {} as Record<ErrorCase, unknown>;
-  for (const [name, spec] of Object.entries(errorRequests()) as [
+  for (const [name, spec] of Object.entries(errorRequests(snapshotId)) as [
     ErrorCase,
     { operation: Workflow; request: unknown },
   ][]) {
@@ -446,87 +504,93 @@ function runCliRequest(
   return envelope.payload;
 }
 
-function runLspSurface(binary: string): SurfaceResult {
-  const messages: unknown[] = [
-    {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: {
-        rootUri: workspaceRoot,
-        workspaceFolders: [{ uri: workspaceRoot, name: "sdk-workspace" }],
-        capabilities: { textDocument: { publishDiagnostics: {} } },
-      },
-    },
-    {
-      jsonrpc: "2.0",
-      method: "textDocument/didOpen",
-      params: {
-        textDocument: {
-          uri: stylePath,
-          languageId: "scss",
-          version: 1,
-          text: styleSource,
-        },
-      },
-    },
-  ];
-  let id = 10;
-  for (const workflow of workflows) {
-    messages.push(lspWorkflowRequest(id, workflow, requests()[workflow]));
-    id += 1;
-  }
-  for (const spec of Object.values(errorRequests())) {
-    messages.push(lspWorkflowRequest(id, spec.operation, spec.request));
-    id += 1;
-  }
-  messages.push({ jsonrpc: "2.0", id, method: "shutdown" });
-  messages.push({ jsonrpc: "2.0", method: "exit" });
-
-  const result = spawnSync(binary, [], {
+async function runLspSurface(binary: string): Promise<SurfaceResult> {
+  const child = spawn(binary, [], {
     cwd: repoRoot,
-    input: messages.map(frame).join(""),
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
+    stdio: ["pipe", "pipe", "inherit"],
+    env: { ...process.env, OMENA_LSP_DISK_CACHE: "off" },
   });
-  assert.equal(result.status, 0, result.stderr);
-  const output = readFrames(result.stdout);
-  const workflowOutputs = Object.fromEntries(
-    workflows.map((workflow, index) => [workflow, responseById(output, 10 + index).result]),
-  ) as Record<Workflow, unknown>;
-  const errors = Object.fromEntries(
-    errorCases.map((errorCase, index) => {
-      const response = responseById(output, 10 + workflows.length + index);
-      assert.ok(response.error, `LSP ${errorCase} fixture unexpectedly succeeded`);
-      return [errorCase, normalizedError(response.error.data)];
-    }),
-  ) as Record<ErrorCase, unknown>;
-  const publications = output.filter(
-    (message) =>
-      message.method === "textDocument/publishDiagnostics" && message.params?.uri === stylePath,
+  const closed = new Promise<number | null>((resolve) => child.once("close", resolve));
+  const conn = createMessageConnection(
+    new StreamMessageReader(child.stdout),
+    new StreamMessageWriter(child.stdin),
   );
-  assert.ok(publications.length > 0, "LSP didOpen did not publish diagnostics");
-  const publishedDiagnostic = publications
-    .flatMap((publication) => publication.params.diagnostics)
-    .find((diagnostic: any) => diagnostic.data?.snapshotId);
-  assert.ok(
-    publishedDiagnostic,
-    `LSP publication did not carry workspace snapshot identity: ${JSON.stringify(publications.map((publication) => publication.params.diagnostics))}`,
-  );
-  return {
-    workflows: workflowOutputs,
-    errors,
-    publicationSnapshotId: publishedDiagnostic.data.snapshotId,
-  };
-}
-
-function lspWorkflowRequest(id: number, operation: Workflow, request: unknown): unknown {
-  return {
-    jsonrpc: "2.0",
-    id,
-    method: "omena/sdkWorkflow",
-    params: { workspaceRoot, operation, request },
-  };
+  const timer = setTimeout(() => child.kill("SIGKILL"), 60_000);
+  const publications: { snapshotId: typeof snapshotId }[] = [];
+  const indexed = new Promise<void>((resolve) => {
+    conn.onNotification("textDocument/publishDiagnostics", ({ uri, diagnostics }) => {
+      if (uri !== stylePath) return;
+      for (const { code, data } of diagnostics) {
+        if (code !== "missingCustomProperty" || !data?.snapshotId) continue;
+        publications.push(data);
+        resolve();
+      }
+    });
+  });
+  const invoke = (operation: Workflow, request: unknown) =>
+    conn.sendRequest("omena/sdkWorkflow", { workspaceRoot, operation, request });
+  conn.listen();
+  try {
+    await conn.sendRequest("initialize", {
+      rootUri: workspaceRoot,
+      workspaceFolders: [{ uri: workspaceRoot, name: "sdk-workspace" }],
+      capabilities: { textDocument: { publishDiagnostics: {} } },
+    });
+    await conn.sendNotification("initialized", {});
+    await conn.sendNotification("textDocument/didOpen", {
+      textDocument: { uri: stylePath, languageId: "scss", version: 1, text: styleSource },
+    });
+    // An interim empty publication while the inventory is being populated
+    // does not admit the negative query. Synchronize on the diagnostic.
+    await Promise.race([
+      indexed,
+      closed.then((code) => {
+        throw new Error("LSP exited before the indexed diagnostic (" + code + ")");
+      }),
+    ]);
+    const snapshot = (await invoke("snapshot", { workspaceRoot })) as {
+      snapshotId: typeof snapshotId;
+    };
+    const issued = snapshot.snapshotId;
+    const workflowOutputs = { snapshot } as Record<Workflow, unknown>;
+    const current = requests(issued);
+    for (const workflow of workflows) {
+      if (workflow !== "snapshot")
+        workflowOutputs[workflow] = await invoke(workflow, current[workflow]);
+    }
+    const errors = {} as Record<ErrorCase, unknown>;
+    const invalid = errorRequests(issued);
+    for (const kind of errorCases) {
+      const spec = invalid[kind];
+      try {
+        await invoke(spec.operation, spec.request);
+        assert.fail("LSP " + kind + " fixture unexpectedly succeeded");
+      } catch (e) {
+        if (!(e instanceof ResponseError)) throw e;
+        errors[kind] = normalizedError(e.data);
+      }
+    }
+    await conn.sendRequest("shutdown");
+    await conn.sendNotification("exit");
+    child.stdin.end();
+    assert.equal(await closed, 0, "LSP failed to shut down");
+    assert.ok(
+      publications.length > 0,
+      "didOpen must publish diagnostics with a workspace snapshot",
+    );
+    for (const publication of publications) {
+      assert.deepEqual(publication.snapshotId, issued, "LSP published a different revision");
+    }
+    return {
+      workflows: workflowOutputs,
+      errors,
+      publicationSnapshotId: publications[0].snapshotId,
+    };
+  } finally {
+    clearTimeout(timer);
+    conn.dispose();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  }
 }
 
 function normalizedError(value: any): unknown {
@@ -630,34 +694,6 @@ function canonicalize(value: unknown): unknown {
       .toSorted(([left], [right]) => left.localeCompare(right))
       .map(([key, entry]) => [key, canonicalize(entry)]),
   );
-}
-
-function frame(value: unknown): string {
-  const body = JSON.stringify(value);
-  return `Content-Length: ${Buffer.byteLength(body, "utf8")}\r\n\r\n${body}`;
-}
-
-function readFrames(stdout: string): any[] {
-  const frames: any[] = [];
-  let offset = 0;
-  while (offset < stdout.length) {
-    const headerEnd = stdout.indexOf("\r\n\r\n", offset);
-    if (headerEnd < 0) break;
-    const header = stdout.slice(offset, headerEnd);
-    const match = /^Content-Length:\s*(\d+)$/imu.exec(header);
-    assert.ok(match, `missing Content-Length in response header: ${header}`);
-    const bodyStart = headerEnd + 4;
-    const bodyEnd = bodyStart + Number(match[1]);
-    frames.push(JSON.parse(stdout.slice(bodyStart, bodyEnd)));
-    offset = bodyEnd;
-  }
-  return frames;
-}
-
-function responseById(messages: readonly any[], id: number): any {
-  const response = messages.find((message) => message.id === id);
-  assert.ok(response, `missing LSP response ${id}`);
-  return response;
 }
 
 function run(command: string, args: readonly string[]): void {

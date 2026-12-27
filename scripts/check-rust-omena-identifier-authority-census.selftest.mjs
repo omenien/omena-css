@@ -647,7 +647,13 @@ const refusal = {
 // Rounded relative durations from the e34362560 full isolated replay. Weights
 // affect the order only. Each probe still owns an independent expected refusal.
 const redCases = [
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_RAW_SCAN", [], refusal.token, 3],
+  [
+    rawScanChecker,
+    "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_RAW_SCAN",
+    [],
+    "the decrease-only census cannot adopt new raw syntax scan sites",
+    3,
+  ],
   [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_TOKEN_CASE_COMPARE", [], refusal.token, 3],
   [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_LEXER_CASE_COMPARE", [], refusal.token, 3],
   [
@@ -658,7 +664,13 @@ const redCases = [
     3,
   ],
   [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_LESS_SCANNER_CALL", [], refusal.less, 3],
-  [rawScanChecker, "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_CLASS_SCANNER", [], refusal.token, 3],
+  [
+    rawScanChecker,
+    "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_CLASS_SCANNER",
+    [],
+    "the decrease-only census cannot adopt new class selector scanner sites",
+    3,
+  ],
   [
     rawScanChecker,
     "OMENA_SYNTAX_AUTHORITY_TEST_INJECT_SECOND_SELECTOR_AUTHORITY",

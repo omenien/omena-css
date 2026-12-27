@@ -133,13 +133,15 @@ function execute(pair: PrecisionExerciseCase, phase: string) {
     !result.error && !result.signal,
     `product execution unavailable ${pair.id}: ${result.error?.message ?? result.signal}`,
   );
+  // An unsuccessful baseline has no product vector. Preserve the cargo
+  // failure in the receipt rather than diagnosing a missing measurement.
+  if (phase !== "mutation") assert.equal(result.status, 0, `product ${phase} failed ${pair.id}`);
   const transcript = `${result.stdout}\n${result.stderr}`;
   return { status: result.status, transcript, vector: readPrecisionVector(transcript, pair) };
 }
 
 function runPair(pair: PrecisionExerciseCase): void {
   const before = execute(pair, "baseline");
-  assert.equal(before.status, 0, `product baseline failed ${pair.id}`);
   assert.deepEqual(
     before.vector.actualAxes,
     before.vector.expectedAxes,

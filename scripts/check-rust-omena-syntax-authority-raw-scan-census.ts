@@ -350,13 +350,13 @@ assert.deepEqual(
   "parser syntax-token case comparisons must route through matches_ignore_ascii_case",
 );
 
-if (existing && writeMode && !acceptNewlyVisibleSites) {
+if (existing && !acceptNewlyVisibleSites) {
   const previousKeys = new Set(existing.sites.map(stableSiteKey));
   const addedSites = sites.filter((site) => !previousKeys.has(stableSiteKey(site)));
   assert.deepEqual(
     addedSites,
     [],
-    "the decrease-only census cannot adopt new raw syntax scan sites during regeneration",
+    "the decrease-only census cannot adopt new raw syntax scan sites",
   );
   if (existing.classSelectorScanner !== undefined) {
     const previousClassScannerKeys = new Set(
@@ -368,7 +368,7 @@ if (existing && writeMode && !acceptNewlyVisibleSites) {
     assert.deepEqual(
       addedClassScannerSites,
       [],
-      "the decrease-only census cannot adopt new class selector scanner sites during regeneration",
+      "the decrease-only census cannot adopt new class selector scanner sites",
     );
   }
 }
