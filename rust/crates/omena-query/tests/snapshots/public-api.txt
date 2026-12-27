@@ -6,6 +6,7 @@
 #[non_exhaustive] pub struct omena_query::OmenaQueryModuleInterfaceChangeProjectionV0
 #[non_exhaustive] pub struct omena_query::OmenaQueryModuleReachabilityAttributionReportV0
 #[non_exhaustive] pub struct omena_query::OmenaQueryModuleTreeShakeExplanationV0
+#[non_exhaustive] pub struct omena_query::OmenaQuerySelectorRenameReviewV0
 impl core::clone::Clone for omena_query::OmenaSdkWorkspaceV0
 impl core::cmp::Eq for omena_query::OmenaQueryCascadeAtPositionV0
 impl core::cmp::Eq for omena_query::OmenaQueryCascadeSiteOutcomeV0
@@ -41,6 +42,7 @@ impl omena_query::OmenaQueryModuleAttributedBundleResultV0
 impl omena_query::OmenaQueryModuleReachabilityAttributionReportV0
 impl omena_query::OmenaQueryModuleTreeShakeExplanationV0
 impl omena_query::OmenaQuerySelectorRenameLimitsV0
+impl omena_query::OmenaQuerySelectorRenameReviewV0
 impl omena_query::OmenaQuerySourceDiagnosticV0
 impl omena_query::OmenaQuerySourceSelectorReferenceCandidateV0
 impl omena_query::OmenaQuerySourceSelectorReferenceCandidateV0
@@ -149,6 +151,7 @@ pub fn omena_query::OmenaQueryModuleTreeShakeExplanationV0::provenance_labels(&s
 pub fn omena_query::OmenaQueryModuleTreeShakeExplanationV0::symbol_name(&self) -> &str
 pub fn omena_query::OmenaQuerySelectorRenameLimitsV0::blocks(&self, &str, &str, impl core::ops::function::FnMut(&str) -> bool) -> bool
 pub fn omena_query::OmenaQuerySelectorRenameLimitsV0::observe(&mut self, &omena_bridge::source_syntax::SourceSyntaxIndexV0, &str)
+pub fn omena_query::OmenaQuerySelectorRenameReviewV0::for_workspace(&str, &str, core::option::Option<&str>, &[omena_query::OmenaQueryStyleSourceInputV0], &[omena_query::OmenaQuerySourceDocumentInputV0], &[omena_query::OmenaQueryStylePackageManifestV0]) -> Self
 pub fn omena_query::OmenaQuerySourceDiagnosticV0::linear_provenance(&self) -> omena_abstract_value::types::LinearProvenanceV0<omena_abstract_value::semiring::NaturalCountProvenanceSemiringV0>
 pub fn omena_query::OmenaQuerySourceSelectorReferenceCandidateV0::can_rename_key(&self, &str) -> bool
 pub fn omena_query::OmenaQuerySourceSelectorReferenceCandidateV0::projection_surface(&self) -> omena_bridge::source_syntax::SourceSelectorReferenceSurfaceV0
@@ -1011,6 +1014,9 @@ pub omena_query::OmenaQuerySassModuleGraphClosureEdgeV0::path: alloc::vec::Vec<a
 pub omena_query::OmenaQuerySassModuleGraphClosureEdgeV0::target_style_path: alloc::string::String
 pub omena_query::OmenaQuerySassModuleGraphClosureEdgeV0::visibility_filter_kind: core::option::Option<&'static str>
 pub omena_query::OmenaQuerySassModuleGraphClosureEdgeV0::visibility_filter_names: alloc::vec::Vec<alloc::string::String>
+pub omena_query::OmenaQuerySelectorRenameReviewV0::exact_edits: alloc::vec::Vec<omena_query::OmenaQueryWorkspaceTextEditV0>
+pub omena_query::OmenaQuerySelectorRenameReviewV0::manual_references: alloc::vec::Vec<omena_query::OmenaQueryReferenceLocationV0>
+pub omena_query::OmenaQuerySelectorRenameReviewV0::unresolved: bool
 pub omena_query::OmenaQuerySourceDiagnosticV0::code: &'static str
 pub omena_query::OmenaQuerySourceDiagnosticV0::create_selector: core::option::Option<omena_query::types::OmenaQueryCreateSelectorActionV0>
 pub omena_query::OmenaQuerySourceDiagnosticV0::message: alloc::string::String

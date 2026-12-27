@@ -10,10 +10,9 @@ use omena_checker::{
 };
 use omena_query::{
     FactPrecision, OmenaParserStyleDialect, OmenaQueryReferenceLocationV0,
-    OmenaQueryRollbackReceiptV0, OmenaQueryRollbackScopeV0, OmenaQueryWorkspaceTextEditV0,
-    ParserByteSpanV0, ParserRangeV0, summarize_omena_query_custom_property_occurrence_index,
-    summarize_omena_query_refs_for_workspace_class,
-    summarize_omena_query_rename_plan_for_workspace_class,
+    OmenaQueryRollbackReceiptV0, OmenaQueryRollbackScopeV0, OmenaQuerySelectorRenameReviewV0,
+    OmenaQueryWorkspaceTextEditV0, ParserByteSpanV0, ParserRangeV0,
+    summarize_omena_query_custom_property_occurrence_index,
     summarize_omena_query_sass_module_cross_file_resolution_for_workspace,
     summarize_omena_query_sass_module_source_edges,
 };
@@ -138,11 +137,21 @@ struct MigrationRollbackPlanV0 {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct SelectorRequestV0 {
+    selector_name: String,
+    new_name: String,
+    target_style: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct MigrationPlanV0 {
     schema_version: String,
     product: String,
     codemod: MigrationCodemodV0,
     workspace_root: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    selector_request: Option<SelectorRequestV0>,
     edits: Vec<MigrationEditV0>,
     safe_edits: Vec<String>,
     review_edits: Vec<String>,
@@ -862,21 +871,13 @@ fn build_css_modules_rename_plan(
         .transpose()?
         .map(|path| path_string(path.as_path()));
 
-    let rename = summarize_omena_query_rename_plan_for_workspace_class(
-        selector_name.as_str(),
-        new_name.as_str(),
+    let review = OmenaQuerySelectorRenameReviewV0::for_workspace(
+        &selector_name,
+        &new_name,
         target_style.as_deref(),
-        style_sources.as_slice(),
-        source_documents.as_slice(),
-        package_manifests.as_slice(),
-    );
-    let references = summarize_omena_query_refs_for_workspace_class(
-        selector_name.as_str(),
-        target_style.as_deref(),
-        true,
-        style_sources.as_slice(),
-        source_documents.as_slice(),
-        package_manifests.as_slice(),
+        &style_sources,
+        &source_documents,
+        &package_manifests,
     );
     let sources = workspace_source_map(&style_sources, &source_documents)
         .into_iter()
@@ -885,18 +886,14 @@ fn build_css_modules_rename_plan(
             (uri, IndexedWorkspaceSourceV0 { source, line_index })
         })
         .collect::<BTreeMap<_, _>>();
-    let exact_locations = rename
-        .edits
-        .iter()
-        .map(|edit| (edit.uri.as_str(), edit.range))
-        .collect::<BTreeSet<_>>();
     let authority_evidence = MigrationEvidenceV0 {
         id: "css-modules-workspace-occurrences".to_string(),
         kind: "selectorOccurrenceIndex".to_string(),
         source: "omena-query".to_string(),
         detail: format!(
-            "query-owned workspace rename selected {} exact edits from {} resolved locations",
-            rename.edit_count, references.location_count
+            "query-owned workspace rename selected {} exact edits and {} manual reference sites",
+            review.exact_edits.len(),
+            review.manual_references.len()
         ),
     };
     let dynamic_evidence = MigrationEvidenceV0 {
@@ -907,7 +904,22 @@ fn build_css_modules_rename_plan(
     };
     let mut drafts = Vec::new();
     let mut blockers = Vec::new();
-    for edit in &rename.edits {
+    if review.unresolved {
+        blockers.push(MigrationBlockerV0 {
+            code: if review.exact_edits.is_empty() {
+                "noExactSelectorRename"
+            } else {
+                "unresolvedSelectorAccess"
+            }
+            .to_string(),
+            uri: target_style.clone(),
+            detail: format!(
+                "cannot prove a complete rename of '.{selector_name}' to '.{new_name}'"
+            ),
+            evidence_refs: vec![authority_evidence.id.clone(), dynamic_evidence.id.clone()],
+        });
+    }
+    for edit in &review.exact_edits {
         match draft_from_workspace_edit(
             edit,
             &sources,
@@ -926,13 +938,9 @@ fn build_css_modules_rename_plan(
             }),
         }
     }
-    for location in references.locations.iter().filter(|location| {
-        location.role == "reference"
-            && !exact_locations.contains(&(location.uri.as_str(), location.range))
-    }) {
+    for location in &review.manual_references {
         match draft_from_review_location(
             location,
-            new_name.as_str(),
             &sources,
             MigrationEditEvidenceV0 {
                 primary: dynamic_evidence.id.clone(),
@@ -948,22 +956,19 @@ fn build_css_modules_rename_plan(
             }),
         }
     }
-    if drafts.is_empty() && blockers.is_empty() {
-        blockers.push(MigrationBlockerV0 {
-            code: "selectorNotFound".to_string(),
-            uri: target_style.clone(),
-            detail: format!("selector '.{selector_name}' was not found in the workspace index"),
-            evidence_refs: vec![authority_evidence.id.clone()],
-        });
-    }
-
-    finalize_migration_plan(
+    let mut plan = finalize_migration_plan(
         MigrationCodemodV0::CssModulesRename,
         workspace_root.as_path(),
         drafts,
         blockers,
         vec![authority_evidence, dynamic_evidence],
-    )
+    )?;
+    plan.selector_request = Some(SelectorRequestV0 {
+        selector_name,
+        new_name,
+        target_style,
+    });
+    Ok(plan)
 }
 
 fn draft_from_workspace_edit(
@@ -984,18 +989,20 @@ fn draft_from_workspace_edit(
 
 fn draft_from_review_location(
     location: &OmenaQueryReferenceLocationV0,
-    replacement_text: &str,
     sources: &BTreeMap<String, IndexedWorkspaceSourceV0>,
     evidence: MigrationEditEvidenceV0,
 ) -> Result<MigrationEditDraftV0, String> {
-    draft_from_range(
-        location.uri.as_str(),
+    // Report the uncertain range without inventing a replacement for a prefix.
+    let mut draft = draft_from_range(
+        &location.uri,
         location.range,
-        replacement_text,
+        "",
         sources,
         manual_review_safety(),
         evidence,
-    )
+    )?;
+    draft.replacement_text.clone_from(&draft.expected_text);
+    Ok(draft)
 }
 
 fn draft_from_range(

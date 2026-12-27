@@ -31,6 +31,33 @@ pub(super) fn apply_migration_plan(
             expected_codemod.as_str()
         ));
     }
+    // Validate the reader set before authorizing writes. A file created
+    // since planning has no edit hash in the original plan.
+    if plan.codemod == MigrationCodemodV0::CssModulesRename {
+        let request = plan
+            .selector_request
+            .as_ref()
+            .ok_or_else(|| "selector request missing; regenerate the migration plan".to_string())?;
+        let current = super::build_css_modules_rename_plan(
+            Some(request.selector_name.clone()),
+            Some(request.new_name.clone()),
+            Some(PathBuf::from(&plan.workspace_root)),
+            request.target_style.as_ref().map(PathBuf::from),
+        )?;
+        if plan != current {
+            return Err("selector rename plan changed; regenerate it before applying".to_string());
+        }
+    } else if plan.selector_request.is_some() {
+        return Err("selector request on a different codemod".to_string());
+    }
+    apply_validated_migration(plan, plan_path, approve_review)
+}
+
+pub(super) fn apply_validated_migration(
+    plan: MigrationPlanV0,
+    plan_path: &Path,
+    approve_review: bool,
+) -> Result<MigrationApplyReportV0, String> {
     if !plan.blockers.is_empty() {
         return Err(format!(
             "migration plan has {} blocking findings",

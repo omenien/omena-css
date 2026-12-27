@@ -184,11 +184,22 @@ pub fn summarize_omena_query_rename_plan(
 /// apply them to the old and proposed public names at the same revision.
 #[derive(Debug, Default)]
 pub struct OmenaQuerySelectorRenameLimitsV0 {
-    prefixes: BTreeMap<Option<String>, BTreeSet<String>>,
+    // Empty sites still constrain rename (e.g. an unknown table read).
+    // Navigation-only callers do not need to allocate ranges.
+    prefixes: BTreeMap<Option<String>, BTreeMap<String, Vec<OmenaQueryReferenceLocationV0>>>,
 }
 
 impl OmenaQuerySelectorRenameLimitsV0 {
     pub fn observe(&mut self, index: &OmenaQuerySourceSyntaxIndexV0, text: &str) {
+        self.observe_source(index, text, None);
+    }
+
+    fn observe_source(
+        &mut self,
+        index: &OmenaQuerySourceSyntaxIndexV0,
+        text: &str,
+        source: Option<(&str, &OmenaLineIndexV0)>,
+    ) {
         for access in &index.module_accesses {
             if access.namespace != crate::OmenaQuerySourceModuleNamespaceV0::Value
                 && access.name.is_none()
@@ -196,7 +207,8 @@ impl OmenaQuerySelectorRenameLimitsV0 {
                 self.prefixes
                     .entry(Some(access.target_style_uri.clone()))
                     .or_default()
-                    .insert(String::new());
+                    .entry(String::new())
+                    .or_default();
             }
         }
         for reference in &index.selector_references {
@@ -208,10 +220,31 @@ impl OmenaQuerySelectorRenameLimitsV0 {
                 .as_deref()
                 .or_else(|| text.get(reference.byte_span.start..reference.byte_span.end))
                 .unwrap_or_default();
-            self.prefixes
+            let key = ClassNameV0::new(prefix).decoded().to_owned();
+            let sites = self
+                .prefixes
                 .entry(reference.target_style_uri.clone())
                 .or_default()
-                .insert(ClassNameV0::new(prefix).decoded().to_owned());
+                .entry(key)
+                .or_default();
+            if let Some((path, lines)) = source
+                && !prefix.is_empty()
+                && text
+                    .get(reference.byte_span.start..reference.byte_span.end)
+                    .is_some()
+            {
+                sites.push(OmenaQueryReferenceLocationV0 {
+                    uri: path.to_owned(),
+                    name: prefix.to_owned(),
+                    range: parser_range_for_byte_span_with_line_index(
+                        text,
+                        lines,
+                        reference.byte_span,
+                    ),
+                    role: "reference",
+                    source: "sourceSelectorPrefixReference",
+                });
+            }
         }
     }
 
@@ -228,12 +261,23 @@ impl OmenaQuerySelectorRenameLimitsV0 {
         }
         let old = ClassNameV0::new(name.trim_start_matches('.'));
         let new = ClassNameV0::new(replacement.trim_start_matches('.'));
-        self.prefixes.iter().any(|(uri, prefixes)| {
-            uri.as_deref().is_none_or(&mut applies)
-                && prefixes.iter().any(|prefix| {
-                    old.decoded().starts_with(prefix) || new.decoded().starts_with(prefix)
-                })
-        })
+        self.matching(old.decoded(), new.decoded(), &mut applies)
+            .next()
+            .is_some()
+    }
+
+    fn matching<'a>(
+        &'a self,
+        old: &'a str,
+        new: &'a str,
+        mut applies: impl FnMut(&str) -> bool + 'a,
+    ) -> impl Iterator<Item = &'a Vec<OmenaQueryReferenceLocationV0>> + 'a {
+        self.prefixes
+            .iter()
+            .filter(move |(uri, _)| uri.as_deref().is_none_or(&mut applies))
+            .flat_map(|(_, entries)| entries)
+            .filter(move |(p, _)| old.starts_with(p.as_str()) || new.starts_with(p.as_str()))
+            .map(|(_, sites)| sites)
     }
 }
 
@@ -528,6 +572,91 @@ pub fn summarize_omena_query_rename_plan_for_workspace_class_with_resolution_inp
     package_manifests: &[OmenaQueryStylePackageManifestV0],
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
 ) -> OmenaQueryRenamePlanV0 {
+    let (exact, limits) = workspace_rename_candidates(
+        selector_name,
+        new_name,
+        target_style_uri,
+        style_sources,
+        source_documents,
+        package_manifests,
+        resolution_inputs,
+    );
+    limits.authorize(exact)
+}
+
+/// Preview for a plan-first migration. Exact sites are not a publishable
+/// subset. Every manual site and every unlocatable read prevents writes.
+#[derive(Debug)]
+#[non_exhaustive]
+#[must_use]
+pub struct OmenaQuerySelectorRenameReviewV0 {
+    pub exact_edits: Vec<OmenaQueryWorkspaceTextEditV0>,
+    pub manual_references: Vec<OmenaQueryReferenceLocationV0>,
+    pub unresolved: bool,
+}
+
+impl OmenaQuerySelectorRenameReviewV0 {
+    pub fn for_workspace(
+        selector_name: &str,
+        new_name: &str,
+        target_style_uri: Option<&str>,
+        style_sources: &[OmenaQueryStyleSourceInputV0],
+        source_documents: &[OmenaQuerySourceDocumentInputV0],
+        package_manifests: &[OmenaQueryStylePackageManifestV0],
+    ) -> Self {
+        let (exact, limits) = workspace_rename_candidates(
+            selector_name,
+            new_name,
+            target_style_uri,
+            style_sources,
+            source_documents,
+            package_manifests,
+            &OmenaQueryStyleResolutionInputsV0::default(),
+        );
+        let old = ClassNameV0::new(selector_name.trim_start_matches('.'));
+        let new = ClassNameV0::new(new_name.trim_start_matches('.'));
+        let applies =
+            |uri: &str| target_style_uri.is_none_or(|target| file_uri_equivalent(uri, target));
+        let mut unresolved = exact.edits.is_empty();
+        let mut manual_references = Vec::new();
+        for sites in limits.matching(old.decoded(), new.decoded(), applies) {
+            unresolved |= sites.is_empty();
+            manual_references.extend_from_slice(sites);
+        }
+        manual_references.sort_by(|l, r| (&l.uri, l.range).cmp(&(&r.uri, r.range)));
+        manual_references.dedup_by(|l, r| l.uri == r.uri && l.range == r.range);
+        Self {
+            exact_edits: exact.edits,
+            manual_references,
+            unresolved,
+        }
+    }
+}
+
+impl OmenaQuerySelectorRenameLimitsV0 {
+    fn authorize(&self, mut exact: OmenaQueryRenamePlanV0) -> OmenaQueryRenamePlanV0 {
+        if self.blocks(&exact.selector_name, &exact.new_name, |uri| {
+            exact
+                .target_style_uri
+                .as_deref()
+                .is_none_or(|target| file_uri_equivalent(uri, target))
+        }) {
+            exact.edits.clear();
+            exact.edit_count = 0;
+        }
+        exact
+    }
+}
+
+fn workspace_rename_candidates(
+    selector_name: &str,
+    new_name: &str,
+    target_style_uri: Option<&str>,
+    style_sources: &[OmenaQueryStyleSourceInputV0],
+    source_documents: &[OmenaQuerySourceDocumentInputV0],
+    package_manifests: &[OmenaQueryStylePackageManifestV0],
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+) -> (OmenaQueryRenamePlanV0, OmenaQuerySelectorRenameLimitsV0) {
     let documents = style_sources
         .iter()
         .map(|s| {
@@ -551,15 +680,15 @@ pub fn summarize_omena_query_rename_plan_for_workspace_class_with_resolution_inp
         resolution_inputs,
         None,
     );
-    select_rename_plan_from_semantic_graph(
+    let exact = exact_rename_candidates(
         &arena,
         selector_name,
         new_name,
         target_style_uri,
-        definitions.as_slice(),
-        references.as_slice(),
-        &limits,
-    )
+        &definitions,
+        &references,
+    );
+    (exact, limits)
 }
 
 pub(crate) fn select_rename_plan_from_semantic_graph(
@@ -571,14 +700,30 @@ pub(crate) fn select_rename_plan_from_semantic_graph(
     references: &[OmenaQuerySourceSelectorReferenceEditTargetV0],
     limits: &OmenaQuerySelectorRenameLimitsV0,
 ) -> OmenaQueryRenamePlanV0 {
+    limits.authorize(exact_rename_candidates(
+        arena,
+        selector_name,
+        new_name,
+        target_style_uri,
+        definitions,
+        references,
+    ))
+}
+
+fn exact_rename_candidates(
+    arena: &omena_semantic::SemanticGraphV0,
+    selector_name: &str,
+    new_name: &str,
+    target_style_uri: Option<&str>,
+    definitions: &[OmenaQueryStyleSelectorDefinitionV0],
+    references: &[OmenaQuerySourceSelectorReferenceEditTargetV0],
+) -> OmenaQueryRenamePlanV0 {
     // A single public rename cannot merge two JS object keys or silently
     // overwrite another declaration. Retain read-only navigation in that case.
     let replacement = new_name.trim_start_matches('.');
     let owners = arena.modules_declaring_class(selector_name);
     let target = target_style_uri.and_then(|uri| arena.module_for_path(uri));
-    if limits.blocks(selector_name, new_name, |uri| {
-        target_style_uri.is_none_or(|target| file_uri_equivalent(uri, target))
-    }) || owners
+    if owners
         .iter()
         .filter(|m| target.is_none_or(|t| t == *m))
         .any(|m| {
@@ -1964,7 +2109,11 @@ pub(super) fn references_on_interface(
         };
         let line_index = omena_query_line_index(document.source_source.as_str());
         if let Some(limits) = limits.as_deref_mut() {
-            limits.observe(&index, &document.source_source);
+            limits.observe_source(
+                &index,
+                &document.source_source,
+                Some((&document.source_path, &line_index)),
+            );
         }
         let public = source_bindings::projected_references(
             &index,

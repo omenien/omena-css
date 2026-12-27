@@ -552,8 +552,8 @@ mod source;
 mod source_provider_snapshot;
 mod style;
 pub use style::{
-    OmenaQuerySelectorRenameLimitsV0, project_omena_query_module_references,
-    style_diagnostic_strictness_label,
+    OmenaQuerySelectorRenameLimitsV0, OmenaQuerySelectorRenameReviewV0,
+    project_omena_query_module_references, style_diagnostic_strictness_label,
 };
 #[cfg(test)]
 #[expect(

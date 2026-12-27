@@ -39,6 +39,11 @@ A plan records `MigrationPlanV0` edits, source hashes, byte spans, evidence,
 FixSafety partitions, blockers, and inverse edits. Review `reviewEdits` and
 `blockers` before applying it.
 
+For CSS Modules, the plan records the requested key, replacement, and target
+style. A dynamic prefix marks a manual site with its original text intact.
+An unknown key without a precise site blocks the plan. Neither case allows
+the exact edits to be applied on their own.
+
 ## Apply
 
 Apply a reviewed plan with the same codemod family:
@@ -60,6 +65,11 @@ Applying fails closed when the plan schema or codemod differs, a blocker remains
 the source hash or expected text changed, edits overlap, evidence is incomplete,
 or an edit remains manual-review-only. `--approve-review` permits conservative
 edits; it does not override manual-review-only decisions.
+
+Before applying a CSS Modules rename, Omena reconstructs the plan from the
+workspace. New readers can change the plan even when the original files
+are unchanged. Regenerate older plans that lack `selectorRequest`, or any
+plan whose result changed since review.
 
 ## Rollback Evidence
 

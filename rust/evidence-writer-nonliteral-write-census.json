@@ -1021,7 +1021,7 @@
     {
       "fingerprint": "e8754ecb98436d3ecb9697361e8202f8d5231dd3da57ffdb6da751552f189fe2",
       "writerScript": "scripts/check-rust-omena-cli-migration.ts",
-      "line": 163,
+      "line": 182,
       "writeApi": "writeFileSync",
       "writeExpression": "stylePath",
       "disposition": "outside-registry-writer"
@@ -1029,7 +1029,7 @@
     {
       "fingerprint": "2296d237ff5b2bd826fd98498d35df8fc7ba19720a522567594339ca36037dc0",
       "writerScript": "scripts/check-rust-omena-cli-migration.ts",
-      "line": 164,
+      "line": 183,
       "writeApi": "writeFileSync",
       "writeExpression": "sourcePath",
       "disposition": "outside-registry-writer"
@@ -1037,7 +1037,7 @@
     {
       "fingerprint": "1e21a949294fb22481ea670f63d84aaaf35b6757079aed640f9d44573796c992",
       "writerScript": "scripts/check-rust-omena-cli-migration.ts",
-      "line": 272,
+      "line": 302,
       "writeApi": "writeFileSync",
       "writeExpression": "outputPath",
       "disposition": "outside-registry-writer"
@@ -1045,7 +1045,7 @@
     {
       "fingerprint": "b2a2b8a1879d7392c4b810081d0da864aabcd28531cf1acce1e594484c769f14",
       "writerScript": "scripts/check-rust-omena-cli-migration.ts",
-      "line": 281,
+      "line": 311,
       "writeApi": "writeFileSync",
       "writeExpression": "sourcePath",
       "disposition": "outside-registry-writer"
@@ -1429,7 +1429,7 @@
     {
       "fingerprint": "a48acbc63088f31f0c7e83f3cbeec5b0690fd00aa18d6b70da2057717796bae2",
       "writerScript": "scripts/check-rust-omena-identifier-authority-census.ts",
-      "line": 2365,
+      "line": 2371,
       "writeApi": "writeFileSync",
       "writeExpression": "censusPath",
       "disposition": "declared-writer-sweep"

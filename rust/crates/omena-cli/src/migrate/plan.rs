@@ -45,6 +45,7 @@ pub(super) fn finalize_migration_plan(
         product: MIGRATION_PLAN_PRODUCT.to_string(),
         codemod,
         workspace_root: path_string(workspace_root),
+        selector_request: None,
         edits,
         safe_edits,
         review_edits,

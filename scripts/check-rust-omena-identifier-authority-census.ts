@@ -2194,6 +2194,12 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
   {
+    from: "sha256:4143af90d9a8276752da12695d1fb2d8da5a467bd7036d985613b12b7b8da599",
+    to: "sha256:18cd553cbfbbcd3249bff89da19eb1c9e4acff5afb4a6a92f7a7f242aba9ac3d",
+    reason:
+      "The plan retains the requested selector for replay and copies the original text at manual-only prefix sites. The two set insertions in observe became entries keyed by resolved owner and prefix with review ranges. All four changes are modeled, with no changes to identity flows, unresolved edges or unmodeled sites.",
+  },
+  {
     from: "sha256:e3d6ed9be9044f9740526115baf5d1f271d9c27d610e91e21129ac9e64457f72",
     to: "sha256:4143af90d9a8276752da12695d1fb2d8da5a467bd7036d985613b12b7b8da599",
     reason:

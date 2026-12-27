@@ -68,7 +68,7 @@ fn review_edits_require_approval_before_any_write() -> Result<(), String> {
     fs::write(&source_path, source).map_err(|error| error.to_string())?;
     let plan = fixture_plan(&root, &source_path, source, FixSafetyV0::Conservative)?;
     write_json_artifact(&plan_path, &plan)?;
-    let error = apply_migration_plan(MigrationCodemodV0::CssModulesRename, &plan_path, false)
+    let error = apply_fixture(&plan_path, false)
         .err()
         .ok_or_else(|| "review edit unexpectedly applied without approval".to_string())?;
     assert!(error.contains("review edits"));
@@ -90,7 +90,7 @@ fn approved_conservative_plan_applies_through_the_shared_gate() -> Result<(), St
     fs::write(&source_path, source).map_err(|error| error.to_string())?;
     let plan = fixture_plan(&root, &source_path, source, FixSafetyV0::Conservative)?;
     write_json_artifact(&plan_path, &plan)?;
-    let report = apply_migration_plan(MigrationCodemodV0::CssModulesRename, &plan_path, true)?;
+    let report = apply_fixture(&plan_path, true)?;
     assert_eq!(report.applied_edit_count, 1);
     assert_eq!(report.write_reports.len(), 1);
     assert!(report.rollback.receipt_typed);
@@ -129,7 +129,7 @@ fn mixed_style_and_tsx_plan_commits_atomically() -> Result<(), String> {
     )?;
     write_json_artifact(&plan_path, &plan)?;
 
-    let report = apply_migration_plan(MigrationCodemodV0::CssModulesRename, &plan_path, false)?;
+    let report = apply_fixture(&plan_path, false)?;
     assert_eq!(report.applied_file_count, 2);
     assert_eq!(report.applied_edit_count, 2);
     assert_eq!(
@@ -166,7 +166,7 @@ fn invalid_style_refuses_mixed_style_and_tsx_plan_without_writes() -> Result<(),
     )?;
     write_json_artifact(&plan_path, &plan)?;
 
-    let error = apply_migration_plan(MigrationCodemodV0::CssModulesRename, &plan_path, false)
+    let error = apply_fixture(&plan_path, false)
         .err()
         .ok_or_else(|| "invalid staged style unexpectedly committed".to_string())?;
     assert!(error.contains("destinationTextReparse"), "{error}");
@@ -229,6 +229,22 @@ fn css_modules_rename_uses_exact_and_dynamic_workspace_occurrences() -> Result<(
         .find(|edit| plan.review_edits.contains(&edit.id))
         .ok_or_else(|| "dynamic occurrence was not retained".to_string())?;
     assert_eq!(review.expected_text, "button-");
+    assert_eq!(review.replacement_text, review.expected_text);
+    let file = root.join("migration.json");
+    write_json_artifact(&file, &plan)?;
+    for approve in [false, true] {
+        let err = apply_migration_plan(plan.codemod, &file, approve)
+            .err()
+            .ok_or_else(|| "partial rename applied".to_string())?;
+        assert!(
+            err.contains(if approve {
+                "manual-review-only"
+            } else {
+                "review edits"
+            }),
+            "{err}"
+        );
+    }
     assert_eq!(
         compute_fix_safety(review.safety_evidence).safety,
         FixSafetyV0::ManualReview
@@ -615,6 +631,15 @@ fn inverse_patches_use_final_source_coordinates() -> Result<(), String> {
     assert_eq!(final_source, source);
     fs::remove_dir_all(root).map_err(|error| error.to_string())?;
     Ok(())
+}
+
+// These synthetic plans deliberately exercise the generic write engine
+// with conservative or invalid replacements no query is allowed to emit.
+fn apply_fixture(file: &Path, approve: bool) -> Result<MigrationApplyReportV0, String> {
+    let plan = serde_json::from_slice(&fs::read(file).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    validate_migration_plan(&plan)?;
+    apply::apply_validated_migration(plan, file, approve)
 }
 
 fn fixture_plan(

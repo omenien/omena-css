@@ -139,6 +139,25 @@ function verifyPlanFirstRename(): void {
   assert.notEqual(rejected.status, 0, "an edit with unbound evidence was accepted");
   assert.deepEqual(sourceHashes([stylePath, sourcePath]), before);
 
+  // A new reader has no precondition in a per-edit hash list. Validate
+  // both an exact new occurrence and an unlocatable access before writing.
+  const late = path.join(src, "Late.ts");
+  for (const access of ["styles.button", "styles[variant]"]) {
+    writeMigrationFixture(src, [
+      {
+        path: "Late.ts",
+        source: `import styles from "./Button.module.css"; export const use = ${access};\n`,
+      },
+    ]);
+    const files = [sourcePath, stylePath, late];
+    const unchanged = sourceHashes(files);
+    const stale = runCli(["migrate", "css-modules-rename", "--apply", firstPath, "--json"]);
+    assert.notEqual(stale.status, 0, "a newly introduced reader was ignored");
+    assert.match(stale.stderr + stale.stdout, /selector rename plan changed/u);
+    assert.deepEqual(sourceHashes(files), unchanged);
+  }
+  rmSync(late);
+
   const applied = parseOmenaCliResponse<MigrationApplyReport>(
     runCliOk(["migrate", "css-modules-rename", "--apply", firstPath, "--json"]),
     "omena-cli.migrate.apply",
@@ -191,9 +210,20 @@ function verifyDynamicRenameReview(): void {
   assert.equal(planValue.reviewEdits.length, 1);
   const review = planValue.edits.find((edit) => planValue.reviewEdits.includes(edit.id));
   assert.equal(review?.expectedText, "button-");
+  assert.equal(review?.replacementText, review?.expectedText);
   const before = sourceHashes([stylePath, sourcePath]);
   const rejected = runCli(["migrate", "css-modules-rename", "--apply", planPath, "--json"]);
   assert.notEqual(rejected.status, 0, "review edits were applied without approval");
+  const approved = runCli([
+    "migrate",
+    "css-modules-rename",
+    "--apply",
+    planPath,
+    "--approve-review",
+    "--json",
+  ]);
+  assert.notEqual(approved.status, 0);
+  assert.match(approved.stderr + approved.stdout, /manual-review-only/u);
   assert.deepEqual(sourceHashes([stylePath, sourcePath]), before);
 }
 
@@ -216,7 +246,7 @@ function verifySassOracle(): void {
 
   const equivalentFixture = sassFixture(fixtures, "scss-precedes-css");
   const root = path.join(workspace, "sass");
-  writeSassFixture(root, equivalentFixture.files);
+  writeMigrationFixture(root, equivalentFixture.files);
   const sourcePaths = equivalentFixture.files.map((file) => path.join(root, file.path));
   const entryPath = path.join(root, equivalentFixture.entry);
   const planPath = path.join(root, "migration-plan.json");
@@ -237,7 +267,7 @@ function verifySassOracle(): void {
 
   const transitiveFixture = sassFixture(fixtures, "transitive-forwarded-variable");
   const transitiveRoot = path.join(workspace, "sass-transitive");
-  writeSassFixture(transitiveRoot, transitiveFixture.files);
+  writeMigrationFixture(transitiveRoot, transitiveFixture.files);
   const transitivePlanPath = path.join(transitiveRoot, "migration-plan.json");
   const transitivePlan = plan(
     ["migrate", "sass-import-to-use", "--root", transitiveRoot, "--plan", transitivePlanPath],
@@ -262,7 +292,7 @@ function sassFixture(
   return fixture;
 }
 
-function writeSassFixture(
+function writeMigrationFixture(
   root: string,
   files: SassMigrationFixture["cases"][number]["files"],
 ): void {
