@@ -95,7 +95,22 @@ impl SourceWinnerIdentity {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum GuardedWinnerIdentity {
     Environment(String),
-    Source(SourceWinnerIdentity, usize),
+    Source {
+        declaration: SourceWinnerIdentity,
+        layer: LayerRank,
+        guards: Vec<String>,
+        reverse_ordinal: usize,
+    },
+}
+
+// Preserve ordinary environment labels on the wire. Reserve both prefixes
+// so escaping a caller-supplied source ID can never collide with another ID.
+fn environment_witness_id(id: &str) -> String {
+    if id.starts_with("source:") || id.starts_with("environment:") {
+        format!("environment:{id}")
+    } else {
+        id.to_owned()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -694,6 +709,7 @@ fn winner_for_pair(
     }
 
     if let Some(environment) = cascade_environment {
+        let mut observed_ids = BTreeSet::new();
         for (declaration, selector) in environment.declarations.for_pair(pair) {
             let witness = selector.match_witness(&pair.element_signature);
             match witness.verdict {
@@ -712,6 +728,12 @@ fn winner_for_pair(
                     continue;
                 }
                 SelectorMatchVerdict::Yes => {}
+            }
+            if !observed_ids.insert(declaration.declaration_id.as_str()) {
+                reasons.push(TransformWinnerEqualityAbsenceV0 {
+                    axis: TransformWinnerEqualityAxisV0::CascadeLevel,
+                    reason: TransformWinnerEqualityAbsenceReasonV0::WinnerNotDefinite,
+                });
             }
             let level = cascade_level_for_origin(declaration.origin, declaration.important);
             if !driven_levels.contains(&level) {
@@ -749,7 +771,7 @@ fn winner_for_pair(
             };
             let layer_rank = normalized_layer_rank(declaration.important, layer_ordinal);
             declarations.push(CascadeDeclaration {
-                id: declaration.declaration_id.clone(),
+                id: environment_witness_id(&declaration.declaration_id),
                 property: declaration.property.clone(),
                 property_key: declaration.property.to_property_name().canonical_key(),
                 value: CascadeValue::Literal(declaration.value.clone()),
@@ -979,17 +1001,27 @@ fn guarded_candidate_seeds_for_pair(
         .collect::<Vec<_>>();
     let paths = at_rule_nesting_dfs_paths_v0(contexts.as_slice()).ok()?;
     let mut seeds = Vec::new();
-    let mut occurrence_by_identity = BTreeMap::<SourceWinnerIdentity, usize>::new();
+    // Within one selector, property, value, level, layer and guard path, only
+    // the last occurrence can win. Rank from that end so removing an earlier
+    // duplicate cannot rename the surviving terminal. Never merge declarations
+    // from distinct guards or layers just because they currently yield one value.
+    let mut occurrences = BTreeMap::new();
     for ((candidate, specificity, layer_rank, source_order, context), paths) in
-        prepared.into_iter().zip(paths)
+        prepared.into_iter().zip(paths).rev()
     {
-        let base_identity = SourceWinnerIdentity::new(candidate);
-        let scenario_witness_id = base_identity.witness_id();
-        let occurrence = occurrence_by_identity
-            .entry(base_identity.clone())
-            .or_default();
-        let stable_identity = GuardedWinnerIdentity::Source(base_identity, *occurrence);
-        *occurrence += 1;
+        let declaration = SourceWinnerIdentity::new(candidate);
+        let scenario_witness_id = declaration.witness_id();
+        let conditions = guarded_conditions_from_context(&context, &paths)?;
+        let ordinal = occurrences
+            .entry((declaration.clone(), layer_rank, context.clone()))
+            .or_insert(0usize);
+        let stable_identity = GuardedWinnerIdentity::Source {
+            declaration,
+            layer: layer_rank,
+            guards: context,
+            reverse_ordinal: *ordinal,
+        };
+        *ordinal += 1;
         seeds.push(GuardedCandidateSeedV0 {
             stable_identity,
             scenario_witness_id,
@@ -1005,9 +1037,10 @@ fn guarded_candidate_seeds_for_pair(
                 specificity,
                 source_order,
             ),
-            conditions: guarded_conditions_from_context(context.as_slice(), paths.as_slice())?,
+            conditions,
         });
     }
+    seeds.reverse();
     Some(seeds)
 }
 
@@ -1036,7 +1069,7 @@ fn guarded_environment_candidate_seeds_for_pair(
         };
         seeds.push(GuardedCandidateSeedV0 {
             stable_identity: GuardedWinnerIdentity::Environment(declaration.declaration_id.clone()),
-            scenario_witness_id: declaration.declaration_id.clone(),
+            scenario_witness_id: environment_witness_id(&declaration.declaration_id),
             element_signature: element_signature.to_string(),
             property: declaration.property.clone(),
             cascade_key: omena_cascade::CascadeKey::new(
@@ -1432,6 +1465,113 @@ mod tests {
             ..pair.clone()
         };
         assert_ne!(pair_identity(&pair), pair_identity(&lower_pair));
+    }
+
+    #[test]
+    fn guarded_comparison_retains_the_dominant_duplicate_after_deduplication() {
+        let before = ".a{color:black}@media (min-width:600px){.a{color:red;color:red}}";
+        for (after, equal) in [
+            (
+                ".a{color:black}@media (min-width:600px){.a{color:red}}",
+                true,
+            ),
+            (
+                ".a{color:blue}@media (min-width:600px){.a{color:red}}",
+                false,
+            ),
+            (
+                ".a{color:black}@media (min-width:600px){.a{color:blue}}",
+                false,
+            ),
+        ] {
+            let observed = compare_transform_winner_equality_for_conformance_v0(
+                before,
+                after,
+                StyleDialect::Css,
+                TransformPassKind::RuleDeduplication,
+            );
+            assert!(!observed.is_empty());
+            assert_eq!(
+                observed.iter().all(|o| matches!(
+                    o.observation,
+                    TransformWinnerEqualityObservationV0::ObservedGuardedEqual { .. }
+                )),
+                equal,
+                "{observed:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn deduplication_cannot_discard_other_guard_or_layer_evidence() {
+        let before = ".a{color:red}@media (min-width:600px){.a{color:red;color:red}}";
+        let after = ".a{color:red}@media (min-width:600px){.a{color:red}}";
+        let guarded = |before, after, pass| {
+            compare_transform_winner_equality_for_conformance_v0(
+                before,
+                after,
+                StyleDialect::Css,
+                pass,
+            )
+            .into_iter()
+            .any(|o| {
+                matches!(
+                    o.observation,
+                    TransformWinnerEqualityObservationV0::ObservedGuardedEqual { .. }
+                )
+            })
+        };
+        assert!(guarded(before, after, TransformPassKind::RuleDeduplication));
+        assert!(!guarded(
+            before,
+            ".a{color:red}@media (min-width:400px){.a{color:red}}",
+            TransformPassKind::RuleDeduplication
+        ));
+        assert!(!guarded(
+            "@layer high, low; @layer high { @media (min-width:600px) { .a {color:red} } } @layer low {.a{color:red}}",
+            after,
+            TransformPassKind::LayerFlatten
+        ));
+    }
+
+    #[test]
+    fn external_ids_do_not_impersonate_local_winners() {
+        let (input, output) = (".a{color:red}", ".a{color:blue}");
+        let local_id = "source:2:.as5:color3:red:false";
+        let environment = TransformCascadeEnvironmentV0 {
+            stylesheet_source_order_base: 10,
+            declarations: vec![TransformCascadeEnvironmentDeclarationV0 {
+                declaration_id: local_id.to_owned(),
+                selector: ".a".to_string(),
+                property: AuthoredPropertyTextV0::new("color"),
+                value: "red".to_string(),
+                origin: omena_cascade::CascadeOriginV0::Author,
+                important: false,
+                layer_rank: None,
+                scope_proximity: None,
+                source_order: 0,
+            }],
+        };
+        let compare = |source: &str, after: &str| {
+            let a = lower_transform_ir_from_source(source, StyleDialect::Css, "a");
+            let b = lower_transform_ir_from_source(after, StyleDialect::Css, "b");
+            evaluate_transform_winner_equality(
+                TransformPassKind::RuleMerging,
+                &a,
+                &b,
+                &[mutation_span(source, after)],
+                StyleDialect::Css,
+                TransformWinnerEqualityContextV0 {
+                    input_scope: SemanticObservationScopeV0::default(),
+                    output_scope: SemanticObservationScopeV0::default(),
+                    cascade_environment: Some(&environment),
+                },
+            )
+        };
+        let control = compare(input, output);
+        assert!(control.obligations.iter().any(|o|matches!(&o.observation, TransformWinnerEqualityObservationV0::ObservedDifferent{input,..} if input.winner.id==local_id)));
+        let result = compare(input, ".a{margin:0}");
+        assert!(result.obligations.iter().any(|o|matches!(&o.observation, TransformWinnerEqualityObservationV0::ObservedDifferent{input,output,..} if input.winner.value==output.winner.value && input.winner.id!=output.winner.id)),"{:?}",result.obligations);
     }
 
     #[test]
