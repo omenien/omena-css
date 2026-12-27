@@ -2217,7 +2217,7 @@ async function runBrowserDevHmrGate() {
         `import styles, { root } from "./App.module.scss";`,
         `window.__omenaViteModuleEvalCount = (window.__omenaViteModuleEvalCount ?? 0) + 1;`,
         `window.__omenaViteConnected = false;`,
-        `if (import.meta.hot) import.meta.hot.on("vite:ws:connect", () => { window.__omenaViteConnected = true; });`,
+        `if (import.meta.hot) { import.meta.hot.on("test:ready", () => { window.__omenaViteConnected = true; }); import.meta.hot.send("test:hello"); }`,
         `const app = document.querySelector("#app");`,
         `app.className = styles.root;`,
         `app.dataset.className = styles.root;`,
@@ -2259,6 +2259,9 @@ async function runBrowserDevHmrGate() {
         port: 0,
       },
     });
+    // Vite can connect before the dependency graph has evaluated main.js.
+    // Require a round trip on this page's HMR channel before issuing edits.
+    server.ws.on("test:hello", (_, client) => client.send("test:ready", {}));
     await server.listen();
     const address = server.httpServer.address();
     const url = `http://127.0.0.1:${address.port}/`;
@@ -2294,7 +2297,6 @@ async function runBrowserDevHmrGate() {
       (connected) => connected === true,
       5_000,
     );
-    await delay(150);
     const editBaseline = await waitForPageState(page, (state) => state?.color === "rgb(255, 0, 0)");
 
     await ["green", "orange", "blue"].reduce(async (previousWrite, color) => {
