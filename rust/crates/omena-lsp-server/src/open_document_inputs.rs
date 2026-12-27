@@ -36,38 +36,6 @@ pub(crate) fn style_sources_from_open_documents(
     sources
 }
 
-#[cfg(feature = "salsa-style-diagnostics")]
-pub(crate) fn style_path_inputs_from_open_documents(
-    state: &dyn LspQueryReadView,
-    workspace_folder_uri: Option<&str>,
-    required_document_uri: Option<&str>,
-) -> Vec<OmenaQueryStyleSourceInputV0> {
-    let mut sources = state
-        .query_documents()
-        .values()
-        .filter(|document| {
-            is_style_document_uri(document.uri.as_str())
-                && workspace_folder_compatible(workspace_folder_uri, document)
-        })
-        .map(|document| OmenaQueryStyleSourceInputV0 {
-            style_path: document.uri.clone(),
-            style_source: String::new(),
-        })
-        .collect::<Vec<_>>();
-    if let Some(required_document_uri) = required_document_uri
-        && !sources
-            .iter()
-            .any(|source| source.style_path == required_document_uri)
-        && let Some(document) = state.document(required_document_uri)
-    {
-        sources.push(OmenaQueryStyleSourceInputV0 {
-            style_path: document.uri.clone(),
-            style_source: String::new(),
-        });
-    }
-    sources
-}
-
 pub(crate) fn source_documents_for_style_absence_diagnostics(
     state: &dyn LspQueryReadView,
     workspace_folder_uri: Option<&str>,

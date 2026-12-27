@@ -424,6 +424,9 @@ pub struct OmenaQuerySassModuleEdgeResolutionV0 {
     pub resolved_style_path: Option<String>,
     pub status: &'static str,
     pub resolution_kind: &'static str,
+    /// Same-priority alternatives are not ordered tie-breakers.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ambiguous_candidates: Vec<String>,
     pub candidate_count: usize,
     pub symlink_chain_link_count: usize,
     pub symlink_chain_links: Vec<OmenaQuerySymlinkChainLinkV0>,
@@ -2200,20 +2203,65 @@ pub struct OmenaExternalSassMemberV0 {
     pub value_repr: Option<String>,
 }
 
+/// The source occurrence, before deduplication or resolution. A CSS
+/// request can share its spelling with both an @import and an @use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OmenaStyleDependencySiteV0 {
+    pub source: String,
+    pub span: ParserByteSpanV0,
+    pub directive: Option<SassDirectiveV0>,
+    pub(crate) namespace: Option<String>,
+    pub(crate) wildcard: bool,
+}
+
 /// Source-backed Sass projection. Its keys and values live in one document
 /// revision. It has no authority over names in a different document.
 #[derive(Debug, PartialEq, Eq)]
 pub struct OmenaSassBindingRangesV0 {
     pub(crate) sources: OmenaQuerySassModuleSourcesV0,
+    pub(crate) dependencies: Vec<OmenaStyleDependencySiteV0>,
     pub(crate) forwards: Vec<omena_parser::ParsedSassModuleEdgeFact>,
     pub(crate) configured_sources: BTreeSet<String>,
     pub(crate) origins: BTreeMap<ParserRangeV0, ParserRangeV0>,
+    pub(crate) module_origins: BTreeSet<ParserRangeV0>,
+    pub(crate) parameters: BTreeSet<ParserRangeV0>,
+    pub(crate) keyword_labels: BTreeSet<String>,
     pub(crate) literals: BTreeMap<ParserRangeV0, Option<String>>,
     pub(crate) public: BTreeMap<(&'static str, String), ParserRangeV0>,
     pub(crate) deferred: BTreeSet<ParserRangeV0>,
 }
 
 impl OmenaSassBindingRangesV0 {
+    pub fn dependency_sites(&self) -> &[OmenaStyleDependencySiteV0] {
+        &self.dependencies
+    }
+
+    pub fn sass_requests(&self) -> impl Iterator<Item = (&str, SassDirectiveV0)> {
+        self.dependencies
+            .iter()
+            .filter_map(|site| Some((site.source.as_str(), site.directive?)))
+    }
+
+    pub fn member_imports(&self, namespace: Option<&str>) -> BTreeSet<(&str, SassDirectiveV0)> {
+        self.dependencies
+            .iter()
+            .filter(|site| {
+                !site.source.starts_with("sass:")
+                    && namespace.map_or(site.wildcard, |ns| site.namespace.as_deref() == Some(ns))
+            })
+            .filter_map(|site| Some((site.source.as_str(), site.directive?)))
+            .collect()
+    }
+
+    pub fn is_module_origin(&self, origin: ParserRangeV0) -> bool {
+        self.module_origins.contains(&origin)
+    }
+    pub fn is_parameter_origin(&self, origin: ParserRangeV0) -> bool {
+        self.parameters.contains(&origin)
+    }
+    pub fn has_keyword_label(&self, folded_name: &str) -> bool {
+        self.keyword_labels.contains(folded_name)
+    }
     pub fn sources(&self) -> &OmenaQuerySassModuleSourcesV0 {
         &self.sources
     }

@@ -41,7 +41,7 @@ pub(super) fn derive_static_scss_module_use_evaluations_for_transform_context(
             )
         })
     {
-        let Some(resolved) = resolution_context.resolve_style_module_source(
+        let Some(resolved) = resolution_context.resolve_sass_source(
             entry.style_path.as_str(),
             edge.source.as_str(),
             available_style_paths,

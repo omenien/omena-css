@@ -361,6 +361,12 @@ pub(crate) fn sass_symbol_definitions_for_candidate(
         return vec![(document.uri.clone(), candidate.clone())];
     }
 
+    if !omena_query::sass_member_reference_allowed(
+        candidate.namespace.as_deref(),
+        &candidate.identity_name(),
+    ) {
+        return Vec::new();
+    }
     let mut definitions = if candidate.namespace.is_none() {
         let bindings = sass_binding_ranges(state, document);
         if bindings.is_deferred(candidate.range) {
@@ -504,15 +510,15 @@ fn sass_module_target_uris_for_candidate(
 ) -> Vec<String> {
     // @forward alone does not bring the forwarded module into local scope.
     let bindings = sass_binding_ranges(state, document);
-    resolve_omena_query_sass_module_use_sources_for_candidate(
-        bindings.sources(),
-        candidate.namespace.as_deref(),
-    )
-    .into_iter()
-    .filter_map(|source| resolve_lsp_style_uri_for_specifier(state, document, &source))
-    .collect::<BTreeSet<_>>()
-    .into_iter()
-    .collect()
+    bindings
+        .member_imports(candidate.namespace.as_deref())
+        .into_iter()
+        .filter_map(|(source, directive)| {
+            crate::resolve_lsp_sass_uri(state, document, source, directive)
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 fn sass_symbol_declarations_with_forwards(
@@ -531,7 +537,12 @@ fn sass_symbol_declarations_with_forwards(
     let mut definitions =
         sass_symbol_declarations_in_document(state, document, symbol_kind, binding);
     for (source, original) in bindings.forwarded_member_sources(symbol_kind, &name) {
-        let Some(uri) = resolve_lsp_style_uri_for_specifier(state, document, source) else {
+        let Some(uri) = crate::resolve_lsp_sass_uri(
+            state,
+            document,
+            source,
+            omena_query::SassDirectiveV0::Module,
+        ) else {
             continue;
         };
         let mut target_candidate = candidate.clone();

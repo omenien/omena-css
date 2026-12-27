@@ -26,6 +26,12 @@ fn sdk_workflows_read_the_open_document_snapshot() -> Result<(), String> {
         .cloned()
         .ok_or_else(|| "snapshot response must contain an identity".to_string())?;
 
+    let alias = "file:///workspace-a/./";
+    let response = handle_lsp_message(&mut state,json!({
+        "jsonrpc":"2.0","id":99,"method":SDK_WORKFLOW_REQUEST,
+        "params":{"workspaceRoot":alias,"operation":"query","request":{"snapshotId":snapshot_id,"queryKind":"styleSummary","input":{"stylePath":STYLE_URI}}},
+    })).ok_or("no response")?;
+    assert!(response["result"].is_object(), "{response}");
     #[cfg(feature = "salsa-style-diagnostics")]
     let resident_hits = {
         let _ = crate::resolve_style_diagnostics_for_uri(&state, STYLE_URI);
@@ -265,7 +271,12 @@ fn bound_sdk_two_roots_keep_reachable_sif_and_trust_inputs_reconstructable() -> 
     )?;
     let leaf = fixture.join("shared/_leaf.scss");
     std::fs::write(&leaf, "$brand: red !default;\n")?;
-    std::fs::write(root_a.join("_tokens.scss"), "@forward '../shared/leaf';\n")?;
+    let non_forward = fixture.join("shared/_config.scss");
+    std::fs::write(&non_forward, "$cfg: 1;")?;
+    std::fs::write(
+        root_a.join("_tokens.scss"),
+        "@forward '../shared/leaf'; @use '../shared/config';\n",
+    )?;
     std::fs::write(root_b.join("_tokens.scss"), "$brand: blue !default;\n")?;
     let text = "@use './tokens' as tokens;\n.card { color: tokens.$brand; }\n";
     let a_uri = path_to_file_uri(&root_a);
@@ -352,6 +363,12 @@ fn bound_sdk_two_roots_keep_reachable_sif_and_trust_inputs_reconstructable() -> 
     };
     let (a_sifs, a_trust, _) = select(&a)?;
     let (b_sifs, b_trust, _) = select(&b)?;
+    assert!(
+        a_sifs
+            .iter()
+            .any(|sif| sif.sif.canonical_url == path_to_file_uri(&non_forward)),
+        "ordinary @use is a selected input too"
+    );
     assert!(
         a_sifs
             .iter()

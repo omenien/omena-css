@@ -56,6 +56,7 @@ pub struct SassLexicalBindingsV0 {
     // Keep the first binding occurrence distinct from the latest write.
     origins: BTreeMap<usize, usize>,
     deferred_reads: std::collections::BTreeSet<usize>,
+    keyword_labels: std::collections::BTreeSet<String>,
 }
 
 impl SassLexicalBindingsV0 {
@@ -78,7 +79,12 @@ impl SassLexicalBindingsV0 {
             .is_ok_and(|i| self.declarations[i].scope == 0)
     }
 
-    pub(crate) fn is_parameter(&self, order: usize) -> bool {
+    /// Keyword labels are caller-owned, not lexical variable reads.
+    pub fn keyword_labels(&self) -> &std::collections::BTreeSet<String> {
+        &self.keyword_labels
+    }
+
+    pub fn is_parameter(&self, order: usize) -> bool {
         self.declarations
             .binary_search_by_key(&order, |d| d.order)
             .is_ok_and(|i| self.declarations[i].parameter)
@@ -95,13 +101,21 @@ impl SassLexicalBindingsV0 {
             .map(|d| d.order)
     }
 
-    pub(super) fn from_sink(sink: &StyleFactSink<'_>, symbols: &[Symbol]) -> Self {
+    pub(super) fn from_sink(
+        sink: &StyleFactSink<'_>,
+        symbols: &[Symbol],
+        keyword_labels: std::collections::BTreeSet<String>,
+    ) -> Self {
         if symbols.is_empty() {
-            return Self::default();
+            return Self {
+                keyword_labels,
+                ..Self::default()
+            };
         }
         let nodes = &sink.nodes;
         let mut result = Self {
             targets: vec![None; symbols.len()],
+            keyword_labels,
             ..Self::default()
         };
         let mut scope_at = Vec::with_capacity(nodes.len());

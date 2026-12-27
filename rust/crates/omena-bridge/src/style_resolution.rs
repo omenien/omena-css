@@ -39,7 +39,7 @@ use serde_json::{Value, json};
 const WORKSPACE_PACKAGE_MANIFEST_SCAN_LIMIT: usize = 1024;
 const EXTERNAL_SIF_CACHE_SCHEMA_VERSION: &str = "1";
 const EXTERNAL_SIF_CACHE_LEGACY_SCHEMA_VERSION: &str = "0";
-const EXTERNAL_SIF_CACHE_KEY_SCHEMA_VERSION: &str = "1";
+const EXTERNAL_SIF_CACHE_KEY_SCHEMA_VERSION: &str = "2";
 const EXTERNAL_SIF_CACHE_PRODUCT: &str = "omena-bridge.external-sif-cache-shard";
 const EXTERNAL_SIF_CACHE_DIR: &str = "external-sif-v0";
 const EXTERNAL_SIF_CACHE_ENV_KILL_SWITCH: &str = "OMENA_BRIDGE_EXTERNAL_SIF_CACHE";
@@ -81,6 +81,8 @@ pub struct OmenaBridgeStyleResolutionSummaryV0 {
 #[serde(rename_all = "camelCase")]
 pub struct OmenaBridgeStyleResolutionInputsV0 {
     pub package_manifests: Vec<OmenaResolverStylePackageManifestV0>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sass_load_paths: Option<Vec<String>>,
     pub tsconfig_path_mappings: Vec<OmenaResolverTsconfigPathMappingV0>,
     pub bundler_path_mappings: Vec<OmenaResolverBundlerPathAliasMappingV0>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -288,6 +290,7 @@ pub fn resolve_omena_bridge_style_uri_for_specifier_with_package_manifests(
     );
     let inputs = OmenaBridgeStyleResolutionInputsV0 {
         package_manifests,
+        sass_load_paths: workspace_path.as_deref().and_then(sass_load_paths),
         tsconfig_path_mappings: tsconfig_path_mappings_for_workspace(workspace_path.as_deref())
             .unwrap_or_default(),
         bundler_path_mappings: load_omena_bridge_workspace_bundler_path_alias_mappings(
@@ -1307,12 +1310,33 @@ fn load_omena_bridge_workspace_style_resolution_inputs_from_path(
     }
 }
 
+fn sass_load_paths(root: &Path) -> Option<Vec<String>> {
+    let config = crate::utility_intelligence::workspace_config(root)?;
+    let raw = config.pointer("/sass/loadPaths")?;
+    // Malformed explicit inputs must never reactivate implicit discovery.
+    let Some(paths) = raw.as_array() else {
+        return Some(Vec::new());
+    };
+    Some(
+        paths
+            .iter()
+            .map(|path| match path.as_str() {
+                Some(s) if !s.trim().is_empty() => normalize_path_lexical(root.join(s))
+                    .to_string_lossy()
+                    .into_owned(),
+                _ => String::new(),
+            })
+            .collect(),
+    )
+}
+
 /// Load configured aliases without enumerating any style files or packages.
 /// The caller owns the explicit document and manifest inventory.
 pub fn workspace_mapping_inputs(
     workspace_path: Option<&Path>,
 ) -> OmenaBridgeStyleResolutionInputsV0 {
     OmenaBridgeStyleResolutionInputsV0 {
+        sass_load_paths: workspace_path.and_then(sass_load_paths),
         tsconfig_path_mappings: tsconfig_path_mappings_for_workspace(workspace_path)
             .unwrap_or_default(),
         bundler_path_mappings: load_omena_bridge_workspace_bundler_path_alias_mappings(

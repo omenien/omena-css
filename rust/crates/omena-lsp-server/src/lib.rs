@@ -121,21 +121,17 @@ pub use message_loop::{
     hover_substrate_warmup_dispatch, resolve_dispatched_query_response,
     workspace_index_progress_end_output,
 };
-#[cfg(feature = "salsa-style-diagnostics")]
-use omena_query::summarize_omena_query_target_unresolved_sass_import_diagnostics_for_workspace_paths;
 use omena_query::{
     OmenaParserStyleDialect, OmenaQueryCompletionCandidateV0, OmenaQueryCompletionItemV0,
     OmenaQueryStyleDiagnosticV0, OmenaWorkspaceOccurrenceFamilyV0, OmenaWorkspaceOccurrenceIndexV0,
     OmenaWorkspaceOccurrenceRoleV0, OmenaWorkspaceOccurrenceV0, ParserByteSpanV0, ParserPositionV0,
-    is_omena_query_sass_symbol_candidate_kind as is_sass_symbol_candidate_kind,
+    SassDirectiveV0, is_omena_query_sass_symbol_candidate_kind as is_sass_symbol_candidate_kind,
     is_omena_query_sass_symbol_declaration_kind as is_sass_symbol_declaration_kind,
     is_omena_query_sass_symbol_reference_kind as is_sass_symbol_reference_kind,
     occurrences_for_monikers,
     omena_query_sass_symbol_kind_from_candidate_kind as sass_symbol_kind_from_candidate_kind,
     read_omena_query_cascade_at_position_with_categorical_evidence,
-    read_omena_query_style_context_index,
-    resolve_omena_query_sass_module_use_sources_for_candidate,
-    resolve_omena_query_source_candidate_selector_names,
+    read_omena_query_style_context_index, resolve_omena_query_source_candidate_selector_names,
     summarize_omena_query_refs_for_class_from_occurrence_index,
     summarize_omena_query_rename_plan_from_occurrence_index,
     summarize_omena_query_source_completion_at_position,
@@ -163,8 +159,6 @@ pub(crate) use omena_query::{
 pub(crate) use omena_tsgo_client::{TsgoResolvedTypeV0, TsgoTypeFactResultEntryV0};
 #[cfg(test)]
 pub(crate) use open_document_inputs::source_documents_from_open_documents;
-#[cfg(feature = "salsa-style-diagnostics")]
-pub(crate) use open_document_inputs::style_path_inputs_from_open_documents;
 pub(crate) use open_document_inputs::{
     source_documents_for_style_absence_diagnostics, style_sources_for_hover_render,
     style_sources_from_open_documents,
@@ -721,6 +715,26 @@ pub(crate) fn observe_lsp_style_route(
     root: Option<&str>,
     specifier: &str,
 ) -> omena_query::SourceStyleResolutionV0 {
+    observe_host_route(state, source_uri, root, specifier, None)
+}
+
+pub(crate) fn observe_lsp_sass_route(
+    state: &dyn LspQueryReadView,
+    source_uri: &str,
+    root: Option<&str>,
+    specifier: &str,
+    directive: SassDirectiveV0,
+) -> omena_query::SourceStyleResolutionV0 {
+    observe_host_route(state, source_uri, root, specifier, Some(directive))
+}
+
+fn observe_host_route(
+    state: &dyn LspQueryReadView,
+    source_uri: &str,
+    root: Option<&str>,
+    specifier: &str,
+    directive: Option<SassDirectiveV0>,
+) -> omena_query::SourceStyleResolutionV0 {
     let fallback;
     let inputs = if let Some(admitted) = root.and_then(|root| {
         state
@@ -735,7 +749,36 @@ pub(crate) fn observe_lsp_style_route(
     };
     // Recorded disk identities describe a previous scan. Only overlays
     // are injected as present in a live lookup, as for JS source requests.
-    inputs.observe_style_resolution_in_view(source_uri, specifier, &state.query_open_style_paths())
+    if let Some(directive) = directive {
+        inputs.observe_sass_resolution_in_view(
+            source_uri,
+            specifier,
+            directive,
+            &state.query_open_style_paths(),
+        )
+    } else {
+        inputs.observe_style_resolution_in_view(
+            source_uri,
+            specifier,
+            &state.query_open_style_paths(),
+        )
+    }
+}
+
+fn resolve_lsp_sass_uri(
+    state: &dyn LspQueryReadView,
+    document: &LspTextDocumentState,
+    specifier: &str,
+    directive: SassDirectiveV0,
+) -> Option<String> {
+    observe_lsp_sass_route(
+        state,
+        &document.uri,
+        document.workspace_folder_uri.as_deref(),
+        specifier,
+        directive,
+    )
+    .target
 }
 
 pub(crate) fn resolve_lsp_style_uri_for_specifier(

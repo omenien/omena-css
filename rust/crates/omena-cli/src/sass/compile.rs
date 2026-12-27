@@ -156,9 +156,15 @@ fn build_sass_compile_execution(entry: PathBuf) -> Result<SassCompileExecutionV0
             "unsupported Sass compile authority '{oracle}'; expected dart-sass"
         ));
     }
-    let graph = build_sass_graph_view(entry.parent().map(Path::to_path_buf), Some(entry.clone()))?;
+    let paths = super::configured_sass_paths(loaded_config.as_deref())?;
+    let root = loaded_config
+        .as_ref()
+        .filter(|_| paths.is_some())
+        .map(|config| config.directory.clone())
+        .or_else(|| entry.parent().map(Path::to_path_buf));
+    let graph = build_sass_graph_view(root, Some(entry.clone()))?;
     let source = read_source(entry.as_path())?;
-    let bridge = run_pinned_dart_sass(entry.as_path())?;
+    let bridge = run_pinned_dart_sass(entry.as_path(), paths.as_deref().unwrap_or_default())?;
     let report = build_compile_report(&source, graph, bridge)?;
     Ok(SassCompileExecutionV0 {
         report,
@@ -227,13 +233,14 @@ fn build_compile_report(
     })
 }
 
-fn run_pinned_dart_sass(entry: &Path) -> Result<DartSassBridgeResultV0, String> {
+fn run_pinned_dart_sass(entry: &Path, paths: &[String]) -> Result<DartSassBridgeResultV0, String> {
     let repo_root = find_toolchain_root()?;
     let script = repo_root.join("scripts/run-sass-compile-bridge.ts");
     let output = Command::new("node")
         .args(["--import", "tsx"])
         .arg(script)
         .arg(entry)
+        .args(paths)
         .current_dir(repo_root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

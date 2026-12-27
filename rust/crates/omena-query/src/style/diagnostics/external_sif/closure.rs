@@ -216,9 +216,9 @@ impl<'a> Walk<'a> {
                         continue;
                     }
                     let exposed = apply_sass_forward_prefix(forward.prefix.as_deref(), name);
-                    if let Some(key) = canonical_public_sass_member_name(&exposed) {
-                        out.publish((family, key), member.clone(), true);
-                    }
+                    // The leaf has already enforced declaration privacy.
+                    let key = omena_semantic::fold_sass_symbol_name(&exposed);
+                    out.publish((family, key), member.clone(), true);
                 }
             }
         }

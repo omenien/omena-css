@@ -119,23 +119,49 @@ fn parse_static_sass_exports_from_facts_v1(
 }
 
 fn static_sass_exports(facts: &omena_parser::ParsedStyleFacts) -> OmenaSifExportsV1 {
-    let variables = facts
+    // Sort only after evaluating declarations in source order. A repeated
+    // module assignment writes the same binding, even across '-'/'_' aliases.
+    // Serialized SIFs have no source order and cannot use this rule to admit
+    // arbitrary duplicate declarations supplied by other generators.
+    let mut variables = std::collections::BTreeMap::<String, OmenaSifVariableExportV1>::new();
+    for fact in facts
         .variables
         .iter()
         .filter(|fact| fact.kind == ParsedVariableFactKind::ScssDeclaration && fact.is_top_level)
-        .filter_map(|fact| {
-            let ParsedVariableFactNameV0::NonProperty(name) = &fact.name else {
-                return None;
-            };
-            Some(OmenaSifVariableExportV1 {
-                name: name.clone(),
-                defaulted: fact.defaulted,
-                value_repr: fact.value_repr.as_deref().and_then(canonical_sif_value),
-            })
-        })
-        .collect();
-    let mut mixins = Vec::new();
-    let mut functions = Vec::new();
+    {
+        let ParsedVariableFactNameV0::NonProperty(name) = &fact.name else {
+            continue;
+        };
+        let incoming = OmenaSifVariableExportV1 {
+            name: name.clone(),
+            defaulted: fact.defaulted,
+            value_repr: fact.value_repr.as_deref().and_then(canonical_sif_value),
+        };
+        let key = omena_parser::fold_sass_symbol_name(name);
+        use std::collections::btree_map::Entry;
+        match variables.entry(key) {
+            Entry::Vacant(slot) => {
+                slot.insert(incoming);
+            }
+            Entry::Occupied(mut slot) => {
+                let prior = slot.get_mut();
+                prior.defaulted |= incoming.defaulted;
+                if !incoming.defaulted || prior.value_repr.as_deref() == Some("null") {
+                    prior.value_repr = incoming.value_repr;
+                } else if prior
+                    .value_repr
+                    .as_deref()
+                    .is_some_and(|value| !known_non_null(value))
+                {
+                    // The static generator does not execute a function or
+                    // dereference a variable to decide a default guard.
+                    prior.value_repr = None;
+                }
+            }
+        }
+    }
+    let mut mixins = std::collections::BTreeMap::new();
+    let mut functions = std::collections::BTreeMap::new();
     for symbol in facts
         .sass_symbols
         .iter()
@@ -160,11 +186,12 @@ fn static_sass_exports(facts: &omena_parser::ParsedStyleFacts) -> OmenaSifExport
                 .collect(),
             accepts_content: signature.accepts_content,
         };
-        match symbol.kind {
-            ParsedSassSymbolFactKind::MixinDeclaration => mixins.push(callable),
-            ParsedSassSymbolFactKind::FunctionDeclaration => functions.push(callable),
-            _ => {}
-        }
+        let by_name = match symbol.kind {
+            ParsedSassSymbolFactKind::MixinDeclaration => &mut mixins,
+            ParsedSassSymbolFactKind::FunctionDeclaration => &mut functions,
+            _ => continue,
+        };
+        by_name.insert(omena_parser::fold_sass_symbol_name(&symbol.name), callable);
     }
     let placeholders = facts
         .sass_placeholder_definitions
@@ -197,14 +224,25 @@ fn static_sass_exports(facts: &omena_parser::ParsedStyleFacts) -> OmenaSifExport
         .collect();
 
     let mut exports = OmenaSifExportsV1 {
-        variables,
-        mixins,
-        functions,
+        variables: variables.into_values().collect(),
+        mixins: mixins.into_values().collect(),
+        functions: functions.into_values().collect(),
         placeholders,
         forwards,
     };
     sort_static_sass_exports(&mut exports);
     exports
+}
+
+fn known_non_null(value: &str) -> bool {
+    use omena_value_lattice::{ValueNodeV0, declaration_value_lens};
+    matches!(
+        declaration_value_lens(value, 0).root(),
+        ValueNodeV0::Number { .. }
+    ) || is_static_sass_identifier(value) && value != "null"
+        || value.strip_prefix('#').is_some_and(|hex| {
+            matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|c| c.is_ascii_hexdigit())
+        })
 }
 
 fn canonical_sif_value(value: &str) -> Option<String> {
@@ -652,6 +690,33 @@ mod tests {
         OMENA_SIF_HASH_ALGORITHM_V1, read_omena_lif_exports_json_v1,
         write_omena_lif_exports_json_v1, write_omena_sif_json_v1,
     };
+
+    #[test]
+    fn module_reassignments_are_one_member_before_canonical_sorting() {
+        for (source, value, defaulted) in [
+            ("$b:1 !default;$b:2;", Some("2"), true),
+            ("$b:1;$b:2 !default;", Some("1"), true),
+            ("$b:null;$b:2 !default;", Some("2"), true),
+            ("$b_foo:1;$b-foo:2;", Some("2"), false),
+            ("$b:f();$b:2 !default;", None, true),
+            ("$b:1 !default;$b:2 !default;", Some("1"), true),
+        ] {
+            let exports = parse_static_sass_exports_v1(source);
+            assert_eq!(exports.variables.len(), 1, "{source}");
+            assert_eq!(
+                exports.variables[0].value_repr.as_deref(),
+                value,
+                "{source}"
+            );
+            assert_eq!(exports.variables[0].defaulted, defaulted, "{source}");
+        }
+        let exports = parse_static_sass_exports_v1(
+            "@function a_b(){@return 1}@function a-b($x){@return $x}@mixin a_b(){}",
+        );
+        assert_eq!(exports.functions.len(), 1);
+        assert_eq!(exports.functions[0].parameters.len(), 1);
+        assert_eq!(exports.mixins.len(), 1);
+    }
 
     #[test]
     fn static_generator_extracts_tier_a_sass_exports_without_evaluation()

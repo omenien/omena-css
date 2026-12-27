@@ -217,11 +217,6 @@ pub(crate) fn prepare_deferred_style_diagnostics_for_uri(
             .iter()
             .map(query_style_hover_candidate_from_lsp)
             .collect::<Vec<_>>();
-        let style_paths = style_path_inputs_from_open_documents(
-            state,
-            document.workspace_folder_uri.as_deref(),
-            Some(document.uri.as_str()),
-        );
         let style_sources = style_sources_from_open_documents(
             state,
             document.workspace_folder_uri.as_deref(),
@@ -257,14 +252,15 @@ pub(crate) fn prepare_deferred_style_diagnostics_for_uri(
             document.text.as_str(),
             query_candidates.as_slice(),
         );
-        baseline_summary.diagnostics.extend(
-            summarize_omena_query_target_unresolved_sass_import_diagnostics_for_workspace_paths(
+        baseline_summary
+            .diagnostics
+            .extend(state.workspace_engine.target_sass_import_diagnostics(
                 document.uri.as_str(),
                 document.text.as_str(),
-                style_paths.as_slice(),
-                resolution_inputs.package_manifests.as_slice(),
-            ),
-        );
+                style_sources.as_slice(),
+                &resolution_inputs,
+                &state.resolution.external_sifs,
+            ));
         baseline_summary.diagnostic_count = baseline_summary.diagnostics.len();
         let baseline_render_inputs = LspStyleDiagnosticsRenderInputsV0 {
             coverage: crate::workspace_index::IndexCoverage::from_view(state),

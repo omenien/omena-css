@@ -147,11 +147,11 @@ fn refresh_external_sifs_for_documents_immediate(
         bridge_result.resolution.bridge_urls.into_iter().collect();
 }
 
-pub(crate) fn refresh_external_sifs_for_bridge_source_delta(
+pub(crate) fn refresh_external_sifs_for_bridge_source_delta<T: Ord>(
     state: &mut LspShellState,
     affected_document_uris: &[String],
-    previous_sources: &[String],
-    next_sources: &[String],
+    previous_sources: &[T],
+    next_sources: &[T],
 ) {
     if state.external_sif_refresh_deferred {
         // Mirror the immediate arm's early return: an unchanged bridge-source
@@ -190,8 +190,8 @@ pub(crate) fn refresh_external_sifs_for_bridge_source_delta(
             .deposit(TideSifDemandV0::refresh(), tick);
         return;
     }
-    let previous_sources = previous_sources.iter().cloned().collect::<BTreeSet<_>>();
-    let next_sources = next_sources.iter().cloned().collect::<BTreeSet<_>>();
+    let previous_sources = previous_sources.iter().collect::<BTreeSet<_>>();
+    let next_sources = next_sources.iter().collect::<BTreeSet<_>>();
     if previous_sources == next_sources {
         return;
     }

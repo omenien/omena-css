@@ -92,6 +92,8 @@ model OmenaWorkspaceDiskStyleIdentityV0 {
 
 model OmenaWorkspaceResolutionInputsV0 {
   packageManifests: Omena.EngineNapi.EngineNapiStylePackageManifestV0[];
+  /** Ordered absolute Sass load paths. Omission allows a unique legacy path match. */
+  sassLoadPaths?: string[];
   tsconfigPathMappings: OmenaWorkspaceTsconfigPathMappingV0[];
   bundlerPathMappings: OmenaWorkspaceBundlerPathMappingV0[];
   diskStylePathIdentities?: OmenaWorkspaceDiskStyleIdentityV0[];

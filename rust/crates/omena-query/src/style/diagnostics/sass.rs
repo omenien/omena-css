@@ -192,7 +192,7 @@ pub(super) fn summarize_omena_query_missing_extend_target_diagnostics_for_worksp
     }
     let line_index = omena_query_line_index(target.style_source.as_str());
 
-    let resolution = &substrate.sass_resolution_without_manifests;
+    let resolution = &substrate.sass_resolution;
     let reachable_paths =
         collect_sass_module_graph_reachable_style_paths(target_style_path, resolution);
 
@@ -363,6 +363,7 @@ fn summarize_omena_query_missing_sass_symbol_diagnostics_for_workspace_with_sifs
         bundler_path_mappings,
         tsconfig_path_mappings,
         external_sifs,
+        None,
     );
     summarize_omena_query_missing_sass_symbol_diagnostics_for_workspace_with_sifs_from_substrate(
         target_style_path,
@@ -594,25 +595,27 @@ pub(super) fn summarize_omena_query_unresolved_sass_import_diagnostics_for_works
     else {
         return Vec::new();
     };
-    let resolution = &substrate.sass_resolution_without_path_mappings;
-
-    let target_facts = collect_omena_query_omena_parser_style_facts_raw(
-        target.style_source.as_str(),
-        omena_parser_dialect_for_style_path(target_style_path),
-    );
-
+    let Some(entry) = substrate
+        .style_fact_entries
+        .iter()
+        .find(|entry| entry.style_path == target_style_path)
+    else {
+        return Vec::new();
+    };
     unresolved_sass_import_diagnostics_from_edges(
         target_style_path,
-        target.style_source.as_str(),
-        &target_facts,
-        resolution.edges.iter().filter_map(|edge| {
+        &target.style_source,
+        entry.document().facts(),
+        substrate.sass_resolution.edges.iter().filter_map(|edge| {
             (edge.from_style_path == target_style_path
                 && !(edge.status == "unresolved"
+                    && edge.ambiguous_candidates.is_empty()
                     && super::external_sif::has_admitted_sif_for_edge(edge, external_sifs)))
             .then_some(ResolvedSassImportEdgeForDiagnostic {
                 source: edge.source.as_str(),
                 edge_kind: edge.edge_kind,
                 status: edge.status,
+                ambiguous: edge.ambiguous_candidates.clone(),
             })
         }),
     )
@@ -624,70 +627,86 @@ pub fn summarize_omena_query_target_unresolved_sass_import_diagnostics_for_works
     style_sources: &[OmenaQueryStyleSourceInputV0],
     package_manifests: &[OmenaQueryStylePackageManifestV0],
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
-    let available_style_paths = style_sources
-        .iter()
-        .map(|source| source.style_path.as_str())
-        .collect::<BTreeSet<_>>();
-    let load_path_roots = collect_load_path_roots(&available_style_paths);
-    let load_path_root_refs = load_path_roots
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>();
-    let resolver_package_manifests = package_manifests
-        .iter()
-        .map(|manifest| OmenaResolverStylePackageManifestV0 {
-            package_json_path: manifest.package_json_path.clone(),
-            package_json_source: manifest.package_json_source.clone(),
-        })
-        .collect::<Vec<_>>();
-    let target_facts = collect_omena_query_omena_parser_style_facts_raw(
-        target_style_source,
-        omena_parser_dialect_for_style_path(target_style_path),
-    );
-    let edge_resolutions = target_facts
-        .sass_module_edges
-        .iter()
-        .map(|fact| {
-            let edge_kind = parsed_sass_module_edge_fact_kind_label(fact.kind);
-            let resolution = summarize_omena_resolver_style_module_resolution_with_load_path_roots(
-                target_style_path,
-                fact.source.as_str(),
-                &available_style_paths,
-                &resolver_package_manifests,
-                &[],
-                &[],
-                &load_path_root_refs,
-            );
-            let status = if resolution.resolution_kind == "externalIgnored" {
-                "external"
-            } else if resolution.resolved_style_path.is_some() {
-                "resolved"
-            } else {
-                "unresolved"
-            };
-            ResolvedSassImportEdgeForDiagnostic {
-                source: fact.source.as_str(),
-                edge_kind,
-                status,
-            }
-        })
-        .collect::<Vec<_>>();
-
-    let mut diagnostics = unresolved_sass_import_diagnostics_from_edges(
+    crate::OmenaWorkspaceEngineV0::default().target_sass_import_diagnostics(
         target_style_path,
         target_style_source,
-        &target_facts,
-        edge_resolutions,
-    );
-    apply_omena_query_checker_product_gate_to_style_diagnostics(&mut diagnostics);
-    diagnostics
+        style_sources,
+        &OmenaQueryStyleResolutionInputsV0 {
+            package_manifests: package_manifests.to_vec(),
+            ..Default::default()
+        },
+        &[],
+    )
 }
 
-#[derive(Debug, Clone, Copy)]
+impl crate::OmenaWorkspaceEngineV0 {
+    /// Immediate diagnostics resolve just the importing document. Membership
+    /// and routing inputs are the same as in the subsequent workspace graph.
+    pub fn target_sass_import_diagnostics(
+        &self,
+        target_style_path: &str,
+        target_style_source: &str,
+        style_sources: &[OmenaQueryStyleSourceInputV0],
+        inputs: &OmenaQueryStyleResolutionInputsV0,
+        external_sifs: &[OmenaQueryExternalSifInputV0],
+    ) -> Vec<OmenaQueryStyleDiagnosticV0> {
+        let dialect = omena_parser_dialect_for_style_path(target_style_path);
+        let resident = self.document(
+            0,
+            target_style_path,
+            crate::workspace_engine::fnv64_source_content(target_style_source),
+            target_style_source,
+            dialect,
+        );
+        let facts = resident.document.facts();
+        if facts.sass_module_edges.is_empty() {
+            return Vec::new();
+        }
+        let paths = style_sources
+            .iter()
+            .map(|source| resolver_style_path(&source.style_path))
+            .collect::<BTreeSet<_>>();
+        let available = paths.iter().map(String::as_str).collect::<BTreeSet<_>>();
+        let manifests = crate::source::resolver_manifests(&inputs.package_manifests);
+        let resolver = omena_resolver::SassResolverV0 {
+            manifests: &manifests,
+            bundler: &inputs.bundler_path_mappings,
+            tsconfig: &inputs.tsconfig_path_mappings,
+            load_paths: inputs.sass_load_paths.as_deref(),
+        };
+        let index = std::cell::OnceCell::new();
+        let resolution=facts.sass_module_edges.iter()
+            .filter(|fact| !matches!(dialect,OmenaParserStyleDialect::Scss|OmenaParserStyleDialect::Sass) || !fact.is_plain_css_import(target_style_source))
+            .filter_map(|fact|{
+                let kind=parsed_sass_module_edge_fact_kind_label(fact.kind);
+                let selected=resolve_sass_edge(target_style_path,&fact.source,kind,&available,resolver,
+                    Some(index.get_or_init(|| omena_resolver::build_omena_resolver_style_module_confirmation_identity_index(&available,&inputs.disk_style_path_identities))));
+                if selected.resolution.resolved_style_path.is_some() || selected.resolution.resolution_kind=="externalIgnored" {
+                    return None;
+                }
+                if selected.ambiguous.is_empty() && !external_sifs.is_empty() &&
+                    super::external_sif::find_admitted_sif(&crate::OmenaQueryExternalSifImportOriginV0::Document{style_path:target_style_path.to_owned()},&fact.source,external_sifs).is_some(){
+                    return None;
+                }
+                Some(ResolvedSassImportEdgeForDiagnostic{source:&fact.source,edge_kind:kind,status:"unresolved",ambiguous:selected.ambiguous})
+            });
+        let mut diagnostics = unresolved_sass_import_diagnostics_from_edges(
+            target_style_path,
+            target_style_source,
+            facts,
+            resolution,
+        );
+        apply_omena_query_checker_product_gate_to_style_diagnostics(&mut diagnostics);
+        diagnostics
+    }
+}
+
+#[derive(Debug, Clone)]
 struct ResolvedSassImportEdgeForDiagnostic<'a> {
     source: &'a str,
     edge_kind: &'a str,
     status: &'a str,
+    ambiguous: Vec<String>,
 }
 
 fn unresolved_sass_import_diagnostics_from_edges<'a>(
@@ -700,18 +719,27 @@ fn unresolved_sass_import_diagnostics_from_edges<'a>(
     let mut emitted = BTreeSet::new();
     let mut diagnostics = Vec::new();
 
-    for edge in edges {
-        if edge.status != "unresolved" || !sass_module_source_is_workspace_local(edge.source) {
+    let issues = edges
+        .into_iter()
+        .filter(|edge| {
+            edge.status == "unresolved"
+                && (!edge.ambiguous.is_empty()
+                    || sass_module_source_is_workspace_local(edge.source))
+        })
+        .map(|edge| ((edge.edge_kind, edge.source), edge))
+        .collect::<BTreeMap<_, _>>();
+    for fact in &target_facts.sass_module_edges {
+        if matches!(
+            omena_parser_dialect_for_style_path(target_style_path),
+            OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass
+        ) && fact.is_plain_css_import(target_style_source)
+        {
             continue;
         }
-        let Some(fact) = target_facts.sass_module_edges.iter().find(|fact| {
-            fact.source == edge.source
-                && !(matches!(
-                    omena_parser_dialect_for_style_path(target_style_path),
-                    OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass
-                ) && fact.is_plain_css_import(target_style_source))
-                && parsed_sass_module_edge_fact_kind_matches(fact.kind, edge.edge_kind)
-        }) else {
+        let Some(edge) = issues.get(&(
+            parsed_sass_module_edge_fact_kind_label(fact.kind),
+            fact.source.as_str(),
+        )) else {
             continue;
         };
         let start: u32 = fact.range.start().into();
@@ -724,7 +752,11 @@ fn unresolved_sass_import_diagnostics_from_edges<'a>(
             continue;
         }
         diagnostics.push(OmenaQueryStyleDiagnosticV0 {
-            code: "missing-module",
+            code: if edge.ambiguous.is_empty() {
+                "missing-module"
+            } else {
+                "ambiguousSassModule"
+            },
             severity: "error",
             provenance: omena_query_evidence_graph_provenance![
                 "omena-query.sass-module-cross-file-resolution",
@@ -735,10 +767,18 @@ fn unresolved_sass_import_diagnostics_from_edges<'a>(
                 &line_index,
                 byte_span,
             ),
-            message: format!(
-                "Cannot resolve Sass module '{}'. dart-sass rejects this as a hard error.",
-                edge.source
-            ),
+            message: if !edge.ambiguous.is_empty() {
+                format!(
+                    "Ambiguous Sass module '{}'. Conflicting candidates: {}",
+                    edge.source,
+                    edge.ambiguous.join(", ")
+                )
+            } else {
+                format!(
+                    "Cannot resolve Sass module '{}'. dart-sass rejects this as a hard error.",
+                    edge.source
+                )
+            },
             tags: Vec::new(),
             create_custom_property: None,
             cascade_narrowing: None,

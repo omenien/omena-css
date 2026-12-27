@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 mod package_resolution;
 mod path_mappings;
+mod sass_load_paths;
+pub use sass_load_paths::{SassDirectiveV0, SassResolutionV0, SassResolverV0};
 
 use package_resolution::{
     ImportSelection, PackageStyleCandidateResolution, is_package_import_style_source,

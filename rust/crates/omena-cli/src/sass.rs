@@ -3,7 +3,7 @@ use std::{fs, path::PathBuf};
 use omena_query::{
     OmenaQuerySassModuleCrossFileResolutionCapabilitiesV0, OmenaQuerySassModuleCycleV0,
     OmenaQuerySassModuleEdgeResolutionV0, OmenaQuerySassModuleGraphClosureEdgeV0,
-    summarize_omena_query_sass_module_cross_file_resolution_for_workspace,
+    summarize_omena_query_sass_module_cross_file_resolution_with_inputs,
     summarize_omena_query_sass_unsupported_ledger_view_v0,
 };
 use omena_sif::{
@@ -149,6 +149,12 @@ fn sass_graph(root: Option<PathBuf>, module: Option<PathBuf>, json: bool) -> Res
             view.module_edge_count, view.unresolved_module_edge_count, view.visibility_filter_count
         );
         for edge in &view.edges {
+            if !edge.ambiguous_candidates.is_empty() {
+                println!(
+                    "Conflicting Sass candidates {}",
+                    edge.ambiguous_candidates.join(", ")
+                );
+            }
             println!(
                 "{} {} '{}' -> {} [{}]{}{}",
                 edge.from_style_path,
@@ -162,6 +168,26 @@ fn sass_graph(root: Option<PathBuf>, module: Option<PathBuf>, json: bool) -> Res
         }
     }
     Ok(())
+}
+
+fn configured_sass_paths(
+    loaded: Option<&crate::config::LoadedOmenaConfig>,
+) -> Result<Option<Vec<String>>, String> {
+    let Some(loaded) = loaded else {
+        return Ok(None);
+    };
+    let Some(paths) = &loaded.config.sass.load_paths else {
+        return Ok(None);
+    };
+    if paths.iter().any(|p| p.as_os_str().is_empty()) {
+        return Err("sass.loadPaths contains an empty search root".into());
+    }
+    Ok(Some(
+        crate::config::resolve_config_paths(&loaded.directory, paths)
+            .into_iter()
+            .map(|p| path_string(&p))
+            .collect(),
+    ))
 }
 
 fn build_sass_graph_view(
@@ -214,11 +240,16 @@ fn build_sass_graph_view(
         ));
     }
     let package_manifests = read_package_manifests(files.package_manifest_paths.as_slice())?;
-    let resolution = summarize_omena_query_sass_module_cross_file_resolution_for_workspace(
-        style_sources.as_slice(),
-        package_manifests.as_slice(),
-        &[],
-        &[],
+    let config = find_omena_config_for_path(&workspace_root)?;
+    let mut inputs = omena_query::OmenaQueryStyleResolutionInputsV0::for_explicit_files(
+        &workspace_root,
+        &files.style_paths,
+        package_manifests,
+    );
+    inputs.sass_load_paths = configured_sass_paths(config.as_deref())?;
+    let resolution = summarize_omena_query_sass_module_cross_file_resolution_with_inputs(
+        &style_sources,
+        &inputs,
     );
     let edges = resolution
         .edges

@@ -497,7 +497,8 @@ function runCliRequest(
     readonly stylePath: string;
     readonly styleSource: string;
   }[] = styleSources,
-  bound?: { contractVersion: "1"; snapshotBinding: unknown; snapshotInputs: unknown },
+  bound?: { contractVersion: string; snapshotBinding: unknown; snapshotInputs: unknown },
+  root = workspaceRoot,
 ): unknown {
   const requestPath = path.join(
     workDir,
@@ -505,7 +506,13 @@ function runCliRequest(
   );
   fs.writeFileSync(
     requestPath,
-    JSON.stringify({ workspaceRoot, styleSources: sourceEntries, operation, request, ...bound }),
+    JSON.stringify({
+      workspaceRoot: root,
+      styleSources: sourceEntries,
+      operation,
+      request,
+      ...bound,
+    }),
   );
   const result = spawnSync(binary, ["sdk", requestPath], {
     cwd: repoRoot,
@@ -649,6 +656,35 @@ async function runLspSurface(binary: string, cliBinary: string): Promise<Surface
         envelope,
       );
       assert.deepEqual(actual, expected, "CLI reconstruction of bound LSP " + operation);
+    }
+    const queryIndex = workflows.indexOf("query");
+    assert.deepEqual(
+      runCliRequest(
+        cliBinary,
+        "query",
+        entitled.query,
+        false,
+        response.styleSources,
+        envelope,
+        alias,
+      ),
+      boundResults[queryIndex],
+      "same project using a lexical file URI alias",
+    );
+    for (const [root, version, code] of [
+      [workspaceRoot + "/other", "1", "workspace.snapshot-binding-mismatch"],
+      [workspaceRoot, "2", "workspace.snapshot-contract-version"],
+    ] as const) {
+      const error = runCliRequest(
+        cliBinary,
+        "query",
+        entitled.query,
+        true,
+        response.styleSources,
+        { ...envelope, contractVersion: version },
+        root,
+      ) as { code: string };
+      assert.equal(error.code, code);
     }
     const obsolete = {
       ...snapshotBinding,

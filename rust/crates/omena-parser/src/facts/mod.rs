@@ -457,7 +457,7 @@ pub fn collect_style_fact_collection_from_parsed(
 ) -> ParsedStyleFactCollectionV0 {
     let sink = StyleFactSink::from_cst(text, parsed);
     ParsedStyleFactCollectionV0 {
-        facts: facts_from_sink(&sink, false, None),
+        facts: facts_from_sink(&sink, false, None, None),
         emission_selectors: collect_emission_selector_facts_from_sink(&sink),
     }
 }
@@ -474,13 +474,13 @@ fn parse_style_fact_source(text: &str, extension: &impl DialectExtension) -> Par
 
 pub fn facts_from_cst(text: &str, parsed: &ParseResult) -> ParsedStyleFacts {
     let sink = StyleFactSink::from_cst(text, parsed);
-    facts_from_sink(&sink, false, None)
+    facts_from_sink(&sink, false, None, None)
 }
 
 /// CSS Modules bind local class references inside selector functions too.
 /// Keep this projection separate from ordinary selector definitions.
 pub fn css_module_facts_from_cst(text: &str, parsed: &ParseResult) -> ParsedStyleFacts {
-    facts_from_sink(&StyleFactSink::from_cst(text, parsed), true, None)
+    facts_from_sink(&StyleFactSink::from_cst(text, parsed), true, None, None)
 }
 
 #[derive(Debug)]
@@ -493,8 +493,9 @@ pub(crate) struct DocumentFacts {
 pub(crate) fn document_facts(text: &str, parsed: &ParseResult, module: bool) -> DocumentFacts {
     let sink = StyleFactSink::from_cst(text, parsed);
     let mut sites = Vec::new();
-    let facts = facts_from_sink(&sink, module, Some(&mut sites));
-    let sass = SassLexicalBindingsV0::from_sink(&sink, &facts.sass_symbols);
+    let mut labels = std::collections::BTreeSet::new();
+    let facts = facts_from_sink(&sink, module, Some(&mut sites), Some(&mut labels));
+    let sass = SassLexicalBindingsV0::from_sink(&sink, &facts.sass_symbols, labels);
     DocumentFacts { facts, sites, sass }
 }
 
@@ -504,8 +505,9 @@ pub fn bound_facts_from_cst(
     parsed: &ParseResult,
 ) -> (ParsedStyleFacts, SassLexicalBindingsV0) {
     let sink = StyleFactSink::from_cst(text, parsed);
-    let facts = facts_from_sink(&sink, false, None);
-    let bindings = SassLexicalBindingsV0::from_sink(&sink, &facts.sass_symbols);
+    let mut labels = std::collections::BTreeSet::new();
+    let facts = facts_from_sink(&sink, false, None, Some(&mut labels));
+    let bindings = SassLexicalBindingsV0::from_sink(&sink, &facts.sass_symbols, labels);
     (facts, bindings)
 }
 
@@ -513,10 +515,11 @@ fn facts_from_sink(
     sink: &StyleFactSink<'_>,
     module: bool,
     sites: Option<&mut Vec<CssClassSiteV0>>,
+    labels: Option<&mut std::collections::BTreeSet<String>>,
 ) -> ParsedStyleFacts {
     let selectors = collect_selector_facts_from_sink(sink, module, sites);
     let variables = collect_variable_facts_from_sink(sink);
-    let sass_symbols = collect_sass_symbol_facts_from_sink(sink);
+    let sass_symbols = collect_sass_symbol_facts_from_sink(sink, labels);
     let sass_includes = collect_sass_include_facts_from_sink(sink);
     let sass_module_edges = collect_sass_module_edge_facts_from_sink(sink);
     let sass_placeholder_definitions = collect_sass_placeholder_definition_facts_from_sink(sink);

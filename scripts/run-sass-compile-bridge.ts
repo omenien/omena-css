@@ -8,13 +8,17 @@ const repoRoot = process.cwd();
 const entryArgument = process.argv[2];
 assert.ok(entryArgument, "a Sass entry path is required");
 const entry = path.resolve(entryArgument);
+const roots = process.argv.slice(3).map((root) => {
+  assert.ok(path.isAbsolute(root), "Sass load paths must already be workspace-resolved");
+  return "--load-path=" + root;
+});
 const compilerVersion = assertPinnedDartSassVersion(repoRoot).split(" ")[0];
 const outputRoot = mkdtempSync(path.join(tmpdir(), "omena-sass-compile-"));
 const outputPath = path.join(outputRoot, "compiled.css");
 
 try {
   const result = runPinnedDartSass(
-    ["--no-source-map", "--style", "expanded", entry, outputPath],
+    ["--no-source-map", "--style", "expanded", ...roots, entry, outputPath],
     repoRoot,
   );
   const exitStatus = result.status ?? -1;

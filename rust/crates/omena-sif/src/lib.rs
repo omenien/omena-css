@@ -102,6 +102,28 @@ pub enum OmenaSifSourceRequirementKindV1 {
 }
 
 impl OmenaSifV1 {
+    /// Every selected module input participates in snapshot admission,
+    /// including an ordinary use that exports no forwarded members.
+    pub fn dependency_specifiers(
+        &self,
+    ) -> impl Iterator<Item = (&String, OmenaSifSourceRequirementKindV1)> {
+        use OmenaSifSourceRequirementKindV1 as Kind;
+        self.exports
+            .forwards
+            .iter()
+            .map(|e| (&e.canonical_url, Kind::Forward))
+            .chain(
+                self.dependencies
+                    .iter()
+                    .map(|e| (&e.canonical_url, Kind::Use)),
+            )
+            .chain(
+                self.source_requirements
+                    .iter()
+                    .map(|e| (&e.specifier, e.kind)),
+            )
+    }
+
     pub fn from_static_exports(
         canonical_url: impl Into<String>,
         generator: OmenaSifGeneratorV1,

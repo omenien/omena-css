@@ -116,6 +116,7 @@ pub(crate) fn collect_omena_query_visible_sass_symbol_keys_for_workspace_file(
         resolution_inputs.bundler_path_mappings.as_slice(),
         resolution_inputs.tsconfig_path_mappings.as_slice(),
         external_sifs,
+        resolution_inputs.sass_load_paths.as_deref(),
     );
     collect_visible_sass_symbol_keys(
         target_style_path,

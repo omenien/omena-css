@@ -8,11 +8,9 @@ use crate::{
     resolve_document_diagnostics_for_uri, resolve_source_diagnostics_for_uri,
     resolve_workspace_folder_uri, workspace_folder_compatible,
 };
+use omena_query::summarize_omena_query_analyzed_graph;
 #[cfg(feature = "salsa-style-diagnostics")]
 use omena_query::{apply_reverse_dependency_delta_v0, reverse_dependency_index_from_edges_v0};
-use omena_query::{
-    summarize_omena_query_analyzed_graph, summarize_omena_query_sass_module_sources,
-};
 use serde::Serialize;
 use serde_json::{Value, json};
 #[cfg(any(test, feature = "test-support"))]
@@ -1182,35 +1180,33 @@ fn style_disk_import_closure_reaches(
                 text
             }
         };
-        let mut specifiers = Vec::new();
-        if let Some(sources) =
-            summarize_omena_query_sass_module_sources(uri.as_str(), text.as_str())
-        {
-            specifiers.extend(sources.module_use_edges.into_iter().map(|edge| edge.source));
-            specifiers.extend(sources.module_forward_sources);
-        }
-        let dialect = crate::query_style_dialect_for_uri(uri.as_str());
-        let facts =
-            omena_query::summarize_omena_query_omena_parser_style_facts(text.as_str(), dialect);
-        specifiers.extend(facts.css_module_composes_import_sources);
-        specifiers.extend(facts.css_module_value_import_sources);
-        specifiers.extend(facts.icss_import_sources);
-        if specifiers.is_empty() {
-            continue;
-        }
-        for specifier in specifiers {
+        let bindings = state.workspace_engine.sass_binding_ranges(&uri, &text);
+        let specifiers = bindings
+            .dependency_sites()
+            .iter()
+            .map(|site| (site.source.as_str(), site.directive))
+            .collect::<std::collections::BTreeSet<_>>();
+        for (specifier, directive) in specifiers {
             let workspace_folder_uri = state
                 .document(&uri)
                 .and_then(|d| d.workspace_folder_uri.clone())
                 .or_else(|| resolve_workspace_folder_uri(state, &uri));
-            let Some(resolved) = crate::observe_lsp_style_route(
+            let route = crate::observe_host_route(
                 state,
                 &uri,
                 workspace_folder_uri.as_deref(),
-                &specifier,
-            )
-            .target
-            else {
+                specifier,
+                directive,
+            );
+            // A missing sibling of a winner can make the entire tier ambiguous.
+            if route
+                .candidates
+                .iter()
+                .any(|p| file_uri_equivalent(p, needle_uri))
+            {
+                return true;
+            }
+            let Some(resolved) = route.target else {
                 continue;
             };
             if file_uri_equivalent(resolved.as_str(), needle_uri) {

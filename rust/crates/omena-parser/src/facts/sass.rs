@@ -59,11 +59,12 @@ pub(crate) fn collect_sass_symbol_facts_from_cst(
     parsed: &ParseResult,
 ) -> Vec<ParsedSassSymbolFact> {
     let sink = StyleFactSink::from_cst(text, parsed);
-    collect_sass_symbol_facts_from_sink(&sink)
+    collect_sass_symbol_facts_from_sink(&sink, None)
 }
 
 pub(crate) fn collect_sass_symbol_facts_from_sink(
     sink: &StyleFactSink<'_>,
+    mut labels: Option<&mut BTreeSet<String>>,
 ) -> Vec<ParsedSassSymbolFact> {
     let statement_tokens = sink
         .nodes()
@@ -77,7 +78,11 @@ pub(crate) fn collect_sass_symbol_facts_from_sink(
     let mut facts = statement_tokens
         .iter()
         .flat_map(|tokens| {
-            sass_symbol_facts_from_token_view_with_declared_functions(tokens, &declared_functions)
+            sass_symbol_facts_from_token_view_with_declared_functions(
+                tokens,
+                &declared_functions,
+                labels.as_deref_mut(),
+            )
         })
         .collect::<Vec<_>>();
     if !matches!(sink.dialect(), StyleDialect::Scss | StyleDialect::Sass)
@@ -109,6 +114,7 @@ pub(crate) fn collect_sass_symbol_facts_from_sink(
 fn sass_symbol_facts_from_token_view_with_declared_functions(
     tokens: &[Token<'_>],
     declared_functions: &BTreeSet<String>,
+    mut labels: Option<&mut BTreeSet<String>>,
 ) -> Vec<ParsedSassSymbolFact> {
     let mut symbols = Vec::new();
 
@@ -116,7 +122,14 @@ fn sass_symbol_facts_from_token_view_with_declared_functions(
         match token.kind {
             SyntaxKind::ScssVariable => {
                 let kind = match scss_variable_role(tokens, index) {
-                    SassVariableRole::Label => continue,
+                    SassVariableRole::Label => {
+                        if let Some(labels) = labels.as_deref_mut() {
+                            labels.insert(super::fold_sass_symbol_name(
+                                token.text.trim_start_matches('$'),
+                            ));
+                        }
+                        continue;
+                    }
                     SassVariableRole::Reference => ParsedSassSymbolFactKind::VariableReference,
                     _ => ParsedSassSymbolFactKind::VariableDeclaration,
                 };

@@ -6007,6 +6007,9 @@ fn sass_static_interface_requires_selected_dependencies_even_when_its_lock_match
         "brand/base",
         "$t_ink:#f00 !default; $-secret:#fff; @mixin t_ink {} @function t_ink(){@return 1}",
     )?;
+    let alias = make("brand/mid", "@forward 'brand/base' as _p-*;")?;
+    let again = make("brand/index", "@forward 'brand/mid' as q-*;")?;
+    let rebound = make("brand/base", "$t_ink:red !default;$t-ink:blue;")?;
     let root = make(
         "brand/index",
         "@forward 'brand/base' as ui_x-* show $ui-x-t_ink; $own:red;",
@@ -6059,6 +6062,27 @@ fn sass_static_interface_requires_selected_dependencies_even_when_its_lock_match
             "only 0/1",
         ),
         (use_base, vec![&base], ""),
+        (use_base, vec![&rebound], ""),
+        (
+            "@use 'brand/mid' as *; .a{color:$-p-t-ink}",
+            vec![&base, &alias],
+            "",
+        ),
+        (
+            "@use 'brand/mid' as t; .a{color:t.$-p-t-ink}",
+            vec![&base, &alias],
+            "only 0/1",
+        ),
+        (
+            "@use 'brand/index' as t; .a{color:t.$q--p-t-ink}",
+            vec![&base, &alias, &again],
+            "",
+        ),
+        (
+            "@use 'brand/index' as t; .a{color:t.$q--p--secret}",
+            vec![&base, &alias, &again],
+            "only 0/1",
+        ),
         (prefix, vec![&root, &base], ""),
         (own, vec![&plain, &base], ""),
         (own, vec![&composed, &base, &intermediate], ""),
@@ -6145,6 +6169,59 @@ fn sass_plain_import_neither_introduces_members_nor_claims_arbitrary_unqualified
             "{request}: {:?}",
             actual.diagnostics
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn sass_roots_report_the_same_ambiguous_and_missing_sites_before_and_after_workspace_analysis()
+-> Result<(), &'static str> {
+    let path = "file:///workspace/src/App.scss";
+    let text = "@use 'tokens' as a;\n@use 'tokens' as b;\n@import './gone';\n@import './gone';\n@import './ghost.css';\n@use './ok' as x;\n";
+    let style = |path: &str, text: &str| OmenaQueryStyleSourceInputV0 {
+        style_path: path.to_owned(),
+        style_source: text.to_owned(),
+    };
+    let sources = vec![
+        style(path, text),
+        style("file:///workspace/a/_tokens.scss", "$ink:red;"),
+        style("file:///workspace/a/tokens.sass", "$ink: red\n"),
+        style("file:///workspace/b/tokens.scss", "$ink:blue;"),
+        style("file:///workspace/b/_ok.scss", "$ink:black;"),
+    ];
+    let engine = crate::OmenaWorkspaceEngineV0::default();
+    for (roots, count) in [(["a", "b"], 2), (["b", "a"], 0), (["a", "b"], 2)] {
+        let inputs = crate::OmenaQueryStyleResolutionInputsV0 {
+            sass_load_paths: Some(roots.map(|n| format!("/workspace/{n}")).to_vec()),
+            ..Default::default()
+        };
+        let fast = engine.target_sass_import_diagnostics(path, text, &sources, &inputs, &[]);
+        let full=crate::summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs(
+            path,&sources,&[],&[],None,crate::OmenaQueryExternalModuleModeV0::Ignored,&[],&inputs
+        ).ok_or("expected workspace report")?;
+        for diagnostics in [fast.as_slice(), full.diagnostics.as_slice()] {
+            let mut sites = diagnostics
+                .iter()
+                .filter(|d| matches!(d.code, "missing-module" | "ambiguousSassModule"))
+                .map(|d| {
+                    if d.code == "ambiguousSassModule" {
+                        assert!(
+                            d.message.contains("/a/tokens.sass")
+                                && d.message.contains("/a/_tokens.scss"),
+                            "{d:?}"
+                        );
+                    }
+                    (d.range.start.line, d.code)
+                })
+                .collect::<Vec<_>>();
+            sites.sort();
+            let mut expected = vec![(2, "missing-module"), (3, "missing-module")];
+            if count == 2 {
+                expected.extend([(0, "ambiguousSassModule"), (1, "ambiguousSassModule")]);
+                expected.sort();
+            }
+            assert_eq!(sites, expected, "{roots:?}: {diagnostics:?}");
+        }
     }
     Ok(())
 }

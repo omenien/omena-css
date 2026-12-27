@@ -408,7 +408,7 @@ pub fn summarize_omena_query_omena_parser_lex(
     omena_parser::summarize_omena_parser_lex(style_source, dialect)
 }
 
-pub(super) fn omena_parser_dialect_for_style_path(style_path: &str) -> OmenaParserStyleDialect {
+pub(crate) fn omena_parser_dialect_for_style_path(style_path: &str) -> OmenaParserStyleDialect {
     if style_path.ends_with(".sass") {
         OmenaParserStyleDialect::Sass
     } else if style_path.ends_with(".scss") {

@@ -375,7 +375,7 @@ struct DeclaredUtilityConfigSettings {
     config_path: Option<PathBuf>,
 }
 
-fn declared_utility_config_settings(workspace_root: &Path) -> DeclaredUtilityConfigSettings {
+pub(crate) fn workspace_config(workspace_root: &Path) -> Option<serde_json::Value> {
     for name in ["omena.toml", "omena.config.toml", "omena.config.json"] {
         let path = workspace_root.join(name);
         let Ok(source) = fs::read_to_string(path.as_path()) else {
@@ -391,6 +391,13 @@ fn declared_utility_config_settings(workspace_root: &Path) -> DeclaredUtilityCon
         let Some(value) = value else {
             continue;
         };
+        return Some(value);
+    }
+    None
+}
+
+fn declared_utility_config_settings(workspace_root: &Path) -> DeclaredUtilityConfigSettings {
+    if let Some(value) = workspace_config(workspace_root) {
         let tailwind = value.pointer("/intelligence/tailwind");
         return DeclaredUtilityConfigSettings {
             enabled: tailwind

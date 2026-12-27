@@ -74,6 +74,11 @@ impl ResidentStyleV0 {
                 let facts = self.document.facts();
                 let mut result = OmenaSassBindingRangesV0 {
                     sources: sass::sass_module_sources(self.document.text(), facts),
+                    dependencies: sass::dependency_sites(
+                        self.document.text(),
+                        self.document.dialect(),
+                        facts,
+                    ),
                     configured_sources: facts
                         .sass_module_edges
                         .iter()
@@ -87,6 +92,9 @@ impl ResidentStyleV0 {
                         .cloned()
                         .collect(),
                     origins: BTreeMap::new(),
+                    module_origins: BTreeSet::new(),
+                    parameters: BTreeSet::new(),
+                    keyword_labels: self.document.sass_bindings().keyword_labels().clone(),
                     literals: BTreeMap::new(),
                     public: BTreeMap::new(),
                     deferred: BTreeSet::new(),
@@ -128,6 +136,12 @@ impl ResidentStyleV0 {
                     };
                     let definition = range(origin);
                     result.origins.insert(occurrence, definition);
+                    if bindings.is_module_declaration(order) {
+                        result.module_origins.insert(definition);
+                    }
+                    if bindings.is_parameter(order) {
+                        result.parameters.insert(definition);
+                    }
                     if symbol.kind == omena_parser::ParsedSassSymbolFactKind::VariableDeclaration {
                         // The variable token includes the '$', the declaration
                         // name range used by rename deliberately excludes it.

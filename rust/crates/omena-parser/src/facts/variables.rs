@@ -406,8 +406,14 @@ pub(super) fn scss_variable_role(tokens: &[Token<'_>], index: usize) -> SassVari
                 && (matches_ignore_ascii_case(rule, &["@mixin", "@function"])
                     || (matches_ignore_ascii_case(rule, &["@include"])
                         && open
-                            .and_then(|pos| previous_non_trivia_token(tokens, header, pos))
-                            .is_some_and(|t| matches_ignore_ascii_case(t.text, &["using"]))))
+                            .and_then(|pos| previous_non_trivia_token_index(tokens, pos, header))
+                            .is_some_and(|pos| {
+                                // A mixin may itself be called using. A content
+                                // block header must follow a complete callee.
+                                matches_ignore_ascii_case(tokens[pos].text, &["using"])
+                                    && previous_non_trivia_token(tokens, header, pos)
+                                        .is_some_and(|t| matches!(t.kind, K::Ident | K::RightParen))
+                            })))
             {
                 return R::Parameter;
             }
@@ -420,9 +426,11 @@ pub(super) fn scss_variable_role(tokens: &[Token<'_>], index: usize) -> SassVari
                 match tokens[i].kind {
                     K::RightParen => nested += 1,
                     K::LeftParen if nested == 0 => {
-                        if previous_non_trivia_token(tokens, 0, i)
-                            .is_some_and(|t| t.kind == K::Ident)
-                        {
+                        if previous_non_trivia_token(tokens, 0, i).is_some_and(|t| {
+                            t.kind == K::Ident
+                                || t.kind == K::AtKeyword
+                                    && matches_ignore_ascii_case(t.text, &["@content"])
+                        }) {
                             return R::Label;
                         }
                         break;

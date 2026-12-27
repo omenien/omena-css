@@ -11,9 +11,7 @@ use crate::external_sif_symbols::external_sif_sass_symbol_target_for_candidate;
 use crate::protocol::document_uri_from_params;
 use crate::state::{LspQueryReadView, LspStyleHoverCandidate, LspTextDocumentState};
 use crate::style_hover_candidates_for_document;
-use omena_query::{
-    fold_sass_symbol_name, resolve_omena_query_sass_module_use_sources_for_candidate,
-};
+use omena_query::{SassDirectiveV0, fold_sass_symbol_name};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -126,7 +124,7 @@ type Color = Option<[f64; 4]>;
 #[derive(Default)]
 struct SassColors {
     reads: BTreeMap<(Option<String>, String), Color>,
-    routes: BTreeMap<(String, String), Option<String>>,
+    routes: BTreeMap<(String, String, SassDirectiveV0), Option<String>>,
     touched: BTreeSet<String>,
 }
 
@@ -138,6 +136,9 @@ impl SassColors {
         candidate: &LspStyleHoverCandidate,
         name: String,
     ) -> Color {
+        if !omena_query::sass_member_reference_allowed(candidate.namespace.as_deref(), &name) {
+            return None;
+        }
         let key = (candidate.namespace.clone(), name);
         if let Some(cached) = self.reads.get(&key) {
             return *cached;
@@ -155,16 +156,13 @@ impl SassColors {
         name: &str,
     ) -> Color {
         let ranges = crate::sass_binding_ranges(state, doc);
-        let sources = resolve_omena_query_sass_module_use_sources_for_candidate(
-            ranges.sources(),
-            candidate.namespace.as_deref(),
-        );
+        let sources = ranges.member_imports(candidate.namespace.as_deref());
         let mut selected = None;
-        for source in &sources {
+        for &(source, directive) in &sources {
             if ranges.configured_source(source) {
                 return None;
             }
-            if let Some(module) = self.relative(state, doc, source) {
+            if let Some(module) = self.admitted(state, doc, source, directive) {
                 let mut active = BTreeSet::new();
                 if let Some(value) = self.exported(state, module, name, &mut active)? {
                     if selected.is_some() {
@@ -184,20 +182,21 @@ impl SassColors {
         selected
     }
 
-    fn relative<'a>(
+    fn admitted<'a>(
         &mut self,
         state: &'a dyn LspQueryReadView,
         doc: &LspTextDocumentState,
         source: &str,
+        directive: SassDirectiveV0,
     ) -> Option<&'a LspTextDocumentState> {
-        if !source.starts_with('.') {
-            return None;
-        }
         let uri = self
             .routes
-            .entry((doc.uri.clone(), source.to_owned()))
-            .or_insert_with(|| crate::resolve_lsp_style_uri_for_specifier(state, doc, source))
+            .entry((doc.uri.clone(), source.to_owned(), directive))
+            .or_insert_with(|| crate::resolve_lsp_sass_uri(state, doc, source, directive))
             .as_deref()?;
+        if crate::foreign_style_identity::is_foreign_style_document_uri(uri) {
+            return None;
+        }
         state.document(uri)
     }
 
@@ -224,7 +223,7 @@ impl SassColors {
             if bindings.configured_source(source) {
                 return None;
             }
-            let target = self.relative(state, doc, source)?;
+            let target = self.admitted(state, doc, source, SassDirectiveV0::Module)?;
             if let Some(value) = self.exported(state, target, &original, active)? {
                 if selected.is_some() {
                     return None;

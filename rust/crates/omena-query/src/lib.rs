@@ -42,8 +42,10 @@ pub use omena_cascade::{
 };
 #[allow(unused_imports)]
 pub(crate) use omena_query_core::{GuardedTokenLanguageV0, GuardedTokenMapV0};
-pub use omena_resolver::file_uri;
-pub use omena_semantic::{fold_sass_symbol_name, sass_forward_original_name};
+pub use omena_resolver::{SassDirectiveV0, file_uri};
+pub use omena_semantic::{
+    fold_sass_symbol_name, sass_forward_original_name, sass_member_reference_allowed,
+};
 
 mod build_snapshot;
 pub use build_snapshot::{
@@ -479,7 +481,6 @@ use omena_resolver::{
     OmenaResolverStyleModuleConfirmationOptionsV0, OmenaResolverStylePackageManifestV0,
     OmenaResolverTsconfigPathMappingV0, omena_resolver_boundary_state_for_unresolved_reference_v0,
     summarize_omena_resolver_style_module_resolution_with_confirmation_inputs,
-    summarize_omena_resolver_style_module_resolution_with_load_path_roots,
 };
 pub use omena_resolver::{
     OmenaResolverStyleModuleConfirmationIdentityIndexV0,
@@ -851,6 +852,7 @@ pub use style::{
     summarize_omena_query_rename_plan_for_workspace_class,
     summarize_omena_query_rename_plan_from_occurrence_index,
     summarize_omena_query_sass_module_cross_file_resolution_for_workspace,
+    summarize_omena_query_sass_module_cross_file_resolution_with_inputs,
     summarize_omena_query_sass_module_resolution_identity_diagnostics_for_workspace,
     summarize_omena_query_sass_module_source_edges, summarize_omena_query_sass_module_sources,
     summarize_omena_query_source_baseline_diagnostics_for_workspace_file_with_source_syntax_index_and_definitions,
@@ -1071,9 +1073,10 @@ pub use types::{
     OmenaQueryStyleSelectorDefinitionV0, OmenaQueryStyleSemanticGraphBatchOutputV0,
     OmenaQueryStyleSourceInputV0, OmenaQueryTransformContextFromEngineInputSummaryV0,
     OmenaQueryTransformExecuteSummaryV0, OmenaQueryTransformPassSummaryV0,
-    OmenaQueryWorkspaceTextEditV0, OmenaSassBindingRangesV0, OmenaWorkspaceOccurrenceFamilyV0,
-    OmenaWorkspaceOccurrenceIndexV0, OmenaWorkspaceOccurrenceKindV0,
-    OmenaWorkspaceOccurrenceRoleV0, OmenaWorkspaceOccurrenceSurfaceV0, OmenaWorkspaceOccurrenceV0,
+    OmenaQueryWorkspaceTextEditV0, OmenaSassBindingRangesV0, OmenaStyleDependencySiteV0,
+    OmenaWorkspaceOccurrenceFamilyV0, OmenaWorkspaceOccurrenceIndexV0,
+    OmenaWorkspaceOccurrenceKindV0, OmenaWorkspaceOccurrenceRoleV0,
+    OmenaWorkspaceOccurrenceSurfaceV0, OmenaWorkspaceOccurrenceV0,
 };
 #[allow(unused_imports)]
 pub(crate) use types::{

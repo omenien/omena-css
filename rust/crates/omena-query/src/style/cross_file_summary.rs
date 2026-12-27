@@ -778,8 +778,9 @@ pub fn summarize_omena_query_workspace_cross_file_summary_with_resolution_inputs
     let sass_module_resolution = super::summarize_sass_module_cross_file_resolution(
         &style_fact_entries,
         package_manifests,
-        &[],
-        &[],
+        &resolution_inputs.bundler_path_mappings,
+        &resolution_inputs.tsconfig_path_mappings,
+        resolution_inputs.sass_load_paths.as_deref(),
     );
     summarize_omena_query_workspace_cross_file_summary_with_substrate(
         style_sources,
@@ -973,6 +974,7 @@ pub fn summarize_omena_query_m4_axis_c_readiness() -> OmenaQueryM4AxisCReadiness
         &package_manifests,
         &[],
         &[],
+        None,
     );
     let style_summary = summarize_omena_query_cross_file_summary(
         &style_fact_entries,

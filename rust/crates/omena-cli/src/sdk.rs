@@ -77,22 +77,34 @@ fn execute_transport_request(
         Some("1") => {
             let binding = transport.snapshot_binding.ok_or_else(binding_required)?;
             let inputs = transport.snapshot_inputs.ok_or_else(binding_required)?;
-            let root_path = crate::paths::cli_file_uri_to_path(&transport.workspace_root)
-                .unwrap_or_else(|| PathBuf::from(&transport.workspace_root));
+            // Only collapse spellings of the same absolute file URI. A
+            // transferred binding must not follow a new on-disk symlink.
+            let workspace_root = transfer_root(transport.workspace_root, binding.workspace_root());
+            let root_path = crate::paths::cli_file_uri_to_path(&workspace_root)
+                .unwrap_or_else(|| PathBuf::from(&workspace_root));
             let utility = omena_query::load_omena_query_workspace_utility_class_intelligence(
                 &root_path, None,
             );
             OmenaSdkWorkspaceV0::open_imported_snapshot(
-                OmenaSdkSnapshotRequestV0 {
-                    workspace_root: transport.workspace_root,
-                },
+                OmenaSdkSnapshotRequestV0 { workspace_root },
                 transport.style_sources,
                 inputs,
                 binding,
                 &utility,
             )?
         }
-        Some(_) => return Err(binding_required()),
+        Some(_) => {
+            return Err(OmenaError::new(
+                OmenaErrorClassV0::Unsupported,
+                "unsupported snapshot contract version",
+                OmenaErrorContextV0 {
+                    code: "workspace.snapshot-contract-version".to_owned(),
+                    severity: OmenaErrorSeverityV0::Error,
+                    recoverability: OmenaErrorRecoverabilityV0::UserAction,
+                    evidence: Vec::new(),
+                },
+            ));
+        }
     };
     let binding = workspace.snapshot_binding().cloned();
     let response = match transport.operation.as_str() {
@@ -144,6 +156,20 @@ fn execute_transport_request(
         }),
         None => Ok(response),
     }
+}
+
+fn transfer_root(requested: String, owner: &str) -> String {
+    use omena_query::file_uri::file_uri_to_path;
+    // Path component equality admits redundant slashes and dot segments.
+    // Never fold a parent traversal over a possible symbolic link.
+    if requested != owner
+        && file_uri_to_path(&requested)
+            .zip(file_uri_to_path(owner))
+            .is_some_and(|(left, right)| left.is_absolute() && left == right)
+    {
+        return owner.to_owned();
+    }
+    requested
 }
 
 fn binding_required() -> OmenaError {

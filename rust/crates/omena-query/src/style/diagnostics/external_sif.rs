@@ -37,7 +37,7 @@ impl std::ops::Deref for ResolvedExternalSif<'_> {
     }
 }
 
-fn find_admitted_sif<'a>(
+pub(super) fn find_admitted_sif<'a>(
     origin: &crate::OmenaQueryExternalSifImportOriginV0,
     specifier: &str,
     inputs: &'a [OmenaQueryExternalSifInputV0],
@@ -239,7 +239,9 @@ fn classify_external_boundary_state(
             continue;
         }
         referenced += 1;
-        if exported.contains_key(&(symbol.symbol_kind, fold_sass_symbol_name(&symbol.name))) {
+        if omena_semantic::sass_member_reference_allowed(symbol.namespace.as_deref(), &symbol.name)
+            && exported.contains_key(&(symbol.symbol_kind, fold_sass_symbol_name(&symbol.name)))
+        {
             covered += 1;
         }
     }
@@ -398,12 +400,14 @@ pub(super) fn summarize_sass_module_cross_file_resolution_with_external_sifs(
     bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
     tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
     external_sifs: &[OmenaQueryExternalSifInputV0],
+    sass_load_paths: Option<&[String]>,
 ) -> OmenaQuerySassModuleCrossFileResolutionV0 {
     let mut resolution = summarize_sass_module_cross_file_resolution(
         style_fact_entries,
         package_manifests,
         bundler_path_mappings,
         tsconfig_path_mappings,
+        sass_load_paths,
     );
     promote_sif_backed_external_edges(
         &mut resolution,
@@ -452,6 +456,9 @@ fn classify_omena_query_external_edge<'a>(
 ) -> OmenaQueryExternalEdgeClass<'a> {
     if edge.status == "resolved" && edge.resolved_style_path.is_some() {
         return OmenaQueryExternalEdgeClass::SourceAvailable;
+    }
+    if !edge.ambiguous_candidates.is_empty() {
+        return OmenaQueryExternalEdgeClass::LocalUnresolved;
     }
     if let Some(sif) = find_omena_query_external_sif_for_edge(edge, external_sif_context) {
         return OmenaQueryExternalEdgeClass::ExternalWithSif(sif);
@@ -541,6 +548,9 @@ pub(super) fn find_omena_query_external_sif_for_edge<'a>(
     edge: &OmenaQuerySassModuleEdgeResolutionV0,
     external_sif_context: OmenaQueryExternalSifResolutionContext<'a>,
 ) -> Option<ResolvedExternalSif<'a>> {
+    if !edge.ambiguous_candidates.is_empty() || edge.resolution_kind == "invalidSassLoadPath" {
+        return None;
+    }
     let external_sifs = external_sif_context.external_sifs;
     if external_sifs
         .iter()

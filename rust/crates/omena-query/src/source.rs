@@ -22,6 +22,9 @@ pub type OmenaQueryStyleModuleDiskCandidateIdentityV0 =
 #[serde(default, rename_all = "camelCase")]
 pub struct OmenaQueryStyleResolutionInputsV0 {
     pub package_manifests: Vec<OmenaQueryStylePackageManifestV0>,
+    /// Ordered, absolute Sass search roots. Absent retains unique legacy suffix resolution.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sass_load_paths: Option<Vec<String>>,
     pub tsconfig_path_mappings: Vec<OmenaQueryTsconfigPathMappingV0>,
     pub bundler_path_mappings: Vec<OmenaQueryBundlerPathAliasMappingV0>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -255,6 +258,7 @@ impl OmenaQueryStyleResolutionInputsV0 {
         let config = omena_bridge::workspace_mapping_inputs(Some(root));
         Self {
             package_manifests,
+            sass_load_paths: config.sass_load_paths,
             tsconfig_path_mappings: config.tsconfig_path_mappings,
             bundler_path_mappings: config.bundler_path_mappings,
             disk_style_path_identities: styles
@@ -262,6 +266,55 @@ impl OmenaQueryStyleResolutionInputsV0 {
                 .filter_map(|s| omena_bridge::style_disk_identity(s))
                 .collect(),
             external_sif_cache_fingerprint: None,
+        }
+    }
+
+    /// The same ordered Sass tiers as the query graph, with membership
+    /// controlled by the live editor or an immutable V1 transfer.
+    pub fn observe_sass_resolution_in_view(
+        &self,
+        source_uri: &str,
+        specifier: &str,
+        directive: SassDirectiveV0,
+        view: &SourceStyleViewV0,
+    ) -> SourceStyleResolutionV0 {
+        self.observe_sass_route(
+            source_uri,
+            specifier,
+            directive,
+            view,
+            &resolver_manifests(&self.package_manifests),
+        )
+    }
+
+    fn observe_sass_route(
+        &self,
+        source_uri: &str,
+        specifier: &str,
+        directive: SassDirectiveV0,
+        view: &SourceStyleViewV0,
+        manifests: &[OmenaResolverStylePackageManifestV0],
+    ) -> SourceStyleResolutionV0 {
+        let result = omena_resolver::SassResolverV0 {
+            manifests,
+            bundler: &self.bundler_path_mappings,
+            tsconfig: &self.tsconfig_path_mappings,
+            load_paths: self.sass_load_paths.as_deref(),
+        }
+        .resolve_in_view(source_uri, specifier, directive, view)
+        .resolution;
+        let host_path = |path: String| {
+            if source_uri.starts_with("file://") {
+                style_source_path_as_file_uri(&path)
+            } else {
+                path
+            }
+        };
+        let target = result.resolved_style_path.map(host_path);
+        SourceStyleResolutionV0 {
+            confirmed: target.is_some(),
+            target,
+            candidates: result.candidates.into_iter().map(host_path).collect(),
         }
     }
 
@@ -303,6 +356,7 @@ fn bridge_route_inputs(
 ) -> omena_bridge::OmenaBridgeStyleResolutionInputsV0 {
     omena_bridge::OmenaBridgeStyleResolutionInputsV0 {
         package_manifests: resolver_manifests(&resolution_inputs.package_manifests),
+        sass_load_paths: resolution_inputs.sass_load_paths.clone(),
         tsconfig_path_mappings: resolution_inputs.tsconfig_path_mappings.clone(),
         bundler_path_mappings: resolution_inputs.bundler_path_mappings.clone(),
         disk_style_path_identities: Vec::new(),
@@ -333,6 +387,7 @@ pub fn load_omena_query_workspace_style_resolution_inputs(
                 package_json_source: manifest.package_json_source,
             })
             .collect(),
+        sass_load_paths: bridge_inputs.sass_load_paths,
         tsconfig_path_mappings: bridge_inputs.tsconfig_path_mappings,
         bundler_path_mappings: bridge_inputs.bundler_path_mappings,
         disk_style_path_identities: bridge_inputs.disk_style_path_identities,
@@ -602,7 +657,7 @@ struct BridgeExternalSifResolutionState<'a> {
     emitted_keys: BTreeSet<String>,
     generated_by_resolved_url: BTreeMap<(String, Option<String>), BridgeReusableSif>,
     bridge_urls: BTreeSet<String>,
-    routes: std::cell::OnceCell<omena_bridge::OmenaBridgeStyleResolutionInputsV0>,
+    route_manifests: std::cell::OnceCell<Vec<OmenaResolverStylePackageManifestV0>>,
     external_sifs: Vec<OmenaQueryExternalSifInputV0>,
     trust_records: BTreeMap<String, OmenaQueryExternalSifTrustV1>,
     worklist: VecDeque<(Option<String>, String, omena_sif::OmenaSifV1)>,
@@ -635,7 +690,7 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
                 })
                 .collect(),
             bridge_urls: BTreeSet::new(),
-            routes: Default::default(),
+            route_manifests: Default::default(),
             external_sifs: Vec::new(),
             trust_records: BTreeMap::new(),
             worklist: VecDeque::new(),
@@ -689,18 +744,19 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
                 resolved_style_url: backing_url.clone(),
                 artifact_hash,
             };
-            for specifier in sif
-                .exports
-                .forwards
-                .iter()
-                .map(|entry| &entry.canonical_url)
-                .chain(sif.dependencies.iter().map(|entry| &entry.canonical_url))
-                .chain(sif.source_requirements.iter().map(|entry| &entry.specifier))
-            {
+            for (specifier, kind) in sif.dependency_specifiers() {
                 if !bridge_external_sif_specifier_is_readable(specifier) {
                     continue;
                 }
-                let Some(child_url) = self.observe_url(&backing_url, specifier) else {
+                let Some(child_url) = self.observe_url(
+                    &backing_url,
+                    specifier,
+                    if kind == omena_sif::OmenaSifSourceRequirementKindV1::Import {
+                        SassDirectiveV0::LegacyImport
+                    } else {
+                        SassDirectiveV0::Module
+                    },
+                ) else {
                     continue;
                 };
                 let alias_key = if specifier.starts_with('.') || specifier.starts_with("file://") {
@@ -720,18 +776,25 @@ impl<'a> BridgeExternalSifResolutionState<'a> {
     /// Both a direct import and a forwarded SIF can change when an
     /// earlier candidate appears. Attempted paths only drive invalidation.
     /// They cannot admit a SIF, alias, trust record or diagnostic.
-    fn observe_url(&mut self, base: &str, specifier: &str) -> Option<String> {
+    fn observe_url(
+        &mut self,
+        base: &str,
+        specifier: &str,
+        directive: SassDirectiveV0,
+    ) -> Option<String> {
         if specifier.starts_with("file://") {
             return Some(specifier.to_owned());
         }
-        let inputs = self
-            .routes
-            .get_or_init(|| bridge_route_inputs(self.resolution_inputs));
-        let observed = omena_bridge::observe_style_in_view(
+        let inputs = self.resolution_inputs;
+        let manifests = self
+            .route_manifests
+            .get_or_init(|| resolver_manifests(&inputs.package_manifests));
+        let observed = inputs.observe_sass_route(
             base,
             specifier,
-            inputs,
+            directive,
             &SourceStyleViewV0::default(),
+            manifests,
         );
         self.bridge_urls.extend(observed.candidates);
         observed.target.filter(|uri| uri.starts_with("file://"))
@@ -869,30 +932,23 @@ fn bridge_external_sif_seeds_for_style_source(
     source: &OmenaQueryStyleSourceInputV0,
     state: &mut BridgeExternalSifResolutionState<'_>,
 ) -> Vec<(String, String)> {
-    let Some(module_sources) =
-        summarize_omena_query_sass_module_sources(&source.style_path, &source.style_source)
-    else {
-        return Vec::new();
-    };
     let base_uri = style_source_path_as_file_uri(source.style_path.as_str());
-    module_sources
-        .module_use_edges
-        .iter()
-        .map(|edge| edge.source.as_str())
-        .chain(
-            module_sources
-                .module_forward_sources
-                .iter()
-                .map(String::as_str),
-        )
-        .filter_map(|specifier| {
-            if !bridge_external_sif_specifier_is_readable(specifier) {
+    let dialect = crate::style::omena_parser_dialect_for_style_path(&source.style_path);
+    crate::summarize_omena_query_sass_module_source_edges(&source.style_source, dialect)
+        .into_iter()
+        .filter_map(|edge| {
+            if !bridge_external_sif_specifier_is_readable(&edge.source)
+                || edge.is_plain_css_import(&source.style_source)
+            {
                 return None;
             }
-            Some((
-                specifier.to_owned(),
-                state.observe_url(&base_uri, specifier)?,
-            ))
+            let directive = if edge.kind == "sassImport" {
+                SassDirectiveV0::LegacyImport
+            } else {
+                SassDirectiveV0::Module
+            };
+            let target = state.observe_url(&base_uri, &edge.source, directive)?;
+            Some((edge.source, target))
         })
         .collect()
 }

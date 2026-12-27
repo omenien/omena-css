@@ -3,12 +3,11 @@ use omena_query::{
     ParserRangeV0, fold_sass_symbol_name,
     is_omena_query_sass_symbol_declaration_kind as is_sass_symbol_declaration_kind,
     omena_query_sass_symbol_kind_from_candidate_kind as sass_symbol_kind_from_candidate_kind,
-    resolve_omena_query_sass_module_use_sources_for_candidate,
 };
 use serde_json::{Value, json};
 
 use crate::{
-    LspQueryReadView, resolve_lsp_style_uri_for_specifier, sass_binding_ranges,
+    LspQueryReadView, sass_binding_ranges,
     state::{LspStyleHoverCandidate, LspTextDocumentState},
     style_hover_candidates_for_uri,
 };
@@ -34,23 +33,24 @@ pub(crate) fn external_sif_sass_symbol_target_for_candidate(
     }
     let mut candidate_name = String::new();
     let _ = omena_syntax::ident::render_authored(&candidate.name, &mut candidate_name);
+    if !omena_query::sass_member_reference_allowed(candidate.namespace.as_deref(), &candidate_name)
+    {
+        return None;
+    }
     let mut selected = None;
-    for source in resolve_omena_query_sass_module_use_sources_for_candidate(
-        bindings.sources(),
-        candidate.namespace.as_deref(),
-    ) {
+    for (source, directive) in bindings.member_imports(candidate.namespace.as_deref()) {
         let legacy_url = if source.starts_with('.')
             && inputs
                 .iter()
                 .all(|input| input.admitted_resolution_edges.is_empty())
         {
-            resolve_lsp_style_uri_for_specifier(state, document, &source)
+            crate::resolve_lsp_sass_uri(state, document, source, directive)
         } else {
             None
         };
         if let Some(member) = bindings.external_member(
             &document.uri,
-            &source,
+            source,
             legacy_url.as_deref(),
             family,
             &candidate_name,

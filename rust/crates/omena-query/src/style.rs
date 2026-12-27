@@ -182,11 +182,12 @@ pub use origin_inputs::{
     OmenaQueryCascadeOriginStylesheetV0, summarize_html_standard_user_agent_sample_v0,
     summarize_omena_query_cascade_origin_stylesheet_v0,
 };
+pub(crate) use parser_facade::omena_parser_dialect_for_style_path;
 #[cfg(test)]
 pub(crate) use parser_facade::style_facts_collect_probe;
 use parser_facade::{
-    collect_omena_query_omena_parser_style_facts_raw, omena_parser_dialect_for_style_path,
-    omena_parser_style_dialect_label, omena_query_sass_symbol_fact_kind_is_reference,
+    collect_omena_query_omena_parser_style_facts_raw, omena_parser_style_dialect_label,
+    omena_query_sass_symbol_fact_kind_is_reference,
     summarize_omena_query_omena_parser_style_facts_from_facts,
 };
 pub use parser_facade::{
@@ -816,6 +817,7 @@ pub fn summarize_omena_query_style_hover_render_parts_for_workspace_file(
             resolution_inputs.tsconfig_path_mappings.as_slice(),
             name,
             None,
+            resolution_inputs.sass_load_paths.as_deref(),
         );
         if !module_graph_narrowings.is_empty() {
             parts.property_value_narrowings = module_graph_narrowings;
@@ -859,6 +861,7 @@ pub fn summarize_omena_query_style_hover_render_parts_for_workspace_file_hover_p
             resolution_inputs.tsconfig_path_mappings.as_slice(),
             name,
             branch_scope.as_ref(),
+            resolution_inputs.sass_load_paths.as_deref(),
         );
         if !module_graph_narrowings.is_empty() {
             parts.property_value_narrowings = module_graph_narrowings;
@@ -1123,6 +1126,7 @@ pub fn collect_omena_query_style_cascade_narrowing_substrate_with_external_sifs(
         package_manifests,
         resolution_inputs.bundler_path_mappings.as_slice(),
         resolution_inputs.tsconfig_path_mappings.as_slice(),
+        resolution_inputs.sass_load_paths.as_deref(),
     );
     diagnostics::promote_sif_backed_external_edges(
         &mut resolution,
@@ -1249,6 +1253,7 @@ fn selector_property_value_narrowings_for_hover_module_graph(
     tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
     name: &str,
     hovered_branch_scope: Option<&HoverCascadeBranchScope>,
+    sass_load_paths: Option<&[String]>,
 ) -> Vec<AbstractPropertyValueNarrowingV0> {
     let style_source_refs = style_sources
         .iter()
@@ -1260,6 +1265,7 @@ fn selector_property_value_narrowings_for_hover_module_graph(
         package_manifests,
         bundler_path_mappings,
         tsconfig_path_mappings,
+        sass_load_paths,
     );
     let reachable_style_paths = diagnostics::collect_sass_module_graph_reachable_style_paths(
         target_style_path,
@@ -1739,8 +1745,9 @@ pub fn summarize_omena_query_style_semantic_graph_batch_from_sources_with_resolu
     let sass_module_resolution = summarize_sass_module_cross_file_resolution(
         &style_fact_entries,
         package_manifests,
-        &[],
-        &[],
+        &resolution_inputs.bundler_path_mappings,
+        &resolution_inputs.tsconfig_path_mappings,
+        resolution_inputs.sass_load_paths.as_deref(),
     );
     let cross_file_summary = summarize_omena_query_cross_file_summary(
         &style_fact_entries,
@@ -1908,7 +1915,12 @@ impl OmenaQueryStyleFactEntry {
             .sass_module_edges
             .iter()
             .zip(&self.document().facts().sass_module_edges)
-            .filter(|(_, edge)| !edge.is_plain_css_import(&self.style_source))
+            .filter(|(_, edge)| {
+                !matches!(
+                    self.document().dialect(),
+                    OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass
+                ) || !edge.is_plain_css_import(&self.style_source)
+            })
             .map(|(edge, _)| edge)
     }
 
@@ -1978,21 +1990,32 @@ pub fn summarize_omena_query_sass_module_cross_file_resolution_for_workspace(
     bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
     tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
 ) -> OmenaQuerySassModuleCrossFileResolutionV0 {
+    let resolution_inputs = OmenaQueryStyleResolutionInputsV0 {
+        package_manifests: package_manifests.to_vec(),
+        bundler_path_mappings: bundler_path_mappings.to_vec(),
+        tsconfig_path_mappings: tsconfig_path_mappings.to_vec(),
+        ..Default::default()
+    };
+    summarize_omena_query_sass_module_cross_file_resolution_with_inputs(
+        style_sources,
+        &resolution_inputs,
+    )
+}
+
+pub fn summarize_omena_query_sass_module_cross_file_resolution_with_inputs(
+    style_sources: &[OmenaQueryStyleSourceInputV0],
+    resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
+) -> OmenaQuerySassModuleCrossFileResolutionV0 {
+    let package_manifests = &resolution_inputs.package_manifests;
     #[cfg(feature = "salsa-memo")]
     {
         let mut host = OmenaQueryStyleMemoHostV0::new();
-        let resolution_inputs = OmenaQueryStyleResolutionInputsV0 {
-            package_manifests: package_manifests.to_vec(),
-            tsconfig_path_mappings: tsconfig_path_mappings.to_vec(),
-            bundler_path_mappings: bundler_path_mappings.to_vec(),
-            ..OmenaQueryStyleResolutionInputsV0::default()
-        };
         if let Some(selector) = host.workspace_revision_selector(
             style_sources,
             &[],
             package_manifests,
             &[],
-            &resolution_inputs,
+            resolution_inputs,
         ) {
             return selector.sass_module_cross_file_resolution().clone();
         }
@@ -2009,8 +2032,9 @@ pub fn summarize_omena_query_sass_module_cross_file_resolution_for_workspace(
     summarize_sass_module_cross_file_resolution(
         &style_fact_entries,
         package_manifests,
-        bundler_path_mappings,
-        tsconfig_path_mappings,
+        &resolution_inputs.bundler_path_mappings,
+        &resolution_inputs.tsconfig_path_mappings,
+        resolution_inputs.sass_load_paths.as_deref(),
     )
 }
 
@@ -2695,11 +2719,54 @@ pub(crate) fn collect_load_path_roots(available_style_paths: &BTreeSet<&str>) ->
     roots.into_iter().collect()
 }
 
+fn resolve_sass_edge(
+    importer: &str,
+    source: &str,
+    edge_kind: &str,
+    available: &BTreeSet<&str>,
+    resolver: omena_resolver::SassResolverV0<'_>,
+    index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+) -> omena_resolver::SassResolutionV0 {
+    use omena_resolver::SassDirectiveV0;
+    let path = resolver_style_path(importer);
+    if !matches!(
+        omena_parser_dialect_for_style_path(importer),
+        OmenaParserStyleDialect::Sass | OmenaParserStyleDialect::Scss
+    ) {
+        // CSS and Less keep their own import behavior. They do not have
+        // Sass partial/ambiguity or extension-priority rules.
+        return omena_resolver::SassResolutionV0 {
+            resolution: summarize_omena_resolver_style_module_resolution_with_confirmation_inputs(
+                &path,
+                source,
+                available,
+                &[],
+                resolver.manifests,
+                resolver.bundler,
+                resolver.tsconfig,
+                &[],
+                OmenaResolverStyleModuleConfirmationOptionsV0 {
+                    identity_index: index,
+                    ..Default::default()
+                },
+            ),
+            ambiguous: Vec::new(),
+        };
+    }
+    let kind = if edge_kind == "sassImport" {
+        SassDirectiveV0::LegacyImport
+    } else {
+        SassDirectiveV0::Module
+    };
+    resolver.resolve_in_graph(&path, source, kind, available, index)
+}
+
 fn summarize_sass_module_cross_file_resolution(
     style_fact_entries: &[OmenaQueryStyleFactEntry],
     package_manifests: &[OmenaQueryStylePackageManifestV0],
     bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
     tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
+    sass_load_paths: Option<&[String]>,
 ) -> OmenaQuerySassModuleCrossFileResolutionV0 {
     #[cfg(any(test, feature = "test-support"))]
     record_sass_module_resolution_internal_compute_for_test();
@@ -2725,6 +2792,7 @@ fn summarize_sass_module_cross_file_resolution(
                 package_manifests,
                 bundler_path_mappings,
                 tsconfig_path_mappings,
+                sass_load_paths,
                 configurable_names_memo: &configurable_names_memo,
             },
         );
@@ -2779,16 +2847,7 @@ fn summarize_sass_module_cross_file_resolution(
         .iter()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
-    // Load-path roots are the ancestor directories of the in-graph style files. A
-    // load-path-rooted `@use 'src/scss/design-system.scss'` (dart-sass `--load-path`) is joined
-    // only when `<root>/src/scss/design-system.scss` is itself an in-graph file, so deriving
-    // roots from `available_style_paths` keeps the join sound without new configuration input,
-    // and never shadows the file-relative or bare-package routes. (RFC-0007-I, #49)
-    let load_path_roots = collect_load_path_roots(&resolver_available_style_path_refs);
-    let load_path_root_refs = load_path_roots
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>();
+    let identity_index = std::cell::OnceCell::new();
     let resolver_package_manifests = package_manifests
         .iter()
         .map(|manifest| OmenaResolverStylePackageManifestV0 {
@@ -2824,15 +2883,25 @@ fn summarize_sass_module_cross_file_resolution(
                 }
                 _ => 0,
             };
-            let resolution = summarize_omena_resolver_style_module_resolution_with_load_path_roots(
-                resolver_style_path(entry.style_path.as_str()).as_str(),
-                edge.source.as_str(),
+            let resolved = resolve_sass_edge(
+                &entry.style_path,
+                &edge.source,
+                edge.kind,
                 &resolver_available_style_path_refs,
-                &resolver_package_manifests,
-                bundler_path_mappings,
-                tsconfig_path_mappings,
-                &load_path_root_refs,
+                omena_resolver::SassResolverV0 {
+                    manifests: &resolver_package_manifests,
+                    bundler: bundler_path_mappings,
+                    tsconfig: tsconfig_path_mappings,
+                    load_paths: sass_load_paths,
+                },
+                Some(identity_index.get_or_init(|| {
+                    omena_resolver::build_omena_resolver_style_module_confirmation_identity_index(
+                        &resolver_available_style_path_refs,
+                        &[],
+                    )
+                })),
             );
+            let resolution = resolved.resolution;
             let status = if resolution.resolution_kind == "externalIgnored" {
                 "external"
             } else if resolution.resolved_style_path.is_some() {
@@ -2887,7 +2956,7 @@ fn summarize_sass_module_cross_file_resolution(
                                 package_manifests,
                                 bundler_path_mappings,
                                 tsconfig_path_mappings,
-                            );
+                            sass_load_paths,);
                             configuration_evidence
                                 .configuration_variable_names
                                 .iter()
@@ -2911,6 +2980,7 @@ fn summarize_sass_module_cross_file_resolution(
                 resolved_style_path,
                 status,
                 resolution_kind: resolution.resolution_kind,
+                ambiguous_candidates: resolved.ambiguous,
                 candidate_count: resolution.candidate_count,
                 symlink_chain_link_count,
                 symlink_chain_links,
@@ -2955,6 +3025,7 @@ fn summarize_sass_module_cross_file_resolution(
             package_manifests,
             bundler_path_mappings,
             tsconfig_path_mappings,
+            sass_load_paths,
             configurable_names_memo: &configurable_names_memo,
         },
     );
@@ -3035,17 +3106,13 @@ fn summarize_sass_module_edge_resolutions_for_module_interface(
     package_manifests: &[OmenaQueryStylePackageManifestV0],
     bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
     tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
+    sass_load_paths: Option<&[String]>,
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     mut configurable_names_for_target: impl FnMut(&str) -> BTreeSet<String>,
 ) -> Vec<OmenaQuerySassModuleEdgeResolutionV0> {
     if projection.sass_module_edges.is_empty() {
         return Vec::new();
     }
-    let load_path_roots = collect_load_path_roots(resolver_available_style_path_refs);
-    let load_path_root_refs = load_path_roots
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>();
     let resolver_package_manifests = package_manifests
         .iter()
         .map(|manifest| OmenaResolverStylePackageManifestV0 {
@@ -3070,20 +3137,20 @@ fn summarize_sass_module_edge_resolutions_for_module_interface(
             }
             _ => 0,
         };
-        let resolution = summarize_omena_resolver_style_module_resolution_with_confirmation_inputs(
-            resolver_style_path(projection.style_path.as_str()).as_str(),
-            edge.source.as_str(),
+        let resolved = resolve_sass_edge(
+            &projection.style_path,
+            &edge.source,
+            edge.kind,
             resolver_available_style_path_refs,
-            &[],
-            &resolver_package_manifests,
-            bundler_path_mappings,
-            tsconfig_path_mappings,
-            &load_path_root_refs,
-            OmenaResolverStyleModuleConfirmationOptionsV0 {
-                identity_index: resolver_identity_index,
-                ..OmenaResolverStyleModuleConfirmationOptionsV0::default()
+            omena_resolver::SassResolverV0 {
+                manifests: &resolver_package_manifests,
+                bundler: bundler_path_mappings,
+                tsconfig: tsconfig_path_mappings,
+                load_paths: sass_load_paths,
             },
+            resolver_identity_index,
         );
+        let resolution = resolved.resolution;
         let status = if resolution.resolution_kind == "externalIgnored" {
             "external"
         } else if resolution.resolved_style_path.is_some() {
@@ -3144,6 +3211,7 @@ fn summarize_sass_module_edge_resolutions_for_module_interface(
             resolved_style_path,
             status,
             resolution_kind: resolution.resolution_kind,
+            ambiguous_candidates: resolved.ambiguous,
             candidate_count: resolution.candidate_count,
             symlink_chain_link_count,
             symlink_chain_links,
@@ -3360,15 +3428,15 @@ impl omena_semantic::SassModuleGraphConfigurationResolverV0
 }
 
 fn style_path_equivalence_key(path_or_uri: &str) -> Option<PathBuf> {
-    let path = path_or_uri.strip_prefix("file://").unwrap_or(path_or_uri);
-    Some(Path::new(path).components().collect())
+    let path = resolver_style_path(path_or_uri);
+    Some(Path::new(&path).components().collect())
 }
 
 fn resolver_style_path(path_or_uri: &str) -> String {
-    path_or_uri
-        .strip_prefix("file://")
-        .unwrap_or(path_or_uri)
-        .to_string()
+    omena_resolver::file_uri::file_uri_to_path(path_or_uri).map_or_else(
+        || path_or_uri.to_owned(),
+        |p| p.to_string_lossy().into_owned(),
+    )
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -3378,6 +3446,7 @@ struct QuerySassModuleGraphConfigurationResolver<'a> {
     package_manifests: &'a [OmenaQueryStylePackageManifestV0],
     bundler_path_mappings: &'a [OmenaResolverBundlerPathAliasMappingV0],
     tsconfig_path_mappings: &'a [OmenaResolverTsconfigPathMappingV0],
+    sass_load_paths: Option<&'a [String]>,
     configurable_names_memo: &'a RefCell<BTreeMap<String, BTreeSet<String>>>,
 }
 
@@ -3495,6 +3564,7 @@ fn memoized_configurable_names(
                 context.package_manifests,
                 context.bundler_path_mappings,
                 context.tsconfig_path_mappings,
+                context.sass_load_paths,
             )
         })
         .unwrap_or_default();

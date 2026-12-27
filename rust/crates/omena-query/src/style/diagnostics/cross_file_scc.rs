@@ -53,7 +53,7 @@ pub(in crate::style) fn collect_omena_query_unified_cross_file_scc_report_shared
         super::super::cross_file_summary::OmenaQueryWorkspaceCrossFileSummarySubstrateV0 {
             style_fact_entries: &substrate.style_fact_entries,
             css_modules_resolution: &substrate.css_modules_resolution,
-            sass_module_resolution: &substrate.sass_resolution_without_path_mappings,
+            sass_module_resolution: &substrate.sass_resolution,
         },
         resolution_inputs,
         resolver_identity_index,

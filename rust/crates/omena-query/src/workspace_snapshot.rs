@@ -146,20 +146,7 @@ pub fn select_omena_workspace_snapshot_external_sifs_v0(
             artifact_hash: edge.sif_artifact_hash.clone(),
         };
         if visited.insert(child_origin.clone()) {
-            for dependency in target
-                .sif
-                .exports
-                .forwards
-                .iter()
-                .map(|entry| &entry.canonical_url)
-                .chain(
-                    target
-                        .sif
-                        .dependencies
-                        .iter()
-                        .map(|entry| &entry.canonical_url),
-                )
-            {
+            for (dependency, _) in target.sif.dependency_specifiers() {
                 pending.push_back((child_origin.clone(), dependency.clone()));
             }
         }

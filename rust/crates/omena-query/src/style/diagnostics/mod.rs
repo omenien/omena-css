@@ -478,6 +478,7 @@ pub fn summarize_omena_query_style_diagnostics(
         request.external_sifs,
         request.resolution_inputs.bundler_path_mappings.as_slice(),
         request.resolution_inputs.tsconfig_path_mappings.as_slice(),
+        request.resolution_inputs.sass_load_paths.as_deref(),
     );
     let available_style_paths = request
         .style_sources

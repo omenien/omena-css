@@ -252,9 +252,16 @@ pub fn collect_imported_sass_symbol_keys(
                     || edge.namespace_kind == Some("alias") =>
             {
                 if let Some(namespace) = edge.namespace.clone() {
-                    visible.extend(exported.into_iter().map(|(symbol_kind, name)| {
-                        sass_symbol_key(symbol_kind, Some(namespace.clone()), name)
-                    }));
+                    visible.extend(
+                        exported
+                            .into_iter()
+                            .filter(|(_, name)| {
+                                sass_member_reference_allowed(Some(&namespace), name)
+                            })
+                            .map(|(symbol_kind, name)| {
+                                sass_symbol_key(symbol_kind, Some(namespace.clone()), name)
+                            }),
+                    );
                 }
             }
             "sassUse" if edge.namespace_kind == Some("wildcard") => {
@@ -449,6 +456,18 @@ pub fn sass_forward_filter_name_matches_symbol(
     fold_sass_symbol_name(filter) == fold_sass_symbol_name(&apply_sass_forward_prefix(prefix, name))
 }
 
+/// A private declaration never enters the export table. A prefix added
+/// to an already public member can start with a dash, however. Sass can
+/// carry that name through forwards and wildcard imports, but its grammar
+/// rejects a private spelling after a namespace delimiter.
+pub fn sass_member_reference_allowed(namespace: Option<&str>, name: &str) -> bool {
+    namespace.is_none()
+        || !name
+            .strip_prefix('$')
+            .unwrap_or(name)
+            .starts_with(['-', '_'])
+}
+
 /// Resolve one exposed member back across one forward edge. Fold only
 /// member spellings, never module URLs, namespace aliases or CSS names.
 pub fn sass_forward_original_name(
@@ -462,7 +481,8 @@ pub fn sass_forward_original_name(
     let prefix = fold_sass_symbol_name(prefix.unwrap_or_default());
     let (before, after) = prefix.split_once('*').unwrap_or((&prefix, ""));
     let member = exposed.strip_prefix(before)?.strip_suffix(after)?;
-    if member.is_empty() || member.starts_with('-') || exposed.starts_with('-') {
+    // Privacy is checked at the declaration, not on intermediate aliases.
+    if member.is_empty() {
         return None;
     }
     let matches =

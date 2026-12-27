@@ -75,13 +75,14 @@ pub(crate) fn resolve_lsp_sdk_workflow(
     let workspace = if bound {
         bound_lsp_workspace(state, &envelope.workspace_root, snapshot_id)?
     } else {
+        let (owner, _) = workflow_owner(state, &envelope.workspace_root);
         OmenaSdkWorkspaceV0::open_at_snapshot_with_resolution_inputs(
             OmenaSdkSnapshotRequestV0 {
                 workspace_root: envelope.workspace_root.clone(),
             },
-            lsp_style_sources(state, &envelope.workspace_root),
+            lsp_style_sources(state, &owner),
             snapshot_id,
-            snapshot_resolution_inputs(state, &envelope.workspace_root),
+            snapshot_resolution_inputs(state, &owner),
         )?
     }
     .with_engine(&state.workspace_engine);
@@ -148,15 +149,7 @@ pub(crate) fn resolve_lsp_sdk_workflow(
     }
 }
 
-pub(crate) fn bound_lsp_workspace(
-    state: &LspShellState,
-    root: &str,
-    revision: OmenaWorkspaceSnapshotIdV0,
-) -> Result<OmenaSdkWorkspaceV0, OmenaError> {
-    use omena_query::{
-        OmenaWorkspaceSnapshotInputsV0, OmenaWorkspaceSnapshotSettingsV0,
-        OmenaWorkspaceSnapshotSourceV0, OmenaWorkspaceSnapshotTransferV0,
-    };
+fn workflow_owner(state: &LspShellState, root: &str) -> (String, bool) {
     // One registered project owns the input set, its completeness and its
     // publication clock even when a client spells the root as an alias.
     let inputs = state
@@ -175,7 +168,23 @@ pub(crate) fn bound_lsp_workspace(
     } else {
         None
     };
-    let root = owner.or(fallback.as_deref()).unwrap_or(root);
+    (
+        owner.or(fallback.as_deref()).unwrap_or(root).to_string(),
+        inputs.is_some(),
+    )
+}
+
+pub(crate) fn bound_lsp_workspace(
+    state: &LspShellState,
+    root: &str,
+    revision: OmenaWorkspaceSnapshotIdV0,
+) -> Result<OmenaSdkWorkspaceV0, OmenaError> {
+    use omena_query::{
+        OmenaWorkspaceSnapshotInputsV0, OmenaWorkspaceSnapshotSettingsV0,
+        OmenaWorkspaceSnapshotSourceV0, OmenaWorkspaceSnapshotTransferV0,
+    };
+    let (owner, has_resolution_inputs) = workflow_owner(state, root);
+    let root = owner.as_str();
     let mut styles = lsp_style_sources(state, root);
     let mut documents = state
         .documents
@@ -297,7 +306,7 @@ pub(crate) fn bound_lsp_workspace(
             && state.workspace_index_revision != 0
             && !state.index_pending
             && !crate::workspace_index::IndexCoverage::from_view(state).any()
-            && inputs.is_some(),
+            && has_resolution_inputs,
     };
     let languages = transfer
         .sources

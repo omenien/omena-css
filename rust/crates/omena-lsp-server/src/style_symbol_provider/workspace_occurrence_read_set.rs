@@ -24,6 +24,7 @@ struct OccurrenceRoute {
     source_uri: String,
     root: Option<String>,
     specifier: String,
+    directive: omena_query::SassDirectiveV0,
     observed: omena_query::SourceStyleResolutionV0,
 }
 
@@ -77,11 +78,12 @@ impl OccurrenceExternalReads {
             .as_ref()
             .is_none_or(|(uri, version)| foreign_identity(state, uri).as_ref() == Some(version))
             && self.routes.iter().all(|route| {
-                crate::observe_lsp_style_route(
+                crate::observe_lsp_sass_route(
                     state,
                     &route.source_uri,
                     route.root.as_deref(),
                     &route.specifier,
+                    route.directive,
                 ) == route.observed
             })
             && self
@@ -95,19 +97,22 @@ impl OccurrenceExternalReads {
         state: &dyn LspQueryReadView,
         source: &LspTextDocumentState,
         specifier: String,
+        directive: omena_query::SassDirectiveV0,
         visited: &mut BTreeSet<String>,
     ) {
-        let observed = crate::observe_lsp_style_route(
+        let observed = crate::observe_lsp_sass_route(
             state,
             &source.uri,
             source.workspace_folder_uri.as_deref(),
             &specifier,
+            directive,
         );
         let target = observed.target.clone();
         self.routes.push(OccurrenceRoute {
             source_uri: source.uri.clone(),
             root: source.workspace_folder_uri.clone(),
             specifier,
+            directive,
             observed,
         });
         let Some(uri) = target else { return };
@@ -131,7 +136,13 @@ impl OccurrenceExternalReads {
                 .sources()
                 .module_forward_sources
             {
-                self.visit(state, doc, source.clone(), visited);
+                self.visit(
+                    state,
+                    doc,
+                    source.clone(),
+                    omena_query::SassDirectiveV0::Module,
+                    visited,
+                );
             }
         }
     }
@@ -259,13 +270,15 @@ pub(crate) fn style_symbol_occurrence_read_set(
     // Derive the read set from the syntax of the current input even when
     // a host evicts its hover projection before rehydrating a disk shard.
     // Include imports not yet consumed by a successfully resolved symbol.
-    let mut specifiers = BTreeSet::new();
     let bindings = sass_binding_ranges(state, document);
-    let sources = bindings.sources();
-    specifiers.extend(sources.module_use_edges.iter().map(|e| e.source.clone()));
-    specifiers.extend(sources.module_forward_sources.iter().cloned());
-    for specifier in specifiers {
-        external.visit(state, document, specifier, &mut visited);
+    for (specifier, directive) in bindings.sass_requests().collect::<BTreeSet<_>>() {
+        external.visit(
+            state,
+            document,
+            specifier.to_owned(),
+            directive,
+            &mut visited,
+        );
     }
     for route in &external.routes {
         visited.extend(route.observed.candidates.iter().cloned());

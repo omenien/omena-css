@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy)]
 pub(super) struct TransformResolutionContext<'a> {
+    pub(super) sass_load_paths: Option<&'a [String]>,
     pub(super) selected: Option<&'a crate::sdk_workspace::ModuleTargets>,
     pub(super) preprocessed_css_paths: &'a [String],
     pub(super) package_manifests: &'a [OmenaQueryStylePackageManifestV0],
@@ -43,6 +44,7 @@ impl<'a> TransformResolutionContext<'a> {
         resolution_inputs: &'a OmenaQueryStyleResolutionInputsV0,
     ) -> Self {
         Self {
+            sass_load_paths: resolution_inputs.sass_load_paths.as_deref(),
             selected: None,
             preprocessed_css_paths: &[],
             package_manifests: resolution_inputs.package_manifests.as_slice(),
@@ -66,6 +68,7 @@ impl<'a> TransformResolutionContext<'a> {
         'a: 'b,
     {
         TransformResolutionContext {
+            sass_load_paths: self.sass_load_paths,
             selected: self.selected,
             preprocessed_css_paths: self.preprocessed_css_paths,
             package_manifests: self.package_manifests,
@@ -76,6 +79,31 @@ impl<'a> TransformResolutionContext<'a> {
         }
     }
 
+    pub(super) fn resolve_sass_source(
+        self,
+        from: &str,
+        specifier: &str,
+        available: &BTreeSet<&str>,
+    ) -> Option<String> {
+        if self.selected.is_some() {
+            return self.resolve_style_module_source(from, specifier, available);
+        }
+        let result = omena_resolver::SassResolverV0 {
+            manifests: &crate::source::resolver_manifests(self.package_manifests),
+            bundler: self.bundler_path_mappings,
+            tsconfig: self.tsconfig_path_mappings,
+            load_paths: self.sass_load_paths,
+        }
+        .resolve_in_graph(
+            from,
+            specifier,
+            omena_resolver::SassDirectiveV0::Module,
+            available,
+            self.resolver_identity_index,
+        );
+        let target = result.resolution.resolved_style_path?;
+        super::super::canonical_available_style_path(&target, available)
+    }
     pub(super) fn resolve_style_module_source(
         self,
         from_style_path: &str,

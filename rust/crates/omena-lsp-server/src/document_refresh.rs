@@ -7,9 +7,7 @@ use std::{
 #[cfg(test)]
 use std::cell::Cell;
 
-use omena_query::{
-    StyleLanguage, summarize_omena_query_sass_module_sources, summarize_omena_query_style_document,
-};
+use omena_query::{StyleLanguage, summarize_omena_query_style_document};
 
 use crate::{
     LspDocumentOrigin, LspShellState, LspStyleDocumentSummary, LspTextDocumentState,
@@ -106,7 +104,9 @@ fn resolution_config_input_kind(uri: &str) -> Option<crate::tide::TideInputKindV
         "omena.lock" | "pnpm-lock.yaml" | "package-lock.json" | "yarn.lock" | "bun.lock"
         | "bun.lockb" | ".modules.yaml" => Some(Kind::LockfileFingerprint),
         name if name.ends_with(".sif.json") => Some(Kind::ExternalSifSource),
-        "jsconfig.json" => Some(Kind::ResolutionSettings),
+        "omena.toml" | "omena.config.toml" | "omena.config.json" | "jsconfig.json" => {
+            Some(Kind::ResolutionSettings)
+        }
         name if (name.starts_with("tsconfig") && name.ends_with(".json"))
             || matches!(
                 file_name,
@@ -230,7 +230,7 @@ pub(crate) fn foreign_style_dependency_scan_count_for_test() -> usize {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct StyleExternalDependencySnapshot {
-    bridge_sources: Vec<String>,
+    bridge_sources: Vec<(omena_query::SassDirectiveV0, String)>,
     foreign_dependency_uris: Vec<String>,
 }
 
@@ -241,30 +241,18 @@ pub(crate) fn style_external_dependency_snapshot(
     let Some(document) = state.document(uri) else {
         return StyleExternalDependencySnapshot::default();
     };
-    let Some(summary) = document.style_summary.as_ref() else {
+    if document.style_summary.is_none() {
         return StyleExternalDependencySnapshot::default();
-    };
-
+    }
     let mut bridge_sources = BTreeSet::new();
     let mut foreign_dependency_uris = BTreeSet::new();
-    for source in summary
-        .sass_module_use_sources
-        .iter()
-        .map(String::as_str)
-        .chain(
-            summary
-                .sass_module_forward_sources
-                .iter()
-                .map(String::as_str),
-        )
-    {
-        // Compare authored import/forward topology, including regular relative
-        // imports. An unchanged body does not request bridge regeneration.
-        bridge_sources.insert(source.to_string());
-        if let Some(uri) = resolve_lsp_style_uri_for_specifier(state, document, source)
+    let bindings = crate::sass_binding_ranges(state, document);
+    for (source, directive) in bindings.sass_requests() {
+        // Refresh when the directive changes even if the spelling does not.
+        bridge_sources.insert((directive, source.to_string()));
+        if let Some(uri) = crate::resolve_lsp_sass_uri(state, document, source, directive)
             && is_foreign_style_document_uri(uri.as_str())
         {
-            bridge_sources.insert(source.to_string());
             foreign_dependency_uris.insert(uri);
         }
     }
@@ -433,23 +421,15 @@ fn style_module_dependency_target_uris(
 ) -> Vec<String> {
     #[cfg(test)]
     FOREIGN_STYLE_DEPENDENCY_SCAN_COUNT.with(|count| count.set(count.get().saturating_add(1)));
-    let Some(sources) =
-        summarize_omena_query_sass_module_sources(document.uri.as_str(), document.text.as_str())
-    else {
-        return Vec::new();
-    };
+    let bindings = crate::sass_binding_ranges(state, document);
     let mut uris = Vec::new();
-    let module_sources = sources
-        .module_use_edges
-        .iter()
-        .map(|edge| edge.source.as_str())
-        .chain(sources.module_forward_sources.iter().map(String::as_str));
-    for source in module_sources {
-        let route = crate::observe_lsp_style_route(
+    for (source, directive) in bindings.sass_requests().collect::<BTreeSet<_>>() {
+        let route = crate::observe_lsp_sass_route(
             state,
             &document.uri,
             document.workspace_folder_uri.as_deref(),
             source,
+            directive,
         );
         if route.confirmed
             && let Some(uri) = route.target

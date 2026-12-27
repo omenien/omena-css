@@ -944,7 +944,7 @@ $hidden: none !default;
 
 #[test]
 fn sass_module_visible_symbols_follow_use_namespace_and_forward_visibility() {
-    let edges = vec![
+    let mut edges = vec![
         SassModuleGraphEdgeFactV0 {
             from_style_path: "/tmp/app.scss".to_string(),
             edge_kind: "sassUse",
@@ -971,7 +971,7 @@ fn sass_module_visible_symbols_follow_use_namespace_and_forward_visibility() {
             namespace: None,
             forward_prefix: Some("token-*".to_string()),
             visibility_filter_kind: Some("show"),
-            visibility_filter_names: vec!["token-brand".to_string()],
+            visibility_filter_names: vec!["$token-brand".to_string()],
             resolved_style_path: Some("/tmp/tokens.scss".to_string()),
             status: "resolved",
             configuration_signature: "with:none".to_string(),
@@ -990,6 +990,7 @@ fn sass_module_visible_symbols_follow_use_namespace_and_forward_visibility() {
                 "/tmp/tokens.scss".to_string(),
                 BTreeSet::from([
                     ("variable", "brand".to_string()),
+                    ("mixin", "brand".to_string()),
                     ("variable", "space".to_string()),
                 ]),
             ),
@@ -1011,6 +1012,20 @@ fn sass_module_visible_symbols_follow_use_namespace_and_forward_visibility() {
             },
         ]),
     );
+    // Sass show/hide distinguishes variable and callable families even
+    // after adding a prefix and folding underscores.
+    edges[1].visibility_filter_names = vec!["token_brand".to_string()];
+    let visible = collect_visible_sass_symbol_keys("/tmp/app.scss", &edges, &resolver);
+    assert!(visible.contains(&crate::sass_symbol_key(
+        "mixin",
+        Some("theme".to_string()),
+        "token-brand".to_string()
+    )));
+    assert!(!visible.contains(&crate::sass_symbol_key(
+        "variable",
+        Some("theme".to_string()),
+        "token-brand".to_string()
+    )));
 }
 
 #[test]

@@ -134,6 +134,7 @@ pub(super) fn derive_static_scss_module_configurable_variable_names_for_resoluti
     package_manifests: &[OmenaQueryStylePackageManifestV0],
     bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
     tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
+    sass_load_paths: Option<&[String]>,
 ) -> BTreeSet<String> {
     derive_static_scss_module_configurable_variable_names_for_transform_context(
         style_path,
@@ -141,6 +142,7 @@ pub(super) fn derive_static_scss_module_configurable_variable_names_for_resoluti
         available_style_paths,
         source_by_path,
         TransformResolutionContext {
+            sass_load_paths,
             selected: None,
             preprocessed_css_paths: &[],
             package_manifests,

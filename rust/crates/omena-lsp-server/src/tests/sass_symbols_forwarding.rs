@@ -323,6 +323,31 @@ fn sass_checked_rename_respects_flow_parameter_capture_and_collision_boundaries(
             "tone",
             3,
         ),
+        (
+            "$s:1;@mixin m{@content($s:1)} .a{@include m using($s){top:$s}}",
+            "$s:1",
+            "b",
+            1,
+        ),
+        (
+            "$name:red; @mixin using($c){color:$c} .a{@include using($name)}",
+            "$name:red",
+            "alt",
+            2,
+        ),
+        (
+            "@mixin m{@content($s:1)} .a{@include m using($s){top:$s}}",
+            "top:$s",
+            "b",
+            0,
+        ),
+        (
+            "@mixin m($s){top:$s} .a{@include m($s:1)}",
+            "top:$s",
+            "b",
+            0,
+        ),
+        ("@mixin m($s){top:$s} .a{@include m(1)}", "top:$s", "b", 2),
         ("$x:red;$y:blue;.a{color:$x}", "color:$x", "y", 0),
         ("$x:red;.a{$y:blue;color:$x}", "color:$x", "y", 0),
         (
@@ -364,6 +389,40 @@ fn sass_checked_rename_respects_flow_parameter_capture_and_collision_boundaries(
             );
         }
         assert_eq!(state.document(uri).map(|doc| doc.text.as_str()), Some(text));
+    }
+    Ok(())
+}
+
+#[test]
+fn private_sass_binding_cannot_cross_visibility_or_capture_an_unedited_reader() -> TestResult {
+    let mut state = LspShellState::default();
+    let owner = "file:///workspace/_t.scss";
+    for (uri, text) in [
+        (owner, "$-x:1;$z:1; .a{color:$-x}"),
+        ("file:///workspace/_o.scss", "$y:2;"),
+        (
+            "file:///workspace/app.scss",
+            "@use './t' as *;@use './o' as *;.b{gap:$y}",
+        ),
+    ] {
+        handle_lsp_message(
+            &mut state,
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"scss","version":1,"text":text}}}),
+        );
+    }
+    for (replacement, allowed) in [("y", false), ("-next", true)] {
+        let response=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":9,"method":"textDocument/rename","params":{"textDocument":{"uri":owner},"position":{"line":0,"character":2},"newName":replacement}})).ok_or("no rename response")?;
+        if allowed {
+            assert_eq!(
+                response["result"]["changes"][owner]
+                    .as_array()
+                    .map(Vec::len),
+                Some(2),
+                "{response}"
+            );
+        } else {
+            assert!(response["result"].is_null(), "{response}");
+        }
     }
     Ok(())
 }

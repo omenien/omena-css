@@ -86,17 +86,25 @@ pub(super) fn checked_rename(
             .or_default()
             .insert(occurrence.range, occurrence);
     }
-    let (owner_uri, _) = target.first()?;
+    let (owner_uri, order) = target.first()?;
     let owner = state.document(owner_uri)?;
     if !plan.contains_key(owner.uri.as_str()) {
         return None;
     }
-    let exported = sass_binding_ranges(state, owner)
-        .exported(kind, &old)
-        .is_some();
-    if exported && new.starts_with('-') {
+    let declaration = symbol_candidates(state, owner)
+        .iter()
+        .filter(|c| is_sass_symbol_candidate_kind(c.kind))
+        .nth(*order)?
+        .range;
+    let scope = sass_binding_ranges(state, owner);
+    let module = scope.is_module_origin(declaration);
+    // Becoming public can capture a reader that never used the old name.
+    // Local declarations, including parameters, have no export visibility.
+    if module && old.starts_with('-') != new.starts_with('-') {
         return None;
     }
+    let exported = module && !old.starts_with('-');
+    let parameter = scope.is_parameter_origin(declaration);
     let mut proposed = state.query_snapshot();
     let mut changes = BTreeMap::new();
     let view = crate::document_state::open_style_view(state);
@@ -148,22 +156,35 @@ pub(super) fn checked_rename(
     }
     for original in state.query_documents().values() {
         let touched = plan.get(original.uri.as_str());
-        if touched.is_none() && (!exported || !crate::is_style_document_uri(&original.uri)) {
+        if touched.is_none()
+            && (!(exported || parameter) || !crate::is_style_document_uri(&original.uri))
+        {
             continue;
         }
         let scope = sass_binding_ranges(state, original);
+        // Keyword arguments are not references editable by the V0 plan.
+        if parameter && (scope.has_keyword_label(&old) || scope.has_keyword_label(&new)) {
+            return None;
+        }
+        if touched.is_none() && !exported {
+            continue;
+        }
         // V0 occurrence edits do not include filter/configuration tokens.
         // Do not publish half a rename across an affected module boundary.
         if exported
             && scope.sensitive_module_sources().any(|source| {
-                crate::resolve_lsp_style_uri_for_specifier(state, original, source).is_some_and(
-                    |uri| {
-                        uri == *owner_uri
-                            || super::sass_symbol_declarations_for_uri(state, &uri, kind, selected)
-                                .iter()
-                                .any(|(path, _)| path == owner_uri)
-                    },
+                crate::resolve_lsp_sass_uri(
+                    state,
+                    original,
+                    source,
+                    omena_query::SassDirectiveV0::Module,
                 )
+                .is_some_and(|uri| {
+                    uri == *owner_uri
+                        || super::sass_symbol_declarations_for_uri(state, &uri, kind, selected)
+                            .iter()
+                            .any(|(path, _)| path == owner_uri)
+                })
             })
         {
             return None;

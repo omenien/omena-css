@@ -1,0 +1,440 @@
+//! Sass URLs resolve in ordered roots. Files in one priority group are
+//! simultaneous peers: even an exact hit depends on its missing siblings.
+//! Both resident and live callers supply membership, never a second winner.
+use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+pub enum SassDirectiveV0 {
+    Module,
+    LegacyImport,
+}
+
+#[derive(Debug)]
+pub struct SassResolutionV0 {
+    pub resolution: OmenaResolverStyleModuleResolutionV0,
+    pub ambiguous: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SassResolverV0<'a> {
+    pub manifests: &'a [OmenaResolverStylePackageManifestV0],
+    pub bundler: &'a [OmenaResolverBundlerPathAliasMappingV0],
+    pub tsconfig: &'a [OmenaResolverTsconfigPathMappingV0],
+    /// None retains the legacy unique, path-shaped workspace match.
+    /// Some(&[]) explicitly requests no fallback load paths.
+    pub load_paths: Option<&'a [String]>,
+}
+
+impl SassResolverV0<'_> {
+    pub fn resolve_in_view(
+        self,
+        importer: &str,
+        specifier: &str,
+        directive: SassDirectiveV0,
+        view: &SourceStyleViewV0,
+    ) -> SassResolutionV0 {
+        self.resolve(
+            importer,
+            specifier,
+            directive,
+            |path| {
+                if view.owns_candidate(path) {
+                    return Some(view.disk_target(path).unwrap_or(path).to_owned());
+                }
+                if view.is_frozen() || !is_omena_resolver_indexable_style_module_path(path) {
+                    return None;
+                }
+                Path::new(path)
+                    .is_file()
+                    .then(|| canonicalize_omena_resolver_style_identity_path(path))
+            },
+            || view.present.iter().map(String::as_str),
+        )
+    }
+
+    pub fn resolve_in_graph(
+        self,
+        importer: &str,
+        specifier: &str,
+        directive: SassDirectiveV0,
+        available: &BTreeSet<&str>,
+        index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+    ) -> SassResolutionV0 {
+        // Borrow the caller's index. In particular, never rebuild it for each
+        // absent partial, extension or directory candidate.
+        let owned = std::cell::OnceCell::new();
+        let mut result = self.resolve(
+            importer,
+            specifier,
+            directive,
+            |path| {
+                if available.contains(path) {
+                    return Some(path.to_owned());
+                }
+                if available.is_empty() {
+                    return None;
+                }
+                let index = index.unwrap_or_else(|| {
+                    owned.get_or_init(|| {
+                        build_omena_resolver_style_module_confirmation_identity_index(
+                            available,
+                            &[],
+                        )
+                    })
+                });
+                let key = canonicalize_omena_resolver_style_identity_path(path);
+                let hit = index.available_by_identity.get(&key)?;
+                (available.contains(hit.as_str())
+                    && canonicalize_omena_resolver_style_identity_path(hit) == key)
+                    .then(|| hit.clone())
+            },
+            || available.iter().copied(),
+        );
+        let r = &mut result.resolution;
+        r.symlink_chain = summarize_omena_resolver_symlink_chain_for_style_resolution(
+            &r.candidates,
+            r.resolved_style_path.as_deref(),
+        );
+        result
+    }
+
+    fn resolve<'a, I: Iterator<Item = &'a str>>(
+        self,
+        importer: &str,
+        specifier: &str,
+        directive: SassDirectiveV0,
+        lookup: impl Fn(&str) -> Option<String>,
+        inventory: impl FnOnce() -> I,
+    ) -> SassResolutionV0 {
+        let native = crate::file_uri::file_uri_to_path(importer);
+        let from = native.as_ref().and_then(|p| p.to_str()).unwrap_or(importer);
+        let mut probes = Probes {
+            lookup,
+            directive,
+            reads: Vec::new(),
+            seen: BTreeSet::new(),
+            winner: None,
+            kind: "unresolved",
+            ambiguous: Vec::new(),
+        };
+        let source = normalize_omena_resolver_style_module_source_for_routing(specifier);
+        if is_external_style_module_source(source) {
+            probes.kind = "externalIgnored";
+        } else if !source.is_empty() {
+            let decoded = percent_decode_style_path(source);
+            if !self.route(&mut probes, from, source) && decoded != source {
+                self.route(&mut probes, from, &decoded);
+            }
+            if !probes.done()
+                && self.load_paths.is_none()
+                && is_load_path_shaped_style_specifier(source)
+            {
+                // Old workspaces did not declare an order. Accept only a
+                // unique in-graph suffix, never a lexical sort winner.
+                let mut suffixes = Vec::new();
+                push_style_path_candidate(&mut suffixes, PathBuf::from(source));
+                push_partial_style_path_candidate(&mut suffixes, Path::new(source));
+                let matches = inventory()
+                    .map(SourceStyleViewV0::path)
+                    .filter(|file| suffixes.iter().any(|s| Path::new(file).ends_with(s)))
+                    .collect::<BTreeSet<_>>();
+                probes.group(matches, "loadPathStyleModule");
+            }
+        }
+        let mut resolution = describe_style_resolution(
+            from,
+            specifier,
+            self.bundler,
+            self.tsconfig,
+            &[],
+            probes.reads,
+            probes.winner,
+        );
+        resolution.resolution_kind = probes.kind;
+        SassResolutionV0 {
+            resolution,
+            ambiguous: probes.ambiguous,
+        }
+    }
+
+    fn route(
+        self,
+        p: &mut Probes<impl Fn(&str) -> Option<String>>,
+        from: &str,
+        source: &str,
+    ) -> bool {
+        for (bases, kind) in [
+            (
+                bundler_style_module_base_candidates(source, self.bundler),
+                "bundlerPathStyleModule",
+            ),
+            (
+                tsconfig_style_module_base_candidates(source, self.tsconfig),
+                "tsconfigPathStyleModule",
+            ),
+        ] {
+            for base in bases {
+                if p.base(&base, kind, source.ends_with('/')) {
+                    return true;
+                }
+            }
+        }
+        if is_package_import_style_source(source) {
+            if let ImportSelection::Style(bases) =
+                select_package_import(from, source, self.manifests)
+            {
+                for base in bases {
+                    if p.base(&base, "packageStyleModule", false) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        if !source.starts_with("pkg:") {
+            let base = Path::new(from)
+                .parent()
+                .unwrap_or(Path::new(""))
+                .join(source);
+            if p.base(&base, "relativeStyleModule", source.ends_with('/')) {
+                return true;
+            }
+            if !Path::new(source).is_absolute() {
+                for root in self.load_paths.unwrap_or_default() {
+                    let root = crate::file_uri::file_uri_to_path(root)
+                        .unwrap_or_else(|| PathBuf::from(root));
+                    if !root.is_absolute() {
+                        p.kind = "invalidSassLoadPath";
+                        return true;
+                    }
+                    if p.base(
+                        &root.join(source),
+                        "loadPathStyleModule",
+                        source.ends_with('/'),
+                    ) {
+                        return true;
+                    }
+                }
+            }
+        }
+        if let PackageStyleCandidateResolution::Candidates(bases) =
+            package_manifest_style_module_base_candidates(from, source, self.manifests)
+        {
+            for base in bases
+                .into_iter()
+                .chain(package_style_module_base_candidates(from, source))
+            {
+                if p.base(&base, "packageStyleModule", false) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+struct Probes<F> {
+    lookup: F,
+    directive: SassDirectiveV0,
+    reads: Vec<String>,
+    seen: BTreeSet<String>,
+    winner: Option<String>,
+    kind: &'static str,
+    ambiguous: Vec<String>,
+}
+impl<F: Fn(&str) -> Option<String>> Probes<F> {
+    fn done(&self) -> bool {
+        self.kind != "unresolved"
+    }
+    fn group(&mut self, paths: impl IntoIterator<Item = String>, kind: &'static str) -> bool {
+        let mut matches = Vec::new();
+        for path in paths {
+            if !self.seen.insert(path.clone()) {
+                continue;
+            }
+            if let Some(found) = (self.lookup)(&path) {
+                matches.push((path.clone(), found));
+            }
+            self.reads.push(path);
+        }
+        match matches.len() {
+            0 => return false,
+            1 => {
+                self.winner = matches.pop().map(|(_, found)| found);
+                self.kind = kind;
+            }
+            _ => {
+                self.kind = "ambiguousSassModule";
+                self.ambiguous = matches.into_iter().map(|(path, _)| path).collect();
+            }
+        }
+        true
+    }
+
+    fn base(&mut self, base: &Path, kind: &'static str, directory: bool) -> bool {
+        let ext = base.extension().and_then(|s| s.to_str());
+        if !directory && matches!(ext, Some("scss" | "sass" | "css")) {
+            let Some(file) = base.file_stem().and_then(|s| s.to_str()) else {
+                return false;
+            };
+            let Some(ext) = ext else {
+                return false;
+            };
+            let stem = base.with_file_name(file);
+            return self.variants(&stem, &[ext], kind);
+        }
+        (!directory && self.file(base, kind)) || self.file(&base.join("index"), kind)
+    }
+
+    fn file(&mut self, base: &Path, kind: &'static str) -> bool {
+        for phase in self.phases() {
+            if self.extensions(base, phase, &["sass", "scss"], kind)
+                || self.extensions(base, phase, &["css"], kind)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn phases(&self) -> &'static [&'static str] {
+        match self.directive {
+            SassDirectiveV0::LegacyImport => &[".import", ""],
+            SassDirectiveV0::Module => &[""],
+        }
+    }
+
+    fn variants(&mut self, base: &Path, extensions: &[&str], kind: &'static str) -> bool {
+        self.phases()
+            .iter()
+            .any(|phase| self.extensions(base, phase, extensions, kind))
+    }
+
+    fn extensions(
+        &mut self,
+        base: &Path,
+        phase: &str,
+        extensions: &[&str],
+        kind: &'static str,
+    ) -> bool {
+        let Some(stem) = base.file_name().and_then(|s| s.to_str()) else {
+            return false;
+        };
+        let files = extensions.iter().flat_map(|ext| {
+            ["", "_"].map(|partial| {
+                normalize_style_path(base.with_file_name(format!("{partial}{stem}{phase}.{ext}")))
+            })
+        });
+        self.group(files, kind)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sass_roots_select_by_tier_and_record_every_peer_before_returning() {
+        let files = [
+            "/ws/a/_tokens.scss",
+            "/ws/a/tokens.css",
+            "/ws/a/_tokens.import.sass",
+            "/ws/b/tokens.sass",
+            "/ws/a/index/_index.scss",
+        ];
+        let a = "/ws/a".to_string();
+        let b = "/ws/b".to_string();
+        for (source, roots, kind, expected) in [
+            (
+                "tokens",
+                vec![a.clone(), b.clone()],
+                SassDirectiveV0::Module,
+                Some(files[0]),
+            ),
+            (
+                "tokens",
+                vec![a.clone(), b.clone()],
+                SassDirectiveV0::LegacyImport,
+                Some(files[2]),
+            ),
+            (
+                "tokens",
+                vec![b.clone(), a.clone()],
+                SassDirectiveV0::Module,
+                Some(files[3]),
+            ),
+            ("tokens", vec![], SassDirectiveV0::Module, None),
+            (
+                "index/",
+                vec![a.clone()],
+                SassDirectiveV0::Module,
+                Some(files[4]),
+            ),
+            (
+                "tokens.css",
+                vec![a.clone()],
+                SassDirectiveV0::Module,
+                Some(files[1]),
+            ),
+        ] {
+            let resolver = SassResolverV0 {
+                load_paths: Some(&roots),
+                ..Default::default()
+            };
+            let at = "/ws/src/main.scss";
+            let disk = SourceStyleViewV0::frozen(files, &[]);
+            let route = resolver.resolve_in_view(at, source, kind, &disk);
+            let graph =
+                resolver.resolve_in_graph(at, source, kind, &files.into_iter().collect(), None);
+            assert_eq!(
+                route.resolution.resolved_style_path.as_deref(),
+                expected,
+                "{source} {roots:?} {kind:?}"
+            );
+            assert_eq!(
+                graph.resolution.resolved_style_path,
+                route.resolution.resolved_style_path
+            );
+            assert_eq!(graph.resolution.candidates, route.resolution.candidates);
+            if expected == Some(files[0]) {
+                for path in [
+                    "/ws/src/tokens.scss",
+                    "/ws/a/tokens.sass",
+                    "/ws/a/_tokens.scss",
+                ] {
+                    assert!(route.resolution.candidates.iter().any(|s| s == path));
+                }
+                assert!(
+                    !route
+                        .resolution
+                        .candidates
+                        .iter()
+                        .any(|s| s.starts_with("/ws/b/"))
+                );
+            }
+        }
+        let roots = [a, b];
+        let resolver = SassResolverV0 {
+            load_paths: Some(&roots),
+            ..Default::default()
+        };
+        let select = |file| {
+            resolver.resolve_in_view(
+                "/ws/src/main.scss",
+                "tokens",
+                SassDirectiveV0::Module,
+                &SourceStyleViewV0::frozen(files.into_iter().chain([file]), &[]),
+            )
+        };
+        let collision = select("/ws/a/tokens.sass");
+        assert_eq!(collision.resolution.resolved_style_path, None);
+        assert_eq!(collision.ambiguous, ["/ws/a/tokens.sass", files[0]]);
+        assert_eq!(
+            select("/ws/src/tokens.css")
+                .resolution
+                .resolved_style_path
+                .as_deref(),
+            Some("/ws/src/tokens.css")
+        );
+    }
+}

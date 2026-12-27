@@ -63,11 +63,8 @@ impl omena_semantic::SassModuleConfigurableNamesResolverV0
         source: &str,
         available_style_paths: &BTreeSet<&str>,
     ) -> Option<String> {
-        self.resolution_context.resolve_style_module_source(
-            from_style_path,
-            source,
-            available_style_paths,
-        )
+        self.resolution_context
+            .resolve_sass_source(from_style_path, source, available_style_paths)
     }
 }
 
@@ -203,7 +200,7 @@ fn derive_static_scss_module_forward_evaluations_for_transform_context(
         .filter(|edge| edge.kind == "sassForward")
         .enumerate()
     {
-        let Some(resolved) = context.resolution_context.resolve_style_module_source(
+        let Some(resolved) = context.resolution_context.resolve_sass_source(
             style_path,
             edge.source.as_str(),
             context.available_style_paths,

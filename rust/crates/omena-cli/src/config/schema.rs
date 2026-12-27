@@ -78,6 +78,8 @@ pub(crate) struct OmenaModulesConfig {
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct OmenaSassConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) load_paths: Option<Vec<PathBuf>>,
     pub(crate) oracle: Option<String>,
     pub(crate) sif: Option<bool>,
 }

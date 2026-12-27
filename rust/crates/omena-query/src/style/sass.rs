@@ -181,3 +181,92 @@ pub(super) fn sass_module_sources(
         module_forward_sources: module_forward_sources.into_iter().collect(),
     }
 }
+
+/// Project dependency sites from one parser product. In particular, the
+/// span belongs to the source token, not to another equal string literal.
+pub(super) fn dependency_sites(
+    text: &str,
+    dialect: OmenaParserStyleDialect,
+    facts: &ParsedStyleFacts,
+) -> Vec<OmenaStyleDependencySiteV0> {
+    use omena_parser::{
+        ParsedCssModuleComposesFactKind as Composes, ParsedCssModuleValueFactKind as Value,
+        ParsedIcssFactKind as Icss, ParsedSassModuleEdgeFactKind as Kind,
+    };
+    let mut sites = Vec::new();
+    let mut record = |source: &str, start: u32, end: u32, directive, namespace, wildcard| {
+        let mut span = ParserByteSpanV0 {
+            start: start as usize,
+            end: end as usize,
+        };
+        let Some(token) = text.get(span.start..span.end) else {
+            return;
+        };
+        if token.len() >= 2
+            && token.starts_with(['\'', '"'])
+            && token.as_bytes().first() == token.as_bytes().last()
+        {
+            span.start += 1;
+            span.end -= 1;
+        }
+        sites.push(OmenaStyleDependencySiteV0 {
+            source: source.to_owned(),
+            span,
+            directive,
+            namespace,
+            wildcard,
+        });
+    };
+    let sass = matches!(
+        dialect,
+        OmenaParserStyleDialect::Sass | OmenaParserStyleDialect::Scss
+    );
+    for edge in &facts.sass_module_edges {
+        let directive =
+            (sass && !edge.is_plain_css_import(text)).then_some(if edge.kind == Kind::Import {
+                SassDirectiveV0::LegacyImport
+            } else {
+                SassDirectiveV0::Module
+            });
+        record(
+            &edge.source,
+            edge.range.start().into(),
+            edge.range.end().into(),
+            directive,
+            edge.namespace.clone(),
+            edge.kind == Kind::Import || edge.namespace_kind == Some("wildcard"),
+        );
+    }
+    for (source, span) in facts
+        .css_module_values
+        .iter()
+        .filter(|v| v.kind == Value::ImportSource)
+        .map(|v| (&v.name, v.range))
+        .chain(
+            facts
+                .css_module_composes
+                .iter()
+                .filter(|v| v.kind == Composes::ImportSource)
+                .map(|v| (&v.name, v.range)),
+        )
+        .chain(
+            facts
+                .icss
+                .iter()
+                .filter(|v| v.kind == Icss::ImportSource)
+                .map(|v| (&v.name, v.range)),
+        )
+    {
+        record(
+            source,
+            span.start().into(),
+            span.end().into(),
+            None,
+            None,
+            false,
+        );
+    }
+    sites.sort_by_key(|site| site.span);
+    sites.dedup();
+    sites
+}

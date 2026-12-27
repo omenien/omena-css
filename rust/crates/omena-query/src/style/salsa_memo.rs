@@ -494,6 +494,9 @@ pub struct OmenaQueryStyleWorkspaceInputV0 {
     resolution_package_manifest_inputs: Vec<OmenaQueryStylePackageManifestInputV0>,
     #[default]
     #[returns(ref)]
+    resolution_sass_load_paths: Option<Vec<String>>,
+    #[default]
+    #[returns(ref)]
     resolution_tsconfig_path_mappings: Vec<OmenaQueryTsconfigPathMappingV0>,
     #[default]
     #[returns(ref)]
@@ -988,8 +991,6 @@ fn committed_diagnostics_inputs(
         committed_graph.style_fact_entries.clone(),
         &committed_graph.css_modules_resolution,
         &committed_graph.sass_module_resolution,
-        &committed_graph.sass_module_resolution_without_manifests,
-        &committed_graph.sass_module_resolution_without_path_mappings,
         &committed_graph.sass_module_resolution_with_external_sifs,
     );
     CommittedDiagnosticsInputs { corpus, substrate }
@@ -1385,6 +1386,7 @@ fn memo_workspace_diagnostics_substrate(
         workspace.external_sifs(db).as_slice(),
         resolution_bundler_path_mappings_for_workspace(db, workspace),
         resolution_tsconfig_path_mappings_for_workspace(db, workspace),
+        sass_load_paths_for_workspace(db, workspace),
     )
 }
 
@@ -1494,10 +1496,22 @@ fn style_resolution_inputs_for_workspace(
     }
     OmenaQueryStyleResolutionInputsV0 {
         package_manifests: resolution_package_manifests_for_workspace(db, workspace),
+        sass_load_paths: workspace.resolution_sass_load_paths(db).clone(),
         tsconfig_path_mappings: workspace.resolution_tsconfig_path_mappings(db).clone(),
         bundler_path_mappings: workspace.resolution_bundler_path_mappings(db).clone(),
         disk_style_path_identities: workspace.resolution_disk_style_path_identities(db).clone(),
         external_sif_cache_fingerprint: None,
+    }
+}
+
+fn sass_load_paths_for_workspace(
+    db: &dyn salsa::Database,
+    workspace: OmenaQueryStyleWorkspaceInputV0,
+) -> Option<&[String]> {
+    if workspace.granular_inputs_initialized(db) {
+        workspace.resolution_sass_load_paths(db).as_deref()
+    } else {
+        workspace.resolution_inputs(db).sass_load_paths.as_deref()
     }
 }
 
@@ -1814,6 +1828,7 @@ fn memo_sass_module_edge_resolutions_for_origin_from_module_interfaces(
         package_manifests.as_slice(),
         resolution_bundler_path_mappings_for_workspace(db, workspace),
         resolution_tsconfig_path_mappings_for_workspace(db, workspace),
+        sass_load_paths_for_workspace(db, workspace),
         None,
         |target_style_path| {
             memo_sass_configurable_variable_names_from_module_interface(
@@ -1857,6 +1872,7 @@ fn memo_sass_module_edge_resolutions_without_manifests_for_origin_from_module_in
         &[],
         resolution_bundler_path_mappings_for_workspace(db, workspace),
         resolution_tsconfig_path_mappings_for_workspace(db, workspace),
+        sass_load_paths_for_workspace(db, workspace),
         None,
         |target_style_path| {
             memo_sass_configurable_variable_names_without_manifests_from_module_interface(
@@ -1901,6 +1917,7 @@ fn memo_sass_module_edge_resolutions_without_path_mappings_for_origin_from_modul
         package_manifests.as_slice(),
         &[],
         &[],
+        sass_load_paths_for_workspace(db, workspace),
         None,
         |target_style_path| {
             memo_sass_configurable_variable_names_without_path_mappings_from_module_interface(
@@ -2040,13 +2057,23 @@ fn memo_committed_style_semantic_graph_from_module_interfaces(
     let sass_module_resolution =
         memo_sass_module_cross_file_resolution_from_module_interfaces(db, workspace);
     let sass_module_resolution_without_manifests =
-        memo_sass_module_cross_file_resolution_without_manifests_from_module_interfaces(
-            db, workspace,
-        );
+        if package_manifests_for_workspace(db, workspace).is_empty() {
+            sass_module_resolution.clone()
+        } else {
+            memo_sass_module_cross_file_resolution_without_manifests_from_module_interfaces(
+                db, workspace,
+            )
+        };
     let sass_module_resolution_without_path_mappings =
-        memo_sass_module_cross_file_resolution_without_path_mappings_from_module_interfaces(
-            db, workspace,
-        );
+        if resolution_bundler_path_mappings_for_workspace(db, workspace).is_empty()
+            && resolution_tsconfig_path_mappings_for_workspace(db, workspace).is_empty()
+        {
+            sass_module_resolution.clone()
+        } else {
+            memo_sass_module_cross_file_resolution_without_path_mappings_from_module_interfaces(
+                db, workspace,
+            )
+        };
     let sass_module_resolution_with_external_sifs =
         memo_sass_module_cross_file_resolution_with_external_sifs_from_module_interfaces(
             db, workspace,
@@ -2313,16 +2340,22 @@ fn sass_configurable_variable_names_for_module_interface_tracked(
         .enumerate()
         .collect::<Vec<_>>();
     for (forward_rule_ordinal, edge) in forward_edges {
-        let Some(resolved) = resolve_style_module_source_with_path_mappings_and_identity_index(
-            projection_style_path.as_str(),
-            edge.source.as_str(),
+        let Some(resolved) = resolve_sass_edge(
+            &projection_style_path,
+            &edge.source,
+            edge.kind,
             available_style_paths,
-            package_manifests,
-            bundler_path_mappings,
-            tsconfig_path_mappings,
-            disk_style_path_identities,
+            omena_resolver::SassResolverV0 {
+                manifests: &crate::source::resolver_manifests(package_manifests),
+                bundler: bundler_path_mappings,
+                tsconfig: tsconfig_path_mappings,
+                load_paths: sass_load_paths_for_workspace(db, workspace),
+            },
             resolver_identity_index,
-        ) else {
+        )
+        .resolution
+        .resolved_style_path
+        else {
             continue;
         };
         let Some(resolved) =
@@ -3176,6 +3209,13 @@ impl OmenaQueryStyleMemoHostV0 {
                         .set_resolution_package_manifest_inputs(&mut self.db)
                         .to(resolution_package_manifest_inputs);
                 }
+                if workspace.resolution_sass_load_paths(&self.db)
+                    != &resolution_inputs.sass_load_paths
+                {
+                    workspace
+                        .set_resolution_sass_load_paths(&mut self.db)
+                        .to(resolution_inputs.sass_load_paths.clone());
+                }
                 if workspace.resolution_tsconfig_path_mappings(&self.db)
                     != &resolution_inputs.tsconfig_path_mappings
                 {
@@ -3227,6 +3267,9 @@ impl OmenaQueryStyleMemoHostV0 {
                 workspace
                     .set_resolution_package_manifest_inputs(&mut self.db)
                     .to(resolution_package_manifest_inputs);
+                workspace
+                    .set_resolution_sass_load_paths(&mut self.db)
+                    .to(resolution_inputs.sass_load_paths.clone());
                 workspace
                     .set_resolution_tsconfig_path_mappings(&mut self.db)
                     .to(resolution_inputs.tsconfig_path_mappings.clone());
@@ -3944,7 +3987,9 @@ fn build_committed_style_semantic_graph_with_identity_index(
         resolution_inputs.disk_style_path_identities.as_slice(),
         resolver_identity_index,
     );
-    let sass_module_resolution_without_manifests =
+    let sass_module_resolution_without_manifests = if package_manifests.is_empty() {
+        sass_module_resolution.clone()
+    } else {
         sass_module_resolution_with_identity_index_from_module_interfaces(
             db,
             workspace,
@@ -3954,18 +3999,26 @@ fn build_committed_style_semantic_graph_with_identity_index(
             resolution_inputs.tsconfig_path_mappings.as_slice(),
             resolution_inputs.disk_style_path_identities.as_slice(),
             resolver_identity_index,
-        );
+        )
+    };
     let sass_module_resolution_without_path_mappings =
-        sass_module_resolution_with_identity_index_from_module_interfaces(
-            db,
-            workspace,
-            module_interfaces.as_slice(),
-            package_manifests,
-            &[],
-            &[],
-            &[],
-            resolver_identity_index,
-        );
+        if resolution_inputs.bundler_path_mappings.is_empty()
+            && resolution_inputs.tsconfig_path_mappings.is_empty()
+            && resolution_inputs.disk_style_path_identities.is_empty()
+        {
+            sass_module_resolution.clone()
+        } else {
+            sass_module_resolution_with_identity_index_from_module_interfaces(
+                db,
+                workspace,
+                module_interfaces.as_slice(),
+                package_manifests,
+                &[],
+                &[],
+                &[],
+                resolver_identity_index,
+            )
+        };
     let mut sass_module_resolution_with_external_sifs = sass_module_resolution.clone();
     promote_sif_backed_external_edges(
         &mut sass_module_resolution_with_external_sifs,
@@ -4121,6 +4174,7 @@ fn sass_module_resolution_with_identity_index_from_module_interfaces(
                 package_manifests,
                 bundler_path_mappings,
                 tsconfig_path_mappings,
+                sass_load_paths_for_workspace(db, workspace),
                 Some(resolver_identity_index),
                 |target_style_path| {
                     configurable_names_by_path
@@ -4169,19 +4223,34 @@ pub(crate) fn build_committed_style_semantic_graph_monolith(
         package_manifests,
         resolution_inputs.bundler_path_mappings.as_slice(),
         resolution_inputs.tsconfig_path_mappings.as_slice(),
+        resolution_inputs.sass_load_paths.as_deref(),
     );
-    let sass_module_resolution_without_manifests = summarize_sass_module_cross_file_resolution(
-        &style_fact_entries,
-        &[],
-        resolution_inputs.bundler_path_mappings.as_slice(),
-        resolution_inputs.tsconfig_path_mappings.as_slice(),
-    );
-    let sass_module_resolution_without_path_mappings = summarize_sass_module_cross_file_resolution(
-        &style_fact_entries,
-        package_manifests,
-        &[],
-        &[],
-    );
+    let sass_module_resolution_without_manifests = if package_manifests.is_empty() {
+        sass_module_resolution.clone()
+    } else {
+        summarize_sass_module_cross_file_resolution(
+            &style_fact_entries,
+            &[],
+            resolution_inputs.bundler_path_mappings.as_slice(),
+            resolution_inputs.tsconfig_path_mappings.as_slice(),
+            resolution_inputs.sass_load_paths.as_deref(),
+        )
+    };
+    let sass_module_resolution_without_path_mappings =
+        if resolution_inputs.bundler_path_mappings.is_empty()
+            && resolution_inputs.tsconfig_path_mappings.is_empty()
+            && resolution_inputs.disk_style_path_identities.is_empty()
+        {
+            sass_module_resolution.clone()
+        } else {
+            summarize_sass_module_cross_file_resolution(
+                &style_fact_entries,
+                package_manifests,
+                &[],
+                &[],
+                resolution_inputs.sass_load_paths.as_deref(),
+            )
+        };
     let mut sass_module_resolution_with_external_sifs = sass_module_resolution.clone();
     promote_sif_backed_external_edges(
         &mut sass_module_resolution_with_external_sifs,
@@ -5926,12 +5995,6 @@ export const classes = [a.ghostA, b.usedB, c.usedC];
             &selector.committed_graph.sass_module_resolution,
             &selector
                 .committed_graph
-                .sass_module_resolution_without_manifests,
-            &selector
-                .committed_graph
-                .sass_module_resolution_without_path_mappings,
-            &selector
-                .committed_graph
                 .sass_module_resolution_with_external_sifs,
         );
         let identity_reference = targets
@@ -6813,6 +6876,74 @@ $_private-token: changed;
     }
 
     #[test]
+    fn sass_roots_reselect_a_warm_graph_on_root_order_and_sibling_changes()
+    -> Result<(), &'static str> {
+        let style = |path: &str, text: &str| OmenaQueryStyleSourceInputV0 {
+            style_path: path.to_owned(),
+            style_source: text.to_owned(),
+        };
+        let a = "/workspace/a";
+        let b = "/workspace/b";
+        let first = "/workspace/a/_tokens.scss";
+        let second = "/workspace/b/_tokens.scss";
+        let mut host = OmenaQueryStyleMemoHostV0::new();
+        for (roots, has_a, collision, expected) in [
+            (vec![a, b], false, false, Some(second)),
+            (vec![a, b], true, false, Some(first)),
+            (vec![b, a], true, false, Some(second)),
+            (vec![a, b], true, true, None),
+            (vec![b, a], true, true, Some(second)),
+            (vec![], true, false, None),
+            (vec![a, b], true, false, Some(first)),
+            (vec![a, b], false, false, Some(second)),
+        ] {
+            let mut corpus = vec![
+                style(
+                    "/workspace/src/app.scss",
+                    "@use 'tokens' as t; .a{color:t.$brand}",
+                ),
+                style(second, "$brand:blue;"),
+            ];
+            if has_a {
+                corpus.push(style(first, "$brand:red;"));
+            }
+            if collision {
+                corpus.push(style("/workspace/a/tokens.sass", "$brand: green\n"));
+            }
+            let inputs = OmenaQueryStyleResolutionInputsV0 {
+                sass_load_paths: Some(roots.iter().copied().map(str::to_owned).collect()),
+                ..Default::default()
+            };
+            let workspace = host.sync_workspace(&corpus, &[], &[], &[], &inputs);
+            let tracked =
+                memo_sass_module_cross_file_resolution_from_module_interfaces(&host.db, workspace);
+            let direct = collect_omena_query_style_fact_entries(
+                &corpus
+                    .iter()
+                    .map(|s| (s.style_path.as_str(), s.style_source.as_str()))
+                    .collect::<Vec<_>>(),
+            );
+            let fresh = summarize_sass_module_cross_file_resolution(
+                &direct,
+                &[],
+                &[],
+                &[],
+                inputs.sass_load_paths.as_deref(),
+            );
+            assert_eq!(tracked, fresh, "{roots:?} a={has_a} peer={collision}");
+            let [edge] = tracked.edges.as_slice() else {
+                return Err("expected one selected occurrence");
+            };
+            assert_eq!(edge.resolved_style_path.as_deref(), expected, "{roots:?}");
+            assert_eq!(
+                !edge.ambiguous_candidates.is_empty(),
+                collision && expected.is_none()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn sass_module_resolution_from_module_interfaces_matches_fact_entry_resolution() {
         let corpus = sass_module_resolution_probe_corpus();
         let resolution_inputs = OmenaQueryStyleResolutionInputsV0::default();
@@ -6825,7 +6956,7 @@ $_private-token: changed;
             .collect::<Vec<_>>();
 
         let direct =
-            summarize_sass_module_cross_file_resolution(&style_fact_entries, &[], &[], &[]);
+            summarize_sass_module_cross_file_resolution(&style_fact_entries, &[], &[], &[], None);
         let tracked =
             memo_sass_module_cross_file_resolution_from_module_interfaces(&host.db, workspace);
 
