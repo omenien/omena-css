@@ -1120,6 +1120,9 @@ fn collect_parity_lite_selector_names_in_range(
                         .as_ref()
                         .is_some_and(|d| !d.unresolved && !d.selector_members.is_empty())
                 {
+                    let css_module_scope = css_module_scope.or_else(|| {
+                        css_module_block_scope_marker_in_header(tokens, index + 1, open)
+                    });
                     if css_module_scope == Some("global") {
                         collect_parity_lite_selector_names_in_range(
                             tokens,

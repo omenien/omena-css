@@ -463,21 +463,12 @@ impl ProductSyntaxIndexV0 {
         let anchor = context.emission_anchor;
         let selectors = context.selectors.len();
         let wrappers = context.wrappers.len();
-        // Keyframes and descriptors have their own declaration owner. Sass
-        // can lift the whole block out of the enclosing style rule. Even
-        // when the output is dialect-dependent, that rule's class liveness
-        // cannot prove a descriptor read dead.
-        let outer_selectors = matches!(
-            node.kind(),
-            SyntaxKind::KeyframesRule
-                | SyntaxKind::FontFaceRule
-                | SyntaxKind::PageRule
-                | SyntaxKind::PropertyRule
-                | SyntaxKind::CounterStyleRule
-                | SyntaxKind::FontPaletteValuesRule
-                | SyntaxKind::ColorProfileRule
-        )
-        .then(|| std::mem::take(&mut context.selectors));
+        let outer_selectors = super::style_blocks::owns_declarations(node.kind()).then(|| {
+            // A static escape has found its target. A dynamic filter is
+            // independent evidence and must remain unresolved.
+            context.reset = None;
+            std::mem::take(&mut context.selectors)
+        });
         if matches!(
             node.kind(),
             SyntaxKind::Rule | SyntaxKind::NestRule | SyntaxKind::SassIndentedRule
@@ -646,4 +637,31 @@ fn conditional_value_separator_belongs_to_the_function() {
             .descendants()
             .any(|n| n.kind() == SyntaxKind::BogusFunctionCall)
     );
+}
+
+#[test]
+fn an_independent_owner_consumes_a_pending_escape_only_inside_it() {
+    for body in [
+        "@keyframes spin{to{opacity:1}}",
+        "@font-face{font-family:demo;src:url(a.woff2)}",
+        "@position-try --tip{top:0}",
+        "@property --size{syntax:'*';inherits:false;initial-value:0}",
+    ] {
+        let css = format!(".card{{@at-root{{{body}}}color:red}}");
+        let facts = collect_parser_declaration_syntax_facts(&css, StyleDialect::Scss);
+        assert!(facts.len() >= 2, "{css}: {facts:?}");
+        let (sibling, inner) = facts.split_last().expect("sibling");
+        assert!(
+            inner
+                .iter()
+                .all(|d| d.selector_contexts.is_empty() && d.unresolved_at_root.is_none()),
+            "{css}: {inner:?}"
+        );
+        assert_eq!(sibling.selector_contexts[0].selector_members, [".card"]);
+    }
+    let unresolved = collect_parser_declaration_syntax_facts(
+        ".card{@at-root (without: #{$kind}){@font-face{src:url(a.woff2)}}}",
+        StyleDialect::Scss,
+    );
+    assert!(unresolved.iter().any(|d| d.unresolved_at_root.is_some()));
 }

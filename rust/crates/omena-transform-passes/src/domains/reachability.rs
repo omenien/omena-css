@@ -1,7 +1,5 @@
 use crate::{
-    domains::css_module_global::{
-        CssModuleScopeBlock, CssModuleScopeBlockKind, css_module_scope_kind_for_range,
-    },
+    domains::css_module_global::{CssModuleScopeBlock, may_be_global},
     helpers::{
         collections::push_unique_string, identifiers::css_identifier_names_match,
         rules::SimpleRuleSlice,
@@ -79,9 +77,7 @@ pub(crate) fn rule_slice_matches_reachable_class_context(
     scope_blocks: &[CssModuleScopeBlock],
     reachable_class_names: &[String],
 ) -> bool {
-    if css_module_scope_kind_for_range(rule.start, rule.end, scope_blocks)
-        == Some(CssModuleScopeBlockKind::Global)
-    {
+    if may_be_global(rule.start, rule.end, scope_blocks) {
         return true;
     }
     rule_matches_reachable_class_context(&rule.selector, reachable_class_names)
@@ -115,8 +111,7 @@ pub(crate) fn declaration_is_live(
     let span = &declaration.byte_span;
     if declaration.unresolved_at_root.is_some()
         || reachable.is_empty()
-        || css_module_scope_kind_for_range(span.start, span.end, scope_blocks)
-            == Some(CssModuleScopeBlockKind::Global)
+        || may_be_global(span.start, span.end, scope_blocks)
     {
         return true;
     }

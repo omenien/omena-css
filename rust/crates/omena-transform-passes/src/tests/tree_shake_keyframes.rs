@@ -290,6 +290,16 @@ fn sass_hoisted_declarations_do_not_inherit_class_liveness() {
         "@property --size{syntax:'*';inherits:false;initial-value:ink var(--live)}",
         "@font-palette-values --theme{font-family:ink;base-palette:var(--live)}",
         "@color-profile --custom{src:var(--live);rendering-intent:ink}",
+        "@position-try --tip{top:var(--live);color:ink}",
+        "@view-transition{navigation:var(--live);types:ink}",
+        "@font-feature-values Demo{@styleset{sample:var(--live);flag:ink}}",
+        "@mixin m{opacity:var(--live);color:ink} @at-root .live{@include m}",
+        "@at-root :global{.ext{opacity:var(--live);color:ink}}",
+        "@at-root :global, .local{.ext{opacity:var(--live);color:ink}}",
+        "@at-root .local, :global{.ext{opacity:var(--live);color:ink}}",
+        ":global, .local{.ext{opacity:var(--live);color:ink}}",
+        ".local, :global{.ext{opacity:var(--live);color:ink}}",
+        ":global /* comment */{.ext{opacity:var(--live);color:ink}}",
     ] {
         let source = format!(
             "@value ink:red;@value other:blue;:root{{--live:1;--unused:2}} .dead{{{rule}}} .live{{animation:spin 1s;width:var(--size)}}"
@@ -318,4 +328,40 @@ fn sass_hoisted_declarations_do_not_inherit_class_liveness() {
         }
     }
     assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn global_expansion_protects_only_its_branch_descendants() {
+    let context = TransformExecutionContextV0 {
+        reachable_class_names: vec!["live".into()],
+        ..Default::default()
+    };
+    for selector in [
+        ":global(.external),.scope",
+        r#"[data-kind=":global"]"#,
+        ":global .external :local .scope",
+        ":is(:global(.x),.y)",
+        ":local /* :global */",
+    ] {
+        let css = format!(
+            "{selector}{{.unused{{color:red}}}} :global,.group{{.ext{{color:blue}}}} .other{{color:green}} .live{{color:black}}"
+        );
+        let output = execute_transform_passes_on_source_with_closed_world_context(
+            &css,
+            StyleDialect::Scss,
+            &[
+                TransformPassKind::TreeShakeClass,
+                TransformPassKind::PrintCss,
+            ],
+            &context,
+        )
+        .output_css;
+        assert!(
+            output.contains("color:blue")
+                && output.contains("color:black")
+                && !output.contains("color:red")
+                && !output.contains("color:green"),
+            "{selector}: {output}"
+        );
+    }
 }

@@ -61,8 +61,8 @@ pub use cst::{
 pub use extension::{BuiltinDialectExtension, DialectExtension, TemplatePlaceholderMode};
 pub(crate) use extension::{at_rule_spec, scss_at_rule_spec};
 pub use facts::{
-    CssClassSiteV0, CssModuleSelectorSiteV0, CssSelectorBranchV0, KeyframeDefinitionV0,
-    ParsedAnimationFact, ParsedAnimationFactKind, ParsedAtRuleFact,
+    CssClassSiteV0, CssModuleNestedScopeV0, CssModuleSelectorSiteV0, CssSelectorBranchV0,
+    KeyframeDefinitionV0, ParsedAnimationFact, ParsedAnimationFactKind, ParsedAtRuleFact,
     ParsedCssModuleComposesEdgeFact, ParsedCssModuleComposesEdgeKind, ParsedCssModuleComposesFact,
     ParsedCssModuleComposesFactKind, ParsedCssModuleValueDefinitionEdgeFact,
     ParsedCssModuleValueFact, ParsedCssModuleValueFactKind, ParsedCssModuleValueImportEdgeFact,

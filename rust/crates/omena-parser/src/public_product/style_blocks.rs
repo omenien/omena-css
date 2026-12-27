@@ -3,12 +3,11 @@ use std::collections::BTreeMap;
 use cstree::syntax::SyntaxNode;
 use omena_syntax::SyntaxKind;
 
-use crate::ParseResult;
+use crate::{ParseResult, SelectorBranch, SelectorParents};
 
 use super::{
-    ParserIndexAtRuleContextV0, SelectorBranch, SourceLineIndex, StyleBlock, WrapperContext,
-    byte_span_for_range, classify_nested_safety, parser_range_for_byte_span,
-    resolve_selector_group_tokens,
+    ParserIndexAtRuleContextV0, SourceLineIndex, StyleBlock, WrapperContext, byte_span_for_range,
+    parser_range_for_byte_span,
 };
 
 pub(super) fn collect_style_blocks_from_cst(
@@ -65,7 +64,7 @@ pub(super) fn collect_style_blocks_from_cst(
         let (parent_branches, reset) = nearest_parent_branches(source, node, &branches_by_node);
         let selector_start =
             selector_header_start(node, bounds.open).unwrap_or(bounds.header_start);
-        let (selector_header, branches, explicit_parent) = resolve_header_from_cst_span(
+        let (selector_header, branches) = resolve_header_from_cst_span(
             parsed,
             source,
             selector_start,
@@ -82,24 +81,10 @@ pub(super) fn collect_style_blocks_from_cst(
         } else {
             full_header
         };
-        let parent_branches = if reset && !explicit_parent {
-            Vec::new()
-        } else {
-            parent_branches
-        };
         branches_by_node.insert(node_key(node), branches.clone());
 
         let wrapper = wrapper_context_for_node(source, line_index, parsed, node);
-        push_style_block_from_cst(
-            source,
-            header,
-            bounds,
-            &branches,
-            &parent_branches,
-            explicit_parent,
-            wrapper,
-            &mut blocks,
-        );
+        push_style_block_from_cst(source, header, bounds, &branches, wrapper, &mut blocks);
     }
 
     blocks
@@ -178,7 +163,7 @@ fn resolve_header_from_cst_span<'a>(
     end: usize,
     parent_branches: &[SelectorBranch],
     reset: bool,
-) -> (&'a str, Vec<SelectorBranch>, bool) {
+) -> (&'a str, Vec<SelectorBranch>) {
     let header = source.get(start..end).unwrap_or_default().trim();
     let views = parsed.syntax_token_views();
     let first = views.partition_point(|t| byte_span_for_range(t.range).end <= start);
@@ -194,30 +179,18 @@ fn resolve_header_from_cst_span<'a>(
             })
         })
         .collect::<Vec<_>>();
-    let mut branches = Vec::new();
-    let mut explicit_parent = false;
-    for (a, b) in crate::facts::split_selector_groups(&tokens, 0, tokens.len()) {
-        let group = &tokens[a..b];
-        let has_parent = group.iter().any(|t| t.kind == SyntaxKind::Ampersand);
-        explicit_parent |= has_parent;
-        let parents = if reset && !has_parent {
-            &[]
-        } else {
-            parent_branches
-        };
-        branches.extend(resolve_selector_group_tokens(group, parents));
-    }
-    (header, branches, explicit_parent)
+    let parents = SelectorParents::new(parent_branches).with_reset(reset);
+    (
+        header,
+        crate::resolve_selector_header(&tokens, 0, tokens.len(), parents),
+    )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn push_style_block_from_cst(
     source: &str,
     header: &str,
     bounds: CstBlockBounds,
     branches: &[SelectorBranch],
-    parent_branches: &[SelectorBranch],
-    explicit_parent: bool,
     wrapper: WrapperContext,
     blocks: &mut Vec<StyleBlock>,
 ) {
@@ -241,15 +214,16 @@ fn push_style_block_from_cst(
         under_layer: wrapper.under_layer,
         wrapper_at_rules: wrapper.wrapper_at_rules.clone(),
     });
-    let nested_safety = classify_nested_safety(header, branches, parent_branches, explicit_parent);
     for branch in branches {
+        let nested_safety = branch.nested_safety;
+        let name_span = byte_span_for_range(branch.range);
         blocks.push(StyleBlock {
             names: vec![format!("__selector_meta:{}:{nested_safety}", branch.name)],
             context_text: source
-                .get(branch.name_span.start..branch.name_span.end)
+                .get(name_span.start..name_span.end)
                 .map(ToString::to_string),
-            start: branch.name_span.start,
-            end: branch.name_span.end,
+            start: name_span.start,
+            end: name_span.end,
             rule_start: bounds.header_start,
             rule_end: bounds.rule_end,
             body_start: bounds.body_start,
@@ -346,24 +320,21 @@ fn wrapper_context_for_node(
 }
 
 fn has_excluded_style_owner_ancestor(node: &SyntaxNode<SyntaxKind>) -> bool {
-    for ancestor in node.ancestors().skip(1) {
-        if crate::is_at_rule_node_kind(ancestor.kind())
-            && ancestor.kind() != SyntaxKind::AtRule
-            && !is_style_wrapper_node(ancestor.kind())
-        {
-            return true;
-        }
-        if matches!(
-            ancestor.kind(),
-            SyntaxKind::ScssMixinDeclaration
-                | SyntaxKind::ScssFunctionDeclaration
-                | SyntaxKind::LessMixinDeclaration
-                | SyntaxKind::LessDetachedRulesetNode
-        ) {
-            return true;
-        }
-    }
-    false
+    node.ancestors()
+        .skip(1)
+        .any(|ancestor| owns_declarations(ancestor.kind()))
+}
+
+/// Descriptor rules and callables have their own declarations. A lexical
+/// selector outside this boundary cannot prove that any of their reads is dead.
+pub(super) fn owns_declarations(kind: SyntaxKind) -> bool {
+    (crate::is_at_rule_node_kind(kind)
+        && !matches!(kind, SyntaxKind::AtRule | SyntaxKind::NestRule)
+        && !is_style_wrapper_node(kind))
+        || matches!(
+            kind,
+            SyntaxKind::LessMixinDeclaration | SyntaxKind::LessDetachedRulesetNode
+        )
 }
 
 fn is_style_wrapper_node(kind: SyntaxKind) -> bool {
@@ -644,6 +615,59 @@ mod tests {
                     summary.selector_names.iter().any(|s| s == name),
                     "{source} {name} lite: {:?}",
                     summary.selector_names
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn sass_branch_ownership_matches_the_expanded_last_class_only() {
+        for (source, expected, absent) in [
+            (
+                ".card{@at-root .solo, &--mod {color:red}}",
+                vec![
+                    "__selector_meta:solo:flat",
+                    "__selector_meta:card--mod:bemSuffixSafe",
+                ],
+                vec!["__selector_meta:solo:nestedUnsafe"],
+            ),
+            (
+                ".a.b {&__item{color:red}}",
+                vec!["b__item", "__selector_meta:b__item:nestedUnsafe"],
+                vec!["a__item"],
+            ),
+            (
+                "div.card {&__item{color:red}}",
+                vec!["card__item", "__selector_meta:card__item:nestedUnsafe"],
+                vec![],
+            ),
+            (
+                ".card:hover {&__item{color:red}}",
+                vec![],
+                vec!["card__item"],
+            ),
+        ] {
+            let facts = crate::collect_style_facts(source, StyleDialect::Scss);
+            let blocks = collect(source, StyleDialect::Scss);
+            let names = blocks
+                .iter()
+                .flat_map(|b| b.names.iter())
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            for name in expected {
+                assert!(names.contains(&name), "{source}: {names:?}");
+                if !name.starts_with("__selector_meta:") {
+                    assert!(
+                        facts.selectors.iter().any(|x| x.name == name),
+                        "{source}: {:?}",
+                        facts.selectors
+                    );
+                }
+            }
+            for name in absent {
+                assert!(
+                    !names.contains(&name) && !facts.selectors.iter().any(|x| x.name == name),
+                    "{source}: {names:?}"
                 );
             }
         }

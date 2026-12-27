@@ -35,7 +35,12 @@ pub enum ParsedSelectorFactKind {
 pub(crate) struct SelectorBranch {
     pub(crate) name: String,
     pub(crate) range: TextRange,
-    pub(crate) bare_suffix_base: bool,
+    // Sass appends to the final simple selector. The resulting class
+    // may still be structurally unsafe for an independent BEM rewrite.
+    suffix_target: bool,
+    bem_base: bool,
+    suffixed: bool,
+    pub(crate) nested_safety: &'static str,
 }
 
 /// Sass @at-root can drop implicit nesting without changing what
@@ -52,6 +57,9 @@ impl<'a> SelectorParents<'a> {
             lexical: branches,
             reset: false,
         }
+    }
+    pub(crate) fn with_reset(self, reset: bool) -> Self {
+        Self { reset, ..self }
     }
     pub(crate) fn escape(self, directive: Option<&crate::SassAtRootV0>) -> Self {
         Self {
@@ -203,6 +211,9 @@ fn collect_selector_facts_in_range(
                     .is_some_and(|d| !d.unresolved && !d.selector_members.is_empty());
                 if has_selector || crate::matches_ignore_ascii_case(tokens[index].text, &["@nest"])
                 {
+                    let css_module_scope = css_module_scope.or_else(|| {
+                        css_module_block_scope_marker_in_header(tokens, index + 1, open)
+                    });
                     out.header(
                         tokens,
                         index + 1,
@@ -366,59 +377,58 @@ fn resolve_selector_group(
     end: usize,
     parent_branches: &[SelectorBranch],
 ) -> Vec<SelectorBranch> {
-    if css_module_header_contains_scope(tokens, start, end, "local")
+    let (tail_start, tail_end) = selector_group_tail_range(tokens, start, end);
+    let (lo, hi) = if css_module_header_contains_scope(tokens, start, end, "local")
         || css_module_header_contains_scope(tokens, start, end, "global")
     {
-        let local_names = collect_class_selector_names_from_header(tokens, start, end);
-        let bare_suffix_base = parent_branches.is_empty() && local_names.len() == 1;
-        return local_names
-            .into_iter()
-            .map(|(name, range)| SelectorBranch {
-                name,
-                range,
-                bare_suffix_base,
-            })
-            .collect();
-    }
-
-    let (tail_start, tail_end) = selector_group_tail_range(tokens, start, end);
-    let tail_start = skip_trivia_tokens(tokens, tail_start, tail_end);
-
+        (start, end)
+    } else {
+        (tail_start, tail_end)
+    };
+    let nested = !parent_branches.is_empty()
+        || tokens[start..end]
+            .iter()
+            .any(|t| t.kind == SyntaxKind::Ampersand);
+    let tail = tokens[tail_start..tail_end]
+        .iter()
+        .rev()
+        .find(|t| !t.kind.is_trivia())
+        .map(|t| t.range);
+    let mut branches = Vec::new();
     if let Some((suffix, range)) = ampersand_suffix_selector(tokens, tail_start, tail_end) {
-        let bases: Vec<&SelectorBranch> = if parent_branches.is_empty() {
-            Vec::new()
-        } else {
-            parent_branches
-                .iter()
-                .filter(|parent| parent.bare_suffix_base)
-                .collect()
-        };
-        return bases
-            .into_iter()
-            .map(|parent| SelectorBranch {
+        let simple =
+            tail == Some(range) && tokens[start..tail_start].iter().all(|t| t.kind.is_trivia());
+        let single_bem = parent_branches.len() == 1
+            && parent_branches[0].bem_base
+            && (suffix.starts_with("__") || suffix.starts_with("--"));
+        let modifier =
+            suffix.starts_with("--") && parent_branches.iter().all(|p| p.suffixed && p.bem_base);
+        for parent in parent_branches.iter().filter(|parent| parent.suffix_target) {
+            branches.push(SelectorBranch {
                 name: format!("{}{}", parent.name, suffix),
                 range,
-                bare_suffix_base: parent.bare_suffix_base,
-            })
-            .collect();
+                suffix_target: tail == Some(range),
+                bem_base: simple && parent.bem_base,
+                suffixed: true,
+                nested_safety: if simple && (single_bem || modifier) {
+                    "bemSuffixSafe"
+                } else {
+                    "nestedUnsafe"
+                },
+            });
+        }
     }
-
-    let class_names = collect_class_selector_names_from_header(tokens, tail_start, tail_end);
-    if class_names.is_empty() {
-        return Vec::new();
-    }
-
-    let bare_suffix_base = parent_branches.is_empty()
-        && class_names.len() == 1
-        && is_bare_class_selector_group(tokens, tail_start, tail_end);
-    class_names
-        .into_iter()
-        .map(|(name, range)| SelectorBranch {
-            name,
-            range,
-            bare_suffix_base,
-        })
-        .collect()
+    let names = collect_class_selector_names_from_header(tokens, lo, hi);
+    let bem_base = !nested && names.len() == 1 && is_bare_class_selector_group(tokens, start, end);
+    branches.extend(names.into_iter().map(|(name, range)| SelectorBranch {
+        name,
+        range,
+        suffix_target: tail == Some(range),
+        bem_base,
+        suffixed: false,
+        nested_safety: if nested { "nestedUnsafe" } else { "flat" },
+    }));
+    branches
 }
 
 fn is_bare_class_selector_group(tokens: &[Token<'_>], start: usize, end: usize) -> bool {
@@ -509,7 +519,12 @@ pub(crate) fn ampersand_suffix_selector(
     if tokens.get(ampersand_index)?.kind != SyntaxKind::Ampersand {
         return None;
     }
-    let suffix = next_non_trivia_token_until(tokens, ampersand_index + 1, end)?;
+    let suffix = tokens
+        .get(ampersand_index + 1)
+        .filter(|_| ampersand_index + 1 < end)?;
+    if tokens[ampersand_index].range.end() != suffix.range.start() {
+        return None;
+    }
     if matches!(
         suffix.kind,
         SyntaxKind::Ident | SyntaxKind::CustomPropertyName
@@ -703,7 +718,10 @@ pub(super) fn composition_owners(
             branches.push(SelectorBranch {
                 name: tokens[first + i].text.to_string(),
                 range: site.range,
-                bare_suffix_base: false,
+                suffix_target: false,
+                bem_base: false,
+                suffixed: false,
+                nested_safety: "flat",
             });
         }
     }
@@ -714,6 +732,7 @@ enum ModuleSelectorSite {
     Enter { open: usize, scope: bool },
     Leave,
     Separator,
+    BranchEnd { local: bool },
     Opaque,
     Class(usize, bool),
     GlobalClass(usize),
@@ -770,6 +789,9 @@ fn visit_module_selector(
                 }
             }
             SyntaxKind::Comma => {
+                if parents.is_empty() {
+                    emit(ModuleSelectorSite::BranchEnd { local });
+                }
                 emit(ModuleSelectorSite::Separator);
                 local = initial;
             }
@@ -822,6 +844,7 @@ fn visit_module_selector(
         }
         index += 1;
     }
+    emit(ModuleSelectorSite::BranchEnd { local });
     balanced && brackets == 0 && parents.is_empty()
 }
 
@@ -897,19 +920,73 @@ pub fn css_module_composition_owners(
     (!owners.is_empty()).then(|| owners.into_iter().map(|o| o.name).collect())
 }
 
+/// Scope inherited by children of a rule. A possible global branch
+/// prevents deletion. Only a bare wrapper can itself be erased. An
+/// at-rule with a selector retains the at-rule even for a bare marker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CssModuleNestedScopeV0 {
+    LocalWrapper,
+    GlobalWrapper,
+    LocalAtRule,
+    GlobalAtRule,
+    MayBeGlobal,
+}
+
+impl CssModuleNestedScopeV0 {
+    pub fn from_prelude(selector: &str, dialect: crate::StyleDialect) -> Option<Self> {
+        if !selector.contains(':') {
+            return None;
+        }
+        let (tokens, errors) =
+            crate::tokenize(selector, &crate::BuiltinDialectExtension::new(dialect));
+        let mut start = skip_trivia_tokens(&tokens, 0, tokens.len());
+        let at_rule = tokens
+            .get(start)
+            .is_some_and(|t| t.kind == SyntaxKind::AtKeyword);
+        if at_rule {
+            let nest = crate::matches_ignore_ascii_case(tokens[start].text, &["@nest"]);
+            let escape = matches!(
+                dialect,
+                crate::StyleDialect::Scss | crate::StyleDialect::Sass
+            ) && crate::SassAtRootV0::from_tokens(&tokens[start..])
+                .is_some_and(|d| !d.unresolved && !d.selector_members.is_empty());
+            if !nest && !escape {
+                return None;
+            }
+            start += 1;
+        }
+        if !errors.is_empty() {
+            return Some(Self::MayBeGlobal);
+        }
+        if let Some(marker) = css_module_block_scope_marker_in_header(&tokens, start, tokens.len())
+        {
+            return Some(match (marker == "global", at_rule) {
+                (true, false) => Self::GlobalWrapper,
+                (false, false) => Self::LocalWrapper,
+                (true, true) => Self::GlobalAtRule,
+                (false, true) => Self::LocalAtRule,
+            });
+        }
+        let mut global = false;
+        let balanced = visit_module_selector(&tokens, start, tokens.len(), true, |event| {
+            if let ModuleSelectorSite::BranchEnd { local: false } = event {
+                global = true;
+            }
+        });
+        (!balanced || global).then_some(Self::MayBeGlobal)
+    }
+}
+
 /// A bare scope block marker, allowing CSS trivia around the tokens.
 pub fn css_module_scope_header(
     selector: &str,
     dialect: crate::StyleDialect,
 ) -> Option<&'static str> {
-    if !selector.contains(':') {
-        return None;
+    match CssModuleNestedScopeV0::from_prelude(selector, dialect)? {
+        CssModuleNestedScopeV0::LocalWrapper => Some("local"),
+        CssModuleNestedScopeV0::GlobalWrapper => Some("global"),
+        _ => None,
     }
-    let (tokens, errors) = crate::tokenize(selector, &crate::BuiltinDialectExtension::new(dialect));
-    if !errors.is_empty() {
-        return None;
-    }
-    css_module_block_scope_marker_in_header(&tokens, 0, tokens.len())
 }
 
 pub(crate) fn css_module_block_scope_marker_in_header(

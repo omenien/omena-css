@@ -278,6 +278,40 @@ pub(super) fn interpolation_offset(text: &str, dialect: StyleDialect) -> Option<
     None
 }
 
+/// Recover only the suffix after the last balanced, unescaped
+/// interpolation. Literal braces after it belong to the CSS name.
+/// Tokenize the interpolation once, including nested strings and calls.
+/// Unknown delimiters cannot prove an absent name.
+pub(super) fn interpolation_suffix(text: &str, first: usize, dialect: StyleDialect) -> &str {
+    let input = &text[first..];
+    let (tokens, errors) = crate::tokenize(input, &crate::BuiltinDialectExtension::new(dialect));
+    if !errors.is_empty() {
+        return "";
+    }
+    let mut next = 0;
+    let mut i = 0;
+    loop {
+        let Some(offset) = interpolation_offset(&input[next..], dialect) else {
+            return &input[next..];
+        };
+        let marker = next + offset;
+        while i < tokens.len() && usize::from(tokens[i].range.start()) < marker {
+            i += 1;
+        }
+        if !tokens
+            .get(i)
+            .is_some_and(|t| usize::from(t.range.start()) == marker && is_interpolation(t.kind))
+        {
+            return "";
+        }
+        let Some(end) = component_end(&tokens, i) else {
+            return "";
+        };
+        next = usize::from(tokens[end - 1].range.end());
+        i = end;
+    }
+}
+
 pub(super) fn component_end(tokens: &[Token<'_>], start: usize) -> Option<usize> {
     let mut stack = Vec::new();
     for (index, t) in tokens.iter().enumerate().skip(start) {
@@ -438,6 +472,33 @@ fn static_name(token: Token<'_>, dialect: StyleDialect) -> Option<String> {
 mod tests {
     use super::ParsedAnimationFactKind;
     use crate::{StyleDialect, collect_style_facts};
+
+    #[test]
+    fn literal_suffix_after_interpolations_narrows_dynamic_keyframes() {
+        use crate::{KeyframeDefinitionV0 as State, ParsedStyleDocumentV0};
+        let doc = ParsedStyleDocumentV0::new(
+            r##"@use "sass:string"; @keyframes "spin-#{string.unique-id()}-\#{1}"{ to{opacity:1} }"##,
+            StyleDialect::Scss,
+        );
+        assert_eq!(doc.keyframe_definition("spin-foo"), State::Absent);
+        assert!(matches!(
+            doc.keyframe_definition("spin-foo-#{1}"),
+            State::Possible { .. }
+        ));
+    }
+
+    #[test]
+    fn quoted_fragments_only_advance_past_balanced_markers() {
+        use super::interpolation_suffix as suffix;
+        for (s, expected) in [
+            (r"#{f('}')}--#{g(2)}-\#{x}", "-\\#{x}"),
+            (r"#{f('}')}--#{g(2)}-x}-", "-x}-"),
+            (r"#{f(3)}-\\#{g(4)}-literal", "-literal"),
+            ("#{n}-#{foo(-tail", ""),
+        ] {
+            assert_eq!(suffix(s, 0, StyleDialect::Scss), expected, "{s}");
+        }
+    }
 
     #[test]
     fn escaped_interpolation_in_a_quoted_name_is_a_literal_reference() {

@@ -19,7 +19,8 @@ use crate::runtime::lex_cache::lex_cached as lex;
 
 use crate::domains::{
     css_module_global::{
-        CssModuleScopeBlock, CssModuleScopeBlockKind, collect_css_module_scope_blocks,
+        CssModuleScopeBlock, collect_css_module_scope_blocks,
+        collect_css_module_scope_blocks_from_ir,
     },
     css_modules_values::at_rule_block_has_reachable_ordinary_rule,
     custom_property_icss::{
@@ -475,7 +476,7 @@ fn collect_tree_shake_css_custom_property_replacements(
             });
         }
     }
-    let scope_blocks = collect_css_module_scope_blocks(source, tokens);
+    let scope_blocks = collect_css_module_scope_blocks(source, tokens, dialect);
     let keyframes = collect_keyframes_rules(tokens);
     let reachable_keyframe_names = collect_reachable_keyframe_names(
         source,
@@ -865,7 +866,7 @@ fn collect_reachable_custom_property_names(
     let mut root_names = Vec::new();
     let mut dependencies_by_name =
         BTreeMap::<CanonicalCustomPropertyNameV0, Vec<CanonicalCustomPropertyNameV0>>::new();
-    let scope_blocks = collect_css_module_scope_blocks(source, tokens);
+    let scope_blocks = collect_css_module_scope_blocks(source, tokens, dialect);
     let keyframes = collect_keyframes_rules(tokens);
     let reachable_keyframe_names = collect_reachable_keyframe_names(
         source,
@@ -1269,39 +1270,6 @@ fn collect_static_custom_property_icss_export_rules_from_ir(
             })
         })
         .collect()
-}
-
-fn collect_css_module_scope_blocks_from_ir(ir: &TransformIrV0) -> Vec<CssModuleScopeBlock> {
-    let mut blocks = ir
-        .nodes()
-        .iter()
-        .filter(|node| !node.deleted && node.kind == IrNodeKindV0::StyleRule)
-        .filter_map(|node| css_module_scope_block_from_ir(ir, node))
-        .collect::<Vec<_>>();
-    blocks.sort_by_key(|block| (block.start, block.end));
-    blocks
-}
-
-fn css_module_scope_block_from_ir(
-    ir: &TransformIrV0,
-    node: &IrNodeV0,
-) -> Option<CssModuleScopeBlock> {
-    let selector = style_rule_selector_from_ir(ir, node)?;
-    let kind = if selector.eq_ignore_ascii_case(":local") {
-        CssModuleScopeBlockKind::Local
-    } else if selector.eq_ignore_ascii_case(":global") {
-        CssModuleScopeBlockKind::Global
-    } else {
-        return None;
-    };
-    let (body_start, body_end) = style_rule_body_bounds_from_ir(ir.source_text(), node)?;
-    Some(CssModuleScopeBlock {
-        start: node.source_span_start,
-        end: node.source_span_end,
-        body_start,
-        body_end,
-        kind,
-    })
 }
 
 fn at_rule_block_has_reachable_ordinary_rule_from_ir(

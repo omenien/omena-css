@@ -11,8 +11,8 @@ use crate::runtime::lex_cache::lex_cached as lex;
 
 use crate::domains::{
     css_module_global::{
-        CssModuleScopeBlock, CssModuleScopeBlockKind, collect_css_module_scope_blocks,
-        css_module_scope_kind_for_range,
+        CssModuleScopeBlockKind, collect_css_module_scope_blocks,
+        collect_css_module_scope_blocks_from_ir, css_module_scope_kind_for_range, may_be_global,
     },
     reachability::{normalize_reachable_class_name, selector_list_class_tree_shake_plan},
 };
@@ -100,14 +100,12 @@ fn collect_tree_shake_css_class_rule_replacements(
     let lexed = lex(source, dialect);
     let tokens = lexed.tokens();
     let rules = collect_declaration_ordinary_rule_slices(source, tokens);
-    let scope_blocks = collect_css_module_scope_blocks(source, tokens);
+    let scope_blocks = collect_css_module_scope_blocks(source, tokens, dialect);
     let mut removals = Vec::new();
     let mut replacements = Vec::new();
 
     for rule in &rules {
-        if css_module_scope_kind_for_range(rule.start, rule.end, &scope_blocks)
-            == Some(CssModuleScopeBlockKind::Global)
-        {
+        if may_be_global(rule.start, rule.end, &scope_blocks) {
             continue;
         }
         let Some(plan) =
@@ -163,9 +161,7 @@ fn collect_tree_shake_css_class_rule_replacements_from_ir(
         {
             continue;
         }
-        if css_module_scope_kind_for_range(rule.start, rule.end, &scope_blocks)
-            == Some(CssModuleScopeBlockKind::Global)
-        {
+        if may_be_global(rule.start, rule.end, &scope_blocks) {
             continue;
         }
         let Some(plan) =
@@ -198,40 +194,6 @@ fn collect_tree_shake_css_class_rule_replacements_from_ir(
     }
 
     (replacements, removals)
-}
-
-fn collect_css_module_scope_blocks_from_ir(ir: &TransformIrV0) -> Vec<CssModuleScopeBlock> {
-    let mut blocks = ir
-        .nodes()
-        .iter()
-        .filter(|node| !node.deleted && node.kind == IrNodeKindV0::StyleRule)
-        .filter_map(|node| css_module_scope_block_from_ir(ir, node))
-        .collect::<Vec<_>>();
-    blocks.sort_by_key(|block| (block.start, block.end));
-    blocks
-}
-
-fn css_module_scope_block_from_ir(
-    ir: &TransformIrV0,
-    node: &IrNodeV0,
-) -> Option<CssModuleScopeBlock> {
-    let selector = style_rule_selector_from_ir(ir, node)?;
-    let kind = match omena_parser::css_module_scope_header(
-        selector,
-        dialect_from_ir_label(ir.dialect)?,
-    )? {
-        "local" => CssModuleScopeBlockKind::Local,
-        "global" => CssModuleScopeBlockKind::Global,
-        _ => return None,
-    };
-    let (body_start, body_end) = style_rule_body_bounds_from_ir(ir.source_text(), node)?;
-    Some(CssModuleScopeBlock {
-        start: node.source_span_start,
-        end: node.source_span_end,
-        body_start,
-        body_end,
-        kind,
-    })
 }
 
 fn collect_declaration_ordinary_rule_slices_from_ir(ir: &TransformIrV0) -> Vec<SimpleRuleSlice> {
@@ -457,7 +419,7 @@ fn collect_resolved_css_module_composes_replacements(
     let lexed = lex(source, dialect);
     let tokens = lexed.tokens();
     let rules = collect_declaration_ordinary_rule_slices(source, tokens);
-    let scope_blocks = collect_css_module_scope_blocks(source, tokens);
+    let scope_blocks = collect_css_module_scope_blocks(source, tokens, dialect);
     let mut replacements = Vec::new();
 
     for rule in &rules {
@@ -672,10 +634,10 @@ fn collect_css_module_class_name_rewrite_replacements(
     let lexed = lex(source, dialect);
     let tokens = lexed.tokens();
     let rules = collect_declaration_ordinary_rule_slices(source, tokens);
-    let scope_blocks = collect_css_module_scope_blocks(source, tokens);
+    let scope_blocks = collect_css_module_scope_blocks(source, tokens, dialect);
     let mut replacements = Vec::new();
 
-    for block in &scope_blocks {
+    for block in scope_blocks.iter().filter(|b| b.is_wrapper()) {
         replacements.push(TransformIrSourceReplacementV0 {
             source_span_start: block.start,
             source_span_end: block.body_start,
@@ -792,7 +754,7 @@ fn collect_css_module_class_name_rewrite_replacements_from_ir(
     let scope_blocks = collect_css_module_scope_blocks_from_ir(ir);
     let mut replacements = Vec::new();
 
-    for block in &scope_blocks {
+    for block in scope_blocks.iter().filter(|b| b.is_wrapper()) {
         replacements.push(TransformIrSourceReplacementV0 {
             source_span_start: block.start,
             source_span_end: block.body_start,
@@ -1388,7 +1350,7 @@ fn collect_local_css_module_composes_edges(
     let lexed = lex(source, dialect);
     let tokens = lexed.tokens();
     let rules = collect_declaration_ordinary_rule_slices(source, tokens);
-    let scope_blocks = collect_css_module_scope_blocks(source, tokens);
+    let scope_blocks = collect_css_module_scope_blocks(source, tokens, dialect);
     let mut edges = Vec::new();
 
     for rule in &rules {

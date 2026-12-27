@@ -611,14 +611,6 @@ struct NestedSafetyCountsV0 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct SelectorBranch {
-    name: String,
-    name_span: ParserByteSpanV0,
-    bare_suffix_base: bool,
-    amp_suffix_depth: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 struct StyleBlock {
     names: Vec<String>,
     context_text: Option<String>,
@@ -1939,68 +1931,6 @@ fn summarize_wrappers(blocks: &[StyleBlock]) -> ParserIndexWrapperFactsV0 {
                 })
                 .collect(),
         ),
-    }
-}
-
-fn resolve_selector_group_tokens(
-    group: &[crate::Token<'_>],
-    parent_branches: &[SelectorBranch],
-) -> Vec<SelectorBranch> {
-    let (start, end) = crate::facts::selector_group_tail_range(group, 0, group.len());
-    if let Some((suffix, range)) = crate::facts::ampersand_suffix_selector(group, start, end) {
-        return parent_branches
-            .iter()
-            .map(|parent| SelectorBranch {
-                name: format!("{}{}", parent.name, suffix),
-                name_span: byte_span_for_range(range),
-                bare_suffix_base: parent.bare_suffix_base,
-                amp_suffix_depth: parent.amp_suffix_depth + 1,
-            })
-            .collect();
-    }
-    let names = crate::facts::collect_class_selector_names_from_header(group, start, end);
-    let bare_suffix_base = parent_branches.is_empty() && names.len() == 1;
-    names
-        .into_iter()
-        .map(|(name, range)| SelectorBranch {
-            name,
-            name_span: byte_span_for_range(range),
-            bare_suffix_base,
-            amp_suffix_depth: 0,
-        })
-        .collect()
-}
-
-fn classify_nested_safety(
-    header: &str,
-    branches: &[SelectorBranch],
-    parent_branches: &[SelectorBranch],
-    explicit_parent: bool,
-) -> &'static str {
-    if branches.is_empty() {
-        return "flat";
-    }
-    let is_nested = !parent_branches.is_empty() || explicit_parent;
-    if !is_nested {
-        return "flat";
-    }
-    let header = header.trim();
-    let bem_suffix_safe = branches.len() == 1
-        && parent_branches.len() == 1
-        && parent_branches[0].bare_suffix_base
-        && header.starts_with('&')
-        && (header[1..].trim_start().starts_with("__")
-            || header[1..].trim_start().starts_with("--"));
-    let chained_bem_modifier_safe = header.starts_with('&')
-        && header[1..].trim_start().starts_with("--")
-        && !parent_branches.is_empty()
-        && parent_branches
-            .iter()
-            .all(|parent| parent.amp_suffix_depth > 0);
-    if bem_suffix_safe || chained_bem_modifier_safe {
-        "bemSuffixSafe"
-    } else {
-        "nestedUnsafe"
     }
 }
 

@@ -267,15 +267,14 @@ pub(crate) use sass::{
     collect_sass_symbol_facts_from_sink,
 };
 pub use selectors::{
-    CssClassSiteV0, CssModuleSelectorSiteV0, CssSelectorBranchV0, ParsedSelectorFact,
-    ParsedSelectorFactKind, css_module_composition_owners, css_module_scope_header,
-    css_module_selector_sites, css_selector_branches,
+    CssClassSiteV0, CssModuleNestedScopeV0, CssModuleSelectorSiteV0, CssSelectorBranchV0,
+    ParsedSelectorFact, ParsedSelectorFactKind, css_module_composition_owners,
+    css_module_scope_header, css_module_selector_sites, css_selector_branches,
 };
 pub(crate) use selectors::{
-    SelectorBranch, SelectorParents, ampersand_suffix_selector,
-    collect_class_selector_names_from_header, collect_selector_facts_from_sink,
-    css_module_block_scope_marker_in_header, css_module_header_is_global_only,
-    resolve_selector_header, selector_group_tail_range, split_selector_groups,
+    SelectorBranch, SelectorParents, collect_class_selector_names_from_header,
+    collect_selector_facts_from_sink, css_module_block_scope_marker_in_header,
+    css_module_header_is_global_only, resolve_selector_header, split_selector_groups,
 };
 pub(crate) use variables::collect_variable_facts_from_sink;
 pub use variables::{ParsedVariableFact, ParsedVariableFactKind, ParsedVariableFactNameV0};

@@ -5,7 +5,7 @@ use omena_transform_cst::{IrNodeIdV0, IrNodeKindV0, IrNodeV0, TransformIrV0};
 use crate::runtime::lex_cache::lex_cached as lex;
 
 use crate::{
-    domains::css_module_global::{CssModuleScopeBlock, CssModuleScopeBlockKind},
+    domains::css_module_global::CssModuleScopeBlock,
     helpers::{
         collections::push_unique_string,
         identifiers::css_identifier_names_match,
@@ -19,7 +19,9 @@ use crate::{
     model::TransformSemanticRemovalCandidate,
 };
 
-use super::css_module_global::collect_css_module_scope_blocks;
+use super::css_module_global::{
+    collect_css_module_scope_blocks, collect_css_module_scope_blocks_from_ir,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct KeyframesRuleSlice {
@@ -332,7 +334,7 @@ pub(crate) fn collect_referenced_keyframe_names(
     referenced_keyframes(
         source,
         dialect,
-        &collect_css_module_scope_blocks(source, tokens),
+        &collect_css_module_scope_blocks(source, tokens, dialect),
         reachable_class_names,
     )
 }
@@ -371,51 +373,6 @@ fn referenced_keyframes(
         }
     }
     Some(names)
-}
-
-fn collect_css_module_scope_blocks_from_ir(ir: &TransformIrV0) -> Vec<CssModuleScopeBlock> {
-    let mut blocks = ir
-        .nodes()
-        .iter()
-        .filter(|node| !node.deleted && node.kind == IrNodeKindV0::StyleRule)
-        .filter_map(|node| css_module_scope_block_from_ir(ir, node))
-        .collect::<Vec<_>>();
-    blocks.sort_by_key(|block| (block.start, block.end));
-    blocks
-}
-
-fn css_module_scope_block_from_ir(
-    ir: &TransformIrV0,
-    node: &IrNodeV0,
-) -> Option<CssModuleScopeBlock> {
-    let selector = style_rule_selector_from_ir(ir, node)?;
-    let kind = if selector.eq_ignore_ascii_case(":local") {
-        CssModuleScopeBlockKind::Local
-    } else if selector.eq_ignore_ascii_case(":global") {
-        CssModuleScopeBlockKind::Global
-    } else {
-        return None;
-    };
-    let span = node.block_span.as_ref()?;
-    let (body_start, body_end) = (span.body_start, span.body_end);
-    Some(CssModuleScopeBlock {
-        start: node.source_span_start,
-        end: node.source_span_end,
-        body_start,
-        body_end,
-        kind,
-    })
-}
-
-fn style_rule_selector_from_ir<'source>(
-    ir: &'source TransformIrV0,
-    node: &IrNodeV0,
-) -> Option<&'source str> {
-    let source = ir.source_text();
-    let span = node.block_span.as_ref()?;
-    source
-        .get(span.prelude_start..span.open_brace_start)
-        .map(|s| s.trim_matches(|c: char| c.is_ascii_whitespace()))
 }
 
 pub(crate) fn in_unreachable_keyframe(

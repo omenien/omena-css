@@ -1,4 +1,6 @@
+use omena_parser::{CssModuleNestedScopeV0 as Scope, StyleDialect};
 use omena_syntax::SyntaxKind;
+use omena_transform_cst::{IrNodeKindV0, TransformIrV0};
 
 use crate::helpers::{
     rules::{first_non_trivia_token_start, set_prelude_start},
@@ -17,12 +19,19 @@ pub(crate) struct CssModuleScopeBlock {
     pub(crate) end: usize,
     pub(crate) body_start: usize,
     pub(crate) body_end: usize,
-    pub(crate) kind: CssModuleScopeBlockKind,
+    scope: Scope,
+}
+
+impl CssModuleScopeBlock {
+    pub(crate) fn is_wrapper(&self) -> bool {
+        matches!(self.scope, Scope::GlobalWrapper | Scope::LocalWrapper)
+    }
 }
 
 pub(crate) fn collect_css_module_scope_blocks(
     source: &str,
     tokens: &[omena_parser::LexedToken],
+    dialect: StyleDialect,
 ) -> Vec<CssModuleScopeBlock> {
     let mut blocks = Vec::new();
     let mut depth = 0usize;
@@ -37,9 +46,9 @@ pub(crate) fn collect_css_module_scope_blocks(
                     && let Some(start) = first_non_trivia_token_start(tokens, prelude_start, index)
                 {
                     let prelude = source[start..token_start(&tokens[index])].trim();
-                    if let Some(kind) = css_module_scope_block_kind(prelude) {
+                    if let Some(scope) = Scope::from_prelude(prelude, dialect) {
                         blocks.push(CssModuleScopeBlock {
-                            kind,
+                            scope,
                             start,
                             end: token_end(&tokens[close_index]),
                             body_start: token_end(&tokens[index]),
@@ -65,15 +74,33 @@ pub(crate) fn collect_css_module_scope_blocks(
     blocks
 }
 
-fn css_module_scope_block_kind(prelude: &str) -> Option<CssModuleScopeBlockKind> {
-    let prelude = prelude.trim();
-    if prelude.eq_ignore_ascii_case(":local") {
-        return Some(CssModuleScopeBlockKind::Local);
-    }
-    if prelude.eq_ignore_ascii_case(":global") {
-        return Some(CssModuleScopeBlockKind::Global);
-    }
-    None
+/// Project precisely the same scope policy from active IR nodes. At-rule
+/// preludes can introduce a selector without being a style-rule node.
+pub(crate) fn collect_css_module_scope_blocks_from_ir(
+    ir: &TransformIrV0,
+) -> Vec<CssModuleScopeBlock> {
+    let dialect = crate::helpers::dialect_from_ir_label(ir.dialect).unwrap_or(StyleDialect::Css);
+    let mut blocks = ir
+        .nodes()
+        .iter()
+        .filter(|n| !n.deleted && matches!(n.kind, IrNodeKindV0::StyleRule | IrNodeKindV0::AtRule))
+        .filter_map(|n| {
+            let span = n.block_span.as_ref()?;
+            let prelude = ir
+                .source_text()
+                .get(span.prelude_start..span.open_brace_start)?;
+            let scope = Scope::from_prelude(prelude, dialect)?;
+            Some(CssModuleScopeBlock {
+                start: n.source_span_start,
+                end: n.source_span_end,
+                body_start: span.body_start,
+                body_end: span.body_end,
+                scope,
+            })
+        })
+        .collect::<Vec<_>>();
+    blocks.sort_by_key(|b| (b.start, b.end));
+    blocks
 }
 
 pub(crate) fn css_module_scope_kind_for_range(
@@ -81,9 +108,26 @@ pub(crate) fn css_module_scope_kind_for_range(
     end: usize,
     blocks: &[CssModuleScopeBlock],
 ) -> Option<CssModuleScopeBlockKind> {
+    // The parser takes the first explicit enclosing scope. A mixed
+    // branch does not transfer global ownership to a local binding.
     blocks
         .iter()
         .filter(|block| start >= block.body_start && end <= block.body_end)
-        .min_by_key(|block| block.body_end.saturating_sub(block.body_start))
-        .map(|block| block.kind)
+        .find_map(|block| match block.scope {
+            Scope::GlobalWrapper | Scope::GlobalAtRule => Some(CssModuleScopeBlockKind::Global),
+            Scope::LocalWrapper | Scope::LocalAtRule => Some(CssModuleScopeBlockKind::Local),
+            Scope::MayBeGlobal => None,
+        })
+}
+
+pub(crate) fn may_be_global(start: usize, end: usize, blocks: &[CssModuleScopeBlock]) -> bool {
+    // A global expansion suffices to invalidate a local absence proof.
+    blocks.iter().any(|block| {
+        start >= block.body_start
+            && end <= block.body_end
+            && matches!(
+                block.scope,
+                Scope::MayBeGlobal | Scope::GlobalWrapper | Scope::GlobalAtRule
+            )
+    })
 }

@@ -431,7 +431,8 @@ impl<'a, 't> Graph<'a, 't> {
                     super::animations::interpolation_offset(inner, self.sink.dialect())
             {
                 let prefix = &inner[..marker];
-                let suffix = inner.rsplit_once('}').map_or("", |p| p.1);
+                let suffix =
+                    super::animations::interpolation_suffix(inner, marker, self.sink.dialect());
                 result.partial.push(Partial {
                     prefix: decode_css_identifier_escapes(prefix).into_owned(),
                     suffix: decode_css_identifier_escapes(suffix).into_owned(),
