@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 // A hit on a dependency must never be used as proof of a hit on the parser.
@@ -32,6 +33,9 @@ export function verifyParserBuild(messages, expected, stats) {
     assert.equal(stats.cache_misses.counts.Rust ?? 0, 0, "unexpected Rust miss");
     assert.equal(stats.compilations, 0, "cache replay compiled from source");
     assert.equal(stats.compile_fails, 0);
+    assert.equal(stats.cache_errors?.counts?.Rust ?? 0, 0, "cache service reported Rust errors");
+    assert.equal(stats.cache_read_errors ?? 0, 0);
+    assert.equal(stats.cache_write_errors ?? 0, 0);
   }
   return {
     package: unit.package_id,
@@ -46,7 +50,35 @@ export function compareParserDigests(cached, plain) {
   assert.equal(cached, plain, "sccache-served and plain rlib bytes differ");
 }
 
-function compare() {
+// A backend error may leave us with one valid *compilation*, never evidence
+// of a hit. Retry just that case once after a cache service rate window.
+// Do not retry on a normal miss, a wrong unit, an unexpected stat or any
+// mismatch. A successful retry still needs the original clean control.
+export async function measuredParserReplay(expected, replay, reprime) {
+  const first = replay(1);
+  assert.ok(first.stats, "missing sccache statistics");
+  const { stats } = first;
+  const failedRead =
+    stats.requests_executed === 1 &&
+    stats.cache_errors?.counts?.Rust === 1 &&
+    stats.cache_read_errors === 1 &&
+    (stats.cache_hits.counts.Rust ?? 0) === 0 &&
+    stats.cache_misses.counts.Rust === 1 &&
+    stats.compilations === 1 &&
+    stats.compile_fails === 0;
+  if (failedRead) {
+    const original = verifyParserBuild(first.messages, expected);
+    await reprime();
+    const retry = replay(2);
+    assert.ok(retry.stats, "missing sccache retry statistics");
+    const unit = verifyParserBuild(retry.messages, expected, retry.stats);
+    assert.deepEqual(unit, original, "parser unit changed on retry");
+    return { cached: retry.messages, unit };
+  }
+  return { cached: first.messages, unit: verifyParserBuild(first.messages, expected, stats) };
+}
+
+async function compare() {
   const dir = mkdtempSync(path.join(tmpdir(), "omena-sccache-"));
   const target = path.join(dir, "target");
   const expected = path.join(target, "debug", "libomena_parser.rlib");
@@ -135,13 +167,23 @@ function compare() {
   };
   try {
     timed("prepareMs", "sccache");
-    reset();
-    invoke("sccache", ["--zero-stats"]);
-    const cached = timed("hitMs", "sccache");
-    const { stats } = JSON.parse(invoke("sccache", ["--show-stats", "--stats-format", "json"]));
-    assert.ok(stats, "missing sccache statistics");
-    console.log(JSON.stringify({ phase: "cache", stats }));
-    const unit = verifyParserBuild(cached, expected, stats);
+    const { cached, unit } = await measuredParserReplay(
+      expected,
+      (attempt) => {
+        reset();
+        invoke("sccache", ["--zero-stats"]);
+        const messages = timed(attempt === 1 ? "hitMs" : "retryHitMs", "sccache");
+        const { stats } = JSON.parse(invoke("sccache", ["--show-stats", "--stats-format", "json"]));
+        console.log(JSON.stringify({ phase: "cache", attempt, stats }));
+        return { messages, stats };
+      },
+      async () => {
+        console.log(JSON.stringify({ phase: "backend-read-error", retryAfterMs: 60_000 }));
+        await delay(60_000);
+        reset();
+        verifyParserBuild(timed("reprimeMs", "sccache"), expected);
+      },
+    );
     const cacheDigest = digest();
     const cachedOutput = consumer(cached);
     reset();
@@ -170,4 +212,4 @@ function compare() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) compare();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await compare();

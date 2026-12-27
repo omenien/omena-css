@@ -388,6 +388,37 @@ jobs:
           job-name: benchmark-complexity
           run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
+  # Independent consumers. The protocol harness requires the staged LSP
+  # executable only. The package gate installs and loads the Windows addon.
+  native-api-windows:
+    permissions:
+      contents: read
+      issues: write
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # immutable revision; upstream v1 is a moving tag
+        with:
+          toolchain: "1.100.1"
+      - uses: ./.github/actions/cache-rust
+      - uses: ./.github/actions/sync-release-metadata
+      - run: pnpm omena-check run core/build/omena-napi --summary
+      - run: pnpm omena-check run release/check/packaged-omena-napi-crossplatform --summary
+      - run: cargo test --manifest-path rust/Cargo.toml -p omena-testkit path_identity
+      - name: Escalate scheduled failure
+        if: ${{ failure() && github.event_name == 'schedule' }}
+        uses: ./.github/actions/escalate-ci-failure
+        with:
+          title: "CI failure: nightly-soak / native-api-windows"
+          body: "The Windows native package or path identity gate failed."
+          workflow-name: Nightly Soak
+          job-name: native-api-windows
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
   protocol-windows:
     permissions:
       contents: read
@@ -403,7 +434,6 @@ jobs:
         with:
           toolchain: "1.100.1"
       - uses: ./.github/actions/cache-rust
-      - uses: ./.github/actions/cache-rust
         with:
           shared-key: cme-inproc-host
           workspaces: rust/inproc-host -> target
@@ -414,12 +444,9 @@ jobs:
         run: cargo build -p omena-lsp-inproc --release --locked
       - run: node ./scripts/prepare-omena-lsp-server.mjs
       - run: node ./scripts/check-prepared-lsp-server.mjs
-      - run: pnpm omena-check run core/build/omena-napi --summary
       - run: pnpm omena-check run test/protocol --summary
         env:
           OMENA_PROTOCOL_REQUIRE_PACKAGED: "1"
-      - run: pnpm omena-check run release/check/packaged-omena-napi-crossplatform --summary
-      - run: cargo test --manifest-path rust/Cargo.toml -p omena-testkit path_identity
       - name: Escalate scheduled failure
         if: ${{ failure() && github.event_name == 'schedule' }}
         uses: ./.github/actions/escalate-ci-failure

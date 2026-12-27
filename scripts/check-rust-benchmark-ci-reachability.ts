@@ -231,9 +231,10 @@ for (const [nightlyJob, lanes, requiresValgrind] of [
     ],
     true,
   ],
+  ["  protocol-windows:", ["test/protocol"], false],
   [
-    "  protocol-windows:",
-    ["core/build/omena-napi", "test/protocol", "release/check/packaged-omena-napi-crossplatform"],
+    "  native-api-windows:",
+    ["core/build/omena-napi", "release/check/packaged-omena-napi-crossplatform"],
     false,
   ],
 ] as const) {

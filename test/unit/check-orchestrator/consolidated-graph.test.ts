@@ -6,6 +6,7 @@ import { loadCiWorkflowRegistry } from "../../../packages/check-orchestrator/src
 
 import {
   verifyParserBuild,
+  measuredParserReplay,
   compareParserDigests,
 } from "../../../scripts/check-sccache-divergence.mjs";
 
@@ -186,7 +187,7 @@ describe("consolidated CI graph (g131-S3)", () => {
     expect(divergence).toContain("node ./scripts/check-sccache-divergence.mjs");
   });
 
-  it("requires one actual Rust cache service on the rebuilt parser and byte agreement", () => {
+  it("requires one actual Rust cache service on the rebuilt parser and byte agreement", async () => {
     const file = "/target/debug/libomena_parser.rlib";
     const parser = {
       reason: "compiler-artifact",
@@ -222,6 +223,52 @@ describe("consolidated CI graph (g131-S3)", () => {
       log({ ...parser, target: { name: "dependency" } }),
     ])
       expect(() => verifyParserBuild(logData, file, stats)).toThrow();
+    const failedBackend = {
+      ...stats,
+      cache_errors: { counts: { Rust: 1 } },
+      cache_read_errors: 1,
+      cache_write_errors: 1,
+      cache_hits: { counts: {} },
+      cache_misses: { counts: { Rust: 1 } },
+      compilations: 1,
+    };
+    const probe = (first: unknown, second: unknown, messages = log(parser)) => {
+      const calls: string[] = [];
+      const done = measuredParserReplay(
+        file,
+        (attempt: number) => {
+          calls.push("play" + attempt);
+          return {
+            messages: attempt === 1 ? messages : log(parser),
+            stats: attempt === 1 ? first : second,
+          };
+        },
+        () => {
+          calls.push("prime");
+        },
+      );
+      return { calls, done };
+    };
+    const retry = probe(failedBackend, stats);
+    await expect(retry.done).resolves.toMatchObject({ cached: log(parser) });
+    expect(retry.calls).toEqual(["play1", "prime", "play2"]);
+    const persistent = probe(failedBackend, failedBackend);
+    await expect(persistent.done).rejects.toThrow();
+    expect(persistent.calls).toEqual(["play1", "prime", "play2"]);
+    const invalidSamples = [
+      probe({ ...failedBackend, cache_errors: { counts: {} }, cache_read_errors: 0 }, stats),
+      probe(failedBackend, stats, log({ ...parser, fresh: true })),
+      probe({ ...failedBackend, compile_fails: 1 }, stats),
+      probe({ ...stats, cache_read_errors: 1 }, stats),
+      probe(undefined, stats),
+    ];
+    await Promise.all(
+      invalidSamples.map(async (bad) => {
+        await expect(bad.done).rejects.toThrow();
+        expect(bad.calls).toEqual(["play1"]);
+      }),
+    );
+    await expect(probe(failedBackend, undefined).done).rejects.toThrow();
     expect(() => compareParserDigests("", "")).toThrow();
     expect(() => compareParserDigests("1".repeat(64), "2".repeat(64))).toThrow();
     compareParserDigests("1".repeat(64), "1".repeat(64));

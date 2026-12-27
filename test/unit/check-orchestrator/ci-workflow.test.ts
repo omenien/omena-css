@@ -82,7 +82,9 @@ jobs:
 it("checks the locked staged server before every native handoff", () => {
   const read = (file: string) => readFileSync(path.join(repoRoot, file), "utf8");
   const build = JSON.parse(read("package.json")).scripts["build:omena-lsp-server"];
-  const windows = parseYaml(read(".github/workflows/nightly-soak.yml")).jobs["protocol-windows"];
+  const { jobs } = parseYaml(read(".github/workflows/nightly-soak.yml"));
+  const windows = jobs["protocol-windows"];
+  const addon = jobs["native-api-windows"];
   const native = Object.values<{ steps: { run?: string }[] }>(
     parseYaml(read(".github/workflows/_build-native-binaries.yml")).jobs,
   ).find((job) => job.steps.some((step) => step.run?.includes("prepare-omena-lsp")));
@@ -97,7 +99,27 @@ it("checks the locked staged server before every native handoff", () => {
     );
   }
   expect(commands(native!)).toMatch(/check-prepared-lsp-server\.mjs[\s\S]+tar -czf/u);
-  expect(commands(windows)).toMatch(/check-prepared-lsp-server\.mjs[\s\S]+pnpm omena-check run/u);
+  for (const job of [windows, addon]) {
+    expect(job["runs-on"]).toBe("windows-latest");
+    expect(job.needs).toBeUndefined();
+    expect(job["continue-on-error"]).toBeUndefined();
+    expect(
+      job.steps.some((step: { uses?: string }) => step.uses?.endsWith("escalate-ci-failure")),
+    ).toBe(true);
+  }
+  expect(commands(windows)).toMatch(
+    /check-prepared-lsp-server\.mjs[\s\S]+pnpm omena-check run test\/protocol/u,
+  );
+  expect(
+    windows.steps.find((s: { run?: string }) => s.run?.includes("run test/protocol")).env
+      .OMENA_PROTOCOL_REQUIRE_PACKAGED,
+  ).toBe("1");
+  expect(commands(windows)).not.toContain("build/omena-napi");
+  expect(commands(addon)).toMatch(
+    /run core\/build\/omena-napi[\s\S]+run release\/check\/packaged-omena-napi-crossplatform/u,
+  );
+  expect(commands(addon)).toContain("-p omena-testkit path_identity");
+  expect(commands(addon)).not.toContain("build -p omena-lsp-inproc");
 });
 
 describe("nightly custom property coverage", () => {
