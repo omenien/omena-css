@@ -28,7 +28,7 @@
       "id": "mkn-less-modules",
       "repository": "https://github.com/SolidZORO/mkn",
       "pin": "SolidZORO/mkn@b51ee2faa4e9b23862ebd532759f8ef860b9fb15",
-      "factSetHash": "3ab9cf3d03bfbcc9ddc9d358c887c1e0f15f9b4b54c15d3b59f2ab036c2e1c9f",
+      "factSetHash": "4d2fa3ebbc78f3d78ef28119b1adbd0c693c80f45659579551df627bda9272aa",
       "factCount": 25,
       "diffKind": "pass"
     }

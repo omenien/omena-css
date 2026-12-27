@@ -25,6 +25,86 @@ pub struct SassResolverV0<'a> {
     pub load_paths: Option<&'a [String]>,
 }
 
+/// A single Sass probe can be owned by multiple logical buffers. An
+/// exact URI is authoritative. A canonical alias is only a candidate until
+/// the set of open documents establishes one owner.
+enum ProbeHit {
+    Document(String),
+    ConflictingOwners(Vec<String>),
+}
+
+#[derive(Debug)]
+pub(super) struct LiveStyleOwners {
+    generation: u64,
+    paths: BTreeMap<String, Vec<String>>,
+}
+
+impl LiveStyleOwners {
+    fn collect<'a>(available: impl Iterator<Item = &'a str>) -> Self {
+        let generation = omena_resolver_style_identity_generation();
+        let mut paths = BTreeMap::<String, Vec<String>>::new();
+        // A graph may supply a file URI and its native spelling for one
+        // document. Distinguish separate logical paths, not encodings.
+        for path in available {
+            let logical = SourceStyleViewV0::path(path);
+            let owners = paths
+                .entry(canonicalize_omena_resolver_style_identity_path(&logical))
+                .or_default();
+            if let Some(existing) = owners
+                .iter_mut()
+                .find(|item| SourceStyleViewV0::path(item) == logical)
+            {
+                if path == logical {
+                    *existing = logical;
+                }
+            } else {
+                owners.push(path.to_owned());
+            }
+        }
+        Self { generation, paths }
+    }
+
+    fn lookup(&self, canonical: &str) -> Option<ProbeHit> {
+        let owners = self.paths.get(canonical)?;
+        match owners.as_slice() {
+            [] => None,
+            [only] => Some(ProbeHit::Document(only.clone())),
+            _ => Some(ProbeHit::ConflictingOwners(owners.clone())),
+        }
+    }
+}
+
+impl SourceStyleViewV0 {
+    fn sass_candidate(&self, path: &str) -> Option<ProbeHit> {
+        if self.owns_candidate(path) {
+            return Some(ProbeHit::Document(
+                self.disk_target(path).unwrap_or(path).to_owned(),
+            ));
+        }
+        if self.is_frozen()
+            || !is_omena_resolver_indexable_style_module_path(path)
+            || !Path::new(path).is_file()
+        {
+            return None;
+        }
+        let canonical = canonicalize_omena_resolver_style_identity_path(path);
+        if !self.present.is_empty() {
+            let collect = || LiveStyleOwners::collect(self.present.iter().map(String::as_str));
+            let cached = self.live_owners.get_or_init(collect);
+            let owner = if cached.generation == omena_resolver_style_identity_generation() {
+                cached.lookup(&canonical)
+            } else {
+                // A reused host view can outlive a retargeted link.
+                collect().lookup(&canonical)
+            };
+            if owner.is_some() {
+                return owner;
+            }
+        }
+        Some(ProbeHit::Document(canonical))
+    }
+}
+
 impl SassResolverV0<'_> {
     pub fn resolve_in_view(
         self,
@@ -84,17 +164,7 @@ impl SassResolverV0<'_> {
             importer,
             specifier,
             directive,
-            |path| {
-                if view.owns_candidate(path) {
-                    return Some(view.disk_target(path).unwrap_or(path).to_owned());
-                }
-                if view.is_frozen() || !is_omena_resolver_indexable_style_module_path(path) {
-                    return None;
-                }
-                Path::new(path)
-                    .is_file()
-                    .then(|| canonicalize_omena_resolver_style_identity_path(path))
-            },
+            |path| view.sass_candidate(path),
             || inventory,
         )
     }
@@ -110,13 +180,14 @@ impl SassResolverV0<'_> {
         // Borrow the caller's index. In particular, never rebuild it for each
         // absent partial, extension or directory candidate.
         let owned = std::cell::OnceCell::new();
+        let owners = std::cell::OnceCell::new();
         let (mut result, _) = self.resolve(
             importer,
             specifier,
             directive,
             |path| {
                 if available.contains(path) {
-                    return Some(path.to_owned());
+                    return Some(ProbeHit::Document(path.to_owned()));
                 }
                 if available.is_empty() {
                     return None;
@@ -131,9 +202,19 @@ impl SassResolverV0<'_> {
                 });
                 let key = canonicalize_omena_resolver_style_identity_path(path);
                 let hit = index.available_by_identity.get(&key)?;
-                (available.contains(hit.as_str())
-                    && canonicalize_omena_resolver_style_identity_path(hit) == key)
-                    .then(|| hit.clone())
+                if !available.contains(hit.as_str())
+                    || canonicalize_omena_resolver_style_identity_path(hit) != key
+                {
+                    return None;
+                }
+                if index.available_by_identity.len() == available.len() {
+                    return Some(ProbeHit::Document(hit.clone()));
+                }
+                // The flattened V0 index is a candidate finder. Do not let
+                // insertion order grant one of several aliases ownership.
+                owners
+                    .get_or_init(|| LiveStyleOwners::collect(available.iter().copied()))
+                    .lookup(&key)
             },
             || available.iter().copied(),
         );
@@ -150,7 +231,7 @@ impl SassResolverV0<'_> {
         importer: &str,
         specifier: &str,
         directive: SassDirectiveV0,
-        lookup: impl Fn(&str) -> Option<String>,
+        lookup: impl Fn(&str) -> Option<ProbeHit>,
         inventory: impl FnOnce() -> I,
     ) -> (SassResolutionV0, Option<String>) {
         let native = crate::file_uri::file_uri_to_path(importer);
@@ -210,7 +291,7 @@ impl SassResolverV0<'_> {
 
     fn route(
         self,
-        p: &mut Probes<impl Fn(&str) -> Option<String>>,
+        p: &mut Probes<impl Fn(&str) -> Option<ProbeHit>>,
         from: &str,
         source: &str,
     ) -> bool {
@@ -293,7 +374,7 @@ struct Probes<F> {
     kind: &'static str,
     ambiguous: Vec<String>,
 }
-impl<F: Fn(&str) -> Option<String>> Probes<F> {
+impl<F: Fn(&str) -> Option<ProbeHit>> Probes<F> {
     fn done(&self) -> bool {
         self.kind != "unresolved"
     }
@@ -303,10 +384,25 @@ impl<F: Fn(&str) -> Option<String>> Probes<F> {
             if !self.seen.insert(path.clone()) {
                 continue;
             }
-            if let Some(found) = (self.lookup)(&path) {
-                matches.push((path.clone(), found));
+            self.reads.push(path.clone());
+            match (self.lookup)(&path) {
+                None => {}
+                Some(ProbeHit::Document(found)) => {
+                    matches.push((path, found));
+                }
+                Some(ProbeHit::ConflictingOwners(owners)) => {
+                    self.reads.extend(owners.iter().cloned());
+                    self.ambiguous.extend(owners);
+                }
             }
-            self.reads.push(path);
+        }
+        if !self.ambiguous.is_empty() {
+            self.ambiguous
+                .extend(matches.into_iter().map(|(path, _)| path));
+            self.ambiguous.sort();
+            self.ambiguous.dedup();
+            self.kind = "ambiguousSassModule";
+            return true;
         }
         match matches.len() {
             0 => return false,

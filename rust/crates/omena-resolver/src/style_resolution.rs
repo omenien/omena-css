@@ -1151,6 +1151,8 @@ pub fn build_omena_resolver_style_module_confirmation_identity_index(
 pub struct SourceStyleViewV0 {
     present: BTreeSet<String>,
     disk_targets: BTreeMap<String, String>,
+    // Built only on a live disk hit. Frozen receivers must never consult it.
+    live_owners: std::sync::OnceLock<sass_load_paths::LiveStyleOwners>,
     frozen: bool,
 }
 impl SourceStyleViewV0 {
@@ -1158,6 +1160,7 @@ impl SourceStyleViewV0 {
         Self {
             present: paths.into_iter().map(Self::path).collect(),
             disk_targets: BTreeMap::new(),
+            live_owners: std::sync::OnceLock::new(),
             frozen: false,
         }
     }

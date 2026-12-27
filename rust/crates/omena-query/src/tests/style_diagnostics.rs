@@ -6436,3 +6436,52 @@ fn resident_sass_sites_keep_spelling_separate_from_export_identity_and_document_
     assert_eq!(read("ink-name")?, (first, original));
     Ok(())
 }
+
+#[test]
+fn import_diagnostics_follow_the_importers_language() -> Result<(), &'static str> {
+    for (path, request, owner) in [
+        ("/tmp/app.css", "./asset.css", None),
+        ("/tmp/app.css", "./without-extension", None),
+        ("/tmp/app.scss", "./asset.css", None),
+        ("/tmp/app.scss", "./missing", Some("Sass module")),
+        ("/tmp/app.less", "./missing.less", Some("Less import")),
+    ] {
+        let text = format!("@import '{request}';.a{{color:red}}");
+        let docs = [OmenaQueryStyleSourceInputV0 {
+            style_path: path.to_string(),
+            style_source: text.clone(),
+        }];
+        let workspace = crate::summarize_omena_query_style_diagnostics_for_workspace_file(
+            path,
+            &docs,
+            &[],
+            &[],
+            None,
+        )
+        .ok_or("workspace diagnostics")?;
+        let immediate = crate::OmenaWorkspaceEngineV0::default().target_sass_import_diagnostics(
+            path,
+            &text,
+            &docs,
+            &Default::default(),
+            &[],
+        );
+        for diagnostics in [workspace.diagnostics, immediate] {
+            let relevant = diagnostics
+                .iter()
+                .filter(|d| d.code == "missing-module")
+                .collect::<Vec<_>>();
+            assert_eq!(
+                relevant.len(),
+                usize::from(owner.is_some()),
+                "{path} {request}: {diagnostics:?}"
+            );
+            if let Some(label) = owner {
+                assert!(
+                    relevant[0].message.contains(label) && relevant[0].message.contains(request)
+                );
+            }
+        }
+    }
+    Ok(())
+}

@@ -1488,6 +1488,70 @@ fn local_sass_aliases_and_linked_packages_use_the_selected_logical_candidate()
             bad.push((request, extra, resolution.bridge_urls));
         }
     }
+    fs::create_dir_all(root.join("src/real"))?;
+    symlink("real", root.join("src/alias"))?;
+    symlink("real", root.join("src/alias2"))?;
+    fs::write(
+        root.join("src/real/_c.scss"),
+        "@forward '../stale'; $disk:red;",
+    )?;
+    for (specifier, open) in [("real/c", "alias"), ("alias/c", "real")] {
+        let app = source(
+            "App.module.scss",
+            &format!("@use '{specifier}' as t; .a{{color:t.$edit}}"),
+        );
+        let overlay = source(&format!("src/{open}/_c.scss"), "$edit:blue;");
+        for docs in [
+            [app.clone(), overlay.clone()],
+            [overlay.clone(), app.clone()],
+        ] {
+            let (resolution, extra) =
+                crate::resolve_local_style_diagnostic_inputs(&docs, &[], &inputs);
+            assert!(extra.is_empty(), "{specifier}: {extra:?}");
+            assert_eq!(resolution.generation_count, 0);
+            assert!(!resolution.bridge_urls.iter().any(|u| u.contains("stale")));
+            assert!(
+                resolution
+                    .bridge_urls
+                    .iter()
+                    .any(|u| u.ends_with(&format!("/{open}/_c.scss")))
+            );
+        }
+    }
+    let docs = [
+        source("App.module.scss", "@use 'real/c';"),
+        source("src/alias/_c.scss", "$a:red;"),
+        source("src/alias2/_c.scss", "$b:blue;"),
+    ];
+    let (resolution, extra) = crate::resolve_local_style_diagnostic_inputs(&docs, &[], &inputs);
+    assert!(extra.is_empty(), "{extra:?}");
+    assert_eq!(resolution.generation_count, 0);
+    let paths = docs
+        .iter()
+        .map(|d| d.style_path.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    let at = docs[0].style_path.as_str();
+    let roots = [root.join("src").to_string_lossy().into_owned()];
+    let resolver = omena_resolver::SassResolverV0 {
+        load_paths: Some(&roots),
+        ..Default::default()
+    };
+    let kind = omena_resolver::SassDirectiveV0::Module;
+    let live = omena_resolver::SourceStyleViewV0::live(paths.iter().copied());
+    let frozen = omena_resolver::SourceStyleViewV0::frozen(paths.iter().copied(), &[]);
+    let result = resolver.resolve_in_view(at, "real/c", kind, &live);
+    let graph = resolver.resolve_in_graph(at, "real/c", kind, &paths, None);
+    assert_eq!(result.ambiguous.len(), 2);
+    assert_eq!(result.ambiguous, graph.ambiguous);
+    assert!(graph.resolution.resolved_style_path.is_none());
+    assert!(result.resolution.resolved_style_path.is_none());
+    let exact = resolver.resolve_in_view(at, "alias/c", kind, &live);
+    assert_eq!(
+        exact.resolution.resolved_style_path.as_deref(),
+        Some(docs[1].style_path.as_str())
+    );
+    let recorded = resolver.resolve_in_view(at, "real/c", kind, &frozen);
+    assert!(recorded.ambiguous.is_empty() && recorded.resolution.resolved_style_path.is_none());
     for (request, expected) in [
         ("kit/colors", 1),
         ("node_modules/kit/colors", 1),

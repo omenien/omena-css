@@ -50,6 +50,12 @@ pub(in crate::style) fn summarize_omena_query_sass_module_resolution_identity_di
     workspace_sources: &[OmenaQueryStyleSourceInputV0],
     resolution: &OmenaQuerySassModuleCrossFileResolutionV0,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
+    if !matches!(
+        omena_parser_dialect_for_style_path(target_style_path),
+        OmenaParserStyleDialect::Scss | OmenaParserStyleDialect::Sass
+    ) {
+        return Vec::new();
+    }
     let Some(target) = workspace_sources
         .iter()
         .find(|source| source.style_path == target_style_path)

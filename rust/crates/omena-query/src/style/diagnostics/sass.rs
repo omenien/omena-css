@@ -767,6 +767,12 @@ fn unresolved_sass_import_diagnostics_from_edges<'a>(
     target_facts: &omena_parser::ParsedStyleFacts,
     edges: impl IntoIterator<Item = ResolvedSassImportEdgeForDiagnostic<'a>>,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
+    let dialect = omena_parser_dialect_for_style_path(target_style_path);
+    // Plain CSS imports are runtime URLs. An incomplete workspace graph
+    // cannot turn them into Dart Sass compilation failures.
+    if dialect == OmenaParserStyleDialect::Css {
+        return Vec::new();
+    }
     let line_index = omena_query_line_index(target_style_source);
     let mut emitted = BTreeSet::new();
     let mut diagnostics = Vec::new();
@@ -824,6 +830,11 @@ fn unresolved_sass_import_diagnostics_from_edges<'a>(
                     "Ambiguous Sass module '{}'. Conflicting candidates: {}",
                     edge.source,
                     edge.ambiguous.join(", ")
+                )
+            } else if dialect == OmenaParserStyleDialect::Less {
+                format!(
+                    "Cannot resolve Less import '{}' in this workspace.",
+                    edge.source
                 )
             } else {
                 format!(
