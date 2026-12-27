@@ -21,11 +21,16 @@ runs:
         workspaces: ${{ inputs.workspaces }}
         shared-key: ${{ inputs.shared-key }}
         cache-targets: ${{ inputs.cache-targets }}
-    # g131-S4: sccache rides BEHIND the OMENA_SCCACHE=on switch (workflow env,
-    # overridable per-repo via the OMENA_SCCACHE variable — the kill switch).
-    # Stats are dumped by the post step of sccache-action; the weekly
-    # divergence lane compares deterministic-crate digests with the wrapper
-    # on vs off and escalates on mismatch.
+    # Twenty-four jobs can issue thousands of duplicate GHAC requests in
+    # one minute. Transfer one bounded object store per compilation lane.
+    # This immutable seed contains no Cargo targets, test results or receipts.
+    # The weekly control still requires a real hit against the GHAC service.
+    - name: Restore compiler objects for this toolchain and build lane
+      if: ${{ env.OMENA_SCCACHE == 'on' }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/omena-objects
+        key: omena-objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.shared-key }}-${{ github.job }}-${{ env.OMENA_CI_MATRIX_LEG || 'default' }}-${{ hashFiles('rust/Cargo.lock', 'rust/inproc-host/Cargo.lock', 'rust/rust-toolchain.toml', 'rust-toolchain.toml', '.github/actions/cache-rust/action.yml') }}
     - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       if: ${{ env.OMENA_SCCACHE == 'on' }}
       with:
@@ -37,8 +42,9 @@ runs:
         set -euo pipefail
         mode=$(node ./scripts/prepare-compiler-cache.mjs optional)
         case "$mode" in
-          ReadWrite|ReadOnly)
-            echo 'SCCACHE_GHA_ENABLED=true' >> "$GITHUB_ENV"
+          ReadWrite)
+            echo 'SCCACHE_GHA_ENABLED=false' >> "$GITHUB_ENV"
+            echo 'SCCACHE_CACHE_SIZE=256M' >> "$GITHUB_ENV"
             echo 'RUSTC_WRAPPER=sccache' >> "$GITHUB_ENV"
             ;;
           uncached)

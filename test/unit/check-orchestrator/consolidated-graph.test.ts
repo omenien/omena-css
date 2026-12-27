@@ -151,7 +151,7 @@ describe("consolidated CI graph (g131-S3)", () => {
     }
   });
 
-  it("admits the compiler wrapper only after a live GitHub backend handshake", () => {
+  it("requires a live job-local store on fan-out and GHAC on the divergence control", () => {
     const ready = {
       version: "0.23.0",
       effective_cache_mode: "ReadWrite",
@@ -185,15 +185,41 @@ describe("consolidated CI graph (g131-S3)", () => {
           expect(() => prepareCompilerCache(invoke, required)).toThrow(reason);
         } else {
           const verdict = prepareCompilerCache(invoke, required);
-          expect(verdict.wrapper).toBe(reason ? "" : "sccache");
-          expect(verdict.mode).toBe(reason ? "uncached" : output?.effective_cache_mode);
-          if (reason) expect(verdict.reason).toBe(reason);
+          const expected =
+            required || (reason && reason !== "unexpected-backend")
+              ? reason
+              : "unexpected-disk-cache";
+          expect(verdict.wrapper).toBe(expected ? "" : "sccache");
+          expect(verdict.mode).toBe(expected ? "uncached" : output?.effective_cache_mode);
+          if (expected) expect(verdict.reason).toBe(expected);
         }
         expect(calls).toEqual(
           start.status === 0
             ? [["--start-server"], ["--show-stats", "--stats-format=json"]]
             : [["--start-server"]],
         );
+      }
+    }
+    for (const directory of ["/runner/_temp/omena-objects", "D:\\a\\_temp\\omena-objects"]) {
+      const disk = {
+        ...ready,
+        cache_location: "Local disk: " + JSON.stringify(directory),
+        max_cache_size: 256 * 1024 ** 2,
+      };
+      const invoke = (info: typeof disk) => () => ({ status: 0, stdout: JSON.stringify(info) });
+      expect(prepareCompilerCache(invoke(disk), false, directory).wrapper).toBe("sccache");
+      expect(() => prepareCompilerCache(invoke(disk), true)).toThrow("unexpected-backend");
+      for (const changed of [
+        { cache_location: disk.cache_location + "other" },
+        { max_cache_size: 1024 ** 3 },
+        { effective_cache_mode: "ReadOnly" },
+      ]) {
+        expect(
+          prepareCompilerCache(invoke({ ...disk, ...changed }), false, directory),
+        ).toMatchObject({
+          wrapper: "",
+          reason: "unexpected-disk-cache",
+        });
       }
     }
     for (const [file, policy] of [
@@ -205,10 +231,25 @@ describe("consolidated CI graph (g131-S3)", () => {
       expect(workflow).toContain("node ./scripts/prepare-compiler-cache.mjs " + policy);
       expect(workflow).not.toMatch(/prepare-compiler-cache\.mjs.*GITHUB_ENV/);
       if (policy === "optional") {
+        expect(workflow).toContain("path: ${{ runner.temp }}/omena-objects");
+        const archive = workflow.split("\n").find((line) => line.includes("key: omena-objects-"));
+        for (const scope of [
+          "runner.os",
+          "runner.arch",
+          "inputs.shared-key",
+          "github.job",
+          "env.OMENA_CI_MATRIX_LEG",
+          "rust/Cargo.lock",
+          "rust/inproc-host/Cargo.lock",
+          "action.yml",
+        ]) {
+          expect(archive).toContain(scope);
+        }
         expect(workflow).toContain('case "$mode" in');
         expect(workflow).toContain("*) exit 1 ;;");
         expect(workflow.match(/^.*>> "\$GITHUB_ENV"$/gm)?.map((line) => line.trim())).toEqual([
-          "echo 'SCCACHE_GHA_ENABLED=true' >> \"$GITHUB_ENV\"",
+          "echo 'SCCACHE_GHA_ENABLED=false' >> \"$GITHUB_ENV\"",
+          "echo 'SCCACHE_CACHE_SIZE=256M' >> \"$GITHUB_ENV\"",
           "echo 'RUSTC_WRAPPER=sccache' >> \"$GITHUB_ENV\"",
           "echo 'SCCACHE_GHA_ENABLED=false' >> \"$GITHUB_ENV\"",
           "echo 'RUSTC_WRAPPER=' >> \"$GITHUB_ENV\"",
@@ -238,7 +279,12 @@ describe("consolidated CI graph (g131-S3)", () => {
       );
     for (const step of steps) {
       // Gate the steps that USE sccache (comments naming it are not steps).
-      if (!step.includes("sccache-action") && !step.includes("RUSTC_WRAPPER")) continue;
+      if (
+        !step.includes("sccache-action") &&
+        !step.includes("RUSTC_WRAPPER") &&
+        !step.includes("omena-objects")
+      )
+        continue;
       expect(step, "sccache step must be gated on OMENA_SCCACHE").toContain(
         "if: ${{ env.OMENA_SCCACHE == 'on' }}",
       );
