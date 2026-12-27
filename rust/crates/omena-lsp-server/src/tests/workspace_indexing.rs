@@ -2675,7 +2675,8 @@ fn background_workspace_index_delta_diagnostics_recompute_only_changed_style_fac
                     "uri": app_uri,
                     "languageId": "scss",
                     "version": 1,
-                    "text": "@use \"./Theme\";\n.app { color: $brand; }",
+                    // Sass infers .scss but never inserts a .module infix.
+                    "text": "@use \"./Theme.module\" as theme;\n.app { color: theme.$brand; }",
                 },
             },
         }),

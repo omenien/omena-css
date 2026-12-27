@@ -14,6 +14,53 @@ fn style_identity_cache_test_guard()
 
 #[cfg(unix)]
 #[test]
+fn independent_sass_admission_rechecks_candidate_and_overlay_identity()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::{SassDirectiveV0, SassResolverV0, SourceStyleViewV0};
+    use std::os::unix::fs::symlink;
+
+    let _guard = style_identity_cache_test_guard()?;
+    let root = temp_dir("omena-receiver-alias")?.canonicalize()?;
+    let importer = root.join("entry.scss");
+    let first = root.join("first.scss");
+    let second = root.join("second.scss");
+    let overlay = root.join("unsaved.scss");
+    let probe = root.join("_tokens.scss");
+    fs::write(&first, "$value: red")?;
+    fs::write(&second, "$value: blue")?;
+    for link in [&overlay, &probe] {
+        symlink(&first, link)?;
+        assert_eq!(
+            canonicalize_omena_resolver_style_identity_path(&link.to_string_lossy()),
+            first.to_string_lossy()
+        );
+    }
+    let select = |view: &SourceStyleViewV0| {
+        SassResolverV0::default()
+            .resolve_in_view(
+                &importer.to_string_lossy(),
+                "./tokens",
+                SassDirectiveV0::Module,
+                view,
+            )
+            .resolution
+            .resolved_style_path
+    };
+    let frozen = SourceStyleViewV0::frozen([probe.to_string_lossy().as_ref()], &[]);
+    fs::remove_file(&probe)?;
+    symlink(&second, &probe)?;
+    let live = || SourceStyleViewV0::live([overlay.to_string_lossy().as_ref()]);
+    assert_eq!(select(&live()).as_deref(), second.to_str());
+    fs::remove_file(&overlay)?;
+    symlink(&second, &overlay)?;
+    assert_eq!(select(&live()).as_deref(), overlay.to_str());
+    assert_eq!(select(&frozen).as_deref(), probe.to_str());
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn resolves_style_modules_by_canonical_filesystem_identity()
 -> Result<(), Box<dyn std::error::Error>> {
     let root = temp_dir("omena_resolver_style_identity")?;

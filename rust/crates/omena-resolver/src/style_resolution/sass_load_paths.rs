@@ -40,16 +40,17 @@ pub(super) struct LiveStyleOwners {
 }
 
 impl LiveStyleOwners {
-    fn collect<'a>(available: impl Iterator<Item = &'a str>) -> Self {
+    fn collect<'a>(
+        available: impl Iterator<Item = &'a str>,
+        identity: impl Fn(&str) -> String,
+    ) -> Self {
         let generation = omena_resolver_style_identity_generation();
         let mut paths = BTreeMap::<String, Vec<String>>::new();
         // A graph may supply a file URI and its native spelling for one
         // document. Distinguish separate logical paths, not encodings.
         for path in available {
             let logical = SourceStyleViewV0::path(path);
-            let owners = paths
-                .entry(canonicalize_omena_resolver_style_identity_path(&logical))
-                .or_default();
+            let owners = paths.entry(identity(&logical)).or_default();
             if let Some(existing) = owners
                 .iter_mut()
                 .find(|item| SourceStyleViewV0::path(item) == logical)
@@ -74,6 +75,12 @@ impl LiveStyleOwners {
     }
 }
 
+fn live_canonical_path(path: &str) -> Option<String> {
+    fs_canonicalize_omena_resolver_style_identity_path(Path::new(path))
+        .ok()
+        .map(normalize_style_path)
+}
+
 impl SourceStyleViewV0 {
     fn sass_candidate(&self, path: &str) -> Option<ProbeHit> {
         if self.owns_candidate(path) {
@@ -87,9 +94,16 @@ impl SourceStyleViewV0 {
         {
             return None;
         }
-        let canonical = canonicalize_omena_resolver_style_identity_path(path);
+        // This is a live admission, including on SDK receivers without a
+        // watcher. A fresh existence check followed by a cached identity
+        // can authenticate the previous target of a retargeted symlink.
+        let canonical = live_canonical_path(path)?;
         if !self.present.is_empty() {
-            let collect = || LiveStyleOwners::collect(self.present.iter().map(String::as_str));
+            let collect = || {
+                LiveStyleOwners::collect(self.present.iter().map(String::as_str), |owner| {
+                    live_canonical_path(owner).unwrap_or_else(|| owner.to_owned())
+                })
+            };
             let cached = self.live_owners.get_or_init(collect);
             let owner = if cached.generation == omena_resolver_style_identity_generation() {
                 cached.lookup(&canonical)
@@ -213,7 +227,12 @@ impl SassResolverV0<'_> {
                 // The flattened V0 index is a candidate finder. Do not let
                 // insertion order grant one of several aliases ownership.
                 owners
-                    .get_or_init(|| LiveStyleOwners::collect(available.iter().copied()))
+                    .get_or_init(|| {
+                        LiveStyleOwners::collect(
+                            available.iter().copied(),
+                            canonicalize_omena_resolver_style_identity_path,
+                        )
+                    })
                     .lookup(&key)
             },
             || available.iter().copied(),
@@ -488,6 +507,7 @@ mod tests {
             "/ws/a/_tokens.import.sass",
             "/ws/b/tokens.sass",
             "/ws/a/index/_index.scss",
+            "/ws/src/Theme.module.scss",
         ];
         let available = files.into_iter().collect();
         let index = build_omena_resolver_style_module_confirmation_identity_index(&available, &[]);
@@ -513,6 +533,13 @@ mod tests {
                 Some(files[3]),
             ),
             ("tokens", vec![], SassDirectiveV0::Module, None),
+            ("./Theme", vec![], SassDirectiveV0::Module, None),
+            (
+                "./Theme.module",
+                vec![],
+                SassDirectiveV0::Module,
+                Some(files[5]),
+            ),
             (
                 "index/",
                 vec![a.clone()],
