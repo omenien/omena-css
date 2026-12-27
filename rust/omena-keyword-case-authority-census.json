@@ -461,7 +461,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/parse.rs",
-      "line": 1685,
+      "line": 1689,
       "function": "parse_declaration",
       "idiom": "equals",
       "keyword": "composes",
@@ -472,7 +472,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/parse.rs",
-      "line": 1822,
+      "line": 1826,
       "function": "parse_composes_value_until",
       "idiom": "equals",
       "keyword": "from",
@@ -483,7 +483,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/parse.rs",
-      "line": 1881,
+      "line": 1885,
       "function": "current_composes_value_has_multiple_from_clauses",
       "idiom": "equals",
       "keyword": "from",
@@ -494,7 +494,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/parse.rs",
-      "line": 2157,
+      "line": 2161,
       "function": "validate_scss_module_prelude",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "as",
@@ -505,7 +505,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/parse.rs",
-      "line": 2260,
+      "line": 2264,
       "function": "parse_css_module_value_rule",
       "idiom": "equals",
       "keyword": "from",
@@ -516,7 +516,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/parse.rs",
-      "line": 2341,
+      "line": 2345,
       "function": "parse_css_module_token_definitions_until",
       "idiom": "equals",
       "keyword": "from",
@@ -527,7 +527,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/parse.rs",
-      "line": 2899,
+      "line": 2948,
       "function": "parse_split_important_annotation",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "!important",
@@ -538,7 +538,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/parse.rs",
-      "line": 2954,
+      "line": 3040,
       "function": "parse_function_call",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "supports",
@@ -549,7 +549,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/parse.rs",
-      "line": 3946,
+      "line": 4039,
       "function": "scope_rule_prelude_is_valid",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "to",
@@ -560,7 +560,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/parse.rs",
-      "line": 4065,
+      "line": 4158,
       "function": "parse_import_prelude",
       "idiom": "equals",
       "keyword": "layer",
@@ -571,7 +571,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/parse.rs",
-      "line": 4072,
+      "line": 4165,
       "function": "parse_import_prelude",
       "idiom": "equals",
       "keyword": "supports",
@@ -582,7 +582,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/parse.rs",
-      "line": 4651,
+      "line": 4744,
       "function": "current_split_important_annotation",
       "idiom": "matches-ignore-ascii-case",
       "keyword": "!important",
@@ -593,7 +593,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/parse.rs",
-      "line": 5366,
+      "line": 5459,
       "function": "current_is_css_module_value_rule",
       "idiom": "equals",
       "keyword": "@value",
@@ -835,7 +835,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style.rs",
-      "line": 1617,
+      "line": 1618,
       "function": "hover_layer_name_from_prelude",
       "idiom": "strip-prefix",
       "keyword": "@layer",
@@ -967,7 +967,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 4551,
+      "line": 4553,
       "function": "committed_css_modules_graph_resolves_alias_targets_and_reachability",
       "idiom": "direct-equality",
       "keyword": "composes",
@@ -978,7 +978,7 @@
     },
     {
       "path": "rust/crates/omena-query/src/style/salsa_memo.rs",
-      "line": 6945,
+      "line": 6947,
       "function": "css_modules_import_edges_from_module_interface_projection_recompute_only_import_dependents",
       "idiom": "direct-equality",
       "keyword": "composes",
@@ -2341,7 +2341,7 @@
       "evidence": ".all(|removal| removal.symbol_kind == \"keyframes\")"
     }
   ],
-  "siteDigest": "sha256:dd6d0eb7f124de5d571208379b312d24b2c4eeb38b242f7305fb91ea976a3f51",
+  "siteDigest": "sha256:375ebf55a8d6a79c1d29178a2de09953b3aa8145ee7c078478b63f1628d49eee",
   "helperAuthority": {
     "helper": "css_keyword",
     "functionKeys": [
