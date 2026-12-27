@@ -510,6 +510,9 @@ pub struct OmenaQueryStyleWorkspaceInputV0 {
     #[default]
     #[returns(copy)]
     granular_inputs_initialized: bool,
+    #[default]
+    #[returns(copy)]
+    identity_generation: u64,
 }
 
 /// One committed selector, many worker-side read views. Produced by
@@ -1347,6 +1350,7 @@ fn memo_workspace_unused_selector_shared(
     workspace: OmenaQueryStyleWorkspaceInputV0,
     source_corpus_complete: bool,
 ) -> Option<OmenaQueryUnusedSelectorSharedV0> {
+    let _ = workspace.identity_generation(db);
     #[cfg(test)]
     source_workspace_query_probe::record_unused_selector();
     let style_fact_entries = workspace
@@ -1377,6 +1381,7 @@ fn memo_workspace_diagnostics_substrate(
     db: &dyn salsa::Database,
     workspace: OmenaQueryStyleWorkspaceInputV0,
 ) -> OmenaQueryWorkspaceDiagnosticsSubstrateV0 {
+    let _ = workspace.identity_generation(db);
     let style_fact_entries = workspace
         .files(db)
         .iter()
@@ -1635,6 +1640,7 @@ fn memo_css_modules_import_edge_resolutions_for_origin_from_module_interfaces(
     workspace: OmenaQueryStyleWorkspaceInputV0,
     origin_style_path: String,
 ) -> Vec<OmenaQueryCssModulesImportEdgeResolutionV0> {
+    let _ = workspace.identity_generation(db);
     #[cfg(any(test, feature = "test-support"))]
     css_modules_import_edge_resolution_probe::record(origin_style_path.as_str());
     let Some(origin_file) = file_for_style_path(db, workspace, origin_style_path.as_str()) else {
@@ -1734,22 +1740,18 @@ fn memo_sass_configurable_variable_names_from_module_interface(
     if let Some(names) = local_configurable_names(db, workspace, &style_path) {
         return names;
     }
-    let available_style_paths = style_paths_for_workspace(db, workspace);
-    let available_style_path_refs = available_style_paths
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
+    let paths = memo_workspace_path_sets(db, workspace).borrow_dependent();
     let package_manifests = package_manifests_for_workspace(db, workspace);
     let mut visiting = BTreeSet::new();
     sass_configurable_variable_names_for_module_interface_tracked(
         db,
         workspace,
         style_path.as_str(),
-        &available_style_path_refs,
+        &paths.documents,
         package_manifests.as_slice(),
         resolution_bundler_path_mappings_for_workspace(db, workspace),
         resolution_tsconfig_path_mappings_for_workspace(db, workspace),
-        None,
+        Some(&memo_sass_graph_identities(db, workspace, false).index),
         &mut visiting,
     )
 }
@@ -1763,21 +1765,17 @@ fn memo_sass_configurable_variable_names_without_manifests_from_module_interface
     if let Some(names) = local_configurable_names(db, workspace, &style_path) {
         return names;
     }
-    let available_style_paths = style_paths_for_workspace(db, workspace);
-    let available_style_path_refs = available_style_paths
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
+    let paths = memo_workspace_path_sets(db, workspace).borrow_dependent();
     let mut visiting = BTreeSet::new();
     sass_configurable_variable_names_for_module_interface_tracked(
         db,
         workspace,
         style_path.as_str(),
-        &available_style_path_refs,
+        &paths.documents,
         &[],
         resolution_bundler_path_mappings_for_workspace(db, workspace),
         resolution_tsconfig_path_mappings_for_workspace(db, workspace),
-        None,
+        Some(&memo_sass_graph_identities(db, workspace, false).index),
         &mut visiting,
     )
 }
@@ -1791,22 +1789,18 @@ fn memo_sass_configurable_variable_names_without_path_mappings_from_module_inter
     if let Some(names) = local_configurable_names(db, workspace, &style_path) {
         return names;
     }
-    let available_style_paths = style_paths_for_workspace(db, workspace);
-    let available_style_path_refs = available_style_paths
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
+    let paths = memo_workspace_path_sets(db, workspace).borrow_dependent();
     let package_manifests = package_manifests_for_workspace(db, workspace);
     let mut visiting = BTreeSet::new();
     sass_configurable_variable_names_for_module_interface_tracked(
         db,
         workspace,
         style_path.as_str(),
-        &available_style_path_refs,
+        &paths.documents,
         package_manifests.as_slice(),
         &[],
         &[],
-        None,
+        Some(&memo_sass_graph_identities(db, workspace, false).index),
         &mut visiting,
     )
 }
@@ -1827,25 +1821,16 @@ fn memo_sass_module_edge_resolutions_for_origin_from_module_interfaces(
         return Vec::new();
     }
     let package_manifests = package_manifests_for_workspace(db, workspace);
-    let available_style_paths = style_paths_for_workspace(db, workspace);
-    let available_style_path_refs = available_style_paths
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
-    let resolver_available_style_paths = resolver_style_paths_for_workspace(db, workspace);
-    let resolver_available_style_path_refs = resolver_available_style_paths
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
+    let paths = memo_workspace_path_sets(db, workspace).borrow_dependent();
     summarize_sass_module_edge_resolutions_for_module_interface(
         &origin,
-        &available_style_path_refs,
-        &resolver_available_style_path_refs,
+        &paths.resolver,
+        |candidate| paths.document(candidate),
         package_manifests.as_slice(),
         resolution_bundler_path_mappings_for_workspace(db, workspace),
         resolution_tsconfig_path_mappings_for_workspace(db, workspace),
         sass_load_paths_for_workspace(db, workspace),
-        None,
+        Some(&memo_sass_graph_identities(db, workspace, true).index),
         |target_style_path| {
             memo_sass_configurable_variable_names_from_module_interface(
                 db,
@@ -1871,25 +1856,16 @@ fn memo_sass_module_edge_resolutions_without_manifests_for_origin_from_module_in
     if origin.sass_module_edges.is_empty() {
         return Vec::new();
     }
-    let available_style_paths = style_paths_for_workspace(db, workspace);
-    let available_style_path_refs = available_style_paths
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
-    let resolver_available_style_paths = resolver_style_paths_for_workspace(db, workspace);
-    let resolver_available_style_path_refs = resolver_available_style_paths
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
+    let paths = memo_workspace_path_sets(db, workspace).borrow_dependent();
     summarize_sass_module_edge_resolutions_for_module_interface(
         &origin,
-        &available_style_path_refs,
-        &resolver_available_style_path_refs,
+        &paths.resolver,
+        |candidate| paths.document(candidate),
         &[],
         resolution_bundler_path_mappings_for_workspace(db, workspace),
         resolution_tsconfig_path_mappings_for_workspace(db, workspace),
         sass_load_paths_for_workspace(db, workspace),
-        None,
+        Some(&memo_sass_graph_identities(db, workspace, true).index),
         |target_style_path| {
             memo_sass_configurable_variable_names_without_manifests_from_module_interface(
                 db,
@@ -1916,25 +1892,16 @@ fn memo_sass_module_edge_resolutions_without_path_mappings_for_origin_from_modul
         return Vec::new();
     }
     let package_manifests = package_manifests_for_workspace(db, workspace);
-    let available_style_paths = style_paths_for_workspace(db, workspace);
-    let available_style_path_refs = available_style_paths
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
-    let resolver_available_style_paths = resolver_style_paths_for_workspace(db, workspace);
-    let resolver_available_style_path_refs = resolver_available_style_paths
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
+    let paths = memo_workspace_path_sets(db, workspace).borrow_dependent();
     summarize_sass_module_edge_resolutions_for_module_interface(
         &origin,
-        &available_style_path_refs,
-        &resolver_available_style_path_refs,
+        &paths.resolver,
+        |candidate| paths.document(candidate),
         package_manifests.as_slice(),
         &[],
         &[],
         sass_load_paths_for_workspace(db, workspace),
-        None,
+        Some(&memo_sass_graph_identities(db, workspace, true).index),
         |target_style_path| {
             memo_sass_configurable_variable_names_without_path_mappings_from_module_interface(
                 db,
@@ -2000,6 +1967,7 @@ pub fn memo_sass_module_cross_file_resolution_with_external_sifs_from_module_int
     db: &dyn salsa::Database,
     workspace: OmenaQueryStyleWorkspaceInputV0,
 ) -> OmenaQuerySassModuleCrossFileResolutionV0 {
+    let _ = workspace.identity_generation(db);
     let mut resolution =
         memo_sass_module_cross_file_resolution_from_module_interfaces(db, workspace);
     promote_sif_backed_external_edges(
@@ -2036,6 +2004,7 @@ fn memo_workspace_cross_file_summary_from_module_interfaces(
     db: &dyn salsa::Database,
     workspace: OmenaQueryStyleWorkspaceInputV0,
 ) -> OmenaQueryCrossFileSummaryV0 {
+    let _ = workspace.identity_generation(db);
     #[cfg(test)]
     source_workspace_query_probe::record_cross_file_summary();
     let module_interfaces = module_interfaces_for_workspace(db, workspace);
@@ -2157,19 +2126,98 @@ fn memo_style_paths_for_workspace(
     style_paths
 }
 
+/// Only membership determines the two spelling sets. The physical
+/// identity indexes also depend on the resolver generation. Neither
+/// depends on CSS text, the origin, nor a particular projection's flags.
+#[derive(Debug, PartialEq, Eq)]
+struct WorkspacePaths {
+    documents: Vec<String>,
+    native: Vec<String>,
+}
+
+#[derive(Debug)]
+struct WorkspacePathRefs<'a> {
+    documents: BTreeSet<&'a str>,
+    resolver: BTreeSet<&'a str>,
+    lexical: BTreeMap<PathBuf, &'a str>,
+}
+
+impl WorkspacePathRefs<'_> {
+    fn document(&self, candidate: &str) -> Option<String> {
+        if self.documents.contains(candidate) {
+            return Some(candidate.to_owned());
+        }
+        self.lexical
+            .get(&style_path_equivalence_key(candidate)?)
+            .map(|s| (*s).to_owned())
+    }
+}
+
+self_cell::self_cell!(
+    struct WorkspacePathSets {
+        owner: WorkspacePaths,
+        #[covariant]
+        dependent: WorkspacePathRefs,
+    }
+    impl {Debug, PartialEq, Eq}
+);
+
 #[salsa::tracked(returns(ref))]
-fn memo_resolver_style_paths_for_workspace(
+fn memo_workspace_path_sets(
     db: &dyn salsa::Database,
     workspace: OmenaQueryStyleWorkspaceInputV0,
-) -> BTreeSet<String> {
-    workspace
-        .files(db)
-        .iter()
-        .flat_map(|file| {
-            let style_path = file.style_path(db).clone();
-            [style_path.clone(), resolver_style_path(style_path.as_str())]
-        })
-        .collect()
+) -> WorkspacePathSets {
+    let documents = style_paths_for_workspace(db, workspace);
+    let native = documents.iter().map(|s| resolver_style_path(s)).collect();
+    WorkspacePathSets::new(WorkspacePaths { documents, native }, |paths| {
+        let documents = paths
+            .documents
+            .iter()
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>();
+        let resolver = documents
+            .iter()
+            .copied()
+            .chain(paths.native.iter().map(String::as_str))
+            .collect();
+        let mut lexical = BTreeMap::new();
+        // Preserve the exact-match then first-in-document-order rule.
+        for path in &documents {
+            if let Some(key) = style_path_equivalence_key(path) {
+                lexical.entry(key).or_insert(*path);
+            }
+        }
+        WorkspacePathRefs {
+            documents,
+            resolver,
+            lexical,
+        }
+    })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct GraphIdentities {
+    // Equal logical keys can have new physical owners and new link chains.
+    generation: u64,
+    index: OmenaResolverStyleModuleConfirmationIdentityIndexV0,
+}
+
+#[salsa::tracked(returns(ref))]
+fn memo_sass_graph_identities(
+    db: &dyn salsa::Database,
+    workspace: OmenaQueryStyleWorkspaceInputV0,
+    include_native: bool,
+) -> GraphIdentities {
+    let refs = memo_workspace_path_sets(db, workspace).borrow_dependent();
+    let paths = if include_native {
+        &refs.resolver
+    } else {
+        &refs.documents
+    };
+    GraphIdentities {
+        generation: workspace.identity_generation(db),
+        index: build_omena_resolver_style_module_confirmation_identity_index(paths, &[]),
+    }
 }
 
 #[salsa::tracked(returns(ref))]
@@ -2189,6 +2237,7 @@ fn memo_style_import_reachability_edges(
     db: &dyn salsa::Database,
     workspace: OmenaQueryStyleWorkspaceInputV0,
 ) -> Vec<omena_semantic::StyleImportReachabilityEdgeFactV0> {
+    let _ = workspace.identity_generation(db);
     let available_style_paths = memo_style_paths_for_workspace(db, workspace)
         .iter()
         .map(String::as_str)
@@ -2207,13 +2256,6 @@ fn style_paths_for_workspace(
     workspace: OmenaQueryStyleWorkspaceInputV0,
 ) -> Vec<String> {
     memo_style_paths_for_workspace(db, workspace).clone()
-}
-
-fn resolver_style_paths_for_workspace(
-    db: &dyn salsa::Database,
-    workspace: OmenaQueryStyleWorkspaceInputV0,
-) -> BTreeSet<String> {
-    memo_resolver_style_paths_for_workspace(db, workspace).clone()
 }
 
 fn file_for_style_path(
@@ -2457,6 +2499,8 @@ pub struct OmenaQueryStyleMemoHostV0 {
     cached_workspace_diagnostics_paths: Vec<String>,
     cached_workspace_diagnostics_disk_candidates: Vec<OmenaQueryStyleModuleDiskCandidateIdentityV0>,
     cached_workspace_diagnostics_index: Option<OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+    observed_generation: u64,
+    identity_reads: omena_resolver::IdentityReads,
     source_corpus_complete: bool,
 }
 
@@ -2546,6 +2590,8 @@ impl OmenaQueryStyleMemoHostV0 {
             cached_workspace_diagnostics_paths: Vec::new(),
             cached_workspace_diagnostics_disk_candidates: Vec::new(),
             cached_workspace_diagnostics_index: None,
+            observed_generation: omena_resolver::omena_resolver_style_identity_generation(),
+            identity_reads: omena_resolver::IdentityReads::default(),
             source_corpus_complete: false,
         }
     }
@@ -2617,6 +2663,7 @@ impl OmenaQueryStyleMemoHostV0 {
         external_sifs: &[OmenaQueryExternalSifInputV0],
         resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     ) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
+        self.refresh_identities();
         let cache_hit = self.cached_workspace_diagnostics_index.is_some()
             && self.cached_workspace_diagnostics_paths.len() == style_sources.len()
             && self
@@ -2651,11 +2698,12 @@ impl OmenaQueryStyleMemoHostV0 {
                     style_sources.iter().map(|source| source.style_path.clone()),
                 );
             }
-            let resolver_identity_index =
+            let resolver_identity_index = self.identity_reads.observe(|| {
                 build_omena_resolver_style_module_confirmation_identity_index(
                     &available_style_paths,
                     resolution_inputs.disk_style_path_identities.as_slice(),
-                );
+                )
+            });
             self.cached_workspace_diagnostics_paths = style_sources
                 .iter()
                 .map(|source| source.style_path.clone())
@@ -2671,7 +2719,9 @@ impl OmenaQueryStyleMemoHostV0 {
             external_sifs,
             resolution_inputs,
         );
-        let substrate = memo_workspace_diagnostics_substrate(&self.db, workspace);
+        let substrate = self
+            .identity_reads
+            .observe(|| memo_workspace_diagnostics_substrate(&self.db, workspace));
         summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate(
             target_style_path,
             style_sources,
@@ -2887,6 +2937,7 @@ impl OmenaQueryStyleMemoHostV0 {
         OmenaQueryStyleWorkspaceTransactionErrorV0,
     > {
         validate_workspace_transaction(&transaction)?;
+        self.refresh_identities();
         let changed_style_paths = self.changed_style_paths_for_transaction(&transaction);
         let workspace_inputs_changed = self.workspace_inputs_changed_for_transaction(&transaction);
         if self.mirror_matches_commit
@@ -2966,27 +3017,29 @@ impl OmenaQueryStyleMemoHostV0 {
         self.committed_revision = IncrementalRevisionV0 {
             value: self.committed_revision.value + 1,
         };
-        let committed_graph = match transaction.resolver_identity_index.as_ref() {
-            Some(resolver_identity_index) => {
-                build_committed_style_semantic_graph_with_identity_index(
-                    &self.db,
-                    workspace,
-                    transaction.source_documents.as_slice(),
-                    transaction.package_manifests.as_slice(),
-                    transaction.external_sifs.as_slice(),
-                    &transaction.resolution_inputs,
-                    resolver_identity_index,
-                )
-            }
-            None => build_committed_style_semantic_graph(
-                &self.db,
-                workspace,
-                transaction.source_documents.as_slice(),
-                transaction.package_manifests.as_slice(),
-                transaction.external_sifs.as_slice(),
-                &transaction.resolution_inputs,
-            ),
-        };
+        let committed_graph =
+            self.identity_reads
+                .observe(|| match transaction.resolver_identity_index.as_ref() {
+                    Some(resolver_identity_index) => {
+                        build_committed_style_semantic_graph_with_identity_index(
+                            &self.db,
+                            workspace,
+                            transaction.source_documents.as_slice(),
+                            transaction.package_manifests.as_slice(),
+                            transaction.external_sifs.as_slice(),
+                            &transaction.resolution_inputs,
+                            resolver_identity_index,
+                        )
+                    }
+                    None => build_committed_style_semantic_graph(
+                        &self.db,
+                        workspace,
+                        transaction.source_documents.as_slice(),
+                        transaction.package_manifests.as_slice(),
+                        transaction.external_sifs.as_slice(),
+                        &transaction.resolution_inputs,
+                    ),
+                });
         self.committed_graph = Some(committed_graph.clone());
         self.mirror_matches_commit = true;
         self.committed_module_interface_changed_paths = changed_module_interface_paths.clone();
@@ -3028,6 +3081,25 @@ impl OmenaQueryStyleMemoHostV0 {
         }
         changed.extend(incoming.into_keys().map(str::to_owned));
         changed
+    }
+
+    // The shared resolver generation is an invalidation notification, not
+    // part of the identity of every project. Keep the revision stable when
+    // all physical observations (including misses and link targets) agree.
+    fn refresh_identities(&mut self) {
+        let observed = omena_resolver::omena_resolver_style_identity_generation();
+        if self.observed_generation == observed {
+            return;
+        }
+        self.observed_generation = observed;
+        if !self.identity_reads.unchanged() {
+            self.identity_reads = omena_resolver::IdentityReads::default();
+            self.cached_workspace_diagnostics_index = None;
+            self.mirror_matches_commit = false;
+            if let Some(workspace) = self.workspace {
+                workspace.set_identity_generation(&mut self.db).to(observed);
+            }
+        }
     }
 
     fn workspace_inputs_changed_for_transaction(
@@ -3292,6 +3364,9 @@ impl OmenaQueryStyleMemoHostV0 {
                     external_sifs.to_vec(),
                     resolution_inputs.clone(),
                 );
+                workspace
+                    .set_identity_generation(&mut self.db)
+                    .to(self.observed_generation);
                 workspace
                     .set_package_manifest_inputs(&mut self.db)
                     .to(package_manifest_inputs);
@@ -4162,17 +4237,8 @@ fn sass_module_resolution_with_identity_index_from_module_interfaces(
 ) -> OmenaQuerySassModuleCrossFileResolutionV0 {
     #[cfg(any(test, feature = "test-support"))]
     record_sass_module_resolution_internal_compute_for_test();
-    let available_style_paths = style_paths_for_workspace(db, workspace);
-    let available_style_path_refs = available_style_paths
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
-    let resolver_available_style_paths = resolver_style_paths_for_workspace(db, workspace);
-    let resolver_available_style_path_refs = resolver_available_style_paths
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
-    let configurable_names_by_path = available_style_paths
+    let paths = memo_workspace_path_sets(db, workspace).borrow_dependent();
+    let configurable_names_by_path = memo_style_paths_for_workspace(db, workspace)
         .iter()
         .map(|style_path| {
             let mut visiting = BTreeSet::new();
@@ -4180,7 +4246,7 @@ fn sass_module_resolution_with_identity_index_from_module_interfaces(
                 db,
                 workspace,
                 style_path.as_str(),
-                &available_style_path_refs,
+                &paths.documents,
                 package_manifests,
                 bundler_path_mappings,
                 tsconfig_path_mappings,
@@ -4195,8 +4261,8 @@ fn sass_module_resolution_with_identity_index_from_module_interfaces(
         .flat_map(|origin| {
             summarize_sass_module_edge_resolutions_for_module_interface(
                 origin,
-                &available_style_path_refs,
-                &resolver_available_style_path_refs,
+                &paths.resolver,
+                |candidate| paths.document(candidate),
                 package_manifests,
                 bundler_path_mappings,
                 tsconfig_path_mappings,

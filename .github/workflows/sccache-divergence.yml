@@ -25,6 +25,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: "v0.23.0"
+      - name: Require a responding remote compiler cache
+        shell: bash
+        run: node ./scripts/prepare-compiler-cache.mjs required >> "$GITHUB_ENV"
       - name: Verify a cache-served parser against an uncached build
         shell: bash
         run: node ./scripts/check-sccache-divergence.mjs | tee "$RUNNER_TEMP/parser-divergence.jsonl"

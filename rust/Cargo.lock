@@ -2934,6 +2934,7 @@ dependencies = [
  "omena-sif",
  "omena-syntax",
  "salsa",
+ "self_cell",
  "serde",
  "serde_json",
  "sha2 0.11.3",

@@ -2194,6 +2194,12 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
   {
+    from: "sha256:b1e6c6f41c10d64d77e63cece788236b221cb8a666502a59d0743ff2736754df",
+    to: "sha256:fbbf2bd57aa51b012c567b3a1c92239c7a5996c74b211606e396d1539fce78bc",
+    reason:
+      "Two Salsa generation setters, nested observation restoration and three mutable references only update resolver state. The generic BTreeMap lookup compares recorded filesystem values under PathBuf keys. No authored identifier escapes, new unmodeled site or sanctioned boundary.",
+  },
+  {
     from: "sha256:1c12d44a32aadc7729cee36e67560aacb29387717309cc07f7a994f7c1b53761",
     to: "sha256:b1e6c6f41c10d64d77e63cece788236b221cb8a666502a59d0743ff2736754df",
     reason:

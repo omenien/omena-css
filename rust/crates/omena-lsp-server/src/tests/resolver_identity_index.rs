@@ -223,3 +223,178 @@ fn resolver_identity_index_arc(
         .ok_or_else(|| std::io::Error::other("missing resolver identity index memo"))?;
     Ok(std::sync::Arc::clone(&index.index))
 }
+
+#[test]
+fn sass_graph_identity_cost_is_per_inventory_not_per_import_or_projection() -> TestResult {
+    use omena_query::{
+        OmenaQueryStyleMemoHostV0, OmenaQueryStyleSourceInputV0,
+        omena_resolver_style_identity_index_build_count_for_test as builds,
+        omena_resolver_style_identity_index_build_work_count_for_test as work,
+    };
+    with_instrumentation_session(InstrumentationSessionV0::default(), || {
+        for count in [4, 64] {
+            let mut host = OmenaQueryStyleMemoHostV0::new();
+            let mut sources = (0..count)
+                .map(|index| OmenaQueryStyleSourceInputV0 {
+                    style_path: format!("file:///workspace/styles/Subject{index}.module.scss"),
+                    style_source: "@use './tone' as t;\n.a { color: t.$tone }".to_owned(),
+                })
+                .collect::<Vec<_>>();
+            let provider = "file:///workspace/styles/_tone.scss";
+            sources.push(OmenaQueryStyleSourceInputV0 {
+                style_path: provider.to_owned(),
+                style_source: "$tone: red;".to_owned(),
+            });
+            let inputs = omena_query::OmenaQueryStyleResolutionInputsV0::default();
+            let start = (builds(), work());
+            let first = host
+                .workspace_revision_selector(&sources, &[], &[], &[], &inputs)
+                .ok_or("missing selector")?;
+            let graph = first.sass_module_cross_file_resolution().clone();
+            assert_eq!(graph.resolved_module_edge_count, count);
+            assert!(
+                graph
+                    .edges
+                    .iter()
+                    .all(|edge| edge.resolved_style_path.as_deref() == Some(provider))
+            );
+            let observed = (builds() - start.0, work() - start.1);
+            eprintln!(
+                "{count} origins: builds={} paths={}",
+                observed.0, observed.1
+            );
+            assert_eq!(observed, (1, 2 * sources.len()));
+            // An unrelated filesystem event must not relabel this graph.
+            omena_query::invalidate_omena_resolver_style_identity_cache();
+            let repeated = host
+                .workspace_revision_selector(&sources, &[], &[], &[], &inputs)
+                .ok_or("unchanged selector")?;
+            assert_eq!(first.snapshot_id(), repeated.snapshot_id());
+            assert_eq!(builds() - start.0, 1);
+            // Same paths but a different edge. An index tied to the source
+            // text would rebuild; a whole-graph cache would miss the change.
+            sources[0].style_source = "@use './new' as t;".to_owned();
+            let next = host
+                .workspace_revision_selector(&sources, &[], &[], &[], &inputs)
+                .ok_or("edited selector")?;
+            assert_eq!(
+                next.sass_module_cross_file_resolution()
+                    .unresolved_module_edge_count,
+                1
+            );
+            assert_eq!(builds() - start.0, 1);
+            sources.push(OmenaQueryStyleSourceInputV0 {
+                style_path: "file:///workspace/styles/_new.scss".to_owned(),
+                style_source: "$tone: blue;".to_owned(),
+            });
+            let latest = host
+                .workspace_revision_selector(&sources, &[], &[], &[], &inputs)
+                .ok_or("extended selector")?;
+            assert_eq!(
+                latest
+                    .sass_module_cross_file_resolution()
+                    .resolved_module_edge_count,
+                count
+            );
+            assert_eq!(builds() - start.0, 2);
+            assert_eq!(first.sass_module_cross_file_resolution(), &graph);
+        }
+        Ok(())
+    })
+}
+
+#[cfg(unix)]
+#[test]
+fn sass_graph_revalidates_absent_peers_and_link_targets_before_a_noop_commit() -> TestResult {
+    use omena_query::{
+        OmenaQueryStyleMemoHostV0, OmenaQueryStyleSourceInputV0,
+        invalidate_omena_resolver_style_identity_cache as invalidate,
+    };
+    use std::os::unix::fs::symlink;
+
+    let root = std::env::temp_dir().join(format!(
+        "omena-graph-owner-{}-{}",
+        std::process::id(),
+        current_time_millis()
+    ));
+    fs::create_dir(&root)?;
+    let root = fs::canonicalize(root)?;
+    let link = root.join("_tone.scss");
+    let make = |name: &str, text: &str| OmenaQueryStyleSourceInputV0 {
+        style_path: root.join(name).to_string_lossy().into_owned(),
+        style_source: text.to_owned(),
+    };
+    let mut sources = [
+        make("App.module.scss", "@use './tone' as t;"),
+        make("_red.scss", "$tone: red;"),
+        make("_blue.scss", "$tone: blue;"),
+    ];
+    for source in &sources {
+        fs::write(&source.style_path, &source.style_source)?;
+    }
+    let select = |host: &mut OmenaQueryStyleMemoHostV0, inputs: &[OmenaQueryStyleSourceInputV0]| {
+        host.workspace_revision_selector(inputs, &[], &[], &[], &Default::default())
+            .ok_or_else(|| std::io::Error::other("missing selector"))
+    };
+    let mut host = OmenaQueryStyleMemoHostV0::new();
+    invalidate();
+    let absent = select(&mut host, &sources)?;
+    assert_eq!(
+        absent
+            .sass_module_cross_file_resolution()
+            .unresolved_module_edge_count,
+        1
+    );
+    symlink("_red.scss", &link)?;
+    invalidate();
+    let red = select(&mut host, &sources)?;
+    let original = red.sass_module_cross_file_resolution().clone();
+    assert_ne!(absent.snapshot_id(), red.snapshot_id());
+    assert_eq!(
+        original.edges[0].resolved_style_path.as_ref(),
+        Some(&sources[1].style_path)
+    );
+
+    // The second commit can inherit an already-green resolution query.
+    // Its (unread on this call) dependency must survive the text edit.
+    sources[2].style_source.push_str("\n$secondary: navy;");
+    let edited = select(&mut host, &sources)?;
+    assert_eq!(edited.sass_module_cross_file_resolution(), &original);
+    fs::remove_file(&link)?;
+    symlink("_blue.scss", &link)?;
+    invalidate();
+    let blue = select(&mut host, &sources)?;
+    assert_ne!(blue.snapshot_id(), edited.snapshot_id());
+    assert_eq!(
+        blue.sass_module_cross_file_resolution().edges[0]
+            .resolved_style_path
+            .as_ref(),
+        Some(&sources[2].style_path)
+    );
+    assert_eq!(
+        blue.sass_module_cross_file_resolution(),
+        select(&mut OmenaQueryStyleMemoHostV0::new(), &sources)?
+            .sass_module_cross_file_resolution()
+    );
+    // The target still agrees but the chain also participates in the result.
+    fs::remove_file(&link)?;
+    symlink(&sources[2].style_path, &link)?;
+    invalidate();
+    let absolute = select(&mut host, &sources)?;
+    assert_ne!(absolute.snapshot_id(), blue.snapshot_id());
+    assert!(
+        absolute.sass_module_cross_file_resolution().edges[0]
+            .symlink_chain_links
+            .iter()
+            .any(|link| link.target_was_absolute && link.target_path == sources[2].style_path)
+    );
+    fs::remove_file(&link)?;
+    invalidate();
+    assert_eq!(
+        select(&mut host, &sources)?.sass_module_cross_file_resolution(),
+        absent.sass_module_cross_file_resolution()
+    );
+    assert_eq!(red.sass_module_cross_file_resolution(), &original);
+    fs::remove_dir_all(&root)?;
+    Ok(())
+}

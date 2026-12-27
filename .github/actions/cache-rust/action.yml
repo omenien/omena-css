@@ -28,8 +28,9 @@ runs:
     # on vs off and escalates on mismatch.
     - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       if: ${{ env.OMENA_SCCACHE == 'on' }}
-    - shell: bash
+      with:
+        version: "v0.23.0"
+    - name: Check compiler cache readiness before exporting RUSTC_WRAPPER
+      shell: bash
       if: ${{ env.OMENA_SCCACHE == 'on' }}
-      run: |
-        echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
-        echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+      run: node ./scripts/prepare-compiler-cache.mjs optional >> "$GITHUB_ENV"

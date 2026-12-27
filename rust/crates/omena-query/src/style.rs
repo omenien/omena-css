@@ -3100,8 +3100,8 @@ fn summarize_sass_module_cross_file_resolution(
 #[allow(clippy::too_many_arguments)]
 fn summarize_sass_module_edge_resolutions_for_module_interface(
     projection: &OmenaQueryModuleInterfaceProjectionV0,
-    available_style_paths: &BTreeSet<&str>,
     resolver_available_style_path_refs: &BTreeSet<&str>,
+    document_for: impl Fn(&str) -> Option<String>,
     package_manifests: &[OmenaQueryStylePackageManifestV0],
     bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
     tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
@@ -3160,8 +3160,7 @@ fn summarize_sass_module_edge_resolutions_for_module_interface(
         let resolved_style_path = resolution
             .resolved_style_path
             .and_then(|resolved_style_path| {
-                canonical_available_style_path(resolved_style_path.as_str(), available_style_paths)
-                    .or(Some(resolved_style_path))
+                document_for(resolved_style_path.as_str()).or(Some(resolved_style_path))
             });
         let symlink_chain_link_count = resolution.symlink_chain.link_count;
         let symlink_chain_links = resolution

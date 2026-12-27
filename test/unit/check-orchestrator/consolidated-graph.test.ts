@@ -1,3 +1,4 @@
+import { prepareCompilerCache } from "../../../scripts/prepare-compiler-cache.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -147,6 +148,64 @@ describe("consolidated CI graph (g131-S3)", () => {
       "closure-fast",
     ]) {
       expect(registry.jobs.some((job) => job.name === gone)).toBe(false);
+    }
+  });
+
+  it("admits the compiler wrapper only after a live GitHub backend handshake", () => {
+    const ready = {
+      version: "0.23.0",
+      effective_cache_mode: "ReadWrite",
+      cache_location: "ghac, name: test",
+    };
+    const failure = { status: 2, stderr: "sccache: error: Timed out waiting for server startup" };
+    for (const [start, status, output, reason] of [
+      [failure, 0, ready, "startup-timeout"],
+      [{ status: 2 }, 0, ready, "startup-failed"],
+      [{ status: 0 }, 1, ready, "probe-failed"],
+      [{ status: 0 }, 0, undefined, "invalid-reply"],
+      [
+        { status: 0 },
+        0,
+        { ...ready, effective_cache_mode: null, stats: { compile_requests: 0 } },
+        "no-server",
+      ],
+      [{ status: 0 }, 0, { ...ready, cache_location: "Local disk" }, "unexpected-backend"],
+      [{ status: 0 }, 0, { ...ready, version: "0.22.0" }, "unexpected-version"],
+      [{ status: 0 }, 0, ready, ""],
+      [{ status: 0 }, 0, { ...ready, effective_cache_mode: "ReadOnly" }, ""],
+    ] as const) {
+      for (const required of [false, true]) {
+        const calls: string[][] = [];
+        const invoke = (args: string[]) => {
+          calls.push(args);
+          if (args[0] === "--start-server") return start;
+          return { status, stdout: JSON.stringify(output) };
+        };
+        if (required && reason) {
+          expect(() => prepareCompilerCache(invoke, required)).toThrow(reason);
+        } else {
+          const verdict = prepareCompilerCache(invoke, required);
+          expect(verdict.wrapper).toBe(reason ? "" : "sccache");
+          expect(verdict.mode).toBe(reason ? "uncached" : output?.effective_cache_mode);
+          if (reason) expect(verdict.reason).toBe(reason);
+        }
+        expect(calls).toEqual(
+          start.status === 0
+            ? [["--start-server"], ["--show-stats", "--stats-format=json"]]
+            : [["--start-server"]],
+        );
+      }
+    }
+    for (const [file, policy] of [
+      [".github/actions/cache-rust/action.yml", "optional"],
+      [".github/workflows/sccache-divergence.yml", "required"],
+    ]) {
+      const workflow = readFileSync(path.join(repoRoot, file), "utf8");
+      expect(workflow).toContain('version: "v0.23.0"');
+      expect(workflow).toContain(
+        "run: node ./scripts/prepare-compiler-cache.mjs " + policy + ' >> "$GITHUB_ENV"',
+      );
+      expect(workflow).not.toContain('echo "RUSTC_WRAPPER=sccache"');
     }
   });
 

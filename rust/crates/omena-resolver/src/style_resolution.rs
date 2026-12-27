@@ -3,6 +3,8 @@ use std::cell::RefCell;
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod identity_reads;
+pub use identity_reads::IdentityReads;
 mod package_resolution;
 mod path_mappings;
 mod sass_load_paths;
@@ -912,6 +914,7 @@ pub(super) fn canonicalize_omena_resolver_style_identity_existing_path(
     path: &Path,
 ) -> Option<String> {
     if let Some(cached) = style_identity_canonicalize_cache_get(path) {
+        identity_reads::canonical(path, &cached);
         return cached;
     }
 
@@ -927,6 +930,7 @@ pub(super) fn canonicalize_omena_resolver_style_identity_existing_path(
             Some(canonical_path.clone()),
         );
     }
+    identity_reads::canonical(path, &canonical);
     canonical
 }
 
@@ -971,12 +975,14 @@ fn fs_canonicalize_omena_resolver_style_identity_path(path: &Path) -> std::io::R
 
 fn read_link_omena_resolver_style_identity_path(path: &Path) -> Option<PathBuf> {
     if let Some(cached) = style_identity_read_link_cache_get(path) {
+        identity_reads::link(path, &cached);
         return cached;
     }
 
     let observed = omena_resolver_style_identity_generation();
     let target = fs_read_link_omena_resolver_style_identity_path(path).ok();
     style_identity_read_link_cache_insert(observed, path.to_path_buf(), target.clone());
+    identity_reads::link(path, &target);
     target
 }
 
