@@ -1579,3 +1579,102 @@ fn local_css_module_reads_follow_selected_edges_with_an_unrelated_explicit_inter
     fs::remove_dir_all(root)?;
     Ok(())
 }
+
+#[test]
+fn property_grammar_reads_bound_values_without_borrowing_foreign_coordinates() {
+    let doc = |name: &str, text: &str| OmenaQueryStyleSourceInputV0 {
+        style_path: format!("/workspace/{name}.module.css"),
+        style_source: text.into(),
+    };
+    let mut cases = Vec::new();
+    #[cfg(feature = "salsa-memo")]
+    let mut host = crate::OmenaQueryStyleMemoHostV0::new();
+    for (leaf, invalid) in [("20px", false), ("blue", true), ("20px", false)] {
+        let docs = vec![
+            doc(
+                "app",
+                r#"@value size from "./mid.module.css";
+:import("./leaf.module.css"){n:local}
+.a{width:size}
+.b{width:n}
+.c{width:bad}
+.d{content:"size"}
+.e{width:calc(size + 1px)}"#,
+            ),
+            doc("mid", "@value size from './leaf.module.css';"),
+            doc(
+                "leaf",
+                &format!("@value size:{leaf}; :export{{local:{leaf}}}"),
+            ),
+        ];
+        for mut inputs in [docs.clone(), docs.into_iter().rev().collect()] {
+            #[allow(unused_mut)]
+            let mut check = |inputs: &[OmenaQueryStyleSourceInputV0]| {
+                let result = crate::summarize_omena_query_style_diagnostics_for_workspace_file(
+                    "/workspace/app.module.css",
+                    inputs,
+                    &[],
+                    &[],
+                    None,
+                )
+                .unwrap();
+                let locations = |report: &crate::OmenaQueryStyleDiagnosticsForFileV0| {
+                    let mut ranges = report
+                        .diagnostics
+                        .iter()
+                        .filter(|d| d.code == "invalidPropertyValue")
+                        .map(|d| {
+                            (
+                                d.range.start.line,
+                                d.range.start.character,
+                                d.range.end.line,
+                                d.range.end.character,
+                            )
+                        })
+                        .collect::<Vec<_>>();
+                    ranges.sort();
+                    ranges
+                };
+                let ranges = locations(&result);
+                #[cfg(feature = "salsa-memo")]
+                {
+                    let path = "/workspace/app.module.css";
+                    let config = crate::OmenaQueryStyleResolutionInputsV0::default();
+                    let memo = host
+                        .workspace_style_diagnostics(path, inputs, &[], &[], &[], &config)
+                        .unwrap();
+                    assert_eq!(locations(&memo), ranges, "memo {leaf}");
+                    let committed = host
+                        .workspace_revision_selector(inputs, &[], &[], &[], &config)
+                        .unwrap()
+                        .workspace_style_diagnostics(path)
+                        .unwrap();
+                    assert_eq!(locations(&committed), ranges, "committed {leaf}");
+                }
+                for &(line, start, end_line, end) in &ranges {
+                    assert_eq!(line, end_line);
+                    if line == 6 {
+                        assert_eq!(
+                            start, 3,
+                            "the generated math locus is not an authored position"
+                        );
+                        assert!(end <= 26);
+                    }
+                }
+                ranges.into_iter().map(|r| r.0).collect::<Vec<_>>()
+            };
+            cases.push((
+                leaf,
+                check(&inputs),
+                if invalid { vec![2, 3, 4, 6] } else { vec![4] },
+            ));
+            inputs.retain(|d| !d.style_path.contains("leaf."));
+            cases.push(("unavailable", check(&inputs), vec![4]));
+        }
+    }
+    let wrong = cases
+        .into_iter()
+        .filter(|(_, found, expected)| found != expected)
+        .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "{wrong:?}");
+}

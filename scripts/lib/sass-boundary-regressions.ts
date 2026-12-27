@@ -50,6 +50,18 @@ export function assertLanguageInventory(rows: readonly BoundaryFixture[]): void 
   assert.equal(remaining.size, 0, "missing language families " + [...remaining.keys()].join(", "));
 }
 
+// Every new family must declare its severity, including hard resolution
+// failures. A diagnostic name is not a severity policy.
+const expectedSeverity = new Map([
+  ["missing-module", "error"],
+  ["ambiguousSassModule", "error"],
+  ["missingExtendTarget", "error"],
+  ["missingSassSymbol", "warning"],
+  ["missingKeyframes", "warning"],
+  ["unverifiedAtRoot", "information"],
+  ["unverifiedKeyframes", "information"],
+]);
+
 type Finding = readonly [code: string, text: string, line: number, column: number];
 type Expected = {
   readonly diagnostics: readonly Finding[];
@@ -119,7 +131,8 @@ function checkState(input: CaseInput, expected: Expected) {
       assert.equal(start.line, end.line, input.spec.family);
       const text = lines[start.line]?.slice(start.character, end.character);
       assert.ok(text, input.spec.family + " empty diagnostic span");
-      assert.equal(d.severity, d.code.startsWith("unverified") ? "information" : "warning", d.code);
+      assert.ok(expectedSeverity.has(d.code), "unknown language finding " + d.code);
+      assert.equal(d.severity, expectedSeverity.get(d.code), d.code);
       return [d.code, text, start.line, start.character] as const;
     });
   assert.deepEqual(

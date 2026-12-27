@@ -48,6 +48,14 @@ pub(super) fn collect_query_checker_cascade_input(
     style_uri: &str,
     source: &str,
 ) -> QueryCheckerCascadeInputCollection {
+    collect_with_bindings(style_uri, source, None)
+}
+
+pub(super) fn collect_with_bindings(
+    style_uri: &str,
+    source: &str,
+    bindings: Option<&super::super::module_values::DeclarationBindings>,
+) -> QueryCheckerCascadeInputCollection {
     let dialect = omena_parser_dialect_for_style_path(style_uri);
     let collection =
         collect_query_checker_cascade_declaration_collection(style_uri, source, dialect);
@@ -140,11 +148,26 @@ pub(super) fn collect_query_checker_cascade_input(
             },
         )
         .collect::<Vec<_>>();
+    let mut expanded = std::collections::BTreeSet::new();
     let standard_property_value_verdicts = declarations
         .iter()
         .filter_map(|d| {
             let name = d.property_key.as_standard()?.as_str();
-            let value = d.input.value.as_str();
+            let authored = d.input.value.as_str();
+            let resolved = match bindings {
+                Some(bindings) => bindings.evaluate(authored, dialect),
+                None => Some(std::borrow::Cow::Borrowed(authored)),
+            };
+            let Some(resolved) = resolved else {
+                return Some((
+                    d.input.declaration_id.clone(),
+                    CascadeStandardValueVerdictV0::Unknown,
+                ));
+            };
+            if matches!(resolved, std::borrow::Cow::Owned(_)) {
+                expanded.insert(d.input.declaration_id.clone());
+            }
+            let value = resolved.as_ref();
             // An authored Sass/Less expression is not the emitted CSS token stream.
             let verdict = if dialect != StyleDialect::Css
                 && omena_query_core::type_css_math_v0(name, value).is_some()
@@ -162,6 +185,7 @@ pub(super) fn collect_query_checker_cascade_input(
         .filter_map(|d| {
             let name = d.property_key.as_standard()?;
             if dialect != StyleDialect::Css
+                || expanded.contains(&d.input.declaration_id)
                 || standard_property_value_verdicts.get(&d.input.declaration_id)
                     != Some(&CascadeStandardValueVerdictV0::Unmatched)
                 || !d.input.value.contains('(')

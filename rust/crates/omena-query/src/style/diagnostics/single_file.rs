@@ -129,11 +129,13 @@ pub fn summarize_omena_query_cascade_aware_style_diagnostics_with_deep_analysis(
     candidates: &[OmenaQueryStyleHoverCandidateV0],
     deep_analysis: bool,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
+    let local = super::super::module_values::DiagnosticValues::for_file(style_uri, source);
     super::super::cascade_checker::cascade_checker_diagnostics(
         style_uri,
         source,
         deep_analysis,
         candidates,
+        local.get(style_uri),
     )
 }
 

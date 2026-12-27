@@ -74,6 +74,20 @@ pub struct LexedToken {
     pub text: String,
 }
 
+/// Candidate references for CSS Modules value substitution. A function
+/// name, a string, a comment and a unit are never local value reads.
+pub fn css_module_value_reference_tokens_v0(
+    tokens: &[LexedToken],
+) -> impl Iterator<Item = &LexedToken> {
+    tokens.iter().enumerate().filter_map(|(index, token)| {
+        (token.kind == SyntaxKind::Ident
+            && tokens
+                .get(index + 1)
+                .is_none_or(|t| t.kind != SyntaxKind::LeftParen))
+        .then_some(token)
+    })
+}
+
 /// The first argument of each CSS var() must be a single custom-property
 /// name. The remaining tokens, including an empty sequence, are its
 /// fallback. The outer scan visits nested calls without recursion.

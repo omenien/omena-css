@@ -3,9 +3,11 @@
 //! public value. ICSS imports are private unless re-exported. Processing only
 //! ready dependencies avoids call-stack recursion and partial cycle results.
 use super::OmenaQueryStyleFactEntry as Entry;
+use omena_parser::css_module_value_reference_tokens_v0;
 use omena_query_transform_runner::TransformCssModuleValueResolutionV0 as Resolution;
-use omena_syntax::SyntaxKind;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+const VALUE_BYTE_LIMIT: usize = 16 * 1024 * 1024;
 
 #[derive(Default, Debug)]
 pub(crate) struct ModuleValues {
@@ -124,14 +126,8 @@ impl ModuleValues {
             let literal = |text: &str| {
                 let mut refs = Vec::new();
                 let lexed = omena_parser::lex(text, omena_parser::StyleDialect::Css);
-                for (i, token) in lexed.tokens().iter().enumerate() {
-                    if token.kind != SyntaxKind::Ident
-                        || !local.contains_key(&token.text)
-                        || lexed
-                            .tokens()
-                            .get(i + 1)
-                            .is_some_and(|next| next.kind == SyntaxKind::LeftParen)
-                    {
+                for token in css_module_value_reference_tokens_v0(lexed.tokens()) {
+                    if !local.contains_key(&token.text) {
                         continue;
                     }
                     refs.push((
@@ -211,7 +207,7 @@ impl ModuleValues {
                 n.saturating_sub(span.len()).saturating_add(done[dep].len())
             });
             *size = size.saturating_add(length);
-            if *size > 16 * 1024 * 1024 {
+            if *size > VALUE_BYTE_LIMIT {
                 values.failures.insert(
                     path.clone(),
                     format!("Expanded module values exceed 16 MiB in {path}"),
@@ -283,5 +279,130 @@ impl ModuleValues {
             table.sort_by(|a, b| a.local_name.cmp(&b.local_name));
         }
         values
+    }
+}
+
+/// A missing binding is different from an ordinary identifier in CSS. Only
+/// the first makes an affected value undecidable. Keep document-relative
+/// coordinates on the authored declaration even when expansion changes size.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct DiagnosticValues(BTreeMap<String, DeclarationBindings>);
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct DeclarationBindings(BTreeMap<String, Option<String>>);
+
+impl DiagnosticValues {
+    pub(super) fn for_file(path: &str, text: &str) -> Self {
+        if !text.contains('@') && !text.contains(":import") {
+            return Self::default();
+        }
+        let entry = super::collect_omena_query_style_fact_entry(path, text);
+        Self::resolve(&[entry], |_, _| None)
+    }
+    pub(super) fn resolve(
+        entries: &[Entry],
+        resolve: impl Fn(&str, &str) -> Option<String>,
+    ) -> Self {
+        let mut result = Self::default();
+        for entry in entries {
+            let facts = &entry.facts;
+            let names = facts
+                .css_module_value_definition_names
+                .iter()
+                .chain(
+                    facts
+                        .css_module_value_import_edges
+                        .iter()
+                        .map(|e| &e.local_name),
+                )
+                .chain(facts.icss_import_edges.iter().map(|e| &e.local_name));
+            for name in names {
+                result
+                    .0
+                    .entry(entry.style_path.clone())
+                    .or_default()
+                    .0
+                    .insert(name.clone(), None);
+            }
+        }
+        if !result.0.is_empty() {
+            let values = ModuleValues::resolve(entries, resolve);
+            for (path, table) in values.replacements {
+                if let Some(bindings) = result.0.get_mut(&path) {
+                    for r in table {
+                        bindings.0.insert(r.local_name, Some(r.resolved_value));
+                    }
+                }
+            }
+        }
+        result
+    }
+    #[cfg(feature = "salsa-memo")]
+    pub(super) fn from_edges(
+        entries: &[Entry],
+        edges: &[crate::OmenaQueryCssModulesImportEdgeResolutionV0],
+    ) -> Self {
+        let mut targets = BTreeMap::new();
+        for edge in edges
+            .iter()
+            .filter(|e| matches!(e.import_kind, "value" | "icss"))
+        {
+            let target = edge.resolved_style_path.as_deref();
+            targets
+                .entry((edge.from_style_path.as_str(), edge.source.as_str()))
+                .and_modify(|old| {
+                    if *old != target {
+                        *old = None;
+                    }
+                })
+                .or_insert(target);
+        }
+        Self::resolve(entries, |from, source| {
+            targets
+                .get(&(from, source))
+                .copied()
+                .flatten()
+                .map(str::to_owned)
+        })
+    }
+    pub(super) fn get(&self, path: &str) -> Option<&DeclarationBindings> {
+        self.0.get(path)
+    }
+}
+
+impl DeclarationBindings {
+    /// None signals an unresolved read. Borrow unmodified text, allocate
+    /// only on the first resolved identifier that needs substitution.
+    pub(super) fn evaluate<'a>(
+        &self,
+        text: &'a str,
+        dialect: omena_parser::StyleDialect,
+    ) -> Option<std::borrow::Cow<'a, str>> {
+        let lexed = omena_parser::lex(text, dialect);
+        let mut rendered = String::new();
+        let mut cursor = 0;
+        let mut length = text.len();
+        for token in css_module_value_reference_tokens_v0(lexed.tokens()) {
+            let Some(value) = self.0.get(&token.text) else {
+                continue;
+            };
+            let value = value.as_deref()?;
+            let start = usize::from(token.range.start());
+            let end = usize::from(token.range.end());
+            length = length
+                .saturating_sub(end - start)
+                .saturating_add(value.len());
+            if length > VALUE_BYTE_LIMIT {
+                return None;
+            }
+            rendered.push_str(text.get(cursor..start)?);
+            rendered.push_str(value);
+            cursor = end;
+        }
+        if cursor == 0 {
+            return Some(std::borrow::Cow::Borrowed(text));
+        }
+        rendered.push_str(text.get(cursor..)?);
+        Some(std::borrow::Cow::Owned(rendered))
     }
 }

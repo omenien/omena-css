@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use cstree::text::{TextRange, TextSize};
-use omena_parser::{LexedToken, StyleDialect};
+use omena_parser::{LexedToken, StyleDialect, css_module_value_reference_tokens_v0};
 use omena_syntax::{
     SyntaxKind,
     ident::{AuthoredPropertyTextV0, PropertyNameV0, render_authored},
@@ -410,8 +410,8 @@ fn substitute_static_css_modules_value_references(
     let tokens = lexed.tokens();
     let mut replacements = Vec::new();
 
-    for token in tokens {
-        if token.kind != SyntaxKind::Ident || !definitions_by_name.contains_key(&token.text) {
+    for token in css_module_value_reference_tokens_v0(tokens) {
+        if !definitions_by_name.contains_key(&token.text) {
             continue;
         }
         let resolved = resolve_static_css_modules_value_definition(
@@ -440,14 +440,7 @@ fn substitute_resolved_css_modules_value_references(
     let tokens = lexed.tokens();
     let mut replacements = Vec::new();
 
-    for (i, token) in tokens.iter().enumerate() {
-        if token.kind != SyntaxKind::Ident
-            || tokens
-                .get(i + 1)
-                .is_some_and(|next| next.kind == SyntaxKind::LeftParen)
-        {
-            continue;
-        }
+    for token in css_module_value_reference_tokens_v0(tokens) {
         let Some(resolved) = resolved_definitions_by_name.get(&token.text) else {
             continue;
         };
@@ -468,9 +461,8 @@ fn css_modules_value_references_known_definition(
     definitions_by_name: &BTreeMap<String, &StaticCssModulesValueDefinition>,
 ) -> bool {
     let lexed = lex(value, dialect);
-    lexed.tokens().iter().any(|token| {
-        token.kind == SyntaxKind::Ident && definitions_by_name.contains_key(&token.text)
-    })
+    css_module_value_reference_tokens_v0(lexed.tokens())
+        .any(|token| definitions_by_name.contains_key(&token.text))
 }
 
 fn is_static_css_modules_value_literal(value: &str, dialect: StyleDialect) -> bool {

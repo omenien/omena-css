@@ -1380,6 +1380,22 @@ fn memo_workspace_diagnostics_substrate(
         .iter()
         .map(|file| memo_style_fact_entry(db, *file))
         .collect::<Vec<_>>();
+    let edges = style_fact_entries
+        .iter()
+        .filter(|entry| {
+            !entry.facts.css_module_value_import_edges.is_empty()
+                || !entry.facts.icss_import_edges.is_empty()
+        })
+        .flat_map(|entry| {
+            memo_css_modules_import_edge_resolutions_for_origin_from_module_interfaces(
+                db,
+                workspace,
+                entry.style_path.clone(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let values =
+        crate::style::module_values::DiagnosticValues::from_edges(&style_fact_entries, &edges);
     collect_omena_query_workspace_diagnostics_substrate_from_entries(
         style_fact_entries,
         package_manifests_for_workspace(db, workspace).as_slice(),
@@ -1387,6 +1403,7 @@ fn memo_workspace_diagnostics_substrate(
         resolution_bundler_path_mappings_for_workspace(db, workspace),
         resolution_tsconfig_path_mappings_for_workspace(db, workspace),
         sass_load_paths_for_workspace(db, workspace),
+        values,
     )
 }
 

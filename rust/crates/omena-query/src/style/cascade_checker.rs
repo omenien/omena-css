@@ -61,7 +61,7 @@ pub(super) fn summarize_query_cascade_checker_diagnostics_with_deep_analysis(
     source: &str,
     deep_analysis: bool,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
-    cascade_checker_diagnostics(style_uri, source, deep_analysis, &[])
+    cascade_checker_diagnostics(style_uri, source, deep_analysis, &[], None)
 }
 
 pub(super) fn cascade_checker_diagnostics(
@@ -69,6 +69,7 @@ pub(super) fn cascade_checker_diagnostics(
     source: &str,
     deep_analysis: bool,
     candidates: &[crate::OmenaQueryStyleHoverCandidateV0],
+    bindings: Option<&super::module_values::DeclarationBindings>,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
     let QueryCheckerCascadeInputCollection {
         checker_input,
@@ -79,7 +80,7 @@ pub(super) fn cascade_checker_diagnostics(
         unresolved_at_root,
         topology_incomplete_unresolved_count,
         standard_property_value_verdicts,
-    } = collect_query_checker_cascade_input(style_uri, source);
+    } = input::collect_with_bindings(style_uri, source, bindings);
     let mut diagnostics = Vec::new();
 
     // Keep whole-file theory hints off the default LSP/CLI surface.

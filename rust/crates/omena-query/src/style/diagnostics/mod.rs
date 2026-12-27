@@ -245,16 +245,32 @@ pub fn summarize_omena_query_style_diagnostics_for_file_with_deep_analysis(
     candidates: &[OmenaQueryStyleHoverCandidateV0],
     deep_analysis: bool,
 ) -> OmenaQueryStyleDiagnosticsForFileV0 {
+    let local = super::module_values::DiagnosticValues::for_file(style_uri, source);
+    diagnostics_with_values(
+        style_uri,
+        source,
+        candidates,
+        deep_analysis,
+        local.get(style_uri),
+    )
+}
+
+fn diagnostics_with_values(
+    style_uri: &str,
+    source: &str,
+    candidates: &[OmenaQueryStyleHoverCandidateV0],
+    deep_analysis: bool,
+    values: Option<&super::module_values::DeclarationBindings>,
+) -> OmenaQueryStyleDiagnosticsForFileV0 {
     let input = single_file::FileFacts::new(style_uri, source);
     let mut diagnostics = single_file::custom_properties(&input, candidates);
-    diagnostics.extend(
-        summarize_omena_query_cascade_aware_style_diagnostics_with_deep_analysis(
-            style_uri,
-            source,
-            candidates,
-            deep_analysis,
-        ),
-    );
+    diagnostics.extend(super::cascade_checker::cascade_checker_diagnostics(
+        style_uri,
+        source,
+        deep_analysis,
+        candidates,
+        values,
+    ));
     diagnostics.extend(single_file::keyframes(&input));
     diagnostics.extend(sass::import_hints(&input));
     diagnostics.extend(sass::symbols(&input));
@@ -469,14 +485,6 @@ pub fn summarize_omena_query_style_diagnostics(
     // Build one target-independent substrate, then run per-target diagnostics
     // over it. The memoized path reuses the same workspace-keyed substrate
     // contract, while direct callers preserve identical construction.
-    let substrate = collect_omena_query_workspace_diagnostics_substrate(
-        request.style_sources,
-        request.package_manifests,
-        request.external_sifs,
-        request.resolution_inputs.bundler_path_mappings.as_slice(),
-        request.resolution_inputs.tsconfig_path_mappings.as_slice(),
-        request.resolution_inputs.sass_load_paths.as_deref(),
-    );
     let available_style_paths = request
         .style_sources
         .iter()
@@ -488,6 +496,14 @@ pub fn summarize_omena_query_style_diagnostics(
             .resolution_inputs
             .disk_style_path_identities
             .as_slice(),
+    );
+    let substrate = collect_omena_query_workspace_diagnostics_substrate(
+        request.style_sources,
+        request.package_manifests,
+        request.external_sifs,
+        request.resolution_inputs,
+        &available_style_paths,
+        &resolver_identity_index,
     );
     summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared(
         request.target_style_path,
@@ -616,10 +632,12 @@ pub(in crate::style) fn summarize_omena_query_style_diagnostics_for_workspace_fi
         .find(|source| source.style_path == target_style_path)?;
     let candidates =
         summarize_omena_query_style_hover_candidates(target_style_path, &target.style_source)?;
-    let mut summary = summarize_omena_query_style_diagnostics_for_file(
+    let mut summary = diagnostics_with_values(
         target_style_path,
         &target.style_source,
         candidates.candidates.as_slice(),
+        false,
+        substrate.values.get(target_style_path),
     );
     summary
         .diagnostics

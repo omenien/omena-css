@@ -1,3 +1,4 @@
+use super::super::module_values::DiagnosticValues;
 use super::external_sif::{
     OmenaQueryExternalSifResolutionContext, promote_sif_backed_external_edges,
 };
@@ -15,6 +16,7 @@ use super::shared::*;
 /// are comparison views only and cannot decide workspace diagnostics.
 #[derive(Clone, PartialEq, Eq)]
 pub(in crate::style) struct OmenaQueryWorkspaceDiagnosticsSubstrateV0 {
+    pub(in crate::style) values: DiagnosticValues,
     /// ENTRIES: `collect_omena_query_style_fact_entries` over ALL
     /// `(style_path, style_source)` pairs in input order. Order-sensitive: the
     /// resolution derives per-kind `rule_ordinal`s from iteration order, so the corpus
@@ -41,22 +43,33 @@ pub(in crate::style) fn collect_omena_query_workspace_diagnostics_substrate(
     style_sources: &[OmenaQueryStyleSourceInputV0],
     package_manifests: &[OmenaQueryStylePackageManifestV0],
     external_sifs: &[OmenaQueryExternalSifInputV0],
-    bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
-    tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
-    sass_load_paths: Option<&[String]>,
+    inputs: &OmenaQueryStyleResolutionInputsV0,
+    available: &BTreeSet<&str>,
+    index: &OmenaResolverStyleModuleConfirmationIdentityIndexV0,
 ) -> OmenaQueryWorkspaceDiagnosticsSubstrateV0 {
     let style_source_refs = style_sources
         .iter()
         .map(|source| (source.style_path.as_str(), source.style_source.as_str()))
         .collect::<Vec<_>>();
     let style_fact_entries = collect_omena_query_style_fact_entries(style_source_refs.as_slice());
+    let values = DiagnosticValues::resolve(&style_fact_entries, |from, source| {
+        resolve_style_module_source_with_resolution_inputs_and_identity_index(
+            from,
+            source,
+            available,
+            package_manifests,
+            inputs,
+            Some(index),
+        )
+    });
     collect_omena_query_workspace_diagnostics_substrate_from_entries(
         style_fact_entries,
         package_manifests,
         external_sifs,
-        bundler_path_mappings,
-        tsconfig_path_mappings,
-        sass_load_paths,
+        &inputs.bundler_path_mappings,
+        &inputs.tsconfig_path_mappings,
+        inputs.sass_load_paths.as_deref(),
+        values,
     )
 }
 
@@ -67,6 +80,7 @@ pub(in crate::style) fn collect_omena_query_workspace_diagnostics_substrate_from
     bundler_path_mappings: &[OmenaResolverBundlerPathAliasMappingV0],
     tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
     sass_load_paths: Option<&[String]>,
+    values: DiagnosticValues,
 ) -> OmenaQueryWorkspaceDiagnosticsSubstrateV0 {
     let sass_resolution = summarize_sass_module_cross_file_resolution(
         &style_fact_entries,
@@ -93,6 +107,7 @@ pub(in crate::style) fn collect_omena_query_workspace_diagnostics_substrate_from
     let css_modules_resolution =
         summarize_css_modules_cross_file_resolution(&style_fact_entries, package_manifests);
     OmenaQueryWorkspaceDiagnosticsSubstrateV0 {
+        values,
         style_fact_entries,
         sass_resolution,
         sass_resolution_with_external_sifs,
@@ -108,9 +123,9 @@ pub(in crate::style) fn collect_omena_query_workspace_diagnostics_substrate_from
     sass_resolution: &OmenaQuerySassModuleCrossFileResolutionV0,
     sass_resolution_with_external_sifs: &OmenaQuerySassModuleCrossFileResolutionV0,
 ) -> OmenaQueryWorkspaceDiagnosticsSubstrateV0 {
-    #[cfg(not(feature = "hypergraph-monotone-fact-propagation"))]
-    let _ = css_modules_resolution;
+    let values = DiagnosticValues::from_edges(&style_fact_entries, &css_modules_resolution.edges);
     OmenaQueryWorkspaceDiagnosticsSubstrateV0 {
+        values,
         style_fact_entries,
         sass_resolution: sass_resolution.clone(),
         sass_resolution_with_external_sifs: sass_resolution_with_external_sifs.clone(),

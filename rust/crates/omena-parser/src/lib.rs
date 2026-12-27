@@ -116,7 +116,10 @@ pub(crate) use instrumentation::{
 };
 pub use language::StyleLanguage;
 pub use layer_path::layer_paths_from_cst;
-pub use lex::{LexResult, LexedToken, custom_property_reference_tokens_v0};
+pub use lex::{
+    LexResult, LexedToken, css_module_value_reference_tokens_v0,
+    custom_property_reference_tokens_v0,
+};
 pub(crate) use lex::{Token, Tokenizer, public_token_text};
 pub use parse::{
     HirId, ParseEntryPoint, ParseError, ParseErrorCode, ParseResult, ParseReuseCache,
