@@ -178,43 +178,124 @@ pub fn summarize_omena_query_rename_plan(
     }
 }
 
+/// Negative edit constraints from the source index. An unknown table read
+/// cannot be expanded to a list of exact references. A prefix may even
+/// match a key that does not exist yet. Keep both outside navigation and
+/// apply them to the old and proposed public names at the same revision.
+#[derive(Debug, Default)]
+pub struct OmenaQuerySelectorRenameLimitsV0 {
+    prefixes: BTreeMap<Option<String>, BTreeSet<String>>,
+}
+
+impl OmenaQuerySelectorRenameLimitsV0 {
+    pub fn observe(&mut self, index: &OmenaQuerySourceSyntaxIndexV0, text: &str) {
+        for access in &index.module_accesses {
+            if access.namespace != crate::OmenaQuerySourceModuleNamespaceV0::Value
+                && access.name.is_none()
+            {
+                self.prefixes
+                    .entry(Some(access.target_style_uri.clone()))
+                    .or_default()
+                    .insert(String::new());
+            }
+        }
+        for reference in &index.selector_references {
+            if reference.match_kind != crate::OmenaQuerySourceSelectorReferenceMatchKindV0::Prefix {
+                continue;
+            }
+            let prefix = reference
+                .selector_name
+                .as_deref()
+                .or_else(|| text.get(reference.byte_span.start..reference.byte_span.end))
+                .unwrap_or_default();
+            self.prefixes
+                .entry(reference.target_style_uri.clone())
+                .or_default()
+                .insert(ClassNameV0::new(prefix).decoded().to_owned());
+        }
+    }
+
+    /// The editor can compare canonical file IDs. A batch query compares
+    /// its own resolved paths. An unscoped prefix may match any owner.
+    pub fn blocks(
+        &self,
+        name: &str,
+        replacement: &str,
+        mut applies: impl FnMut(&str) -> bool,
+    ) -> bool {
+        if self.prefixes.is_empty() {
+            return false;
+        }
+        let old = ClassNameV0::new(name.trim_start_matches('.'));
+        let new = ClassNameV0::new(replacement.trim_start_matches('.'));
+        self.prefixes.iter().any(|(uri, prefixes)| {
+            uri.as_deref().is_none_or(&mut applies)
+                && prefixes.iter().any(|prefix| {
+                    old.decoded().starts_with(prefix) || new.decoded().starts_with(prefix)
+                })
+        })
+    }
+}
+
+impl OmenaQuerySourceSelectorReferenceCandidateV0 {
+    // Preserve the edit constraint before the legacy workspace surface
+    // groups type observations and syntax under one serialized source.
+    fn occurrence_kind(&self) -> OmenaWorkspaceOccurrenceKindV0 {
+        if self.source
+            != OmenaQuerySourceSelectorReferenceSurfaceV0::OmenaQuerySourceSyntaxIndex.as_str()
+            || self.kind == "sourceSelectorObservation"
+        {
+            return OmenaWorkspaceOccurrenceKindV0::SourceModuleFlowKey;
+        }
+        workspace_occurrence_kind_from_source_reference_kind(self.kind)
+            .unwrap_or(OmenaWorkspaceOccurrenceKindV0::SourceSelectorReference)
+    }
+
+    /// Materialize one source read for a workspace or a per-document shard.
+    /// Projected keys participate in navigation but constrain the whole edit.
+    pub fn selector_occurrences(
+        &self,
+        definitions: &[OmenaQueryStyleSelectorDefinitionV0],
+    ) -> Vec<OmenaQuerySourceSelectorOccurrenceV0> {
+        let candidate = OmenaQuerySourceSelectorCandidateV0 {
+            kind: self.kind,
+            name: self.name.clone(),
+            range: self.range,
+            source: self.source,
+            target_style_uri: self.target_style_uri.clone(),
+        };
+        resolve_omena_query_source_candidate_selector_names(
+            &candidate,
+            definitions,
+            self.target_style_uri.as_deref(),
+        )
+        .into_iter()
+        .map(|selector_name| OmenaQuerySourceSelectorOccurrenceV0 {
+            moniker: source_selector_occurrence_moniker(
+                &selector_name,
+                self.target_style_uri.as_deref(),
+            ),
+            uri: self.uri.clone(),
+            range: self.range,
+            kind: self.occurrence_kind(),
+            role: OmenaWorkspaceOccurrenceRoleV0::Reference,
+            source: source_reference_occurrence_surface(self.projection_surface()),
+            target_style_uri: self.target_style_uri.clone(),
+            rename_target: self.can_rename_key(&selector_name),
+            selector_name,
+        })
+        .collect()
+    }
+}
+
 pub fn summarize_omena_query_source_selector_occurrence_index(
     definitions: &[OmenaQueryStyleSelectorDefinitionV0],
     references: &[OmenaQuerySourceSelectorReferenceCandidateV0],
 ) -> OmenaQuerySourceSelectorOccurrenceIndexV0 {
-    let mut occurrences = Vec::new();
-    for reference in references {
-        let reference_candidate = OmenaQuerySourceSelectorCandidateV0 {
-            kind: reference.kind,
-            name: reference.name.clone(),
-            range: reference.range,
-            source: reference.source,
-            target_style_uri: reference.target_style_uri.clone(),
-        };
-        for selector_name in resolve_omena_query_source_candidate_selector_names(
-            &reference_candidate,
-            definitions,
-            reference.target_style_uri.as_deref(),
-        ) {
-            let moniker = source_selector_occurrence_moniker(
-                selector_name.as_str(),
-                reference.target_style_uri.as_deref(),
-            );
-            occurrences.push(OmenaQuerySourceSelectorOccurrenceV0 {
-                moniker,
-                uri: reference.uri.clone(),
-                selector_name: selector_name.clone(),
-                range: reference.range,
-                kind: workspace_occurrence_kind_from_source_reference_kind(reference.kind)
-                    .unwrap_or(OmenaWorkspaceOccurrenceKindV0::SourceSelectorReference),
-                role: OmenaWorkspaceOccurrenceRoleV0::Reference,
-                source: source_reference_occurrence_surface(reference.projection_surface()),
-                target_style_uri: reference.target_style_uri.clone(),
-                rename_target: reference.can_rename_key(&selector_name),
-            });
-        }
-    }
-
+    let mut occurrences = references
+        .iter()
+        .flat_map(|r| r.selector_occurrences(definitions))
+        .collect::<Vec<_>>();
     occurrences.sort();
     occurrences.dedup();
     let moniker_count = occurrences
@@ -337,7 +418,11 @@ pub fn summarize_omena_query_rename_plan_from_occurrence_index(
             .into_iter()
             .filter(|occurrence| {
                 occurrence.rename_target
-                    || occurrence.kind == OmenaWorkspaceOccurrenceKindV0::SourceModuleFlowKey
+                    || matches!(
+                        occurrence.kind,
+                        OmenaWorkspaceOccurrenceKindV0::SourceModuleFlowKey
+                            | OmenaWorkspaceOccurrenceKindV0::SourceSelectorPrefixReference
+                    )
             })
             .map(|occurrence| OmenaQuerySourceSelectorReferenceEditTargetV0 {
                 syntax: occurrence.kind.key_syntax(),
@@ -457,7 +542,7 @@ pub fn summarize_omena_query_rename_plan_for_workspace_class_with_resolution_inp
         .iter()
         .flat_map(|d| d.definitions())
         .collect::<Vec<_>>();
-    let (arena, references) = workspace_graph_from_documents(
+    let (arena, references, limits) = workspace_graph_from_documents(
         1,
         &documents,
         style_sources,
@@ -473,6 +558,7 @@ pub fn summarize_omena_query_rename_plan_for_workspace_class_with_resolution_inp
         target_style_uri,
         definitions.as_slice(),
         references.as_slice(),
+        &limits,
     )
 }
 
@@ -483,13 +569,16 @@ pub(crate) fn select_rename_plan_from_semantic_graph(
     target_style_uri: Option<&str>,
     definitions: &[OmenaQueryStyleSelectorDefinitionV0],
     references: &[OmenaQuerySourceSelectorReferenceEditTargetV0],
+    limits: &OmenaQuerySelectorRenameLimitsV0,
 ) -> OmenaQueryRenamePlanV0 {
     // A single public rename cannot merge two JS object keys or silently
     // overwrite another declaration. Retain read-only navigation in that case.
     let replacement = new_name.trim_start_matches('.');
     let owners = arena.modules_declaring_class(selector_name);
     let target = target_style_uri.and_then(|uri| arena.module_for_path(uri));
-    if owners
+    if limits.blocks(selector_name, new_name, |uri| {
+        target_style_uri.is_none_or(|target| file_uri_equivalent(uri, target))
+    }) || owners
         .iter()
         .filter(|m| target.is_none_or(|t| t == *m))
         .any(|m| {
@@ -567,7 +656,9 @@ pub(crate) fn workspace_graph_from_documents(
 ) -> (
     omena_semantic::SemanticGraphV0,
     Vec<OmenaQuerySourceSelectorReferenceEditTargetV0>,
+    OmenaQuerySelectorRenameLimitsV0,
 ) {
+    let mut limits = OmenaQuerySelectorRenameLimitsV0::default();
     let entries = documents
         .iter()
         .map(|d| d.entry().clone())
@@ -615,7 +706,7 @@ pub(crate) fn workspace_graph_from_documents(
         );
     }
     if sources.is_empty() {
-        return (graph, references);
+        return (graph, references, limits);
     }
     let modules = entries
         .iter()
@@ -629,6 +720,7 @@ pub(crate) fn workspace_graph_from_documents(
         resolution,
         &index,
         &modules,
+        &mut limits,
     ));
     let texts = sources
         .iter()
@@ -679,7 +771,7 @@ pub(crate) fn workspace_graph_from_documents(
             );
         }
     }
-    (graph, references)
+    (graph, references, limits)
 }
 
 /// Project the parser's target sites through the already selected module
@@ -1801,6 +1893,7 @@ fn collect_omena_query_source_selector_reference_edit_targets(
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     index: &OmenaResolverStyleModuleConfirmationIdentityIndexV0,
     modules: &[OmenaQueryModuleInterfaceProjectionV0],
+    limits: &mut OmenaQuerySelectorRenameLimitsV0,
 ) -> Vec<OmenaQuerySourceSelectorReferenceEditTargetV0> {
     references_on_interface(
         style_sources,
@@ -1809,17 +1902,14 @@ fn collect_omena_query_source_selector_reference_edit_targets(
         resolution_inputs,
         Some(index),
         Some(modules),
+        Some(limits),
     )
     .into_iter()
     .filter_map(|reference| {
-        reference
-            .is_exact
+        let kind = reference.candidate.occurrence_kind();
+        (reference.is_exact || kind == OmenaWorkspaceOccurrenceKindV0::SourceModuleFlowKey)
             .then_some(OmenaQuerySourceSelectorReferenceEditTargetV0 {
-                syntax: workspace_occurrence_kind_from_source_reference_kind(
-                    reference.candidate.kind,
-                )
-                .map(OmenaWorkspaceOccurrenceKindV0::key_syntax)
-                .unwrap_or_default(),
+                syntax: kind.key_syntax(),
                 uri: reference.candidate.uri,
                 name: reference.candidate.name,
                 range: reference.candidate.range,
@@ -1843,6 +1933,7 @@ pub(super) fn collect_omena_query_source_selector_references_with_resolution_inp
         resolution_inputs,
         resolver_identity_index,
         None,
+        None,
     )
 }
 
@@ -1853,6 +1944,7 @@ pub(super) fn references_on_interface(
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     modules: Option<&[OmenaQueryModuleInterfaceProjectionV0]>,
+    mut limits: Option<&mut OmenaQuerySelectorRenameLimitsV0>,
 ) -> Vec<OmenaQueryWorkspaceSourceReferenceCandidateV0> {
     let available_style_paths = style_sources
         .iter()
@@ -1871,6 +1963,9 @@ pub(super) fn references_on_interface(
             continue;
         };
         let line_index = omena_query_line_index(document.source_source.as_str());
+        if let Some(limits) = limits.as_deref_mut() {
+            limits.observe(&index, &document.source_source);
+        }
         let public = source_bindings::projected_references(
             &index,
             style_sources,
@@ -1946,6 +2041,8 @@ pub(super) fn references_on_interface(
         left.candidate.uri == right.candidate.uri
             && left.candidate.range == right.candidate.range
             && left.candidate.name == right.candidate.name
+            && left.candidate.kind == right.candidate.kind
+            && left.candidate.source == right.candidate.source
             && left.candidate.target_style_uri == right.candidate.target_style_uri
     });
     references
@@ -2327,8 +2424,10 @@ pub fn resolve_omena_query_selector_rename_edits(
     // One observed expression can produce several public keys. Editing
     // the CSS alone would break the branch that still computes the old key.
     if references.iter().any(|r| {
-        r.syntax == omena_bridge::SourceKeySyntaxV0::FlowKey
-            && class_names_match(&r.name, selector_name)
+        matches!(
+            r.syntax,
+            omena_bridge::SourceKeySyntaxV0::FlowKey | omena_bridge::SourceKeySyntaxV0::Observed
+        ) && class_names_match(&r.name, selector_name)
             && source_reference_matches_target_style(r, target_style_uri)
     }) {
         return Vec::new();

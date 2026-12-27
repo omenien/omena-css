@@ -45,7 +45,7 @@ pub(crate) fn source_reference_candidate(
             line_index,
             reference.byte_span,
         ),
-        source: "omenaQuerySourceSyntaxIndex",
+        source: reference.surface.as_str(),
         target_style_uri: reference.target_style_uri.clone(),
         namespace: None,
     }

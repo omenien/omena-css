@@ -1040,7 +1040,7 @@ fn semantic_reference_offsets_are_bytes_of_the_bound_source() -> Result<(), Omen
         .iter()
         .map(|s| w.document(&s.style_path, &s.style_source))
         .collect::<Vec<_>>();
-    let (graph, references) = crate::style::workspace_graph_from_documents(
+    let (graph, references, _) = crate::style::workspace_graph_from_documents(
         9,
         &docs,
         inputs,

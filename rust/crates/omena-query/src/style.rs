@@ -267,8 +267,9 @@ pub(crate) use source_refs::global_class_fallthrough_label_tests::empty_resolved
 mod resident;
 pub(crate) use resident::ResidentStyleV0;
 pub use source_refs::{
-    OmenaWorkspaceMonikerInput, occurrences_for_monikers, omena_workspace_moniker,
-    resolve_omena_query_selector_rename_edits, resolve_omena_query_source_candidate_selector_names,
+    OmenaQuerySelectorRenameLimitsV0, OmenaWorkspaceMonikerInput, occurrences_for_monikers,
+    omena_workspace_moniker, resolve_omena_query_selector_rename_edits,
+    resolve_omena_query_source_candidate_selector_names,
     resolve_omena_query_source_provider_candidates,
     resolve_omena_query_style_selector_definitions_for_source_candidate,
     summarize_omena_query_global_class_fallthrough_diagnostic,

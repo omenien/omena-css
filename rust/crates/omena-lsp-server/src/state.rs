@@ -1075,6 +1075,7 @@ pub struct LspShellState {
     pub(crate) watched_file_changes: Vec<LspWatchedFileChangeState>,
     pub(crate) swept_legacy_cache_roots: BTreeSet<PathBuf>,
     pub(crate) client_supports_work_done_progress: bool,
+    pub(crate) client_supports_document_changes: bool,
     pub(crate) next_server_progress_request_id: u64,
     pub(crate) pending_server_progress_request_tokens: BTreeMap<String, String>,
     /// Shared (not per-state) since RFC 0009 Pillar A: the loop and dispatched

@@ -181,8 +181,6 @@ pub(crate) fn resolve_style_symbol_rename(
         return Value::Null;
     }
     let occurrence_index = indexes.workspace_index;
-    let mut seen = BTreeSet::new();
-    let mut changes: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let variable = sass_symbol_kind_from_candidate_kind(candidate.kind) == Some("variable");
     let new_name = if variable {
         new_name.strip_prefix('$').unwrap_or(new_name)
@@ -195,41 +193,25 @@ pub(crate) fn resolve_style_symbol_rename(
         return Value::Null;
     }
     let occurrences = occurrences_for_monikers(&occurrence_index, &monikers);
-    if is_sass_symbol_candidate_kind(candidate.kind) {
-        return sass_edit::checked_rename(state, document, candidate, &occurrences, new_name)
-            .unwrap_or(Value::Null);
-    }
-    for occurrence in occurrences {
-        if !occurrence.rename_target {
-            continue;
-        }
-        let key = (
-            occurrence.uri.clone(),
-            occurrence.range.start.line,
-            occurrence.range.start.character,
-            occurrence.range.end.line,
-            occurrence.range.end.character,
-        );
-        if !seen.insert(key) {
-            continue;
-        }
-        let edit_uri = external_document_uri_for_query_uri(state, occurrence.uri.as_str());
-        let replacement = new_name.to_owned();
-        changes.entry(edit_uri).or_default().push(json!({
-            "range": occurrence.range,
-            "newText": replacement,
-        }));
-    }
-
-    if changes.is_empty() {
-        return Value::Null;
-    }
-    for edits in changes.values_mut() {
-        edits.sort_by_key(lsp_range_start_sort_key);
-    }
-    json!({
-        "changes": Value::Object(changes.into_iter().map(|(uri, edits)| (uri, json!(edits))).collect()),
-    })
+    let edits = if is_sass_symbol_candidate_kind(candidate.kind) {
+        let Some(edits) =
+            sass_edit::checked_rename(state, document, candidate, &occurrences, new_name)
+        else {
+            return Value::Null;
+        };
+        edits
+    } else {
+        occurrences
+            .into_iter()
+            .filter(|o| o.rename_target)
+            .map(|o| omena_query::OmenaQueryWorkspaceTextEditV0 {
+                uri: o.uri.clone(),
+                range: o.range,
+                new_text: new_name.to_owned(),
+            })
+            .collect()
+    };
+    crate::workspace_edit::project(state, edits)
 }
 
 fn style_symbol_occurrence_index_from_documents(
@@ -562,7 +544,7 @@ pub(crate) fn reference_lens_title(count: usize) -> String {
 }
 
 pub(crate) fn resolve_selector_rename(
-    state: &dyn LspQueryReadView,
+    state: &LspShellState,
     workspace_folder_uri: Option<&str>,
     target_style_uri: Option<&str>,
     selector_name: &str,
@@ -571,7 +553,15 @@ pub(crate) fn resolve_selector_rename(
     let occurrence_index =
         source_selector_occurrence_index_from_open_documents(state, workspace_folder_uri);
     let query_target_style_uri = query_target_style_uri_for_matching(target_style_uri);
-    if !occurrence_index.complete_for_edit {
+    if !occurrence_index.complete_for_edit
+        || crate::workspace_occurrences::selector_edit_blocked(
+            state,
+            workspace_folder_uri,
+            target_style_uri,
+            selector_name,
+            new_name,
+        )
+    {
         return Value::Null;
     }
     let rename_plan = summarize_omena_query_rename_plan_from_occurrence_index(
@@ -581,39 +571,7 @@ pub(crate) fn resolve_selector_rename(
         occurrence_index.definitions.as_slice(),
         &occurrence_index.source_selector_index,
     );
-    if rename_plan.edits.is_empty() {
-        return Value::Null;
-    }
-
-    let mut changes: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    for edit in rename_plan.edits {
-        let edit_uri = external_document_uri_for_query_uri(state, edit.uri.as_str());
-        changes.entry(edit_uri).or_default().push(json!({
-            "range": edit.range,
-            "newText": edit.new_text,
-        }));
-    }
-    for edits in changes.values_mut() {
-        edits.sort_by_key(|edit| {
-            let line = edit
-                .pointer("/range/start/line")
-                .and_then(Value::as_u64)
-                .unwrap_or_default();
-            let character = edit
-                .pointer("/range/start/character")
-                .and_then(Value::as_u64)
-                .unwrap_or_default();
-            (line, character)
-        });
-    }
-
-    let mut response_changes = serde_json::Map::new();
-    for (uri, edits) in changes {
-        response_changes.insert(uri, json!(edits));
-    }
-    json!({
-        "changes": Value::Object(response_changes),
-    })
+    crate::workspace_edit::project(state, rename_plan.edits)
 }
 
 pub(crate) fn external_document_uri_for_query_uri(

@@ -459,12 +459,10 @@ export function Badge({ size, fontSize }: BadgeProps) {
             },
         }),
     );
-    let placeholder = size_prepare_rename
-        .as_ref()
-        .and_then(|value| value.pointer("/result/placeholder"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| std::io::Error::other("size prepareRename should use CSS selector path"))?;
-    assert!(matches!(placeholder, "medium" | "small"));
+    assert_eq!(
+        size_prepare_rename.as_ref().and_then(|v| v.get("result")),
+        Some(&Value::Null)
+    );
 
     let size_rename = handle_lsp_message(
         &mut state,
@@ -481,13 +479,22 @@ export function Badge({ size, fontSize }: BadgeProps) {
             },
         }),
     );
-    let style_edits = size_rename
-        .as_ref()
-        .and_then(|value| value.pointer("/result/changes"))
-        .and_then(|changes| changes.get(style_uri))
-        .and_then(Value::as_array)
-        .ok_or_else(|| std::io::Error::other("size rename should produce style edits"))?;
-    assert!(!style_edits.is_empty());
+    assert_eq!(
+        size_rename.as_ref().and_then(|v| v.get("result")),
+        Some(&Value::Null)
+    );
+    // Starting the same edit from CSS must not detach one branch of size.
+    let from_css = handle_lsp_message(
+        &mut state,
+        json!({"jsonrpc":"2.0","id":71,
+        "method":"textDocument/rename","params":{"textDocument":{"uri":style_uri},
+        "position":{"line":0,"character":2},"newName":"large"}}),
+    );
+    assert_eq!(
+        from_css.as_ref().and_then(|v| v.get("result")),
+        Some(&Value::Null),
+        "{from_css:?}"
+    );
 
     apply_source_type_fact_results_to_document(
         &mut state,

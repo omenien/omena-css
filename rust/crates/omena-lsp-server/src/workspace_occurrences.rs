@@ -4,11 +4,8 @@ use std::{
 };
 
 use omena_query::{
-    OmenaQuerySourceSelectorOccurrenceIndexV0, OmenaQuerySourceSelectorOccurrenceV0,
-    OmenaQueryStyleSelectorDefinitionV0, OmenaWorkspaceMonikerInput,
-    OmenaWorkspaceOccurrenceRoleV0, OmenaWorkspaceOccurrenceSurfaceV0, OmenaWorkspaceOccurrenceV0,
-    omena_workspace_moniker, resolve_omena_query_source_candidate_selector_names,
-    summarize_omena_query_workspace_occurrence_index_from_occurrences,
+    OmenaQuerySourceSelectorOccurrenceIndexV0, OmenaQueryStyleSelectorDefinitionV0,
+    OmenaWorkspaceOccurrenceV0, summarize_omena_query_workspace_occurrence_index_from_occurrences,
 };
 
 use crate::{
@@ -16,7 +13,6 @@ use crate::{
     occurrence_mapping::{
         source_selector_occurrence_from_workspace_occurrence_for_lsp,
         workspace_occurrence_from_source_selector_occurrence_for_lsp,
-        workspace_occurrence_kind_from_source_reference_kind_for_lsp,
     },
     protocol::{file_uri_equivalent, is_style_document_uri, workspace_folder_compatible},
     query_source_selector_reference_candidate_for_matching,
@@ -633,6 +629,25 @@ pub(crate) fn source_selector_occurrence_index_from_open_documents(
     workspace_occurrence_indexes_from_documents(state, workspace_folder_uri)
 }
 
+/// Only the rename path needs the reads which do not produce a reference.
+/// Recollect from this view, including on memo hits. Never persist them as
+/// invented occurrences or inflate references and code lenses.
+pub(crate) fn selector_edit_blocked(
+    state: &dyn LspQueryReadView,
+    workspace_folder_uri: Option<&str>,
+    target_style_uri: Option<&str>,
+    selector: &str,
+    replacement: &str,
+) -> bool {
+    let mut limits = omena_query::OmenaQuerySelectorRenameLimitsV0::default();
+    for (_, document) in occurrence_documents(state, workspace_folder_uri, false) {
+        limits.observe(&document.source_syntax_index, &document.text);
+    }
+    limits.blocks(selector, replacement, |uri| {
+        target_style_uri.is_none_or(|target| file_uri_equivalent(uri, target))
+    })
+}
+
 fn occurrence_documents<'a>(
     state: &'a dyn LspQueryReadView,
     workspace_folder_uri: Option<&str>,
@@ -846,35 +861,9 @@ fn source_selector_workspace_occurrences_for_document(
     for candidate in collect_source_selector_reference_candidates(state, document) {
         let reference =
             query_source_selector_reference_candidate_for_matching(document, &candidate);
-        let reference_candidate = omena_query::OmenaQuerySourceSelectorCandidateV0 {
-            kind: reference.kind,
-            name: reference.name.clone(),
-            range: reference.range,
-            source: reference.source,
-            target_style_uri: reference.target_style_uri.clone(),
-        };
-        for selector_name in resolve_omena_query_source_candidate_selector_names(
-            &reference_candidate,
-            definitions,
-            reference.target_style_uri.as_deref(),
-        ) {
-            let source_occurrence = OmenaQuerySourceSelectorOccurrenceV0 {
-                moniker: omena_workspace_moniker(OmenaWorkspaceMonikerInput::CssModuleSelector {
-                    target_style_uri: reference.target_style_uri.as_deref(),
-                    selector_name: selector_name.as_str(),
-                }),
-                uri: reference.uri.clone(),
-                selector_name: selector_name.clone(),
-                range: reference.range,
-                kind: workspace_occurrence_kind_from_source_reference_kind_for_lsp(reference.kind),
-                role: OmenaWorkspaceOccurrenceRoleV0::Reference,
-                source: OmenaWorkspaceOccurrenceSurfaceV0::OmenaQuerySourceSyntaxIndex,
-                target_style_uri: reference.target_style_uri.clone(),
-                rename_target: reference.can_rename_key(&selector_name),
-            };
-            occurrences.push(
-                workspace_occurrence_from_source_selector_occurrence_for_lsp(&source_occurrence),
-            );
+        for occurrence in reference.selector_occurrences(definitions) {
+            occurrences
+                .push(workspace_occurrence_from_source_selector_occurrence_for_lsp(&occurrence));
         }
     }
     occurrences.sort();

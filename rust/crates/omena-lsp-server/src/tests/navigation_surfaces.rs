@@ -305,11 +305,22 @@ fn sass_reexports_legacy_imports_but_never_wildcard_use() -> TestResult {
             rename["result"]["changes"][b][0]["newText"], "paint",
             "{rename}"
         );
-        assert_eq!(
-            rename["result"]["changes"][a][0]["newText"] == "$paint",
-            visible,
-            "{rename}"
-        );
+        let edits = &rename["result"]["changes"][a];
+        if visible {
+            let start = source.find("$v").ok_or("read")? + 1;
+            assert_eq!(
+                edits,
+                &json!([{"range":{"start":{"line":0,"character":start},"end":{"line":0,"character":start+1}},"newText":"paint"}])
+            );
+            let mut applied = source.to_owned();
+            applied.replace_range(
+                start..start + 1,
+                edits[0]["newText"].as_str().ok_or("text")?,
+            );
+            assert_eq!(applied, "@use './m' as m; .x{color:m.$paint}");
+        } else {
+            assert!(edits.is_null(), "{rename}");
+        }
     }
     Ok(())
 }
@@ -427,9 +438,70 @@ fn legacy_imports_bind_only_after_insertion_in_their_block() -> TestResult {
     let rename=handle_lsp_message(&mut state,json!({"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":b},"position":{"line":0,"character":1},"newName":"paint"}})).ok_or("rename")?;
     let app = rename["result"]["changes"][a].as_array().ok_or("edits")?;
     assert_eq!(app.len(), 1, "{rename}");
-    assert_eq!(
-        app[0]["range"]["start"]["character"],
-        source.find("b:$v").ok_or("b")? + 2
-    );
+    let start = source.find("b:$v").ok_or("b")? + 3;
+    assert_eq!(app[0]["range"]["start"]["character"], start);
+    assert_eq!(app[0]["range"]["end"]["character"], start + 1);
+    assert_eq!(app[0]["newText"], "paint");
+    let mut applied = source.to_owned();
+    applied.replace_range(start..start + 1, app[0]["newText"].as_str().ok_or("text")?);
+    assert_eq!(applied, source.replace("b:$v", "b:$paint"));
     Ok(())
+}
+
+#[test]
+fn rename_projection_checks_every_range_and_revision_before_returning_any_edits() {
+    use omena_query::{OmenaQueryWorkspaceTextEditV0, ParserRangeV0};
+    let mut state = LspShellState::default();
+    let a = "file:///workspace/rename-test.module.css";
+    let b = "file:///workspace/rename-test.ts";
+    open(&mut state, a, "css", "/*😀*/.hero{}");
+    open(&mut state, b, "typescript", "s.hero");
+    let edit = |uri: &str, start, end, name: &str| OmenaQueryWorkspaceTextEditV0 {
+        uri: uri.to_owned(),
+        range: ParserRangeV0 {
+            start: ParserPositionV0 {
+                line: 0,
+                character: start,
+            },
+            end: ParserPositionV0 {
+                line: 0,
+                character: end,
+            },
+        },
+        new_text: name.to_owned(),
+    };
+    let class = edit(a, 7, 11, "primary");
+    let read = edit(b, 2, 6, "primary");
+    let plan = vec![read.clone(), class.clone(), class.clone()];
+    let legacy = workspace_edit::project(&state, plan.clone());
+    assert_eq!(legacy["changes"][a].as_array().map(Vec::len), Some(1));
+    assert_eq!(legacy["changes"][b][0]["newText"], "primary");
+    state.client_supports_document_changes = true;
+    let current = workspace_edit::project(&state, plan.clone());
+    let docs = &current["documentChanges"];
+    assert_eq!(docs.as_array().map(Vec::len), Some(2));
+    assert_eq!(docs[0]["textDocument"], json!({"uri": a, "version": 1}));
+    assert_eq!(docs[0]["edits"], legacy["changes"][a]);
+    for bad in [
+        edit(a, 3, 4, "split-surrogate"),
+        edit(a, 7, 11, "conflict"),
+        edit(a, 6, 8, "overlap"),
+        edit(b, 0, 7, "out-of-bounds"),
+        edit("file:///workspace/missing.ts", 0, 1, "unknown"),
+    ] {
+        let mut edits = plan.clone();
+        edits.push(bad);
+        assert!(workspace_edit::project(&state, edits).is_null());
+    }
+    for (version, valid) in [(json!(1), true), (json!(0), false), (Value::Null, false)] {
+        assert_eq!(
+            workspace_edit::matches_request_version(
+                &state,
+                Some(&json!({"textDocument":{"uri":b,"version":version}}))
+            ),
+            valid
+        );
+    }
+    state.remove_open_document_uri(b);
+    assert!(workspace_edit::project(&state, plan).is_null());
 }

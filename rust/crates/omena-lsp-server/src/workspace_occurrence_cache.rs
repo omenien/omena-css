@@ -16,7 +16,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-const WORKSPACE_OCCURRENCE_SHARD_SCHEMA_VERSION: &str = "3";
+// Older shards did not distinguish inferred expressions from writable keys.
+const WORKSPACE_OCCURRENCE_SHARD_SCHEMA_VERSION: &str = "4";
 const WORKSPACE_OCCURRENCE_SHARD_PRODUCT: &str = "omena-lsp-server.workspace-occurrence-shard";
 const WORKSPACE_OCCURRENCE_SHARD_KEY_PRODUCT: &str =
     "omena-lsp-server.workspace-occurrence-shard-key";

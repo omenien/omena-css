@@ -1687,3 +1687,76 @@ fn rename_respects_the_actual_key_range_and_leaves_computed_values_alone() -> Re
     }
     Ok(())
 }
+
+#[test]
+fn rename_limits_follow_nonliteral_reads_without_inventing_references() {
+    let a = "/workspace/a.module.css";
+    let b = "/workspace/b.module.css";
+    let styles = [a, b].map(|style| crate::OmenaQueryStyleSourceInputV0 {
+        style_path: style.into(),
+        style_source: ".btn-primary{color:red}.plain{color:blue}".into(),
+    });
+    for (expression, plain_blocked) in [
+        ("cx(`btn-${variant}`)", false),
+        ("styles[`btn-${variant}`]", true),
+        ("styles[variant]", true),
+        ("export const exposed = styles", true),
+    ] {
+        let doc = crate::OmenaQuerySourceDocumentInputV0 {
+            source_path: "/workspace/app.tsx".into(),
+            source_source: format!(
+                "import styles from './a.module.css'; import bind from 'classnames/bind'; const cx = bind.bind(styles); declare const variant:string; styles.plain; {expression};"
+            ),
+            source_syntax_index: None,
+            has_unresolved_style_import: false,
+        };
+        let plan = |path, old, new| {
+            crate::summarize_omena_query_rename_plan_for_workspace_class(
+                old,
+                new,
+                Some(path),
+                &styles,
+                std::slice::from_ref(&doc),
+                &[],
+            )
+        };
+        assert_eq!(
+            plan(a, "btn-primary", "action").edits.len(),
+            0,
+            "{expression}"
+        );
+        assert_eq!(plan(a, "plain", "btn-new").edits.len(), 0, "{expression}");
+        assert_eq!(
+            plan(b, "btn-primary", "action").edits.len(),
+            1,
+            "{expression}"
+        );
+        let direct = plan(a, "plain", "action");
+        assert_eq!(
+            direct.edits.len(),
+            if plain_blocked { 0 } else { 2 },
+            "{expression} {direct:?}"
+        );
+    }
+    let values = crate::OmenaQuerySourceDocumentInputV0 {
+        source_path: "/workspace/tokens.ts".into(),
+        source_source:
+            "import {valueExports as v} from './a.module.css'; declare const name: string; v[name];"
+                .into(),
+        source_syntax_index: None,
+        has_unresolved_style_import: false,
+    };
+    let plan = crate::summarize_omena_query_rename_plan_for_workspace_class(
+        "btn-primary",
+        "renamed",
+        Some(a),
+        &styles,
+        &[values],
+        &[],
+    );
+    assert_eq!(
+        plan.edits.len(),
+        1,
+        "value namespace must not close class edits {plan:?}"
+    );
+}

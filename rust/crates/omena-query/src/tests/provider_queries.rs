@@ -1098,6 +1098,50 @@ fn source_selector_occurrence_index_feeds_refs_and_rename() {
         std::slice::from_ref(&definition),
         &index,
     );
+    assert!(
+        rename.edits.is_empty(),
+        "a type-projected key cannot authorize a partial rename"
+    );
+    for kind in [
+        "sourceSelectorObservation",
+        "sourceModuleFlowKey",
+        "sourceSelectorPrefixReference",
+        "unknownProvider",
+    ] {
+        let mut direct = references[0].clone();
+        if kind == "unknownProvider" {
+            direct.source = "unknown";
+            direct.kind = "sourceSelectorReference";
+        } else {
+            direct.source = "omenaQuerySourceSyntaxIndex";
+            direct.kind = kind;
+        }
+        let index = summarize_omena_query_source_selector_occurrence_index(
+            std::slice::from_ref(&definition),
+            &[direct],
+        );
+        let plan = summarize_omena_query_rename_plan_from_occurrence_index(
+            "root",
+            "button",
+            Some(&definition.uri),
+            std::slice::from_ref(&definition),
+            &index,
+        );
+        assert!(plan.edits.is_empty(), "{kind}");
+    }
+    let mut authored = references.clone();
+    authored[0].source = "omenaQuerySourceSyntaxIndex";
+    let index = summarize_omena_query_source_selector_occurrence_index(
+        std::slice::from_ref(&definition),
+        &authored,
+    );
+    let rename = summarize_omena_query_rename_plan_from_occurrence_index(
+        "root",
+        "button",
+        Some(&definition.uri),
+        std::slice::from_ref(&definition),
+        &index,
+    );
     assert_eq!(
         rename
             .edits

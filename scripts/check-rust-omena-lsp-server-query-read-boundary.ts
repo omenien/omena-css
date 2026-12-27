@@ -68,6 +68,7 @@ assert.deepEqual(
     "style_symbol_provider.rs",
     "style_symbol_provider/sass_edit.rs",
     "style_symbol_provider/workspace_occurrence_read_set.rs",
+    "workspace_edit.rs",
     "workspace_occurrences.rs",
     "workspace_resolution.rs",
     "workspace_symbols.rs",

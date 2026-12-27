@@ -47,29 +47,6 @@ pub(super) fn source_selector_occurrence_from_workspace_occurrence_for_lsp(
     )
 }
 
-pub(super) fn workspace_occurrence_kind_from_source_reference_kind_for_lsp(
-    kind: &str,
-) -> OmenaWorkspaceOccurrenceKindV0 {
-    match kind {
-        "sourceModuleImportShorthand" => {
-            OmenaWorkspaceOccurrenceKindV0::SourceModuleImportShorthand
-        }
-        "sourceModuleShorthand" => OmenaWorkspaceOccurrenceKindV0::SourceModuleShorthand,
-        "sourceModuleComputedKey" => OmenaWorkspaceOccurrenceKindV0::SourceModuleComputedKey,
-        "sourceModuleFlowKey" => OmenaWorkspaceOccurrenceKindV0::SourceModuleFlowKey,
-        "sourceModuleNamedComputedKey" => {
-            OmenaWorkspaceOccurrenceKindV0::SourceModuleNamedComputedKey
-        }
-        "sourceSelectorStringContent" => {
-            OmenaWorkspaceOccurrenceKindV0::SourceSelectorStringContent
-        }
-        "sourceSelectorPrefixReference" => {
-            OmenaWorkspaceOccurrenceKindV0::SourceSelectorPrefixReference
-        }
-        _ => OmenaWorkspaceOccurrenceKindV0::SourceSelectorReference,
-    }
-}
-
 pub(super) fn workspace_occurrence_matches_target_style(
     occurrence: &OmenaWorkspaceOccurrenceV0,
     target_style_uri: Option<&str>,

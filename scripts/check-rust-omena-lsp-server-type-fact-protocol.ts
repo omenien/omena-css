@@ -2,14 +2,19 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { deepStrictEqual } from "node:assert";
 
 type JsonRpcMessage = {
   readonly id?: number;
+  readonly method?: string;
+  readonly params?: { readonly settled?: boolean; readonly indexedDocuments?: number };
   readonly result?: unknown;
   readonly error?: unknown;
 };
 
 const repoRoot = process.cwd();
+const syntheticDocumentCount = 140;
 const platformDir = `${process.platform}-${process.arch}`;
 const serverBinaryName = process.platform === "win32" ? "omena-lsp-server.exe" : "omena-lsp-server";
 const serverPath = resolvePathOverride(
@@ -31,6 +36,7 @@ mkdirSync(srcDir, { recursive: true });
 const sourceText = `import bind from "classnames/bind";
 import styles from "./App.module.scss";
 const cx = bind.bind(styles);
+export const direct = /*🎨*/ styles.staticKey;
 // 기준 size와 font-size가 다르게 선언된 경우에도 tsgo positions must stay aligned.
 interface Props { size: "medium" | "small"; fontSize?: 10 | 12; weight?: "bold" | "medium"; }
 declare function pickTone(): "call-primary" | "call-secondary";
@@ -68,6 +74,7 @@ const styleText = `.medium { color: red; }
 .nested-large-soft { opacity: 0.75; }
 .nested-large-strong { opacity: 1; }
 .logical-only { display: block; }
+.staticKey { text-align: left; }
 `;
 const lateSourceText = `import bind from "classnames/bind";
 import styles from "./Late.module.scss";
@@ -123,7 +130,7 @@ function writeFixtureProject(): void {
   writeFileSync(path.join(srcDir, "App.tsx"), sourceText);
   writeFileSync(path.join(srcDir, "App.module.scss"), styleText);
   writeFileSync(path.join(srcDir, "Late.tsx"), lateSourceText);
-  for (let index = 0; index < 140; index += 1) {
+  for (let index = 0; index < syntheticDocumentCount; index += 1) {
     writeFileSync(
       path.join(srcDir, `Synthetic${index}.tsx`),
       `export const synthetic${index} = ${index};\n`,
@@ -168,7 +175,7 @@ async function runTypeFactProtocolSmoke(): Promise<void> {
       processId: process.pid,
       rootUri: fileUri(workspaceRoot),
       workspaceFolders: [{ uri: fileUri(workspaceRoot), name: "typefacts" }],
-      capabilities: {},
+      capabilities: { workspace: { workspaceEdit: { documentChanges: true } } },
     });
     client.notify("initialized", {});
     client.notify("textDocument/didOpen", {
@@ -197,6 +204,9 @@ async function runTypeFactProtocolSmoke(): Promise<void> {
       position: sizePosition,
       context: { includeDeclaration: true },
     });
+    // Navigation works while the remaining files are indexed. A rename
+    // must be checked on a complete snapshot, even for a negative case.
+    await client.settled();
     const prepareRename = await client.request("textDocument/prepareRename", {
       textDocument: { uri: sourceUri },
       position: sizePosition,
@@ -211,8 +221,50 @@ async function runTypeFactProtocolSmoke(): Promise<void> {
     const fontSizeHoverText = readString(fontSizeHover, ["contents", "value"]);
     const definitionUris = readArray(definition).map((location) => readString(location, ["uri"]));
     const referenceUris = readArray(references).map((location) => readString(location, ["uri"]));
-    const prepareRenamePlaceholder = readString(prepareRename, ["placeholder"]);
-    const renameStyleEdits = readWorkspaceEdits(rename, styleUri);
+    assert(
+      prepareRename === null && rename === null,
+      "a union at a variable use is not a single writable spelling",
+    );
+    const cssRename = await client.request("textDocument/rename", {
+      textDocument: { uri: styleUri },
+      position: positionForOffset(styleText, styleText.indexOf("medium") + 1),
+      newName: "large",
+    });
+    assert(cssRename === null, "editing only the CSS would strand a projected key");
+    const at = positionForOffset(
+      sourceText,
+      sourceText.indexOf("styles.staticKey") + "styles.".length,
+    );
+    const anchored = { textDocument: { uri: sourceUri, version: 1 }, position: at };
+    const prepareStatic = await client.request("textDocument/prepareRename", anchored);
+    const expectedRange = (start: typeof at) => ({
+      start,
+      end: { ...start, character: start.character + "staticKey".length },
+    });
+    deepStrictEqual(prepareStatic, { range: expectedRange(at), placeholder: "staticKey" });
+    const edit = await client.request("textDocument/rename", { ...anchored, newName: "large" });
+    const documents = readArray(readRecord(edit, [])["documentChanges"]);
+    assert(
+      documents.length === 2 && !("changes" in readRecord(edit, [])),
+      "expected one versioned edit per file",
+    );
+    for (const [uri, start, version] of [
+      [sourceUri, at, 1],
+      [styleUri, positionForOffset(styleText, styleText.indexOf("staticKey")), null],
+    ] as const) {
+      const item = documents.find((d) =>
+        fileUriEquivalent(readString(d, ["textDocument", "uri"]), uri),
+      );
+      const record = readRecord(item, []);
+      assert(readRecord(record, ["textDocument"])["version"] === version, "wrong editor revision");
+      deepStrictEqual(record["edits"], [{ range: expectedRange(start), newText: "large" }]);
+    }
+    const stale = await client.request("textDocument/rename", {
+      ...anchored,
+      textDocument: { uri: sourceUri, version: 0 },
+      newName: "large",
+    });
+    assert(stale === null, "stale rename precondition must reject the entire request");
     for (const exactSpanCase of exactSpanCases) {
       const exactHover = await client.request("textDocument/hover", {
         textDocument: { uri: sourceUri },
@@ -299,22 +351,13 @@ async function runTypeFactProtocolSmoke(): Promise<void> {
         referenceUris.some((uri) => fileUriEquivalent(uri, sourceUri)),
       `references did not include style and source locations: ${JSON.stringify(references)}`,
     );
-    assert(
-      prepareRenamePlaceholder === "medium" || prepareRenamePlaceholder === "small",
-      `prepareRename did not route through projected selector candidates: ${JSON.stringify(prepareRename)}`,
-    );
-    assert(
-      renameStyleEdits.length > 0,
-      `rename did not produce projected style selector edits: ${JSON.stringify(rename)}`,
-    );
-
     process.stdout.write(
       [
         "validated rust omena-lsp-server type-fact protocol:",
         `definitions=${definitionUris.length}`,
         `references=${referenceUris.length}`,
-        `prepareRename=${prepareRenamePlaceholder}`,
-        `renameStyleEdits=${renameStyleEdits.length}`,
+        "projectedRename=refused",
+        "versionedRename=staticKey+source+style",
         "diskFallback=unopened-style",
         "unicodePosition=utf16",
         "union=nullish-soft-skip",
@@ -374,6 +417,22 @@ class JsonRpcClient {
   #buffer = Buffer.alloc(0);
   #stderr = "";
   #nextId = 1;
+  #settled = false;
+  #onSettled?: () => void;
+
+  async settled(): Promise<void> {
+    if (this.#settled) return;
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("workspace did not settle before rename")),
+        20000,
+      );
+      this.#onSettled = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  }
 
   constructor(command: string, cwd: string) {
     this.#child = spawn(command, [], {
@@ -446,6 +505,12 @@ class JsonRpcClient {
       const body = this.#buffer.subarray(bodyStart, bodyEnd).toString("utf8");
       this.#buffer = this.#buffer.subarray(bodyEnd);
       const message = JSON.parse(body) as JsonRpcMessage;
+      if (message.method === "omena/status") {
+        this.#settled =
+          message.params?.settled === true &&
+          (message.params?.indexedDocuments ?? 0) >= syntheticDocumentCount;
+        if (this.#settled) this.#onSettled?.();
+      }
       if (message.id !== undefined) {
         this.#pending.get(message.id)?.(message);
         this.#pending.delete(message.id);
@@ -455,15 +520,10 @@ class JsonRpcClient {
 }
 
 function fileUri(filePath: string): string {
-  return `file://${filePath}`;
+  return pathToFileURL(filePath).href;
 }
-
 function fileUriEquivalent(left: string, right: string): boolean {
-  return realpathSync(filePathFromUri(left)) === realpathSync(filePathFromUri(right));
-}
-
-function filePathFromUri(uri: string): string {
-  return decodeURIComponent(uri.replace(/^file:\/\//u, ""));
+  return realpathSync(fileURLToPath(left)) === realpathSync(fileURLToPath(right));
 }
 
 function positionForOffset(source: string, offset: number): { line: number; character: number } {
@@ -491,16 +551,6 @@ function readString(value: unknown, pathParts: readonly string[]): string {
     throw new Error(`Expected string at ${pathParts.join(".")}, got ${JSON.stringify(value)}`);
   }
   return current;
-}
-
-function readWorkspaceEdits(value: unknown, targetUri: string): readonly unknown[] {
-  const changes = readRecord(value, ["changes"]);
-  for (const [uri, edits] of Object.entries(changes)) {
-    if (fileUriEquivalent(uri, targetUri)) {
-      return readArray(edits);
-    }
-  }
-  throw new Error(`Expected workspace edits for ${targetUri}, got ${JSON.stringify(value)}`);
 }
 
 function assertSelectorSet(markdown: string, expected: readonly string[], label: string): void {

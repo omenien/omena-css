@@ -628,6 +628,7 @@ fn summarize_omena_query_source_selector_reference_cross_file_summary_with_defin
         resolution_inputs,
         resolver_identity_index,
         modules,
+        None,
     );
     let mut edges = references
         .into_iter()

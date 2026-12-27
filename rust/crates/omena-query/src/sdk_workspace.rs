@@ -81,6 +81,7 @@ struct OmenaSdkWorkspaceSnapshotData {
 #[derive(Debug)]
 struct ResidentSemanticView {
     graph: omena_semantic::SemanticGraphV0,
+    limits: crate::OmenaQuerySelectorRenameLimitsV0,
     references: Vec<crate::OmenaQuerySourceSelectorReferenceEditTargetV0>,
 }
 
@@ -725,7 +726,7 @@ impl OmenaSdkWorkspaceV0 {
                 .iter()
                 .map(|s| self.document(&s.style_path, &s.style_source))
                 .collect::<Vec<_>>();
-            let (graph, references) = crate::style::workspace_graph_from_documents(
+            let (graph, references, limits) = crate::style::workspace_graph_from_documents(
                 self.snapshot.revision.value,
                 &documents,
                 styles,
@@ -736,7 +737,11 @@ impl OmenaSdkWorkspaceV0 {
                 self.resolution_inputs(),
                 host.map(|h| &h.targets),
             );
-            Arc::new(ResidentSemanticView { graph, references })
+            Arc::new(ResidentSemanticView {
+                graph,
+                references,
+                limits,
+            })
         })
     }
 
@@ -882,6 +887,7 @@ impl OmenaSdkWorkspaceV0 {
                     Some(style_path),
                     self.definitions(),
                     &view.references,
+                    &view.limits,
                 );
                 serde_json::to_value(plan).map_err(serialize_error)?
             }

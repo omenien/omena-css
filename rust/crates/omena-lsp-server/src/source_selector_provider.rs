@@ -38,8 +38,17 @@ pub(crate) fn source_selector_candidate_for_params(
     if is_style_document_uri(document.uri.as_str()) {
         return None;
     }
-    source_selector_candidate_at_position(state, document, position)
-        .map(|candidate| (document_uri, candidate))
+    // The cursor is an edit target only when the actual, authored key is
+    // unique. Hover and references retain the full set of inferred values.
+    let mut candidates =
+        source_selector_candidates_at_position(state, document, position).into_iter();
+    let candidate = candidates.next()?;
+    let reference =
+        crate::query_source_selector_reference_candidate_for_matching(document, &candidate);
+    if candidates.next().is_some() || !reference.can_rename_key(&reference.name) {
+        return None;
+    }
+    Some((document_uri, candidate))
 }
 
 pub(crate) fn source_selector_candidate_at_position(

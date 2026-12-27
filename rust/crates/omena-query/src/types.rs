@@ -3321,15 +3321,18 @@ impl OmenaQuerySourceSelectorReferenceCandidateV0 {
     /// A decoded CSS selector can match several JS keys. An edit must be
     /// authorized by the exact public key and a replaceable syntax site.
     pub fn can_rename_key(&self, public_key: &str) -> bool {
-        matches!(
-            self.kind,
-            "sourceSelectorReference"
-                | "sourceModuleShorthand"
-                | "sourceModuleImportShorthand"
-                | "sourceModuleComputedKey"
-                | "sourceModuleNamedComputedKey"
-                | "sourceSelectorStringContent"
-        ) && self.name.as_str().eq(public_key)
+        self.source
+            == OmenaQuerySourceSelectorReferenceSurfaceV0::OmenaQuerySourceSyntaxIndex.as_str()
+            && matches!(
+                self.kind,
+                "sourceSelectorReference"
+                    | "sourceModuleShorthand"
+                    | "sourceModuleImportShorthand"
+                    | "sourceModuleComputedKey"
+                    | "sourceModuleNamedComputedKey"
+                    | "sourceSelectorStringContent"
+            )
+            && self.name.as_str().eq(public_key)
     }
 
     pub fn projection_surface(&self) -> OmenaQuerySourceSelectorReferenceSurfaceV0 {
@@ -3576,6 +3579,7 @@ impl OmenaWorkspaceOccurrenceKindV0 {
             Self::SourceModuleComputedKey => omena_bridge::SourceKeySyntaxV0::Computed,
             Self::SourceModuleNamedComputedKey => omena_bridge::SourceKeySyntaxV0::NamedComputed,
             Self::SourceModuleFlowKey => omena_bridge::SourceKeySyntaxV0::FlowKey,
+            Self::SourceSelectorPrefixReference => omena_bridge::SourceKeySyntaxV0::Observed,
             Self::SourceSelectorStringContent => omena_bridge::SourceKeySyntaxV0::StringContent,
             _ => omena_bridge::SourceKeySyntaxV0::Direct,
         }

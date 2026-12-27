@@ -57,6 +57,7 @@ mod style_symbol_provider;
 pub mod tide;
 #[cfg(feature = "parallel-style-diagnostics")]
 mod tide_republish;
+mod workspace_edit;
 mod workspace_index;
 mod workspace_occurrence_cache;
 mod workspace_occurrences;
@@ -809,7 +810,22 @@ pub(crate) fn resolve_lsp_style_uri_for_specifier(
 }
 
 fn resolve_lsp_prepare_rename(state: &dyn LspQueryReadView, params: Option<&Value>) -> Value {
-    if let Some((_, candidate)) = source_selector_candidate_for_params(state, params) {
+    if !workspace_edit::matches_request_version(state, params) {
+        return Value::Null;
+    }
+    if let Some((uri, candidate)) = source_selector_candidate_for_params(state, params) {
+        let name = candidate.identity_name();
+        if workspace_occurrences::selector_edit_blocked(
+            state,
+            state
+                .document(&uri)
+                .and_then(|d| d.workspace_folder_uri.as_deref()),
+            candidate.target_style_uri.as_deref(),
+            &name,
+            &name,
+        ) {
+            return Value::Null;
+        }
         return json!({
             "range": candidate.range,
             "placeholder": candidate.name,
@@ -819,6 +835,20 @@ fn resolve_lsp_prepare_rename(state: &dyn LspQueryReadView, params: Option<&Valu
     let Some((uri, candidate, _)) = style_candidates_for_params(state, params) else {
         return Value::Null;
     };
+    if candidate.kind == "selector" {
+        let name = candidate.identity_name();
+        if workspace_occurrences::selector_edit_blocked(
+            state,
+            state
+                .document(&uri)
+                .and_then(|d| d.workspace_folder_uri.as_deref()),
+            Some(&uri),
+            &name,
+            &name,
+        ) {
+            return Value::Null;
+        }
+    }
     let range = if is_sass_symbol_candidate_kind(candidate.kind) {
         let Some(range) = state.document(&uri).and_then(|document| {
             style_symbol_provider::sass_edit::writable_target(state, document, &candidate)
@@ -836,6 +866,9 @@ fn resolve_lsp_prepare_rename(state: &dyn LspQueryReadView, params: Option<&Valu
 }
 
 fn resolve_lsp_rename(state: &LspShellState, params: Option<&Value>) -> Value {
+    if !workspace_edit::matches_request_version(state, params) {
+        return Value::Null;
+    }
     let Some(new_name) = params
         .and_then(|value| value.get("newName"))
         .and_then(Value::as_str)

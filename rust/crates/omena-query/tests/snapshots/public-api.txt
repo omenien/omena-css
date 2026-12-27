@@ -40,7 +40,9 @@ impl omena_query::OmenaQueryExplainResponseV0
 impl omena_query::OmenaQueryModuleAttributedBundleResultV0
 impl omena_query::OmenaQueryModuleReachabilityAttributionReportV0
 impl omena_query::OmenaQueryModuleTreeShakeExplanationV0
+impl omena_query::OmenaQuerySelectorRenameLimitsV0
 impl omena_query::OmenaQuerySourceDiagnosticV0
+impl omena_query::OmenaQuerySourceSelectorReferenceCandidateV0
 impl omena_query::OmenaQuerySourceSelectorReferenceCandidateV0
 impl omena_query::OmenaQueryStyleDiagnosticV0
 impl omena_query::OmenaQueryStyleDiagnosticsForFileV0
@@ -145,9 +147,12 @@ pub fn omena_query::OmenaQueryModuleTreeShakeExplanationV0::module_instance(&sel
 pub fn omena_query::OmenaQueryModuleTreeShakeExplanationV0::ownership_digest(&self) -> &str
 pub fn omena_query::OmenaQueryModuleTreeShakeExplanationV0::provenance_labels(&self) -> &[&'static str]
 pub fn omena_query::OmenaQueryModuleTreeShakeExplanationV0::symbol_name(&self) -> &str
+pub fn omena_query::OmenaQuerySelectorRenameLimitsV0::blocks(&self, &str, &str, impl core::ops::function::FnMut(&str) -> bool) -> bool
+pub fn omena_query::OmenaQuerySelectorRenameLimitsV0::observe(&mut self, &omena_bridge::source_syntax::SourceSyntaxIndexV0, &str)
 pub fn omena_query::OmenaQuerySourceDiagnosticV0::linear_provenance(&self) -> omena_abstract_value::types::LinearProvenanceV0<omena_abstract_value::semiring::NaturalCountProvenanceSemiringV0>
 pub fn omena_query::OmenaQuerySourceSelectorReferenceCandidateV0::can_rename_key(&self, &str) -> bool
 pub fn omena_query::OmenaQuerySourceSelectorReferenceCandidateV0::projection_surface(&self) -> omena_bridge::source_syntax::SourceSelectorReferenceSurfaceV0
+pub fn omena_query::OmenaQuerySourceSelectorReferenceCandidateV0::selector_occurrences(&self, &[omena_query::OmenaQueryStyleSelectorDefinitionV0]) -> alloc::vec::Vec<omena_query::OmenaQuerySourceSelectorOccurrenceV0>
 pub fn omena_query::OmenaQueryStyleDiagnosticV0::linear_provenance(&self) -> omena_abstract_value::types::LinearProvenanceV0<omena_abstract_value::semiring::NaturalCountProvenanceSemiringV0>
 pub fn omena_query::OmenaQueryStyleDiagnosticV0::polynomial_provenance(&self) -> omena_abstract_value::types::PolynomialProvenanceV0
 pub fn omena_query::OmenaQueryStyleDiagnosticsForFileV0::retain_observed_diagnostics(&mut self, &str, &str, &[omena_query::OmenaQueryStyleHoverCandidateV0], bool, bool)
@@ -1481,6 +1486,7 @@ pub struct omena_query::OmenaQuerySassModuleCrossFileResolutionCapabilitiesV0
 pub struct omena_query::OmenaQuerySassModuleCycleV0
 pub struct omena_query::OmenaQuerySassModuleEdgeResolutionV0
 pub struct omena_query::OmenaQuerySassModuleGraphClosureEdgeV0
+pub struct omena_query::OmenaQuerySelectorRenameLimitsV0
 pub struct omena_query::OmenaQuerySourceDiagnosticV0
 pub struct omena_query::OmenaQuerySourceDiagnosticsForFileV0
 pub struct omena_query::OmenaQuerySourceDocumentInputV0

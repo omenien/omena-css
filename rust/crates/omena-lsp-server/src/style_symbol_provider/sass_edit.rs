@@ -2,9 +2,9 @@
 //! the edits, identifies each declaration while comparing both revisions.
 use std::collections::{BTreeMap, BTreeSet};
 
+use omena_query::OmenaQueryWorkspaceTextEditV0;
 use omena_query::{OmenaWorkspaceOccurrenceV0, ParserRangeV0, fold_sass_symbol_name as fold};
 use omena_syntax::OmenaLineIndexV0;
-use serde_json::{Value, json};
 
 use super::{sass_binding_ranges, sass_symbol_definitions_for_candidate, symbol_candidates};
 use crate::{
@@ -96,20 +96,13 @@ fn binding(
     Some(result)
 }
 
-fn current_disk_or_overlay(state: &LspShellState, doc: &LspTextDocumentState) -> bool {
-    state.has_open_document_uri(&doc.uri)
-        || crate::file_uri_to_path(&doc.uri)
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .is_some_and(|s| s == doc.text)
-}
-
 pub(super) fn checked_rename(
     state: &LspShellState,
     doc: &LspTextDocumentState,
     selected: &LspStyleHoverCandidate,
     occurrences: &[&OmenaWorkspaceOccurrenceV0],
     new_name: &str,
-) -> Option<Value> {
+) -> Option<Vec<OmenaQueryWorkspaceTextEditV0>> {
     let kind = family(selected.kind)?;
     let old = fold(sass_binding_ranges(state, doc).symbol_spelling(selected.range, kind)?);
     let new = fold(new_name);
@@ -147,17 +140,16 @@ pub(super) fn checked_rename(
     let exported = module && !old.starts_with('-');
     let parameter = scope.is_parameter_origin(declaration);
     let mut proposed = state.query_snapshot();
-    let mut changes = BTreeMap::new();
+    let mut changes = Vec::new();
     let view = crate::document_state::open_style_view(state);
     for (&uri, edits) in &plan {
         let original = state.document(uri)?;
-        if !current_disk_or_overlay(state, original) {
+        if !crate::workspace_edit::current_disk_or_overlay(state, original) {
             return None;
         }
         let index = OmenaLineIndexV0::new(&original.text);
         let mut text = original.text.clone();
         let mut last = text.len();
-        let mut response = Vec::new();
         for (range, occurrence) in edits.iter().rev() {
             let (edit, bytes) = identifier_range(
                 &original.text,
@@ -172,15 +164,17 @@ pub(super) fn checked_rename(
             }
             last = bytes.start;
             text.replace_range(bytes, new_name);
-            response.push(json!({"range":edit,"newText":new_name}));
+            changes.push(OmenaQueryWorkspaceTextEditV0 {
+                uri: original.uri.clone(),
+                range: edit,
+                new_text: new_name.to_owned(),
+            });
         }
         let inputs =
             resolution_inputs_for_workspace_uri(state, original.workspace_folder_uri.as_deref());
         let edited = proposed.state.document_mut(uri)?;
         edited.text = text;
         crate::query_reuse::refresh_document_reusable_indexes(edited, &inputs, &view);
-        response.reverse();
-        changes.insert(uri, response);
     }
     for original in state.query_documents().values() {
         let touched = plan.get(original.uri.as_str());
@@ -275,5 +269,5 @@ pub(super) fn checked_rename(
             return None;
         }
     }
-    Some(json!({"changes":changes}))
+    Some(changes)
 }
