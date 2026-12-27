@@ -162,7 +162,7 @@
     {
       "workflow": "nightly-soak.yml",
       "job": "tide-model",
-      "semanticDigest": "c77c1b689e3282dd67f1a8b3f991b6e53dbc791b3ed797c460c0175a6fb89897"
+      "semanticDigest": "9f5ef5297ec2b849bdda4369b8134faaa524972f87f9c1add8edb2bf18fbdd2b"
     },
     {
       "workflow": "nightly-soak.yml",
