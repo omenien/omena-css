@@ -80,6 +80,7 @@ pub(super) fn cascade_checker_diagnostics(
         unresolved_at_root,
         topology_incomplete_unresolved_count,
         standard_property_value_verdicts,
+        unresolved_values,
     } = input::collect_with_bindings(style_uri, source, bindings);
     let mut diagnostics = Vec::new();
 
@@ -177,6 +178,16 @@ pub(super) fn cascade_checker_diagnostics(
         });
     }
     for evaluation in gate.evaluations {
+        // V0 checker receives authored custom-property text for an
+        // unavailable module value. That text is not a value-grammar witness.
+        if evaluation.rule_code_name == "registered-property-type-mismatch"
+            && evaluation
+                .declaration_ids
+                .iter()
+                .any(|id| unresolved_values.contains(id))
+        {
+            continue;
+        }
         if topology_incomplete_unresolved_count.is_some()
             && matches!(
                 evaluation.rule_code_name,

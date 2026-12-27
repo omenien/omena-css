@@ -1744,3 +1744,100 @@ fn property_grammar_reads_bound_values_without_borrowing_foreign_coordinates()
     assert!(wrong.is_empty(), "{wrong:?}");
     Ok(())
 }
+
+#[test]
+fn registered_values_follow_module_bindings_and_keep_independent_failures()
+-> Result<(), &'static str> {
+    let reg = r#"@property --w { syntax: "<length>"; inherits: false; initial-value: 0px; }"#;
+    let path = "/workspace/app.module.scss";
+    let provider = "/workspace/theme.module.scss";
+    let mut failures = Vec::new();
+    for (prefix, value, expected) in [
+        ("@value size:20px;", "", false),
+        ("@value size:20px // silent\n;", "", false),
+        ("@value size:blue;", "", true),
+        ("@value size:blue // silent\n;", "", true),
+        (
+            "@value size from './theme.module.scss';",
+            "@value size:20px // silent\n;",
+            false,
+        ),
+        (
+            ":import('./theme.module.scss'){size:local}",
+            ":export{local:20px // silent\n;}",
+            false,
+        ),
+        (
+            ":import('./theme.module.scss'){size:local}",
+            ":export{local:red;}",
+            true,
+        ),
+        (
+            "@value size from './theme.module.scss';",
+            "@value size:blue;",
+            true,
+        ),
+        ("@value size from './absent.module.scss';", "", false),
+        (
+            "@value other from './absent.module.scss';@value size:blue;",
+            "",
+            true,
+        ),
+        (
+            "@value other from './absent.module.scss';@value size:other;",
+            "",
+            false,
+        ),
+        ("@value a:b;@value b:a;@value size:red;", "", true),
+    ] {
+        let docs = [
+            OmenaQueryStyleSourceInputV0 {
+                style_path: path.into(),
+                style_source: format!(
+                    "{prefix}\n{reg}\n.a{{--w:size;width:var(--w);margin:size 10px}}\n.b{{--w:blue;width:surely-invalid}}"
+                ),
+            },
+            OmenaQueryStyleSourceInputV0 {
+                style_path: provider.into(),
+                style_source: value.into(),
+            },
+        ];
+        for inputs in [docs.clone(), [docs[1].clone(), docs[0].clone()]] {
+            let result = crate::summarize_omena_query_style_diagnostics_for_workspace_file(
+                path,
+                &inputs,
+                &[],
+                &[],
+                None,
+            )
+            .ok_or("workspace diagnostics")?;
+            let locations = |code: &str| {
+                let mut rows = result
+                    .diagnostics
+                    .iter()
+                    .filter(|d| d.code == code)
+                    .map(|d| d.range.start.line)
+                    .collect::<Vec<_>>();
+                rows.sort();
+                rows
+            };
+            let first = prefix.bytes().filter(|&b| b == b'\n').count() + 2;
+            let rows = if expected {
+                vec![first, first + 1]
+            } else {
+                vec![first + 1]
+            };
+            for code in ["invalidPropertyValue", "registeredPropertyTypeMismatch"] {
+                let actual = locations(code);
+                if actual != rows {
+                    failures.push((prefix, value, code, actual, rows.clone()));
+                }
+            }
+            if !expected {
+                assert!(locations("iacvtProne").is_empty(), "{prefix}: {result:?}");
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    Ok(())
+}

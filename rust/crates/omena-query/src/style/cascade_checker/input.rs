@@ -41,7 +41,6 @@ use super::source_scanner::{
     query_value_has_important_suffix, split_query_selector_list, strip_query_statement_comments,
     trimmed_query_span,
 };
-#[cfg(test)]
 use super::value_references::collect_query_var_references_in_value;
 
 pub(super) fn collect_query_checker_cascade_input(
@@ -59,7 +58,28 @@ pub(super) fn collect_with_bindings(
     let dialect = omena_parser_dialect_for_style_path(style_uri);
     let collection =
         collect_query_checker_cascade_declaration_collection(style_uri, source, dialect);
-    let declarations = collection.declarations;
+    let mut declarations = collection.declarations;
+    // Bind once before constructing dependency edges, registered values or
+    // standard property verdicts. Source spans always describe the input.
+    let mut expanded = std::collections::BTreeSet::new();
+    let mut unresolved_values = std::collections::BTreeSet::new();
+    if let Some(bindings) = bindings {
+        for decl in &mut declarations {
+            let input = &mut decl.input;
+            match bindings.evaluate(&input.value, dialect) {
+                Some(std::borrow::Cow::Borrowed(_)) => {}
+                Some(std::borrow::Cow::Owned(value)) => {
+                    input.var_references = collect_query_var_references_in_value(&value);
+                    input.value = value;
+                    expanded.insert(input.declaration_id.clone());
+                }
+                None => {
+                    decl.unresolved_value = true;
+                    unresolved_values.insert(input.declaration_id.clone());
+                }
+            }
+        }
+    }
     let (custom_property_registrations, nested) = registration_inventory(style_uri, source);
     let regs = super::super::custom_bindings::registrations_from_inventory(
         &custom_property_registrations,
@@ -148,26 +168,17 @@ pub(super) fn collect_with_bindings(
             },
         )
         .collect::<Vec<_>>();
-    let mut expanded = std::collections::BTreeSet::new();
     let standard_property_value_verdicts = declarations
         .iter()
         .filter_map(|d| {
             let name = d.property_key.as_standard()?.as_str();
-            let authored = d.input.value.as_str();
-            let resolved = match bindings {
-                Some(bindings) => bindings.evaluate(authored, dialect),
-                None => Some(std::borrow::Cow::Borrowed(authored)),
-            };
-            let Some(resolved) = resolved else {
+            if d.unresolved_value {
                 return Some((
                     d.input.declaration_id.clone(),
                     CascadeStandardValueVerdictV0::Unknown,
                 ));
-            };
-            if matches!(resolved, std::borrow::Cow::Owned(_)) {
-                expanded.insert(d.input.declaration_id.clone());
             }
-            let value = resolved.as_ref();
+            let value = d.input.value.as_str();
             // An authored Sass/Less expression is not the emitted CSS token stream.
             let verdict = if dialect != StyleDialect::Css
                 && omena_query_core::type_css_math_v0(name, value).is_some()
@@ -230,10 +241,12 @@ pub(super) fn collect_with_bindings(
         unresolved_at_root: collection.unresolved_at_root,
         topology_incomplete_unresolved_count: collection.topology_incomplete_unresolved_count,
         standard_property_value_verdicts,
+        unresolved_values,
     }
 }
 
 pub(super) struct QueryCheckerCascadeInputCollection {
+    pub(super) unresolved_values: std::collections::BTreeSet<String>,
     pub(super) math_failures: BTreeMap<String, (ParserRangeV0, omena_query_core::CssMathReasonV0)>,
     pub(super) invalid: BTreeMap<
         CanonicalCustomPropertyNameV0,
@@ -252,6 +265,7 @@ pub(super) struct QueryCheckerCascadeInputCollection {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::style) struct QueryCheckerCascadeDeclaration {
+    pub(in crate::style) unresolved_value: bool,
     pub(in crate::style) input: OmenaCheckerCascadeDeclarationInputV0,
     pub(in crate::style) property_key: CanonicalPropertyKeyV0,
     pub(in crate::style) byte_span: ParserByteSpanV0,
@@ -305,6 +319,7 @@ pub(in crate::style) fn collect_query_checker_cascade_declarations_from_syntax_a
     .facts
     .into_iter()
     .map(|fact| QueryCheckerCascadeDeclaration {
+        unresolved_value: false,
         input: fact.checker_input(),
         property_key: fact.property_key,
         byte_span: fact.byte_span,
@@ -344,6 +359,7 @@ fn collect_query_checker_cascade_declaration_collection_from_facts(
             .facts
             .into_iter()
             .map(|fact| QueryCheckerCascadeDeclaration {
+                unresolved_value: false,
                 input: fact.checker_input(),
                 property_key: fact.property_key,
                 byte_span: fact.byte_span,
@@ -652,6 +668,7 @@ fn push_query_checker_declaration(
     let source_order = declarations.len();
     let declaration_id = format!("decl-{source_order}");
     declarations.push(QueryCheckerCascadeDeclaration {
+        unresolved_value: false,
         property_key: PropertyNameV0::from_authored(property).canonical_key(),
         input: OmenaCheckerCascadeDeclarationInputV0 {
             declaration_id,

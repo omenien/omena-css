@@ -135,6 +135,9 @@ fn implies(anchor: &omena_cascade::SelectorSignature, selector: &str) -> bool {
 }
 
 fn value_of(decl: &Decl) -> V {
+    if decl.unresolved_value {
+        return V::Indeterminate;
+    }
     let text = decl.input.value.trim();
     if text.eq_ignore_ascii_case("revert") || text.eq_ignore_ascii_case("revert-layer") {
         return V::Indeterminate;

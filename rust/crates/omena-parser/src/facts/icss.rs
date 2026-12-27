@@ -256,12 +256,7 @@ fn collect_icss_export_values_from_block_tokens(
                 && tokens[colon_index].kind == SyntaxKind::Colon
             {
                 let value_end = css_module_value_statement_end(tokens, colon_index + 1).min(close);
-                let value = tokens[colon_index + 1..value_end]
-                    .iter()
-                    .map(|token| token.text)
-                    .collect::<String>()
-                    .trim()
-                    .to_string();
+                let value = super::css_modules::module_rhs(&tokens[colon_index + 1..value_end]);
                 values.push((declaration.text.to_string(), value));
                 declaration_index = value_end;
                 continue;

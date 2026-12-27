@@ -29,6 +29,26 @@ pub enum ParsedCssModuleValueFactKind {
     ImportSource,
 }
 
+/// Sass and Less silent comments end at a line break, not at the next
+/// semicolon. They do not survive compilation into a CSS value. Preserve
+/// strings, URLs, authored CSS comments, and boundaries between tokens.
+pub(super) fn module_rhs(tokens: &[Token<'_>]) -> String {
+    let mut text = String::new();
+    for token in tokens {
+        if matches!(
+            token.kind,
+            SyntaxKind::ScssSilentComment | SyntaxKind::LineComment
+        ) {
+            if !text.ends_with(char::is_whitespace) {
+                text.push(' ');
+            }
+        } else {
+            text.push_str(token.text);
+        }
+    }
+    text.trim().to_owned()
+}
+
 /// Local @value right-hand sides, with the same syntactic ownership as
 /// Definition facts. A path alias used by an import is not a public value.
 pub fn collect_css_module_value_literals_from_cst(
@@ -57,11 +77,10 @@ pub fn collect_css_module_value_literals_from_cst(
         {
             continue;
         }
-        let value = tokens[colon + 1..end]
-            .iter()
-            .map(|token| token.text)
-            .collect::<String>();
-        result.push((tokens[start].text.to_owned(), value.trim().to_owned()));
+        result.push((
+            tokens[start].text.to_owned(),
+            module_rhs(&tokens[colon + 1..end]),
+        ));
     }
     result
 }

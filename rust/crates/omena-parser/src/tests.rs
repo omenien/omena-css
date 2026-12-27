@@ -5797,3 +5797,23 @@ fn final_sass_statement_preserves_following_sibling_scope() {
         );
     }
 }
+
+#[test]
+fn module_rhs_omits_silent_comments_and_keeps_string_contents() {
+    let text = "@value gap: 20px // not CSS\n; @value Icon: url('https://a/b'); :export { g:gap // silent\n; label:'//label'; }";
+    let parsed = parse(text, StyleDialect::Scss);
+    assert_eq!(
+        collect_css_module_value_literals_from_cst(text, &parsed),
+        [
+            ("gap".into(), "20px".into()),
+            ("Icon".into(), "url('https://a/b')".into())
+        ]
+    );
+    assert_eq!(
+        collect_icss_export_values_from_cst(text, &parsed),
+        [
+            ("g".into(), "gap".into()),
+            ("label".into(), "'//label'".into())
+        ]
+    );
+}

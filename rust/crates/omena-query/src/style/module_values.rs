@@ -26,6 +26,7 @@ enum Binding {
 type Key = (String, Binding, String);
 
 enum Rhs {
+    Unresolved,
     Literal(String),
     Remote(String, String),
 }
@@ -55,6 +56,20 @@ impl ModuleValues {
         entries: impl IntoIterator<Item = &'a Entry>,
         resolve: impl Fn(&str, &str) -> Option<String>,
     ) -> Self {
+        let mut values = Self::solve(entries, resolve, None);
+        // Publication is atomic at module granularity.
+        for path in values.failures.keys() {
+            values.replacements.remove(path);
+            values.exports.remove(path);
+        }
+        values
+    }
+
+    fn solve<'a>(
+        entries: impl IntoIterator<Item = &'a Entry>,
+        resolve: impl Fn(&str, &str) -> Option<String>,
+        mut diagnostics: Option<&mut DiagnosticValues>,
+    ) -> Self {
         let mut values = Self::default();
         let mut nodes = BTreeMap::<Key, Node>::new();
         let mut resolutions = BTreeMap::new();
@@ -65,6 +80,7 @@ impl ModuleValues {
             if entry.module_literals.is_empty()
                 && facts.icss_export_names.is_empty()
                 && facts.icss_import_sources.is_empty()
+                && facts.css_module_value_import_edges.is_empty()
                 && facts.css_module_value_definition_names.is_empty()
             {
                 continue;
@@ -95,24 +111,29 @@ impl ModuleValues {
                         .map(|e| (&e.local_name, &e.remote_name, &e.import_source)),
                 );
             for (name, remote, specifier) in imports {
-                let Some(target) = resolutions
+                let target = resolutions
                     .entry((path, specifier))
-                    .or_insert_with(|| resolve(path, specifier))
-                else {
-                    error = Some(format!("Cannot resolve {specifier:?} for value {name:?}"));
-                    continue;
+                    .or_insert_with(|| resolve(path, specifier));
+                let rhs = if let Some(target) = target {
+                    Rhs::Remote(target.clone(), remote.clone())
+                } else {
+                    // Reserve the local name even when it has no definition.
+                    // Readers of it cannot complete. An unrelated diagnostic can.
+                    if diagnostics.is_none() {
+                        error = Some(format!("Cannot resolve {specifier:?} for value {name:?}"));
+                    }
+                    Rhs::Unresolved
                 };
-                if local
-                    .insert(name.clone(), Rhs::Remote(target.clone(), remote.clone()))
-                    .is_some()
-                {
+                if local.insert(name.clone(), rhs).is_some() {
                     error = Some(format!("Ambiguous imported value {name:?}"));
                 }
-                values
-                    .imports
-                    .entry(path.clone())
-                    .or_default()
-                    .insert(name.clone());
+                if diagnostics.is_none() {
+                    values
+                        .imports
+                        .entry(path.clone())
+                        .or_default()
+                        .insert(name.clone());
+                }
             }
             for name in &facts.css_module_value_definition_names {
                 public.insert(
@@ -158,6 +179,7 @@ impl ModuleValues {
             }
             for (name, rhs) in &local {
                 let node = match rhs {
+                    Rhs::Unresolved => continue,
                     Rhs::Literal(text) => literal(text),
                     Rhs::Remote(target, remote) => Node {
                         text: String::new(),
@@ -228,15 +250,21 @@ impl ModuleValues {
                 {
                     output = value.serialized;
                 }
-                values
-                    .replacements
-                    .entry(path.clone())
-                    .or_default()
-                    .push(Resolution {
-                        local_name: name.clone(),
-                        resolved_value: output.clone(),
-                    });
-            } else {
+                if let Some(tables) = diagnostics.as_mut() {
+                    if let Some(binding) = tables.0.get_mut(path).and_then(|t| t.0.get_mut(name)) {
+                        *binding = Some(output.clone());
+                    }
+                } else {
+                    values
+                        .replacements
+                        .entry(path.clone())
+                        .or_default()
+                        .push(Resolution {
+                            local_name: name.clone(),
+                            resolved_value: output.clone(),
+                        });
+                }
+            } else if diagnostics.is_none() {
                 values
                     .exports
                     .entry(path.clone())
@@ -270,10 +298,6 @@ impl ModuleValues {
                     .entry(path.clone())
                     .or_insert_with(|| format!("{path}: {reason}"));
             }
-        }
-        for path in values.failures.keys() {
-            values.replacements.remove(path);
-            values.exports.remove(path);
         }
         for table in values.replacements.values_mut() {
             table.sort_by(|a, b| a.local_name.cmp(&b.local_name));
@@ -326,14 +350,7 @@ impl DiagnosticValues {
             }
         }
         if !result.0.is_empty() {
-            let values = ModuleValues::resolve(entries, resolve);
-            for (path, table) in values.replacements {
-                if let Some(bindings) = result.0.get_mut(&path) {
-                    for r in table {
-                        bindings.0.insert(r.local_name, Some(r.resolved_value));
-                    }
-                }
-            }
+            ModuleValues::solve(entries, resolve, Some(&mut result));
         }
         result
     }
