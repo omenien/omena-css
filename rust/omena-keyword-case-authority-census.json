@@ -340,7 +340,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/product_facts_authority_tests.rs",
-      "line": 223,
+      "line": 218,
       "function": "source_spelling_guarded_facts",
       "idiom": "equals",
       "keyword": "@keyframes",
@@ -351,7 +351,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/product_facts_authority_tests.rs",
-      "line": 231,
+      "line": 226,
       "function": "source_spelling_guarded_facts",
       "idiom": "equals",
       "keyword": "@value",
@@ -362,7 +362,7 @@
     },
     {
       "path": "rust/crates/omena-parser/src/facts/product_facts_authority_tests.rs",
-      "line": 235,
+      "line": 230,
       "function": "source_spelling_guarded_facts",
       "idiom": "equals",
       "keyword": "composes",
@@ -2352,7 +2352,7 @@
       "evidence": ".all(|removal| removal.symbol_kind == \"keyframes\")"
     }
   ],
-  "siteDigest": "sha256:f6b2ec5af7bdb4c373c27cb07058cd6579533f6891d124ae512d4108e0b018e7",
+  "siteDigest": "sha256:cec2a01be57300d6085def3d3b3841791363adc605a8852d188f44af8c0babb2",
   "helperAuthority": {
     "helper": "css_keyword",
     "functionKeys": [
