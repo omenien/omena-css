@@ -209,7 +209,7 @@ fn declaration_reads(tokens: &[Token<'_>], dialect: StyleDialect) -> Option<Anim
             index = end;
             continue;
         }
-        if t.kind == K::ScssVariable
+        if matches!(t.kind, K::ScssVariable | K::LessVariable)
             || (t.kind == K::String && interpolation_offset(t.text, dialect).is_some())
         {
             reads.opaque = true;
@@ -521,6 +521,30 @@ mod tests {
             None
         );
         assert_eq!(super::interpolation_offset("#{n}", StyleDialect::Css), None);
+    }
+
+    #[test]
+    fn less_duration_variables_retain_authored_names_without_granting_pruning() {
+        for property in ["animation", "-webkit-animation"] {
+            let declaration = format!("{property}: infiniteRotating @duration infinite linear");
+            let style = format!(".spin {{ @duration: 0.6s; {declaration}; }}");
+            let facts = collect_style_facts(&style, StyleDialect::Less);
+            let reads = facts
+                .animations
+                .iter()
+                .map(|fact| fact.name.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(reads, ["infiniteRotating"], "{property}");
+            let (tokens, errors) = crate::tokenize(
+                &declaration,
+                &crate::BuiltinDialectExtension::new(StyleDialect::Less),
+            );
+            assert!(errors.is_empty());
+            assert!(
+                super::declaration_reads(&tokens, StyleDialect::Less)
+                    .is_some_and(|r| r.opaque && r.names.len() == 1)
+            );
+        }
     }
 
     #[test]

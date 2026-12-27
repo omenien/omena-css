@@ -945,11 +945,22 @@ impl CssModuleNestedScopeV0 {
             .is_some_and(|t| t.kind == SyntaxKind::AtKeyword);
         if at_rule {
             let nest = crate::matches_ignore_ascii_case(tokens[start].text, &["@nest"]);
-            let escape = matches!(
+            let escape = if matches!(
                 dialect,
                 crate::StyleDialect::Scss | crate::StyleDialect::Sass
-            ) && crate::SassAtRootV0::from_tokens(&tokens[start..])
-                .is_some_and(|d| !d.unresolved && !d.selector_members.is_empty());
+            ) && let Some(directive) =
+                crate::SassAtRootV0::from_tokens(&tokens[start..])
+            {
+                // An unresolved escape can introduce a global branch even
+                // when its enclosing class is dead. It cannot prove local
+                // ownership for any descendant.
+                if directive.unresolved {
+                    return Some(Self::MayBeGlobal);
+                }
+                !directive.selector_members.is_empty()
+            } else {
+                false
+            };
             if !nest && !escape {
                 return None;
             }

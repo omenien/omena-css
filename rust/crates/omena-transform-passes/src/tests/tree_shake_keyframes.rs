@@ -296,6 +296,8 @@ fn sass_hoisted_declarations_do_not_inherit_class_liveness() {
         "@mixin m{opacity:var(--live);color:ink} @at-root .live{@include m}",
         "@at-root :global{.ext{opacity:var(--live);color:ink}}",
         "@at-root :global, .local{.ext{opacity:var(--live);color:ink}}",
+        "@at-root :global, .#{$dyn}{.ext{opacity:var(--live);color:ink}}",
+        "@at-root .#{$dyn}, :global{.ext{opacity:var(--live);color:ink}}",
         "@at-root .local, :global{.ext{opacity:var(--live);color:ink}}",
         ":global, .local{.ext{opacity:var(--live);color:ink}}",
         ".local, :global{.ext{opacity:var(--live);color:ink}}",
