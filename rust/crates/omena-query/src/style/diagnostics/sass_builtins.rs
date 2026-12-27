@@ -219,13 +219,13 @@ fn sass_builtin_module_variable_names(module: &str) -> &'static [&'static str] {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{builtin_sass_symbol_exports, sass_builtin_module_has_symbol};
+    use std::collections::{BTreeMap, BTreeSet};
 
     #[test]
     fn builtin_sass_exports_match_independent_compiler_inventory() -> Result<(), serde_json::Error>
     {
         type Groups = BTreeMap<String, Vec<String>>;
-        use std::collections::BTreeMap;
         let modules: BTreeMap<String, Groups> =
             serde_json::from_str(include_str!("sass_builtins.fixture.json"))?;
         assert_eq!(modules.len(), 7);
