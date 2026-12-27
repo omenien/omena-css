@@ -413,7 +413,7 @@
     {
       "fingerprint": "e997bd270aaa46a7086b4d6961b24002ffdbd64ad9ca477dcbd26debbafc83d0",
       "writerScript": "scripts/check-engine-v2-contract-idl-toolchain.ts",
-      "line": 144,
+      "line": 161,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(rustProofDir, \"Cargo.toml\")",
       "disposition": "outside-registry-writer"
@@ -421,7 +421,7 @@
     {
       "fingerprint": "64a92e8afb2e8928c9958e7f5b865e3ab7d42a5e565430a2cd6b7d10962aabbf",
       "writerScript": "scripts/check-engine-v2-contract-idl-toolchain.ts",
-      "line": 157,
+      "line": 174,
       "writeApi": "writeFileSync",
       "writeExpression": "path.join(rustProofDir, \"src/lib.rs\")",
       "disposition": "outside-registry-writer"

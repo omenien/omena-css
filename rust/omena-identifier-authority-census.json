@@ -7114,15 +7114,15 @@
       },
       {
         "path": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-        "line": 142,
-        "function": "witness_id",
+        "line": 157,
+        "function": "environment_witness_id",
         "operation": "CanonicalPropertyKeyV0",
         "evidence": "properties: BTreeMap<CanonicalPropertyKeyV0, PropertyCandidates>,",
         "role": "carrier"
       },
       {
         "path": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-        "line": 481,
+        "line": 496,
         "function": "winner_witnesses_are_observationally_equal",
         "operation": "sealed-property-key",
         "evidence": "&& input.winner.property_key == output.winner.property_key",
@@ -7130,7 +7130,7 @@
       },
       {
         "path": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-        "line": 688,
+        "line": 703,
         "function": "winner_for_pair",
         "operation": "sealed-property-key",
         "evidence": "property_key: pair_property.canonical_key(),",
@@ -7138,7 +7138,7 @@
       },
       {
         "path": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-        "line": 754,
+        "line": 776,
         "function": "winner_for_pair",
         "operation": "sealed-property-key",
         "evidence": "property_key: declaration.property.to_property_name().canonical_key(),",
@@ -7146,7 +7146,7 @@
       },
       {
         "path": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-        "line": 1235,
+        "line": 1268,
         "function": "winner_difference_absences",
         "operation": "sealed-property-key",
         "evidence": "|| input.winner.property_key != output.winner.property_key",
@@ -7154,7 +7154,7 @@
       },
       {
         "path": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-        "line": 1278,
+        "line": 1311,
         "function": "pair_identity",
         "operation": "sealed-property-key",
         "evidence": "let property_key = pair.property.to_property_name().canonical_key();",
@@ -7169,7 +7169,7 @@
         "role": "consumer"
       }
     ],
-    "siteDigest": "sha256:88d8dadb9a6e333392f4a3a59a1b7c94f69a9e0a67122820b73d1a8a1ca3360d",
+    "siteDigest": "sha256:a9c07f3db784efd5b44e369bd87884f57b9db8caeaea704e3f606d17bc2c74f3",
     "residualRawCarrierDirection": "decrease-only",
     "residualRawCarrierSiteCount": 130,
     "residualRawCarrierSites": [
@@ -17118,7 +17118,7 @@
         },
         {
           "path": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-          "line": 799,
+          "line": 821,
           "function": "guarded_winner_function_equality_for_pair",
           "escapeId": "debug-format-spec",
           "evidence": "let element_signature = format!(\"{:?}\", pair.element_signature);",
@@ -17127,12 +17127,12 @@
           "disposition": "sanctioned-identity",
           "resultBindings": ["element_signature"],
           "reachingIdentitySinks": [
-            "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs:828:guarded_winner_function_equality_for_pair:binary-ne"
+            "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs:850:guarded_winner_function_equality_for_pair:binary-ne"
           ]
         },
         {
           "path": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-          "line": 1279,
+          "line": 1312,
           "function": "pair_identity",
           "escapeId": "debug-format-spec",
           "evidence": "format!(\"{:?}|{property_key:?}\", pair.element_signature)",
@@ -17141,12 +17141,12 @@
           "disposition": "sanctioned-identity",
           "resultBindings": [],
           "reachingIdentitySinks": [
-            "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs:295:evaluate_transform_winner_equality:map-entry"
+            "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs:310:evaluate_transform_winner_equality:map-entry"
           ]
         },
         {
           "path": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-          "line": 1309,
+          "line": 1342,
           "function": "deduplicate_absences",
           "escapeId": "debug-format-spec",
           "evidence": "reasons.sort_by_key(|reason| format!(\"{reason:?}\"));",
@@ -17155,7 +17155,7 @@
           "disposition": "sanctioned-identity",
           "resultBindings": [],
           "reachingIdentitySinks": [
-            "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs:1309:deduplicate_absences:sort-by-key"
+            "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs:1342:deduplicate_absences:sort-by-key"
           ]
         },
         {
@@ -17459,7 +17459,7 @@
           "reachingIdentitySinks": []
         }
       ],
-      "escapeSiteDigest": "sha256:abd7cacb04c4c5a837fe6ab8f8f442c176af1108f577103650fe79231e3829e8",
+      "escapeSiteDigest": "sha256:e764730d0c2e74c834301422822155a95758f6e4f5a0239902f1824260d1f465",
       "identityFlowCount": 28,
       "identityFlows": [
         {
@@ -17739,39 +17739,39 @@
         },
         {
           "path": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-          "line": 295,
+          "line": 310,
           "function": "evaluate_transform_winner_equality",
           "comparisonId": "map-entry",
           "escapeIds": ["debug-format-spec"],
           "evidence": "pairs.entry(pair_id).or_insert(pair);",
-          "operandDerivation": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs:1279:property_key=>key-bearing, pair.element_signature=>non-property",
+          "operandDerivation": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs:1312:property_key=>key-bearing, pair.element_signature=>non-property",
           "sanctioned": true,
           "sanctionReason": "Every source operand is mechanically classified as key-bearing or non-property; no authored-bearing operand contributes to this identity flow."
         },
         {
           "path": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-          "line": 828,
+          "line": 850,
           "function": "guarded_winner_function_equality_for_pair",
           "comparisonId": "binary-ne",
           "escapeIds": ["debug-format-spec"],
           "evidence": "if input_alphabet != output_alphabet {",
-          "operandDerivation": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs:799:pair.element_signature=>non-property",
+          "operandDerivation": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs:821:pair.element_signature=>non-property",
           "sanctioned": true,
           "sanctionReason": "Every source operand is mechanically classified as key-bearing or non-property; no authored-bearing operand contributes to this identity flow."
         },
         {
           "path": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-          "line": 1309,
+          "line": 1342,
           "function": "deduplicate_absences",
           "comparisonId": "sort-by-key",
           "escapeIds": ["debug-format-spec"],
           "evidence": "reasons.sort_by_key(|reason| format!(\"{reason:?}\"));",
-          "operandDerivation": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs:1309:reason=>non-property",
+          "operandDerivation": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs:1342:reason=>non-property",
           "sanctioned": true,
           "sanctionReason": "Every source operand is mechanically classified as key-bearing or non-property; no authored-bearing operand contributes to this identity flow."
         }
       ],
-      "identityFlowDigest": "sha256:f72b9491809b87182cf8ee22061b1e1720e587a80b9abddec87d0b5f3405cd19",
+      "identityFlowDigest": "sha256:b0e6e2d8047b73a5457a188e159a77f70f870a8ebed5f346be8ee730e89acfe4",
       "identityViolationCount": 0,
       "sanctionedIdentityCount": 28,
       "writeIntoSiteCount": 63,
@@ -19058,9 +19058,9 @@
       "identityDeriveViolationCount": 0,
       "nativeFlow": {
         "solverDigest": "f216ed19323fe80306b7b8a9820d99e9fc316df23df1ad24c020b33b81c23be8",
-        "sourceDigest": "27f779afb80caf13d3560a1e3f3b7c61d47e967091d49dbfa060aa466aa30daa",
-        "functions": 12039,
-        "membershipDigest": "f76b5cdd1cca1071e1f922cbc06ca05118144b0c3a1f4d495cb0698ce621ff5e",
+        "sourceDigest": "85544a706b902eb614b3921a3745c8ffcaa724b95f021d20e4015c3d241e50ce",
+        "functions": 12041,
+        "membershipDigest": "5fcae513dcd082c0bfb222b7a22bc7bb864d246f49fceea26aa3a7c1663d9438",
         "dispatch": [
           {
             "file": "rust/crates/omena-transform-passes/src/runtime/executor.rs",
@@ -19226,6 +19226,7 @@
           "022e7a33ac3eb3b478c721b2e47482d06dbea4db725079996eaa446e6e0f0278",
           "023092ae779b596495599d1b3cd2367792e2d45e305721b087fe71bf53b08eb2",
           "0234e609c543415aabadea31e5fc0c01ea3f6df6415c812fde6ae296d211b1ad",
+          "0243a9462fae3c1ee92c9eb2a89ccae585ca8841b9c60f0cb260edf174c67e19",
           "024bda45c08aa626ac348a5fa0a87c62cd882046364c63ae90cd0edcc7c4c266",
           "0258dfa08ff4c6ba44e5cbf67923d5771ce9545ba575bfffa93139a15de322da",
           "0258dfa08ff4c6ba44e5cbf67923d5771ce9545ba575bfffa93139a15de322da",
@@ -19267,7 +19268,6 @@
           "034ec89c16fd657c89d15ebc6ea745c543fad786692bc8ad4eaa5a8ed7ae4a8d",
           "0359d8d5041edf76b93fb6431d0c2c400f9254cdf8c502215bd908b29e8d7572",
           "035e6271184caa89475919dd1dbfbe022ea503487830cf723e090032958cace9",
-          "0371b01709f0ffc63f7693db5fcd6aa4488a982631f28055222fdf6be52c4edf",
           "03788ff050c2ff23bce90620a23270aac1b0b6cb7f74746764eb10592db6c103",
           "039090aba1954ca6a3218e4d1ab5fcccb48678aba3dbbacd49ddbbb18e40204b",
           "03914b3023a36c539f129d655dac2e22336430acbce6b5598e754f754f5376ac",
@@ -19433,7 +19433,6 @@
           "077a6868658313c1ac7b5d77cfe404060cca61773705e682568951bf2cdb6eb7",
           "07800d6663da0e0cb29f8018bd040a95a884f7be3c46d5cdc97ae145a562911e",
           "0783d940fb880cbe5ac4fffa24cf9c577243e147daeb6344be516492eb1c82c3",
-          "079790a31cc0204907462bb625662fc8bc00c402dd9631aca5cf9b90bd7a26fc",
           "0799882214d12ff1abf3873d2967a8e03a73ba43290ad0e88cddf73cb0f6f29c",
           "079c6cba933cd571fc3f21c1aea9cfb8b60acc43d730f567ae29e622a5ebe97d",
           "07a017f68587fc2967ebe94e82819f2910208cc6d855277422626162694a2bff",
@@ -19481,6 +19480,7 @@
           "08d9f09a6f9c466e238a18fbf77ad268f377098e831690f9a35d0500b395c3b0",
           "08d9f09a6f9c466e238a18fbf77ad268f377098e831690f9a35d0500b395c3b0",
           "08ee221af50f70f39c85f6fcfb4d113ec685678de2dbab58c654f1613b80f721",
+          "08ef697bcda4dd44646b0e771fedf06db042b38d96fbb4e3ac0d5d3736b22a3a",
           "0902f64ff435e5a54192d6681e0962e0b1890c757388c5314a1013210dec4b74",
           "090555ba28aad72a9bf96ff43f1e568f36f69ad270a320a492e6a1a517a9711a",
           "090b7025bb7da60a1cad7acef5e0acfd731d4f0568b6fc2454ccbf449bdbba9e",
@@ -19878,7 +19878,6 @@
           "1358f7d3b5515cbfecfde5d78316fd8b589f0ca40ce096a7e5506d90fb8f736a",
           "135ee2d7bc0b28a3e3d214ea5c2c68a9a53171d6c7f7d9b53824e2bacc7c9d52",
           "13644b32c99d50a37166b769a166da1182b7bb6ddbbc27b2ee10706ebca4c255",
-          "13691701f8d876cb92e8e745993a89e5e7455ec659958854c4a2c72eb6502634",
           "1372d164c71fff810099ffe50cc43be3623129071a3f3114a23ee3372ec96fb7",
           "137314d77a1bdeb0e0240070ee24757af485ba7ce5ad561f4f486e8d3b315f6c",
           "137b6e58bfdaf2e0940547bcb59a62ec11a4c06ab19af8c053dc56e9454a5a2f",
@@ -20244,7 +20243,6 @@
           "1c3019a6df15603da242a74aa51ef3128d8993a142025ba184018d02b161d578",
           "1c366329e390631e138dee4463fe69b10795350617511b1ae8e22fc0192e4edc",
           "1c3efd676c724686ff4dd6771bd22a97a4543b14d62e210fb07c3147025f4f4b",
-          "1c4137e8405de27789926517c1fbe8380a9c042f4f9e5f1d7e87f3ca63af945a",
           "1c4268d467e7ef76fa5ef23c2fa0659d428fe160617261249b1736e6948b392e",
           "1c435768ecfa9ce2268a1bd1791e33498d82651d1c4e176e7906d657d8778be4",
           "1c47e1a0ada2ff905ff8af1c8a565397de27e4b81af16e92c4d6b28cf06e0919",
@@ -20342,6 +20340,7 @@
           "1e67d1d2db8d7ba987fe7d903efa6e55db7a86c2ecb5244a3b868adf55ab58b0",
           "1e6909f47d422056b514096d6ae710d5d5c3177de415eb03a9625ec0e95fc74f",
           "1e740173963543b9f6cbdc20d82da3d177d43443631a506e1eec58ffa820cf14",
+          "1e75278776efd0297b47b15ae2f15f04af4a85cf9b1e0d1bea3eb908971a5574",
           "1e79a8e4aad163b55ae3e132da284d12fedbc0f4e0c26e81cdbea437f37740ac",
           "1e99afea94e71d03d94a73ddbcd73ec2157962ed3d564748bc588d789fbbe130",
           "1ea690efcc4e432284a91bec9922b80e3c32e1ebe473cba96db156d1bb00232f",
@@ -20373,6 +20372,7 @@
           "1f7278a09beaa23532a6684d0444d89626355380370add4f947c8d9f6dfa46f0",
           "1f7451e05180faf1d073d948a903a3a6b1d94ba71771421083ac461f54dca388",
           "1f7fc742a1cff3b2df4360df846d86dace718f7be289a7683128ea686485089b",
+          "1f840b3884033618098ef7485b79c3b190b5166eef7942bfcafc737ea8787d57",
           "1f92ae3ff36e8d92a22bac10ea54c5cb296a97758e6b38a612e4c24a59d9abf0",
           "1f9480a04ec88e59b4673b269b33fbf2c070d5d4403a473e6eabedd3885fd238",
           "1f977ae70653428dfaab9a0902abac228cfe4f27697c15ee5217aa9c5ef7dc55",
@@ -20707,6 +20707,7 @@
           "282063356f38a50a561c2dadbd4925403b11399eda1bcbcae2a202ff4878fbae",
           "282d389d9434152deeb3230b041115e11b24906a6c309df17aace1ed680e513c",
           "283414bae2813eb81ca583bdbf80f865bb38c8f49162fa002d6e1881441b1101",
+          "2838dceeaf3e5508228337aaa819fc53477d421e317caaf33f13b53f5a0bb9b1",
           "283b269c8ce40246fddf2eed8aec4e138223c2bafefa1405baaa75668b09d815",
           "283e8a691925227c154e57151861e47205d5c5c3250b2ffa1c0c3b5bdfbcdd99",
           "2853a80b0636637f0d586864c1a99363350b9553901524437d9e5807d3b308dc",
@@ -21251,6 +21252,7 @@
           "375a5f212bc6817e174ec3645d968ab0069268223a4b6e5293fbf379833b5eb2",
           "377396eb1f3951af526d67ed1aa9ceab70e6f06251d8609594cc669a1b834d7b",
           "3776a014cbe375bc01d4f3a3c5dd49471c1bb4c9b7ddc0a85364d2f121f44132",
+          "377d4657c9fb97c16cff5f0980f930edc0f5b94abc755f52ed2d10c63150a111",
           "377e82d82b9a9a82b796435958f318c16bc2bd38d971204e053ad3b35a3f214a",
           "377e91cd9553f7265c89fb042eba8f14fe593a28c379fda599d7b8890e975d0e",
           "379c6032a3aeef328f7e380e78453dc0782277454296a84407cc7cb3ac98ec80",
@@ -21873,7 +21875,6 @@
           "45b7a77c541095550aac34d00981bf6d66ecb5f9939277c03329502385246391",
           "45be42682802e2f084a6688050e9cfc58994ddfa03105f94aa2a7b7efb455218",
           "45bf099425ce2be835700ebbb09e587d335f5a6ed1460032a1af27f71896aff5",
-          "45c0e9721a428475fedb7eab86fd7ddfe56e28893bdf026c5dcd18128274c41d",
           "45c4a8570c8b50524e1b9deed16a7cb01a3d29def3d8f554b6e08d6352556f81",
           "45c7e1a05993293d5ff143e591e35db9ac504c4bea153d8405f162969ef4a8b7",
           "45cca7e9d02bd59f56f5aed1d6ee7a599114fffbd2222c8cf98a06c1fe1136c5",
@@ -21907,6 +21908,7 @@
           "46599dd741e79fc542da9dcca6b61d2dd2f2dbf7ccceaffe807d4b399bc80d1e",
           "465abb28c83dc5e957500744d9ad9634d7c82db9e073d435f04c40fdbb4df33e",
           "46688e6be30a83b6b2373acfac867e000cb03f5ccc0aa81f67fd134197e85951",
+          "467e0c962079f29065554fa254af011ce5f3559aa179401ddf4958c82d255dc1",
           "468c4cd75cda351a64abdf0731460c1fb7c885505df7f476c1814e2a045851d0",
           "469559beac36a204a3e670beb3d35a63f938632a126cb98e9a6b316ce81329d8",
           "469e0abe9a9e59323e954590770020399a5fe3f6e6f8b4ef42ad452fa32cbbd5",
@@ -22078,7 +22080,6 @@
           "4a5bc312184a126a63960a6d7a0b68683b6202156e1ffdf4e497ec3604b3118a",
           "4a6a0ac94294042b12385660cc59ebd848f5d118a3dc9bbb7fa6cd4a3d452f92",
           "4a6b0f58b9c94bfb91bec497de165c019bb8b5a5321306d79f8cf45420193652",
-          "4a74ea749135bc44797b7ce4563d76e3adc73cc7025921ac7ad09bd06163a10b",
           "4a75837c4506131ca7d8da19580c4ed8fc913def2dae80e842db1c35524c3967",
           "4a7c33d6bc8639011e1a690404e8d486a3c2cc7ba8d60a1d583c82f00444f3c7",
           "4a81774732a4b27c9d310c8aff7170de4c23085794856a108da75281b37e22ff",
@@ -22181,7 +22182,6 @@
           "4d5b07d056394b0d03dcbf6ea5f6f8727acc6d041ccbf5a7c93693f5bad28e88",
           "4d654c8a861d0224cb7c1a849658f16ceb91a0c394dca3ba70d09e683dc5bc21",
           "4d6aad3364a1761307061f41e8d0bd70ef513c921dfb8b22e491b00f89f3fe3c",
-          "4d6e9f4b5c90fa421b034d74ed6f9a4b13b31f8eda1b143f75bdb7fa9936d409",
           "4d7048d9866047c40862e91c84703feeb84e3230316e1636e4cd4dca17490e13",
           "4d712738b5b07f158a132f3846a59b34d37b11310050c6118602363bdf667fed",
           "4d7742e5c7fcf1fa46663bbb2ed51f990d1c00400c3956223f451eee220f2aee",
@@ -22193,6 +22193,7 @@
           "4d9e68bf6f3fc700700f8910b12e6f0aade005e9acdace80308c678838f37d83",
           "4da9d194ebb463e9ffb3b6ef75dcc6c53b533dc9975d68c55bea5029acc7b64a",
           "4db42ec23e2c8bbecbcdf108c37f6a422005b14444ff06d744eb038be6537671",
+          "4db85b55485b5c1f5a10b473ce27dc5d2b61ba20667becf832a82e3c30609c90",
           "4dbb084ff48d26ddf50936348c4d8ae0f5a48ca64dc4594292dfe3ebe471b690",
           "4dbf1ee7b3ab490c98e2fb30a68643e7c4b5c25ac869cb97b0b0e70427f7aa77",
           "4dc5d41ff2526c843be8a4e6261796b0ce90590db486be4c642f5187f3b349bd",
@@ -22292,7 +22293,6 @@
           "504b919b62a29aa1c46d17cab5d0acab5b83bbcf8fc46bc9e25d2457e4aec558",
           "505881301932a7710dbfbf75e87055fa808d2b7af115bd3958a1c6fa8b24d46c",
           "505e38016189e4c3edcde2b8517cdccdf520ef9e74d8e498f364b1805317b98d",
-          "50658600179cccf33a2f2afcd736a910bd9afac8ea77abb78a6a832515eeaa5a",
           "506e9f1a36c999178a7fbb7a25c469ac95d154e3108da00423831ee9d3bddd5a",
           "5070a6fb55df64e7063cea4a12a4b0587f0b86e52c0d864e2f7a21455eec639a",
           "5075ae3afc6bef219457c6e189434507d491d53c3bfa04ba83ebb0954db283e4",
@@ -22388,7 +22388,6 @@
           "52e1290360a06559392995d26ca727addb36b2fc3eab19a1c5941fbb06c9893d",
           "52ebe14de3548bafb558847f822fe0ad0d21c4aa5d39d2ab6c7617da8246f7e5",
           "52ed9a88f682b44e7ea31f372ab417af604ab9d5c872d08da16bb254630c55d2",
-          "52f0030954fe895bc75b5a3d023e2bd6c72c8134f4628d9dc54edb7609823e8b",
           "52f6e1e065b07ab1e0ddc19e250dd73c6e2fa821162153a08a3908ff32260291",
           "52fa39894f3d66ad404008e3d3db95d2a0e0ab24193b434eda41c93ef0278dab",
           "530587f5de56daac6ef85071cab24d3994b4ecbbefb462b7988597d2e547de46",
@@ -22498,7 +22497,9 @@
           "55f041600a82ca93b71b4d9162a914e4b78d956a99697246e8e8a1637aa0a05c",
           "55f266e9e7e3c6acf775403c62be5e2a3ec2c4d8333dc50487c16f2610fd9675",
           "55f9f16a11d688301aee7e34e698756a358e86678341254c0901dfd67ec1e55e",
+          "55fcaf29eeb554916d934bc2fc33d3fab575bd84fdca49d5fda9e3937c023475",
           "5600f0f665ecd3afeb1d989dd4b580fdeea24a497d51989039066c7bd20ad558",
+          "560450263b7ae2b0a32363c6b17d9c0cb409fc8faf3c0bfbff34e9fe70494032",
           "560c5959b273164fd1fc0a9432a76f2f2213b3d7a5cf1f6b8c0adbc3a3f6f189",
           "5619686a675ef59e50ffdd431645e9cdcb6ec453d79e3e5243fa0eaeb4140e5d",
           "561f7f3bcbade93ee727e8fc289351ce14f2f0d1cd6312b90f42e87b5aa141a3",
@@ -22530,7 +22531,6 @@
           "56c31d46438b561b9f6755aba84be612748c065bd914d16b030b4acadb7635e2",
           "56c42aaca0d0ecf74fe62c054186645bfcb74b14949a9920e2b4287e19da22ba",
           "56cb7dcbfc17ec4b6ab35b948785420d6b75ae5c259e5e409cf2830ab82e9b33",
-          "56d59dab45349ac05dbbf918398f8ad9988d637184acbb0c30f8c897010cab2f",
           "56daa7b9030753005cdcc4f7fcdc4c6d5a4031a48545ff91d8bd489ae16fce47",
           "56ddfe940fd3b51010615cad9a1c5a8813ef57149471d087372b25adcadbecd4",
           "56e8abff2b31627458ab324fa36b547fd26b890467ea1e223f79563ed930ba31",
@@ -22845,8 +22845,6 @@
           "5f1b5f9441735f5b0ad5d4774fbbccff4771506bff0f2e001b44e58fc2dee19d",
           "5f305ebbf88f5418cad7612604b3fdd413a9d7648ba24e11248e1a780a1c6312",
           "5f3331709700fb2991bfcf38f4fb90037b0c2fbbb1f2040b3587283d7490bb86",
-          "5f33ef652559d5160e41e20a51d6dbc16eda84aac4b1a4e67e0a000959c81c02",
-          "5f3eeb309f44fd169d028fae27221f96e09faa3a08be3f5abf5d7036f18c051a",
           "5f42943a9b67b59e352ee9749ef793626bd8d1139f282f22676b13370583a90e",
           "5f45b374f0e6c20b556b8b50cdd6f290cacbc78a6cd03c9dbad9fb3e746a3219",
           "5f46bbd6613814227b24477ea01626b56580ea03bec31279811feb88cf3963f9",
@@ -23134,6 +23132,7 @@
           "665362443445155cf554c3497d0f5b694402f315115f4c7fc6d7445eab485e19",
           "66536ed59d97712be46bc41aa8719e41585091917df2f193110bb657f39bcfee",
           "665391e2cc8ed21dc3be08f95c03b8436b6964a2e5d86a962d7f2bb2bf108fa3",
+          "6655c894c98fba9d6341e2f8dd69890f2db2012f1dc9cfd7099981553c07d9e7",
           "66586999028de374631a2f53c00a9cddd0500d70379756dc92f2374033aa839b",
           "66599c8af2f920c3b01792b8fbcb8d617530107e0ed3bf3969940255b4441bf5",
           "665d17713eb8692ecbf7ca17d752d749f86e798ea41f3234a1004f807bad83c2",
@@ -23264,6 +23263,7 @@
           "695d24326ee7df50a6201746e13649c1fbdf2edb8d3458f96be6aa816cb8970c",
           "696120c388131ca38edeae9cedeb88a36858ec86178ea1a9290644fc19ec0503",
           "69739ed2ea00e850fdd246271da998dc28db05bbdc58a44cf3a50339d1daf17c",
+          "697a1361b14701923811bea74d8bdecaa90ba354230c7aec339e907adf486dd4",
           "6981dd8ed75c6f2496aeaa8dd374c366269ab8fe85d1d4de5b641af7b60d06eb",
           "69979315a4ddadb690b79826695fc7bf838020aa4adfcd5fd23712565450e4be",
           "6998bccd4c4358e1309c3ed0ef024baad2417c1783e59472d4d00ace38c3028b",
@@ -23540,7 +23540,6 @@
           "6f72c69b73e1b1571aa891a7fdd67eb79e4630a71732f5d5559829714c83d0fc",
           "6f736287a93ceb153678a0d8aeba90dece0b93b6465eb0c5f72822b1cef9afac",
           "6f797fd2f7343b334073b7d0bfd1bc470999e8370e057ae609284ff0376dd114",
-          "6f7ca95d250561de38afd999387f81c0d1994777651fbbac9abf0ea5f3fb81c2",
           "6f886ed8d7c919216f60af63660b5949381a8b7bd4b1f6bc174815097b37ffc4",
           "6f8d842e7cd419940e07a6168b240318740ef0095731a1ffe8512a7f3e90673f",
           "6f90b8c4950ef3aa10501518b14999bc80d32be3d554054d49de7261fc25c894",
@@ -23882,6 +23881,7 @@
           "77a6239ca92f415b4c75cd395cbb2518b96dba45908b5ed44f559bfb74790805",
           "77aa832b8f8e2b9d38a8d3e0847521c1813b87282389858a959838e2fea33071",
           "77adadb3b9ac0494b02b83baf3fcc0cea50876a7c73f30b0ababe41c6a83296c",
+          "77afa59be6177c801f6facb37ed510a9647fb443d14e6ae60e18c606b53765b3",
           "77c05b96c62eb9a189d80b78b9fee9673c3c8c534b8320c3b6b5e519340151e8",
           "77c3dd44ea9b2b910d5e465af8a403eac95cec0cac9ba6b589f413017b93b6db",
           "77c58b86a0efd8213ba8a1826ef81ffa5e209677e6c966498b352ff6b9c7fc1c",
@@ -24122,6 +24122,7 @@
           "7d2f9f90e8aacac024eff7c2774231a2f1e086d61f03f5b74939a8157a8503d4",
           "7d39e58e82fe3e10d190c25ca667b4357f87790291bb0a81689ee2086d67a3b5",
           "7d3bc1708287f6e18e3d202a0b7a91f4a161dd4160082af7f794a9bc5774efca",
+          "7d3ea07858383bf1ea475cb013dce73c675316de4666245c2e9c1b2114d0fc20",
           "7d4bc6e69359ef45559b083b51fa91c78f41cd12547aece6b88c14f280e41d5b",
           "7d5b16fafd3369e6885eadaf3752eb6cfe42f61fb6f5d4a5e5e165086e7fe0c9",
           "7d6844313989b65eed9b7bef1d2e823a6214d9d478eed3b393b4c7f99ce8992a",
@@ -24329,9 +24330,9 @@
           "8223214b047adcff2509da4b426294c3109c2a33101415991e973aa7aded0acd",
           "82265aec8ada6fa77bd11395de31f37c74de220f112a417a133b81c3475cc0d9",
           "822da29331db59c598d4f41e2a40b539b1bebacad8e2a34d3c4a2884619737e0",
+          "8238418cee626cfb433c6146bf90137579d3d02ab74fb3c1b82ea35852f29dea",
           "823c6424520e2fab71d6e21b18e81e6242208e9986635d4be74830270f81bafd",
           "824051c517f99336a0ba5872b620c83b6eb87a6bf56187000d6f39428f3a0c70",
-          "824f5c736d90f3f5e677cafbba80407a4f685050d312f91e63317fc86816cfee",
           "824f79e1b72f917a1ab428eb73d36f26f4906f425440ec9897469f2331bbac8c",
           "827094fb3b23aaeeeca835f2e6b38e4ae0b4b43563b3078d44bb95a38a63e425",
           "82750e9a873f57ea93e90365a4f2639e1ae832093584332b8d16ae54b96c22c4",
@@ -24383,7 +24384,6 @@
           "839623ea1241f273bc2354e3312b946fabcb1f67294738672b29ebafc7d37086",
           "83b4a3ad2fffa5032e283d080a49268698fa4557046193d7be2b3946c38f953b",
           "83bb06670cb94951fba04c60863c009dec8ba114fdce7f5dd0e40e78449ea046",
-          "83bf7c1f3ef695be85869a47a7cf6673b99d6a249f38a4733af78e9ab86a4eb1",
           "83c3810b592afba0cbae255223434183e66f687e0b522020f644496669a34eb9",
           "83c66628f41b9a58e7826f65c2daa584c1df5011d2fa91ca18be7d5282f4c452",
           "83c740f751b7f1900e5d975d31d95061c6cedf0c997e5c2044532d5c225725fa",
@@ -24592,7 +24592,6 @@
           "888f965fe0a1c24ac57229dc9f17c5002322007e0e28bf7a38bf148455e2c290",
           "8898bc60f17ec10ad107a69dcf63e22e1032eac5aa4472371a6e0f64233f88b3",
           "88a8e2a801d4abbd0b5d44d393a0f99e5b487f8adadb3926c83367e1bda2581b",
-          "88acbba40460f4be99f9bdfbc163877723deb905f6d5766656f82cda6c85b617",
           "88b9b70cf387c83818ff15ffb5e17d897685c4d8b1da8e72ea3f4f2f145b5a1d",
           "88bc2fa3d55137ae2dae3f84bfdec9a6bbe9376b742c2b7fe49089d80e6a6887",
           "88c4a28bb4e5d8500bf8b0790f263aaee54698417c6d708462008116ffc8738e",
@@ -24642,6 +24641,7 @@
           "89d709843e5a231e428419fb024e5469e23492c2e8caf8cf5c6d33389403237e",
           "89d78fc3bfc14960ff72b171a680a0a98c858f07a5245547eac03522258a8ced",
           "89e1bf0551ba7535d3c0786aff8d70810a486df6b36e43d5d76f7955e9b4ff79",
+          "89e34a56b62590a7ba0dc065d1eb8431196f2a8da0d9a3b6bb89e430ef1be480",
           "89e83ded5dddb595a8c942143694930858dcc7019b6f2e6984299d564e0ec9b7",
           "89efb8f89f0ead8184e96ebdabb8704887090e5e6c1a0760307044d4954ea242",
           "89f279e4d4d36e0d206f2acfa1767c8f6f8aa80b2a15e67f9249229eb63b375a",
@@ -24680,6 +24680,7 @@
           "8aba4ce345f0910ff80ad1879da584195d3cccbc96dd8ef2bb7fec89c4d5399f",
           "8abbaddd9851a78cb0c551f62ea29d5a33628cb88030a13724312532ea80d7e1",
           "8ad6b58f29e9b18948001d192d7289f4ced545c77bedc0d9875314e9e96cfddf",
+          "8ae51a1ef77b416fc3358d3a646ec626465869d84cbadcf16211a5cdd7388116",
           "8afac45585ecb92bb91a8a45ad426b489bda83993b44f07ccfc3529397c76979",
           "8b0253176d0b9db98fb419412178de2be0f2b62401737f76e5f77e1d2fbe264d",
           "8b035b0025cec0ab665b09270fb4a5ce689c6952a3dc63a9c4f296f533bb1a7d",
@@ -24858,7 +24859,6 @@
           "8ee1e7bf65cd3511dd1c012bd030c84e0d1718255c6c126105627449ef3c0136",
           "8ee4e181f0562d3e61d48604e9e31d0613555917043a28d3a0592b6b0d315fde",
           "8ee5088b573c1352f067764b8adaaafa6a65aff31171e5bff2dff0c9fa177ea4",
-          "8ee7f92bb8fe89501cdfd45a03c60527ff722ce7406d2006b777cd76313b84d7",
           "8ee91425a9c5183d6c600d3555f0d5f08990db7efd7b1834741013ffc2a7e32e",
           "8ef4f6dfd6945899884b9994221b4d5f8d0e5dc2fcb144bab03844e1c5f22c84",
           "8ef933f2abbc23eacda0625d0a1bd02eb8457ad7c160403c6981488884542c47",
@@ -25032,7 +25032,6 @@
           "9309eefbf94ac0b224bf587bb27dc1ca5a6253a5e89fd0bd477ed1fb6684085b",
           "930dd83578d244a1f47e0a13410545e873a2d8c2117b41367b23ee9f49dc93d5",
           "93210794746de4ba05c99f4e0c7f4c4a09a7c76ad49528756e3c31c18dda8da4",
-          "93319a6be5abecf78dba30403c1e93615d4dac9bdc873f9c3bf60fde456ac281",
           "9333ae7540bef748e2ec2018bde925ae9ad5dcd259056bed665fdcce2b6a4d30",
           "9333b2acb8ac4582be36b83edd4cf968ec6a37a596273e842ec427908663eaa4",
           "93355885c7355bf9dc560a15c330313d033d2710c687dc43e72a2d8ca511d53c",
@@ -25288,6 +25287,7 @@
           "99c5bd84533dafafae92f119b9ae07f1475a9b8b594421945fb1941f33f3fabc",
           "99c762876dc9c1755b18b89554a6c3f90a1c2fdd6ccec0ee026083f5e025b264",
           "99c80d6c3267f7334c4f17a9ab0509740264f1cbe7954604bb70a656726be209",
+          "99d77ba5caf55f9064679ca711ddbcd222ed9f259a712d70e1f2c54975c15588",
           "99dbca2d3be3b0e7d85fdcbbc65b457ac87b570c526cdf4dad831c6f5662edd2",
           "99dfddcf697ff8296496b51f52189229a589507fc94a45d3853b0f8fa47d6782",
           "99e1358ee15422778811c752732b2a874e4cbe6b43fd3a1cd12d68c36922e096",
@@ -25313,6 +25313,7 @@
           "9a635b51059ccb9eda21eb5236854e262424b17c1f564043190a5a9207db2f13",
           "9a6757681f94e078bb67297fb1df9df71d9ad8537de04cb2bd577ddd244e74d8",
           "9a6d080f61a624b2ec80cc0510ac3393e63f061d4ab586ef55d2732afcc7b691",
+          "9a6e08b3ee44b73d985f652006a2933614186ec67ee107749546483989952849",
           "9a755c0aa336cf10d09a7f8508bb5a6a04e26ff491d922ab944e8ff6a735ed05",
           "9a77070622c971060d7b557a26dd125dd1c653f5bb53c9d3dd8714ab42363999",
           "9a77070622c971060d7b557a26dd125dd1c653f5bb53c9d3dd8714ab42363999",
@@ -25363,7 +25364,9 @@
           "9b6c4e9b0fb7aaa2910a1cea432c0c1d9175227d214cc3526f3002c2fe33a4e6",
           "9b73b56e42e2d037459a41a695a1b839d8b38cd89e07f034b431553ddbe4d7e3",
           "9b7a833c6192d097da8f8fde0f14360c000325a344a724ce5412893480460df2",
+          "9b7ecd199363560925c94e6ca2ef347202c6aeba7698977261444c1b5567bbaf",
           "9b8090ec59a93ce2b48f107dd618a1d7de2605262f2adf0231af13697c885a1f",
+          "9b821a0fbf3ceba4cefa002c0d84ec7c42eea1145543ad416ade69baf5af5fcd",
           "9b8e6f9aad415e87de7e017df7628c7fbc89645fcf3d1beca0ea94c6f8115033",
           "9b93c063533e151dcbf73a224f56f028aa5e4b02c9f6f8be54c45c18903712ff",
           "9b9cc203c36e1748fe772534b5dd17ddcfda791e5e7bc7de691daab113bc72d4",
@@ -25476,7 +25479,6 @@
           "9ed101e360f77f8770491424e11954009d2afc0cce4971b14036f161dd8fda7a",
           "9ed56df08a1e64e913ff1976f57c0fdf539bbdc41b830f5701574c553c68be74",
           "9ed8938b6eb9876869353fb863ab6c8626aecd03a699862c234e1bcb29d4ba41",
-          "9eeaafe67a5bc665f2b6530da822170b4aa45695f05aa93106cd1a1c54b12a17",
           "9eeb4a26c5e8ec2b7e3ceedeae2bd6bddf5e4a777619c239c78eac2afdcf8933",
           "9eedcdbdeea0259d3837eacf82381701d94c219e6b4e49a6e4cf61a04ac3fbdd",
           "9efa5b8ec5190b771a4f2ed292597af4184b047026b976d485641e2732f21066",
@@ -25491,7 +25493,6 @@
           "9f39dd5bdc08aa20ffd58f67f74dae41429ea2ca79ff15368d9ccb8abc4a6bfd",
           "9f3d247e8708060e39eacfaf74b6b823a648a8b64c85196907cf0a8da6a95de8",
           "9f42b6f1346d950eb592cb4c3591f4bf452743ea45457ab4a276b39b52dd91fb",
-          "9f534d27cd7f482f05b5f60be0666cca3a4d829a182bb79e99ed27cbcd0b9161",
           "9f5da81bd23066cbdf292b159734025498fc158774e0fe1173284f4b4cfb4e3c",
           "9f5f7d9bf8f549911ba0fa4ac2aba19ce7b3ef3f1dbbcb702045f8e186bc4f9b",
           "9f635c638f4980968269929b2778c96d3472c83e580dfe34d45049e11baf9ce5",
@@ -25570,7 +25571,6 @@
           "a133929fb84860957f365498ace93ed5ff74d0074f35aa48d81f3cc49d5ed1a7",
           "a1370aea9f40525c086c89bdedb8d305ce7510e5ae87efa6e34063c7cffc644a",
           "a1476024f59d6178e0caa194d95ed91c6bbef3a380a7a381f62d47bc43ec21c9",
-          "a14a730a20f0dfd68cc6200454da57981c18258e4917e22b85a545dca920f0a1",
           "a15715f20aea888ae886d7cad89477115608628ecad6a59e37b5cbbfbde1fd19",
           "a15b3ba84a9be3cda6231b71c4b131697098494fdc622189a85b4d82ed135a2e",
           "a166cc7bdc834b422d6fb2f4ee148b6f37fd06af47da1b7dd997b6c4bbc18828",
@@ -25613,7 +25613,6 @@
           "a281f0aedbf39fdf554d256afebef353c2ec5391f1280c84dca2b9fa721865a6",
           "a28ebf68d166e99a8f5605d22edfd645fb5d703244d0c5e5cffb0cf85b8f35fe",
           "a295bb14799dc054f82fae8d17644c4112e1b66a553ca8acce0514e59571cbfb",
-          "a29fde85eb3f6bceb991c9b07e51844e1ec194bef448d552705958cdafed756f",
           "a2a2479ae367e32cb1c2a366713a6c2fe779d51d0ba16d2356bca88d3200c9e7",
           "a2a6acd59a7dcb9151e7672754ec9dd31c2266d1b2f25226808bdc10b7c8c21d",
           "a2a8ed590b7020761b81404aad9ba2cb197277edff01fdb35f41c1102c2cfffe",
@@ -25683,6 +25682,7 @@
           "a43e1e1e1016a920b8a527a894cbd468c092dce6d9206b51341fb1584e1896eb",
           "a44d4a416a2622eefe1d5cfc098adfd4d2004231ecf31df9445d9d33b73be30f",
           "a455585d3b930eab941ee1e361869277e961a9e1944359b6f911269a04617093",
+          "a4560875837f4c73591af70d8b07830c7475f5f1d2e00bf76623335230bef35e",
           "a45645143ef0704bd5d27ea90c61a5ef92534ce5f251808dd18d1f969c093742",
           "a462e0146fe128398b1fb7f3fcae32d142099875173ff724467b096955c372d9",
           "a4678e5fff44795bdf5505b507dfe20f722da595466f2efed88f80a53de2cc29",
@@ -25833,6 +25833,7 @@
           "a84b54570f9802d38fd9d4e75acc7f093a078c0964bd3ed23304d95daf3244c7",
           "a84f9e17ebb6c6a693a1511661e7bd5155fc1792b9920ee0d5ce0a3c539c82f7",
           "a8573866a5a941c346827985c00cb01c9e746463a91385429acde4bb26fa7c33",
+          "a85824f0bebd65fa32fd6bc35f64b0a8fb99cd71ef86152d87171045b2cb008b",
           "a863238a356971fef64d31a95a7752f4bc6223cfadff2feaa394a060b3261e24",
           "a8687dd00ddc9b5227d695084ca36f4d4b9710e878baa6d7a9b79e2978954668",
           "a86ae0dd42aef0f2309f8d0848c71d33adbe1422d833881d6c6f631ebccf44ac",
@@ -26308,7 +26309,6 @@
           "b3e8c3539f12478e525f98190a375e2abf597e63c938c681d92ff8958c1f6f02",
           "b3ef1bea434e499031315a4fbd38918f4c41a3aee78ee2a992601276529278a3",
           "b404520a2b7dd6d131dd599c6a3b74ef625c5e43d90e40aac965520cee343e80",
-          "b406cba0aa7ec49845be5efe9ba02e1ea44db56c7e77a140584aa2e53aa5cf9e",
           "b40dc28a71b2ebba0f37d2d6ff1506eecbcc38feba5ea5feb552b8dd5df776f1",
           "b42a35dc9221358484220061835a89e79ac345a52c9204c83e8d5457e1145b8b",
           "b43dc2f78c67a255bc36b30a14809c96ff802008b2a9ab6565718970d316d865",
@@ -26736,6 +26736,7 @@
           "be8fcb44ca710c4a39e17c65d7abb0ffef7e68cd5bfa819aba626294174e8170",
           "be990fe7bbf74fa61251b4500ebb8d078f39206187d64237230e29f115468984",
           "be9b9cbf5ce7e19bc16ec3e03a72ecd9a95263d3d2d0a5ba0f66e6d387e46420",
+          "be9c6b7fd915e620efd6bfe923edbfde0deaa4acbe3443634434e2de77cb6a0f",
           "bea8e8dd61d703f9d49fcd2371078bd889f7f967fd0fca363544f4a5c1fe85e6",
           "beab041b88a885f283212dbddc2c864704d5fe2650f3137ef1a9965163c8cf95",
           "beb2b49f124127a3dba4678907f166baf6e0a87b54919061a23a636de6ef6911",
@@ -26762,7 +26763,6 @@
           "bf2e260c36c93e97f896b24f7906b09287181506f6dc988a86de0f1b3feacbaa",
           "bf4d877072f03b1110e4c6b0934e4ed1ff099f08fee7f3b9b72c554ded309714",
           "bf4ef9ffea7cde89dfe720eb3292a56613a5df21971795adb2ec83a8eeb1ae8f",
-          "bf4ff3169834cbe73329bbbf23e2c1d59bbd08f8c116d3dd52009318cae072e4",
           "bf5440151e2889455eb45e3a64096832bb0e7e5d48b9de9c817aea68665d4e82",
           "bf55dbc9a5c4f255571bd3b4239e94b0cdeb8563046c99126467caeb0e7c8864",
           "bf56f9f2d0937f80e043d63bd95453b41a0fac23004170db0985fdfa371e11a6",
@@ -27162,7 +27162,6 @@
           "ca2e8f7d0e6296fce4e49bab59026b36c02043f25c9251c1e721cba89020ce05",
           "ca318d61a77452b63a84571e8d3fb9943c6fe4ede09dd57f0061d05ae02eb1fd",
           "ca338eab0318ac02efaae993afc74b44464ee6f87b7b577baa2793c1587d8289",
-          "ca37aaf8758d5e279e0f2e84064a07eecb26e9e2c82eecfaadf361f3ea53d0ea",
           "ca39f8bb22bbd813d89af3682154822946913879660c6fc8abd4882140b6198b",
           "ca447879b782e640fca6fe3a3d47009c4405ae7bd9e76ec6a21aae33777e954c",
           "ca44bae190b1f2356bb38829a58afe8cfe40e999151f3f035b1d640164d22464",
@@ -27201,6 +27200,7 @@
           "cb3bceb4066afd10d12276dc629d8d411e08543bedb8c58bb4b348adebb3c681",
           "cb4a14a61d61d13844a75d7a3224262bbdcc2218a9f71fc5fe22c7c6fa516782",
           "cb82fdc84f1cdb98c0aea5718acf41ce5f02405eec405a0bafacfdad1dfc44fa",
+          "cb85cb92630d630a933200d794c4b9f248ef6fc800c0698439b85fcfd4122e53",
           "cb868f2ffda5d86e5d5df59a2bd7e30cdd62f45d2a897596f81540e45d3ee043",
           "cb8c8f261d7f42ea06cd4ca8597e356b4ded97f4424ddb63793518e681f2f001",
           "cb8fe049d82160ab24be56868c03ca0505c06d5c85b088449991b7daff34ea56",
@@ -27776,7 +27776,6 @@
           "d8e82c80646dab474b4a446af59b2ae49509b40c207a1b9cb310dcdfef2db5c7",
           "d8e9e77bead8334227919cf645c66750838b0736ec04b58c4925c08f9e225119",
           "d8ef26b0e120534b94b9a8c3f497cf09461d0965b486fd71ed063e4b51954f7d",
-          "d8f0a1bd5feab20e0536f55ed713261cd68cfc6ecf4a0225f2eccbf5021c735e",
           "d8f6348182e9a96065a7007b1e093ad9bf48c91c49e49aaea05a2e7f33545be3",
           "d8f8a47dc0334433f341d99ee3b6d675c9b881c45601659d3a723892bb744835",
           "d8fbd5c7266804a2dede49ecce971729c071972b57e8c7be9fe85e310afb8b1f",
@@ -27840,6 +27839,7 @@
           "daa207153147aaf9898dfc3250938b7a06df1de6b5fcea34204a69e1f376d57e",
           "daa207153147aaf9898dfc3250938b7a06df1de6b5fcea34204a69e1f376d57e",
           "daa85885ff4ea8a1f5a38719d9fe8fd2f8a7f7d883190f40ba289debd67c67a3",
+          "daafbe4fed67b72accb411fbaab0cf8b88ae51f0851558aa23d9e8d517e45682",
           "dab21c1161ca5882996a55b60a8517b33b59ac86660bfc05312eee0096e550ef",
           "dab29dc6adf182a9ee356190c56770c4b71dd0f6ee5ab94eb8e47b08f8e1602a",
           "dab4ee720de649bf512451d5f94376b2bd982652f63e7fea7f254fb630ce6f5e",
@@ -28196,6 +28196,7 @@
           "e34153e9ac37e5e8183ee37bdee62d51277795b08ffb7ef8672dc0c005bcd7e2",
           "e342ed215f3e9d7e6cfba09e1e8429d290e99efa0f12e43d8ff3f12b7abbb98d",
           "e346668d84c7d1197792d83750f01954ef8eb7ee09af61b036aa12086a112d1d",
+          "e34e41bd57a64be80c93184a249039786f98e83bacb6b47fe6041dc6004dc010",
           "e356f18b5670f4c6cb8742c8f7321a2843102e810537ab527b2187a0d218114b",
           "e3596a6b9485c24988ef3ec2afac5f8c8e6d8779db3a14402d2aa19c33c00d0d",
           "e36149f0038b9f4727706de8411e17ee45487ff2bdcfbb7a26026ed07e45ea74",
@@ -28543,6 +28544,7 @@
           "ebd9c295f40f4dca0c245c1c043bd92651507ad6c97000f465d8eaf601a226cf",
           "ebf72226d1b9564961425987108c71f7e789cbbaaeb7b30797f9768126f9c2c4",
           "ebfa1c1212a8644035dfc395004216a346d05c94e43b0a159a236f6b9cc0f869",
+          "ebfc25de6727e6f71663130cb74e202ac4b48c62a78a66328e3ed8edc2e68c49",
           "ec0e3be214056483797b7d405eea79dd17cd91b6bcc5fb5e838743fe59b7bd96",
           "ec1ab030eaeb71d4b53e1bc6ec4f0a15bb2a52c5af860cb1797f4c6096ae29f3",
           "ec2d14b9e89dce6e6a6747f3406a077ff41f3f8b7625247a3bf4eb4d7c4a6e59",
@@ -28639,7 +28641,6 @@
           "ee927cb16c4837782896565e1e5ef092105c179fa55d8bdece7231afbad7eb08",
           "ee96f57f2b6bd7bb2085dc64c2bf3be08687529072795690249cf861fe0b915f",
           "ee98e0738af800b9869bf13b88a7b6c09188b401a4560fc06277cc3fd15e72b5",
-          "ee9bbab2829f5eaed87fac4f4bf2e0f2afaf6e467a4d9af775b2ff1376670486",
           "eeb86f2dacf29020615684b800139b94893ba784751562e4f8403baef25a5341",
           "eeb981df933a8d323115e65a276dd96144c0994a7fca136f349794c5cba1f33c",
           "eec07965cd51b45aab6ff3c7063b95e7ae976e7ee84f6d2f33b4089e5fec663d",
@@ -28785,7 +28786,6 @@
           "f187c080d479af7b4267c0593e419851912525f0f58fe9c2dca56441f248ba0b",
           "f18fc3721406c5bcb07ce9dd2683ecdae4e10a87ef45b23705402c52c92fd8e8",
           "f191ff71938c299db2bbcff4bb2966fc44bdf201d5e7ace95a1561554e09f610",
-          "f19e8a02e3d6cbdc4b4eafabd0c66f837d3660f119602b73240efa1157b71ff1",
           "f19e976a4523d0d9fca8568a2e0cda54f03131ca88f94f79a69849905f191b11",
           "f1a5042b04c32a64cb6d8f6d8eeba1385ae5589f084ad576f1743002973c0e89",
           "f1a86ada6777cc935713c360f89a784b55bfc8fce0f2e05553b46a729cb6987f",
@@ -28862,6 +28862,7 @@
           "f39670422fcd4efe199f395b64e79d381bac25ba0f4e5781ad8c7d30272f05c4",
           "f39670422fcd4efe199f395b64e79d381bac25ba0f4e5781ad8c7d30272f05c4",
           "f39670422fcd4efe199f395b64e79d381bac25ba0f4e5781ad8c7d30272f05c4",
+          "f39cd2f3cc84891747b2d96932fb966b164471ba8bc1f57fa4f819d061f45be6",
           "f39f352927e966516a942260838c63786203f81626ca78b4c8ea239bee502189",
           "f3a053b223584586efce049dfade1dc4c56d68e422f3a387d158df15f05793c0",
           "f3a053b223584586efce049dfade1dc4c56d68e422f3a387d158df15f05793c0",
@@ -29205,12 +29206,12 @@
           "fd0193582fcb57e687ccde582dd4446d9a0d81d151981e818c8cd85f0104af0d",
           "fd04f144785c34ca9f2d8a77d23d00b6bc16468b284771304bc5cbaadd57dc38",
           "fd086f40d743c8010c45c119aca9d45e26d2be72d066547169762636618d5fbf",
-          "fd0d53590fdad43edb47f979e51cc9e4d47cce4eec1d846445cd25f08cdd1b36",
           "fd16a7aa15960d079982058bae8c5877809d6439bee01f2cd57aa8db026f51ec",
           "fd1dcf0ce4d4bba86824f1c690c84d94fa312791fcd8088c6afb6cb9db6d4eda",
           "fd1dcf0ce4d4bba86824f1c690c84d94fa312791fcd8088c6afb6cb9db6d4eda",
           "fd1dcf0ce4d4bba86824f1c690c84d94fa312791fcd8088c6afb6cb9db6d4eda",
           "fd209b04ee6d51147ccaea6a550b90246d965024ac757e599d9fcc927d8f0a12",
+          "fd214fccb6c0b6444aaf8e3dcef247bbc3df14b6d97bf9bb43bd76b0306e7ab3",
           "fd2567a4d8e1cca6caf71c11af2cd65b501f8db46cdf19552aa8ed07baa07fc1",
           "fd289fa0766140014199e514e9c622387e4b4c5fcb22b52d1986612a9046fb45",
           "fd2af2925bf3f2ed5168bfe7af1affd94e4c00ad604a08f8cac9cdc6ecf636dc",
@@ -33224,25 +33225,25 @@
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000new\u0000carrier-field-spelling:closure-binder\u0000declarations: WinnerCandidates::new(&environment.declarations, selectors, |d| {",
               "kind": "callback-union",
-              "line": 214,
+              "line": 229,
               "column": 86
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000evaluate_transform_winner_equality\u0000carrier-field-spelling:closure-binder\u0000let input_candidates = WinnerCandidates::new(&input_candidates, &selectors, |c| {",
               "kind": "callback-union",
-              "line": 320,
+              "line": 335,
               "column": 80
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000evaluate_transform_winner_equality\u0000carrier-field-spelling:closure-binder\u0000let output_candidates = WinnerCandidates::new(&output_candidates, &selectors, |c| {",
               "kind": "callback-union",
-              "line": 323,
+              "line": 338,
               "column": 82
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000guarded_fragment_from_seeds\u0000carrier-field-spelling:closure-binder\u0000.map(|seed| {",
               "kind": "callback",
-              "line": 1107,
+              "line": 1140,
               "column": 13
             },
             {
@@ -38180,19 +38181,19 @@
             {
               "key": "rust/crates/omena-parser/src/lex.rs\u0000consume_sass_indented_newline\u0000place-expression-receiver:push\u0000self.sass_indent_stack.push(indent);",
               "kind": "mutate:push",
-              "line": 451,
+              "line": 453,
               "column": 17
             },
             {
               "key": "rust/crates/omena-parser/src/lex.rs\u0000push\u0000place-expression-receiver:push\u0000self.tokens.push(Token {",
               "kind": "mutate:push",
-              "line": 943,
+              "line": 945,
               "column": 13
             },
             {
               "key": "rust/crates/omena-parser/src/lex.rs\u0000error\u0000place-expression-receiver:push\u0000self.errors.push(ParseError {",
               "kind": "mutate:push",
-              "line": 951,
+              "line": 953,
               "column": 13
             },
             {
@@ -38222,55 +38223,55 @@
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000validate_scss_module_prelude\u0000place-expression-receiver:push\u0000self.errors.push(ParseError {",
               "kind": "mutate:push",
-              "line": 2136,
+              "line": 2138,
               "column": 17
             },
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000validate_scss_module_prelude\u0000place-expression-receiver:push\u0000self.errors.push(ParseError {",
               "kind": "mutate:push",
-              "line": 2154,
+              "line": 2156,
               "column": 29
             },
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000validate_scss_module_prelude\u0000place-expression-receiver:push\u0000self.errors.push(ParseError {",
               "kind": "mutate:push",
-              "line": 2163,
+              "line": 2165,
               "column": 29
             },
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000validate_scss_module_prelude\u0000place-expression-receiver:push\u0000self.errors.push(ParseError {",
               "kind": "mutate:push",
-              "line": 2171,
+              "line": 2173,
               "column": 29
             },
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000validate_scss_module_prelude\u0000place-expression-receiver:push\u0000self.errors.push(ParseError {",
               "kind": "mutate:push",
-              "line": 2181,
+              "line": 2183,
               "column": 29
             },
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000validate_function_argument_count\u0000place-expression-receiver:push\u0000self.errors.push(ParseError {",
               "kind": "mutate:push",
-              "line": 3116,
+              "line": 3118,
               "column": 13
             },
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000validate_function_argument_slots\u0000place-expression-receiver:push\u0000self.errors.push(ParseError {",
               "kind": "mutate:push",
-              "line": 3127,
+              "line": 3129,
               "column": 13
             },
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000validate_function_argument_head\u0000place-expression-receiver:push\u0000self.errors.push(ParseError {",
               "kind": "mutate:push",
-              "line": 3162,
+              "line": 3164,
               "column": 13
             },
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000error_at_current\u0000place-expression-receiver:push\u0000self.errors.push(ParseError {",
               "kind": "mutate:push",
-              "line": 5293,
+              "line": 5295,
               "column": 13
             },
             {
@@ -42752,49 +42753,49 @@
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000new\u0000place-expression-receiver:push\u0000index.rows.push((declaration, plan));",
               "kind": "mutate:push",
-              "line": 163,
+              "line": 178,
               "column": 18
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000new\u0000place-expression-receiver:push\u0000bucket.all.push(ordinal);",
               "kind": "mutate:push",
-              "line": 168,
+              "line": 183,
               "column": 19
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000new\u0000place-expression-receiver:push\u0000.or_default()",
               "kind": "mutate:push",
-              "line": 173,
+              "line": 188,
               "column": 32
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000new\u0000place-expression-receiver:push\u0000bucket.general.push(ordinal);",
               "kind": "mutate:push",
-              "line": 176,
+              "line": 191,
               "column": 23
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000winner_for_pair\u0000place-expression-argument:&mut\u0000reasons: &mut Vec<TransformWinnerEqualityAbsenceV0>,",
               "kind": "annotation",
-              "line": 620,
+              "line": 635,
               "column": 13
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000layer_rank_for_candidate\u0000place-expression-argument:&mut\u0000reasons: &mut Vec<TransformWinnerEqualityAbsenceV0>,",
               "kind": "annotation",
-              "line": 1125,
+              "line": 1158,
               "column": 13
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000new\u0000place-expression-argument:&mut\u0000for (_, end) in &mut sorted {",
               "kind": "borrow",
-              "line": 1290,
+              "line": 1323,
               "column": 24
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000deduplicate_absences\u0000place-expression-argument:&mut\u0000fn deduplicate_absences(reasons: &mut Vec<TransformWinnerEqualityAbsenceV0>) {",
               "kind": "annotation",
-              "line": 1308,
+              "line": 1341,
               "column": 33
             },
             {
@@ -45731,31 +45732,31 @@
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000current_css_module_scope_context\u0000non-string-container-egress:Vec.pop\u0000open_blocks.pop();",
               "kind": "egress:pop",
-              "line": 1927,
+              "line": 1929,
               "column": 20
             },
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000current_css_module_scope_context\u0000non-string-container-egress:Vec.iter\u0000if let Some(scope) = open_blocks.iter().copied().find_map(|block_start| {",
               "kind": "egress:iter",
-              "line": 1933,
+              "line": 1935,
               "column": 29
             },
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000current_css_module_scope_context\u0000non-string-container-egress:Vec.last\u0000let block_start = open_blocks.last().copied()?;",
               "kind": "egress:last",
-              "line": 1940,
+              "line": 1942,
               "column": 26
             },
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000current_simple_block_has_matching_close\u0000non-string-container-egress:Vec.last\u0000if expected_closes.last().copied() == Some(token.kind) {",
               "kind": "egress:last",
-              "line": 4682,
+              "line": 4684,
               "column": 15
             },
             {
               "key": "rust/crates/omena-parser/src/parse.rs\u0000current_simple_block_has_matching_close\u0000non-string-container-egress:Vec.pop\u0000expected_closes.pop();",
               "kind": "egress:pop",
-              "line": 4683,
+              "line": 4685,
               "column": 16
             },
             {
@@ -49031,61 +49032,61 @@
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000for_pair\u0000non-string-container-egress:Vec.into_iter\u0000indices.into_iter().map(|i| self.rows[i])",
               "kind": "egress:into_iter",
-              "line": 200,
+              "line": 215,
               "column": 8
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000evaluate_transform_winner_equality\u0000non-string-container-egress:Vec.iter\u0000let unresolved_reasons = obligations",
               "kind": "egress:iter",
-              "line": 457,
+              "line": 472,
               "column": 29
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000scenario_plane_answer\u0000non-string-container-egress:BTreeMap.get\u0000declaration_ids",
               "kind": "egress:get",
-              "line": 542,
+              "line": 557,
               "column": 4
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000guarded_scenario_declaration_ids\u0000non-string-container-egress:BTreeMap.get\u0000let declaration = *declaration_ids.get(&seed.stable_identity)?;",
               "kind": "egress:get",
-              "line": 910,
+              "line": 932,
               "column": 27
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000guarded_candidate_seeds_for_pair\u0000non-string-container-egress:Vec.iter\u0000let contexts = prepared",
               "kind": "egress:iter",
-              "line": 976,
+              "line": 998,
               "column": 19
             },
             {
-              "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000guarded_candidate_seeds_for_pair\u0000non-string-container-egress:Vec.into_iter\u0000prepared.into_iter().zip(paths)",
+              "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000guarded_candidate_seeds_for_pair\u0000non-string-container-egress:Vec.into_iter\u0000prepared.into_iter().zip(paths).rev()",
               "kind": "egress:into_iter",
-              "line": 984,
+              "line": 1010,
               "column": 8
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000guarded_fragment_from_seeds\u0000non-string-container-egress:Vec.into_iter\u0000let candidates = seeds",
               "kind": "egress:into_iter",
-              "line": 1105,
+              "line": 1138,
               "column": 21
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000guarded_fragment_from_seeds\u0000non-string-container-egress:BTreeMap.get\u0000*declaration_ids.get(&seed.stable_identity)?,",
               "kind": "egress:get",
-              "line": 1109,
+              "line": 1142,
               "column": 17
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000strict_required_winner_axes\u0000non-string-container-egress:BTreeSet.into_iter\u0000axes.into_iter().collect()",
               "kind": "egress:into_iter",
-              "line": 1195,
+              "line": 1228,
               "column": 4
             },
             {
               "key": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs\u0000winner_difference_absences\u0000non-string-container-egress:Vec.into_iter\u0000axes.into_iter()",
               "kind": "egress:into_iter",
-              "line": 1269,
+              "line": 1302,
               "column": 4
             },
             {
@@ -49306,25 +49307,25 @@
         }
       ],
       "cannotSee": [
-        "scripts/check-rust-omena-identifier-authority-census.ts:9804: /tests/ trees are outside the product escape-flow scan.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9805: */tests.rs files are outside the product escape-flow scan.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9806: *_test.rs files are outside the product escape-flow scan.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9892: #[cfg(test)] items are masked before escape-flow analysis.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9808: /src/bin/ files are excluded; named binaries: rust/crates/engine-style-parser/src/bin/engine-style-parser-canonical-candidate.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-canonical-producer.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-css-modules-intermediate.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-evaluator-candidates.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-index-producer.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-index-summary.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-summary.rs:1, rust/crates/omena-benchmarks/src/bin/bundler_productization_surface_snapshot.rs:1, rust/crates/omena-benchmarks/src/bin/emitted_css_golden_gate.rs:1, rust/crates/omena-benchmarks/src/bin/flow_artifact_reuse_profile.rs:1, rust/crates/omena-benchmarks/src/bin/headline_axis_fidelity_snapshot.rs:1, rust/crates/omena-benchmarks/src/bin/parser_edit_trace_slope_profile.rs:1, rust/crates/omena-benchmarks/src/bin/parser_fact_collection_profile.rs:1, rust/crates/omena-benchmarks/src/bin/transform_ir_transaction_profile.rs:1, rust/crates/omena-benchmarks/src/bin/transform_relex_baseline_gate.rs:1, rust/crates/omena-benchmarks/src/bin/z5_criterion_surface_snapshot.rs:1, rust/crates/omena-benchmarks/src/bin/z5_format_idempotence.rs:1, rust/crates/omena-benchmarks/src/bin/z5_parser_product_cutover.rs:1, rust/crates/omena-benchmarks/src/bin/z5_style_corpus_snapshot.rs:1, rust/crates/omena-bundler/src/bin/omena-emission-order-contract.rs:1, rust/crates/omena-cascade-proof/src/bin/omena-cascade-discharge-ledger.rs:1, rust/crates/omena-cli/src/bin/omenad.rs:1, rust/crates/omena-cli/src/bin/trace.rs:1, rust/crates/omena-diff-test/src/bin/authority/identity.rs:1, rust/crates/omena-diff-test/src/bin/cascade_key_producer_census.rs:1, rust/crates/omena-diff-test/src/bin/omena-diff-test-boundary.rs:1, rust/crates/omena-diff-test/src/bin/omena-linked-emission-byte-differential.rs:1, rust/crates/omena-diff-test/src/bin/omena-query-harness.rs:1, rust/crates/omena-diff-test/src/bin/omena-rust-authority-audit.rs:1, rust/crates/omena-diff-test/src/bin/omena-source-frontend-rust-capture.rs:1, rust/crates/omena-diff-test/src/bin/omena-source-precision-baseline.rs:1, rust/crates/omena-diff-test/src/bin/render_sass_bail_site_product_view.rs:1, rust/crates/omena-lsp-server/src/bin/omena-lsp-server-boundary.rs:1, rust/crates/omena-lsp-server/src/bin/omena-lsp-server.rs:1, rust/crates/omena-parser/src/bin/omena-parser-canonical-candidate.rs:1, rust/crates/omena-parser/src/bin/omena-parser-canonical-producer.rs:1, rust/crates/omena-parser/src/bin/omena-parser-css-modules-intermediate.rs:1, rust/crates/omena-parser/src/bin/omena-parser-evaluator-candidates.rs:1, rust/crates/omena-parser/src/bin/omena-parser-lex.rs:1, rust/crates/omena-parser/src/bin/omena-parser-style-facts.rs:1, rust/crates/omena-parser/src/bin/omena-parser-summary.rs:1, rust/crates/omena-query/src/bin/omena-query-m4-axis-c-readiness.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-boundary.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-graph.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-observation-contract.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-observation.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-source-evidence.rs:1, rust/crates/omena-spec-audit/src/bin/omena-spec-audit-boundary.rs:1, rust/crates/omena-testkit/src/bin/omena-testkit-boundary.rs:1, rust/crates/omena-testkit/src/bin/omena-testkit-parse-fixture.rs:1, rust/crates/omena-transform-print/src/bin/transform_source_map_integrity.rs:1, rust/crates/omena-tsgo-client/src/bin/omena-tsgo-client-boundary.rs:1, rust/crates/omena-tsgo-client/src/bin/omena-tsgo-span-type-fact-capture.rs:1.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9809: *_generated.rs files are excluded.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9803: benches/, examples/, and build.rs are outside the /src/ production-source root.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9810: /tests/ trees are outside the product escape-flow scan.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9811: */tests.rs files are outside the product escape-flow scan.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9812: *_test.rs files are outside the product escape-flow scan.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9898: #[cfg(test)] items are masked before escape-flow analysis.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9814: /src/bin/ files are excluded; named binaries: rust/crates/engine-style-parser/src/bin/engine-style-parser-canonical-candidate.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-canonical-producer.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-css-modules-intermediate.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-evaluator-candidates.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-index-producer.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-index-summary.rs:1, rust/crates/engine-style-parser/src/bin/engine-style-parser-summary.rs:1, rust/crates/omena-benchmarks/src/bin/bundler_productization_surface_snapshot.rs:1, rust/crates/omena-benchmarks/src/bin/emitted_css_golden_gate.rs:1, rust/crates/omena-benchmarks/src/bin/flow_artifact_reuse_profile.rs:1, rust/crates/omena-benchmarks/src/bin/headline_axis_fidelity_snapshot.rs:1, rust/crates/omena-benchmarks/src/bin/parser_edit_trace_slope_profile.rs:1, rust/crates/omena-benchmarks/src/bin/parser_fact_collection_profile.rs:1, rust/crates/omena-benchmarks/src/bin/transform_ir_transaction_profile.rs:1, rust/crates/omena-benchmarks/src/bin/transform_relex_baseline_gate.rs:1, rust/crates/omena-benchmarks/src/bin/z5_criterion_surface_snapshot.rs:1, rust/crates/omena-benchmarks/src/bin/z5_format_idempotence.rs:1, rust/crates/omena-benchmarks/src/bin/z5_parser_product_cutover.rs:1, rust/crates/omena-benchmarks/src/bin/z5_style_corpus_snapshot.rs:1, rust/crates/omena-bundler/src/bin/omena-emission-order-contract.rs:1, rust/crates/omena-cascade-proof/src/bin/omena-cascade-discharge-ledger.rs:1, rust/crates/omena-cli/src/bin/omenad.rs:1, rust/crates/omena-cli/src/bin/trace.rs:1, rust/crates/omena-diff-test/src/bin/authority/identity.rs:1, rust/crates/omena-diff-test/src/bin/cascade_key_producer_census.rs:1, rust/crates/omena-diff-test/src/bin/omena-diff-test-boundary.rs:1, rust/crates/omena-diff-test/src/bin/omena-linked-emission-byte-differential.rs:1, rust/crates/omena-diff-test/src/bin/omena-query-harness.rs:1, rust/crates/omena-diff-test/src/bin/omena-rust-authority-audit.rs:1, rust/crates/omena-diff-test/src/bin/omena-source-frontend-rust-capture.rs:1, rust/crates/omena-diff-test/src/bin/omena-source-precision-baseline.rs:1, rust/crates/omena-diff-test/src/bin/render_sass_bail_site_product_view.rs:1, rust/crates/omena-lsp-server/src/bin/omena-lsp-server-boundary.rs:1, rust/crates/omena-lsp-server/src/bin/omena-lsp-server.rs:1, rust/crates/omena-parser/src/bin/omena-parser-canonical-candidate.rs:1, rust/crates/omena-parser/src/bin/omena-parser-canonical-producer.rs:1, rust/crates/omena-parser/src/bin/omena-parser-css-modules-intermediate.rs:1, rust/crates/omena-parser/src/bin/omena-parser-evaluator-candidates.rs:1, rust/crates/omena-parser/src/bin/omena-parser-lex.rs:1, rust/crates/omena-parser/src/bin/omena-parser-style-facts.rs:1, rust/crates/omena-parser/src/bin/omena-parser-summary.rs:1, rust/crates/omena-query/src/bin/omena-query-m4-axis-c-readiness.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-boundary.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-graph.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-observation-contract.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-observation.rs:1, rust/crates/omena-semantic/src/bin/omena-semantic-source-evidence.rs:1, rust/crates/omena-spec-audit/src/bin/omena-spec-audit-boundary.rs:1, rust/crates/omena-testkit/src/bin/omena-testkit-boundary.rs:1, rust/crates/omena-testkit/src/bin/omena-testkit-parse-fixture.rs:1, rust/crates/omena-transform-print/src/bin/transform_source_map_integrity.rs:1, rust/crates/omena-tsgo-client/src/bin/omena-tsgo-client-boundary.rs:1, rust/crates/omena-tsgo-client/src/bin/omena-tsgo-span-type-fact-capture.rs:1.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9815: *_generated.rs files are excluded.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9809: benches/, examples/, and build.rs are outside the /src/ production-source root.",
         "rust/crates/omena-diff-test/Cargo.toml:2: fixture crate omena-diff-test is outside product escape-flow closure.",
         "rust/crates/engine-style-parser/Cargo.toml:2: fixture crate engine-style-parser is outside product escape-flow closure.",
         "rust/crates/omena-benchmarks/Cargo.toml:2: fixture crate omena-benchmarks and repository examples are outside product escape-flow closure.",
         "rust/crates/omena-syntax/src/ident.rs:21: the ClassNameV0 raw/into_raw/decoded/same_as identity plane belongs to selector authority and is not property identity.",
         "rust/crates/omena-syntax/src/ident.rs:410: canonical_name()/sealed-key as_str() text comparisons are not escape flows; they are canonical-correct only within a kind, and standard(\"--foo\") collides textually with custom(\"--foo\").",
-        "scripts/check-rust-omena-identifier-authority-census.ts:5317: cross-crate calls, dyn dispatch, unknown method receivers, and indirect function bindings are not resolved by the intra-crate text fixpoint; module-qualified free calls and uniquely typed inherent methods are resolved.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:5392: 2 known-but-ambiguous intra-crate call edges remain separately enumerated with file:line and do not contribute return taint.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:7379: 0 identity-shaped uses reached only through reused binding spellings remain separately enumerated with file:line. The comparator and taint planes share shadowedRustBindings; its let-with-initializer assignment grammar does not model deferred initialization such as `let flag; flag = false;`, so that class remains a named split-goal carry rather than a definite flow.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:2949: key construction whose input was normalized before the authority constructor is visible only when the residual provenance resolver recognizes that normalization; any unrecognized pre-normalization remains outside the claim.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9813: proc-macro-generated bodies other than serde derives and unsafe transmute are outside the text scanner.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:5323: cross-crate calls, dyn dispatch, unknown method receivers, and indirect function bindings are not resolved by the intra-crate text fixpoint; module-qualified free calls and uniquely typed inherent methods are resolved.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:5398: 2 known-but-ambiguous intra-crate call edges remain separately enumerated with file:line and do not contribute return taint.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:7385: 0 identity-shaped uses reached only through reused binding spellings remain separately enumerated with file:line. The comparator and taint planes share shadowedRustBindings; its let-with-initializer assignment grammar does not model deferred initialization such as `let flag; flag = false;`, so that class remains a named split-goal carry rather than a definite flow.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:2955: key construction whose input was normalized before the authority constructor is visible only when the residual provenance resolver recognizes that normalization; any unrecognized pre-normalization remains outside the claim.",
+        "scripts/check-rust-omena-identifier-authority-census.ts:9819: proc-macro-generated bodies other than serde derives and unsafe transmute are outside the text scanner.",
         "scripts/check-rust-omena-identifier-authority-census.ts:653: generated matrix cells are scanner-only and are never compiled; their ORIGIN scores come from a paired fixture detector, not the production flow fixpoint.",
-        "scripts/check-rust-omena-identifier-authority-census.ts:9803: non-Rust consumers of Serialize egress in packages/, N-API, and WASM are outside Rust source-flow closure."
+        "scripts/check-rust-omena-identifier-authority-census.ts:9809: non-Rust consumers of Serialize egress in packages/, N-API, and WASM are outside Rust source-flow closure."
       ]
     }
   }

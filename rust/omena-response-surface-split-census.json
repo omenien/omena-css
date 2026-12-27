@@ -6792,7 +6792,7 @@
       "crate": "omena-parser",
       "typeName": "LayerNameState",
       "sourcePath": "rust/crates/omena-parser/src/parse.rs",
-      "line": 3719
+      "line": 3721
     },
     {
       "crate": "omena-parser",
@@ -7680,7 +7680,7 @@
       "crate": "omena-parser",
       "typeName": "ValueInfixOperatorBinding",
       "sourcePath": "rust/crates/omena-parser/src/syntax_helpers.rs",
-      "line": 672
+      "line": 673
     },
     {
       "crate": "omena-parser",
@@ -14658,7 +14658,7 @@
       "crate": "omena-transform-passes",
       "typeName": "CandidateView",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-      "line": 139
+      "line": 154
     },
     {
       "crate": "omena-transform-passes",
@@ -14958,19 +14958,19 @@
       "crate": "omena-transform-passes",
       "typeName": "GuardedCandidateSeedV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-      "line": 102
+      "line": 117
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "GuardedEqualPlanesV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-      "line": 121
+      "line": 136
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "GuardedWinnerFunctionEvaluationV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-      "line": 112
+      "line": 127
     },
     {
       "crate": "omena-transform-passes",
@@ -15060,7 +15060,7 @@
       "crate": "omena-transform-passes",
       "typeName": "MutationRanges",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-      "line": 1284
+      "line": 1317
     },
     {
       "crate": "omena-transform-passes",
@@ -15150,7 +15150,7 @@
       "crate": "omena-transform-passes",
       "typeName": "PropertyCandidates",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-      "line": 145
+      "line": 160
     },
     {
       "crate": "omena-transform-passes",
@@ -15192,7 +15192,7 @@
       "crate": "omena-transform-passes",
       "typeName": "SelectorTable",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-      "line": 138
+      "line": 153
     },
     {
       "crate": "omena-transform-passes",
@@ -16230,7 +16230,7 @@
       "crate": "omena-transform-passes",
       "typeName": "TransformWinnerEqualityContextV0",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-      "line": 130
+      "line": 145
     },
     {
       "crate": "omena-transform-passes",
@@ -16308,13 +16308,13 @@
       "crate": "omena-transform-passes",
       "typeName": "WinnerCandidates",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-      "line": 140
+      "line": 155
     },
     {
       "crate": "omena-transform-passes",
       "typeName": "WinnerEnvironment",
       "sourcePath": "rust/crates/omena-transform-passes/src/runtime/winner_equality.rs",
-      "line": 203
+      "line": 218
     },
     {
       "crate": "omena-transform-passes",

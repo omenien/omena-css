@@ -2172,6 +2172,12 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
   {
+    from: "sha256:716d06ad49302c7cce5ca500ea070d8264ed4c94c8ff2a5378d13c0574b2b677",
+    to: "sha256:3b76a71ca9f2aa25b7f728811939cb6bb8e0bff314f395aba06a935f6e757a72",
+    reason:
+      "The typed guard and layer group now numbers duplicates in reverse order. Reviewed prepared.into_iter().zip(paths).rev() and the subsequent reversal into cascade order. Three existing sanctions moved with the same canonical property key, element signature and absence reason. No new unresolved call, binding, dispatch or unmodeled egress.",
+  },
+  {
     from: "sha256:aaa7c43d626ed0f329f1517f5035cc51a8ccf7b5ef780add10dc190477862a2a",
     to: "sha256:716d06ad49302c7cce5ca500ea070d8264ed4c94c8ff2a5378d13c0574b2b677",
     reason:

@@ -2089,11 +2089,13 @@
         "rust/crates/omena-query/src/style/diagnostics/tests/source_usage.rs",
         "rust/crates/omena-query/src/style/transform.rs",
         "rust/crates/omena-query/src/tests/consumer_reachability.rs",
+        "rust/crates/omena-query/src/tests/precision_floor_manifest.rs",
         "rust/omena-source-type-fact-shape-census.json",
         "scripts/check-rust-benchmark-ci-reachability.ts",
         "scripts/check-rust-demand-sliced-monotone-fact-propagation-relocation-gate-bound.ts",
         "scripts/check-rust-omena-query-transform-differential.ts",
         "scripts/check-rust-omena-source-type-fact-shape-census.ts",
+        "scripts/check-rust-precision-authority.ts",
         "scripts/check-rust-precision-floor-mutation.ts",
         "scripts/check-rust-precision-floor.ts",
         "scripts/generate-rust-omena-transform-target-compat.ts",
@@ -2112,6 +2114,7 @@
         "rust/oss-corpus-farm",
         "rust/oss-corpus-farm-determinism",
         "rust/oss-corpus-farm:update",
+        "rust/precision-authority",
         "rust/precision-floor",
         "rust/precision-floor-mutations",
         "test/test",
@@ -5028,10 +5031,16 @@
         "rust/crates/omena-query/src/style/diagnostics/tests/source_usage.rs",
         "rust/crates/omena-query/src/style/transform.rs",
         "rust/crates/omena-query/src/tests/consumer_reachability.rs",
+        "rust/crates/omena-query/src/tests/precision_floor_manifest.rs",
+        "scripts/check-rust-precision-authority.ts",
         "scripts/check-rust-precision-floor-mutation.ts",
         "scripts/check-rust-precision-floor.ts"
       ],
-      "consumerGateIds": ["rust/precision-floor", "rust/precision-floor-mutations"]
+      "consumerGateIds": [
+        "rust/precision-authority",
+        "rust/precision-floor",
+        "rust/precision-floor-mutations"
+      ]
     },
     {
       "artifactPath": "rust/omena-precision-floor-authority.json",
@@ -5050,6 +5059,7 @@
       "writerGateIds": [],
       "consumerPaths": [
         "rust/census-instrument-s0.json",
+        "rust/crates/omena-query/src/tests/precision_floor_manifest.rs",
         "scripts/check-rust-precision-authority.ts",
         "scripts/check-rust-precision-exercise.ts",
         "scripts/check-rust-precision-floor-mutation.ts",
@@ -5335,6 +5345,7 @@
         "scripts/check-rust-domain-claim-census.ts",
         "scripts/check-rust-frame-refresh-runtime-disposition.ts",
         "scripts/check-rust-omena-query-visibility-experiment.ts",
+        "scripts/check-rust-precision-authority.ts",
         "scripts/check-rust-precision-floor.ts",
         "scripts/check-rust-sif-attestation-feature.ts",
         "scripts/lib/rust-semver-intent.ts",
@@ -5346,6 +5357,7 @@
         "rust/domain-claim-census",
         "rust/frame-refresh-runtime-disposition",
         "rust/omena-query/visibility-experiment",
+        "rust/precision-authority",
         "rust/precision-floor",
         "rust/sif-attestation-feature"
       ]
