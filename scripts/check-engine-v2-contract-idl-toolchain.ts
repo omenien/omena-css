@@ -83,61 +83,67 @@ const queryResultSchema = asRecord(readJson("QueryResultV2.json"), "QueryResultV
 assert.ok(Array.isArray(queryResultSchema.oneOf), "QueryResultV2 must emit oneOf");
 assert.equal(queryResultSchema.oneOf.length, 3, "QueryResultV2 must emit three oneOf variants");
 
-const renderSchema = typescriptSchemaRenderer(schemaDir, repoRoot);
-const engineInputTypes = renderSchema("EngineInputV2.json");
-const engineOutputTypes = renderSchema("EngineOutputV2.json");
-const codeActionTypes = renderSchema("OmenaQueryCodeActionPlanV0.json");
+const renderSchema = typescriptSchemaRenderer(schemaDir);
+void main().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});
 
-const generatedRustContract = fs.readFileSync(
-  path.join(
-    repoRoot,
-    "rust/crates/omena-engine-input-producers/src/engine_contract_v2_idl_generated.rs",
-  ),
-  "utf8",
-);
+async function main(): Promise<void> {
+  const engineInputTypes = await renderSchema("EngineInputV2.json");
+  const engineOutputTypes = await renderSchema("EngineOutputV2.json");
+  const codeActionTypes = await renderSchema("OmenaQueryCodeActionPlanV0.json");
 
-assert.ok(engineInputTypes.includes("export interface EngineInputV2Json"));
-assert.ok(engineInputTypes.includes('version: "2"'));
-assert.ok(engineInputTypes.includes("workspace: EngineWorkspaceV1Json"));
-assert.ok(engineInputTypes.includes('"camelCaseOnly"'));
-assert.ok(engineInputTypes.includes("provenance?: string"));
-assert.ok(!engineInputTypes.includes("[k: string]"));
-assert.ok(generatedRustContract.includes("CamelCaseOnly"));
-assert.ok(generatedRustContract.includes('#[serde(rename = "camelCaseOnly")]'));
-assert.ok(generatedRustContract.includes("pub kind: String,"));
-assert.ok(generatedRustContract.includes("pub constraint_kind: Option<String>,"));
-assert.ok(generatedRustContract.includes("pub type Utf16CodeUnitLengthV2Json = usize;"));
-assert.ok(generatedRustContract.includes("pub type Utf16CodeUnitLengthOutputV2Json = i32;"));
-assert.ok(generatedRustContract.includes("pub min_len: Option<Utf16CodeUnitLengthV2Json>,"));
-assert.ok(generatedRustContract.includes("pub max_len: Option<Utf16CodeUnitLengthV2Json>,"));
-assert.ok(
-  generatedRustContract.includes("pub value_min_len: Option<Utf16CodeUnitLengthOutputV2Json>,"),
-);
-assert.ok(
-  generatedRustContract.includes("pub value_max_len: Option<Utf16CodeUnitLengthOutputV2Json>,"),
-);
-assert.ok(generatedRustContract.includes("pub provenance: Option<String>,"));
-assert.ok(generatedRustContract.includes("#[allow(clippy::large_enum_variant)]"));
+  const generatedRustContract = fs.readFileSync(
+    path.join(
+      repoRoot,
+      "rust/crates/omena-engine-input-producers/src/engine_contract_v2_idl_generated.rs",
+    ),
+    "utf8",
+  );
 
-assert.ok(engineOutputTypes.includes("export interface EngineOutputV2Json"));
-assert.ok(engineOutputTypes.includes("queryResults: QueryResultV2Json[]"));
-assert.ok(engineOutputTypes.includes("rewritePlans: TextRewritePlanJsonV2Json[]"));
-assert.match(engineOutputTypes, /target: (unknown|any);/u);
-assert.ok(engineOutputTypes.includes("edits: PlannedTextEditJsonV2Json[]"));
-assert.ok(engineOutputTypes.includes("checkerReport: CheckerReportJsonV1Json"));
-assert.ok(engineOutputTypes.includes("valueMinLen?: Utf16CodeUnitLengthV2Json"));
-assert.ok(engineOutputTypes.includes("valueMaxLen?: Utf16CodeUnitLengthV2Json"));
-assert.ok(!engineOutputTypes.includes("[k: string]"));
+  assert.ok(engineInputTypes.includes("export interface EngineInputV2Json"));
+  assert.ok(engineInputTypes.includes('version: "2"'));
+  assert.ok(engineInputTypes.includes("workspace: EngineWorkspaceV1Json"));
+  assert.ok(engineInputTypes.includes('"camelCaseOnly"'));
+  assert.ok(engineInputTypes.includes("provenance?: string"));
+  assert.ok(!engineInputTypes.includes("[k: string]"));
+  assert.ok(generatedRustContract.includes("CamelCaseOnly"));
+  assert.ok(generatedRustContract.includes('#[serde(rename = "camelCaseOnly")]'));
+  assert.ok(generatedRustContract.includes("pub kind: String,"));
+  assert.ok(generatedRustContract.includes("pub constraint_kind: Option<String>,"));
+  assert.ok(generatedRustContract.includes("pub type Utf16CodeUnitLengthV2Json = usize;"));
+  assert.ok(generatedRustContract.includes("pub type Utf16CodeUnitLengthOutputV2Json = i32;"));
+  assert.ok(generatedRustContract.includes("pub min_len: Option<Utf16CodeUnitLengthV2Json>,"));
+  assert.ok(generatedRustContract.includes("pub max_len: Option<Utf16CodeUnitLengthV2Json>,"));
+  assert.ok(
+    generatedRustContract.includes("pub value_min_len: Option<Utf16CodeUnitLengthOutputV2Json>,"),
+  );
+  assert.ok(
+    generatedRustContract.includes("pub value_max_len: Option<Utf16CodeUnitLengthOutputV2Json>,"),
+  );
+  assert.ok(generatedRustContract.includes("pub provenance: Option<String>,"));
+  assert.ok(generatedRustContract.includes("#[allow(clippy::large_enum_variant)]"));
 
-assert.ok(codeActionTypes.includes("export interface OmenaQueryCodeActionPlanV0Json"));
-assert.ok(codeActionTypes.includes('product: "omena-query.code-actions"'));
-assert.ok(codeActionTypes.includes("actions: OmenaQueryCodeActionV0Json[]"));
-assert.ok(!codeActionTypes.includes("[k: string]"));
+  assert.ok(engineOutputTypes.includes("export interface EngineOutputV2Json"));
+  assert.ok(engineOutputTypes.includes("queryResults: QueryResultV2Json[]"));
+  assert.ok(engineOutputTypes.includes("rewritePlans: TextRewritePlanJsonV2Json[]"));
+  assert.match(engineOutputTypes, /target: (unknown|any);/u);
+  assert.ok(engineOutputTypes.includes("edits: PlannedTextEditJsonV2Json[]"));
+  assert.ok(engineOutputTypes.includes("checkerReport: CheckerReportJsonV1Json"));
+  assert.ok(engineOutputTypes.includes("valueMinLen?: Utf16CodeUnitLengthV2Json"));
+  assert.ok(engineOutputTypes.includes("valueMaxLen?: Utf16CodeUnitLengthV2Json"));
+  assert.ok(!engineOutputTypes.includes("[k: string]"));
 
-fs.mkdirSync(path.join(rustProofDir, "src"), { recursive: true });
-fs.writeFileSync(
-  path.join(rustProofDir, "Cargo.toml"),
-  `[package]
+  assert.ok(codeActionTypes.includes("export interface OmenaQueryCodeActionPlanV0Json"));
+  assert.ok(codeActionTypes.includes('product: "omena-query.code-actions"'));
+  assert.ok(codeActionTypes.includes("actions: OmenaQueryCodeActionV0Json[]"));
+  assert.ok(!codeActionTypes.includes("[k: string]"));
+
+  fs.mkdirSync(path.join(rustProofDir, "src"), { recursive: true });
+  fs.writeFileSync(
+    path.join(rustProofDir, "Cargo.toml"),
+    `[package]
 name = "omena-engine-v2-idl-rust-proof"
 version = "0.0.0"
 edition = "2024"
@@ -146,33 +152,34 @@ edition = "2024"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 `,
-  "utf8",
-);
-fs.writeFileSync(path.join(rustProofDir, "src/lib.rs"), renderRustProofModule(), "utf8");
+    "utf8",
+  );
+  fs.writeFileSync(path.join(rustProofDir, "src/lib.rs"), renderRustProofModule(), "utf8");
 
-run("cargo", ["test", "--manifest-path", path.join(rustProofDir, "Cargo.toml"), "--quiet"]);
+  run("cargo", ["test", "--manifest-path", path.join(rustProofDir, "Cargo.toml"), "--quiet"]);
 
-process.stdout.write(
-  `${JSON.stringify(
-    {
-      schemaVersion: "0",
-      product: "engine-v2.contract-idl-toolchain",
-      typespec: "@typespec/compiler + @typespec/json-schema",
-      typescript: "json-schema-to-typescript",
-      rust: "repo-owned serde emitter proof",
-      schemaDir,
-      checkedSchemas: [
-        "EngineInputV2.json",
-        "StringTypeFactsV2.json",
-        "QueryResultV2.json",
-        "EngineOutputV2.json",
-        "OmenaQueryCodeActionPlanV0.json",
-      ],
-    },
-    null,
-    2,
-  )}\n`,
-);
+  process.stdout.write(
+    `${JSON.stringify(
+      {
+        schemaVersion: "0",
+        product: "engine-v2.contract-idl-toolchain",
+        typespec: "@typespec/compiler + @typespec/json-schema",
+        typescript: "json-schema-to-typescript",
+        rust: "repo-owned serde emitter proof",
+        schemaDir,
+        checkedSchemas: [
+          "EngineInputV2.json",
+          "StringTypeFactsV2.json",
+          "QueryResultV2.json",
+          "EngineOutputV2.json",
+          "OmenaQueryCodeActionPlanV0.json",
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  );
+}
 
 function renderRustProofModule(): string {
   return String.raw`use serde::{Deserialize, Serialize};

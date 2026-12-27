@@ -35,83 +35,90 @@ compileTypespecContract("contracts/property-metadata");
 compileTypespecContract("contracts/engine-napi");
 compileTypespecContract("contracts/engine-sdk-workflow");
 
-const renderSchema = typescriptSchemaRenderer(schemaDir, repoRoot);
-const outputs = new Map<string, string>([
-  [
-    "packages/css-build-adapter/bundler-host-contract.generated.d.ts",
-    renderBundlerHostTypescript(),
-  ],
-  [
-    "rust/crates/omena-engine-input-producers/src/engine_contract_v2_idl_generated.rs",
-    formatRust(renderRustContractModule()),
-  ],
-  [
-    "rust/crates/omena-parser/src/parse_tree_contract_idl_generated.rs",
-    formatRust(renderRustParseTreeContractModule()),
-  ],
-  [
-    "rust/crates/omena-diff-test/src/external_corpus_envelope_idl_generated.rs",
-    formatRust(renderRustExternalCorpusEnvelopeModule()),
-  ],
-  [
-    "rust/crates/omena-cascade/src/property_metadata_idl_generated.rs",
-    formatRust(renderRustPropertyMetadataModule()),
-  ],
-  [
-    "rust/crates/omena-napi/src/engine_napi_contract_idl_generated.rs",
-    formatRust(renderRustEngineNapiBoundaryModule()),
-  ],
-  [
-    "rust/crates/omena-query/src/sdk_workflow_contract_idl_generated.rs",
-    formatRust(renderRustSdkWorkflowContractModule()),
-  ],
-]);
+const renderSchema = typescriptSchemaRenderer(schemaDir);
+void main().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});
 
-assert.deepEqual([...outputs.keys()], [...generatedFiles]);
+async function main(): Promise<void> {
+  const outputs = new Map<string, string>([
+    [
+      "packages/css-build-adapter/bundler-host-contract.generated.d.ts",
+      await renderBundlerHostTypescript(),
+    ],
+    [
+      "rust/crates/omena-engine-input-producers/src/engine_contract_v2_idl_generated.rs",
+      formatRust(renderRustContractModule()),
+    ],
+    [
+      "rust/crates/omena-parser/src/parse_tree_contract_idl_generated.rs",
+      formatRust(renderRustParseTreeContractModule()),
+    ],
+    [
+      "rust/crates/omena-diff-test/src/external_corpus_envelope_idl_generated.rs",
+      formatRust(renderRustExternalCorpusEnvelopeModule()),
+    ],
+    [
+      "rust/crates/omena-cascade/src/property_metadata_idl_generated.rs",
+      formatRust(renderRustPropertyMetadataModule()),
+    ],
+    [
+      "rust/crates/omena-napi/src/engine_napi_contract_idl_generated.rs",
+      formatRust(renderRustEngineNapiBoundaryModule()),
+    ],
+    [
+      "rust/crates/omena-query/src/sdk_workflow_contract_idl_generated.rs",
+      formatRust(renderRustSdkWorkflowContractModule()),
+    ],
+  ]);
 
-const staleFiles: string[] = [];
-for (const [relativePath, source] of outputs) {
-  const absolutePath = path.join(repoRoot, relativePath);
-  if (checkOnly) {
-    const actual = fs.existsSync(absolutePath) ? fs.readFileSync(absolutePath, "utf8") : "";
-    if (actual !== source) {
-      staleFiles.push(relativePath);
+  assert.deepEqual([...outputs.keys()], [...generatedFiles]);
+
+  const staleFiles: string[] = [];
+  for (const [relativePath, source] of outputs) {
+    const absolutePath = path.join(repoRoot, relativePath);
+    if (checkOnly) {
+      const actual = fs.existsSync(absolutePath) ? fs.readFileSync(absolutePath, "utf8") : "";
+      if (actual !== source) {
+        staleFiles.push(relativePath);
+      }
+    } else if (
+      writeMode &&
+      (!fs.existsSync(absolutePath) || fs.readFileSync(absolutePath, "utf8") !== source)
+    ) {
+      fs.mkdirSync(path.dirname(absolutePath), { recursive: true });
+      fs.writeFileSync(absolutePath, source, "utf8");
     }
-  } else if (
-    writeMode &&
-    (!fs.existsSync(absolutePath) || fs.readFileSync(absolutePath, "utf8") !== source)
-  ) {
-    fs.mkdirSync(path.dirname(absolutePath), { recursive: true });
-    fs.writeFileSync(absolutePath, source, "utf8");
   }
-}
 
-if (staleFiles.length > 0) {
-  assert.fail(
-    `Engine V2 IDL generated files are stale:\n${staleFiles.map((file) => `- ${file}`).join("\n")}`,
+  if (staleFiles.length > 0) {
+    assert.fail(
+      `Engine V2 IDL generated files are stale:\n${staleFiles.map((file) => `- ${file}`).join("\n")}`,
+    );
+  }
+
+  process.stdout.write(
+    `${JSON.stringify(
+      {
+        schemaVersion: "0",
+        product: "engine-v2.contract-idl-generator",
+        mode: checkOnly ? "check" : "write",
+        source: [
+          "contracts/engine-v2/main.tsp",
+          "contracts/parse-tree/main.tsp",
+          "contracts/external-corpus-envelope/main.tsp",
+          "contracts/property-metadata/main.tsp",
+          "contracts/engine-napi/main.tsp",
+          "contracts/engine-sdk-workflow/main.tsp",
+        ],
+        generatedFiles,
+      },
+      null,
+      2,
+    )}\n`,
   );
 }
-
-process.stdout.write(
-  `${JSON.stringify(
-    {
-      schemaVersion: "0",
-      product: "engine-v2.contract-idl-generator",
-      mode: checkOnly ? "check" : "write",
-      source: [
-        "contracts/engine-v2/main.tsp",
-        "contracts/parse-tree/main.tsp",
-        "contracts/external-corpus-envelope/main.tsp",
-        "contracts/property-metadata/main.tsp",
-        "contracts/engine-napi/main.tsp",
-        "contracts/engine-sdk-workflow/main.tsp",
-      ],
-      generatedFiles,
-    },
-    null,
-    2,
-  )}\n`,
-);
 
 function run(command: string, args: readonly string[]): void {
   execFileSync(command, [...args], { cwd: repoRoot, stdio: "inherit" });
@@ -138,11 +145,11 @@ function compileTypespecContract(contractDir: string): void {
   ]);
 }
 
-function renderGeneratedTypescript(
+async function renderGeneratedTypescript(
   schemaFile: string,
   sourceContract = "contracts/engine-v2/main.tsp",
-): string {
-  const generated = renderSchema(schemaFile);
+): Promise<string> {
+  const generated = await renderSchema(schemaFile);
   const body = generated
     .replace(/^\/\* eslint-disable \*\/\n\/\*\*[\s\S]*?\*\/\n\n/u, "")
     .replace(/\bany\[\]/gu, "unknown[]")
@@ -152,8 +159,8 @@ function renderGeneratedTypescript(
   );
 }
 
-function renderBundlerHostTypescript(): string {
-  const source = renderGeneratedTypescript(
+async function renderBundlerHostTypescript(): Promise<string> {
+  const source = await renderGeneratedTypescript(
     "OmenaBundlerHostBindingContractV0.json",
     "contracts/engine-sdk-workflow/main.tsp",
   );
@@ -270,6 +277,11 @@ interface EngineDocumentSchema {
   readonly anyOf?: readonly EngineDocumentSchema[];
 }
 
+function referenceName(reference: string): string {
+  assert.match(reference, /^[A-Za-z][A-Za-z0-9]*\.json$/u);
+  return reference.slice(0, -5);
+}
+
 // Read the emitted IDL graph rather than maintaining a second document schema
 // in a Rust template. Unsupported schema constructs fail generation explicitly.
 function renderRustEngineDocumentInputs(): string {
@@ -283,10 +295,6 @@ function renderRustEngineDocumentInputs(): string {
       );
     }
     return definitions.get(name)!;
-  };
-  const referenceName = (reference: string): string => {
-    assert.match(reference, /^[A-Za-z][A-Za-z0-9]*\.json$/u);
-    return reference.slice(0, -5);
   };
   const rustType = (schema: EngineDocumentSchema): string => {
     if (schema.$ref) {

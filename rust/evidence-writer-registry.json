@@ -1005,6 +1005,7 @@
         "contracts/parse-tree/main.tsp",
         "contracts/property-metadata/main.tsp",
         "package.json",
+        "scripts/lib/engine-typescript-schema.ts",
         "scripts/property-metadata-registry.ts"
       ],
       "inputScannerPaths": [],
@@ -1557,6 +1558,7 @@
         "contracts/parse-tree/main.tsp",
         "contracts/property-metadata/main.tsp",
         "package.json",
+        "scripts/lib/engine-typescript-schema.ts",
         "scripts/property-metadata-registry.ts"
       ],
       "inputScannerPaths": [],
@@ -2092,6 +2094,7 @@
         "scripts/check-rust-demand-sliced-monotone-fact-propagation-relocation-gate-bound.ts",
         "scripts/check-rust-omena-query-transform-differential.ts",
         "scripts/check-rust-omena-source-type-fact-shape-census.ts",
+        "scripts/check-rust-precision-floor-mutation.ts",
         "scripts/check-rust-precision-floor.ts",
         "scripts/generate-rust-omena-transform-target-compat.ts",
         "scripts/oss-corpus-farm.ts",
@@ -2110,6 +2113,7 @@
         "rust/oss-corpus-farm-determinism",
         "rust/oss-corpus-farm:update",
         "rust/precision-floor",
+        "rust/precision-floor-mutations",
         "test/test",
         "tooling/evidence-affected-map"
       ]
@@ -2332,6 +2336,7 @@
         "contracts/parse-tree/main.tsp",
         "contracts/property-metadata/main.tsp",
         "package.json",
+        "scripts/lib/engine-typescript-schema.ts",
         "scripts/property-metadata-registry.ts"
       ],
       "inputScannerPaths": [],
@@ -2650,6 +2655,7 @@
         "contracts/parse-tree/main.tsp",
         "contracts/property-metadata/main.tsp",
         "package.json",
+        "scripts/lib/engine-typescript-schema.ts",
         "scripts/property-metadata-registry.ts"
       ],
       "inputScannerPaths": [],
@@ -2699,6 +2705,7 @@
         "contracts/parse-tree/main.tsp",
         "contracts/property-metadata/main.tsp",
         "package.json",
+        "scripts/lib/engine-typescript-schema.ts",
         "scripts/property-metadata-registry.ts"
       ],
       "inputScannerPaths": [],
@@ -2746,6 +2753,7 @@
         "contracts/parse-tree/main.tsp",
         "contracts/property-metadata/main.tsp",
         "package.json",
+        "scripts/lib/engine-typescript-schema.ts",
         "scripts/property-metadata-registry.ts"
       ],
       "inputScannerPaths": [],
@@ -2909,6 +2917,7 @@
         "contracts/parse-tree/main.tsp",
         "contracts/property-metadata/main.tsp",
         "package.json",
+        "scripts/lib/engine-typescript-schema.ts",
         "scripts/property-metadata-registry.ts"
       ],
       "inputScannerPaths": [],
@@ -3432,6 +3441,7 @@
         "rust/crates/omena-lsp-server/src/source_type_facts.rs",
         "rust/crates/omena-parser/src/public_product.rs",
         "rust/crates/omena-query/src/style.rs",
+        "rust/crates/omena-query/src/style/resident.rs",
         "rust/crates/omena-semantic/src/lib.rs",
         "rust/crates/omena-syntax/src/line_index.rs"
       ],
@@ -3485,6 +3495,7 @@
         "rust/crates/omena-lsp-server/src/source_type_facts.rs",
         "rust/crates/omena-parser/src/public_product.rs",
         "rust/crates/omena-query/src/style.rs",
+        "rust/crates/omena-query/src/style/resident.rs",
         "rust/crates/omena-semantic/src/lib.rs",
         "rust/crates/omena-syntax/src/line_index.rs",
         "scripts/check-rust-publish-train-closure.ts",
@@ -5017,9 +5028,10 @@
         "rust/crates/omena-query/src/style/diagnostics/tests/source_usage.rs",
         "rust/crates/omena-query/src/style/transform.rs",
         "rust/crates/omena-query/src/tests/consumer_reachability.rs",
+        "scripts/check-rust-precision-floor-mutation.ts",
         "scripts/check-rust-precision-floor.ts"
       ],
-      "consumerGateIds": ["rust/precision-floor"]
+      "consumerGateIds": ["rust/precision-floor", "rust/precision-floor-mutations"]
     },
     {
       "artifactPath": "rust/omena-precision-floor-authority.json",
