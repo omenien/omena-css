@@ -1,7 +1,6 @@
 pub(crate) use omena_query::OmenaExternalSassMemberV0 as ExternalSifSassSymbolTarget;
 use omena_query::{
-    ParserRangeV0, fold_sass_symbol_name,
-    is_omena_query_sass_symbol_declaration_kind as is_sass_symbol_declaration_kind,
+    ParserRangeV0, is_omena_query_sass_symbol_declaration_kind as is_sass_symbol_declaration_kind,
     omena_query_sass_symbol_kind_from_candidate_kind as sass_symbol_kind_from_candidate_kind,
 };
 use serde_json::{Value, json};
@@ -9,7 +8,6 @@ use serde_json::{Value, json};
 use crate::{
     LspQueryReadView, sass_binding_ranges,
     state::{LspStyleHoverCandidate, LspTextDocumentState},
-    style_hover_candidates_for_uri,
 };
 
 pub(crate) fn external_sif_sass_symbol_target_for_candidate(
@@ -31,10 +29,8 @@ pub(crate) fn external_sif_sass_symbol_target_for_candidate(
     if inputs.is_empty() {
         return None;
     }
-    let mut candidate_name = String::new();
-    let _ = omena_syntax::ident::render_authored(&candidate.name, &mut candidate_name);
-    if !omena_query::sass_member_reference_allowed(candidate.namespace.as_deref(), &candidate_name)
-    {
+    let candidate_name = bindings.symbol_spelling(candidate.range, family)?;
+    if !omena_query::sass_member_reference_allowed(candidate.namespace.as_deref(), candidate_name) {
         return None;
     }
     let mut selected = None;
@@ -55,7 +51,7 @@ pub(crate) fn external_sif_sass_symbol_target_for_candidate(
             (source, directive),
             legacy_url.as_deref(),
             family,
-            &candidate_name,
+            candidate_name,
             inputs,
         ) {
             if selected.as_ref().is_some_and(|other| other != &member) {
@@ -84,15 +80,10 @@ fn external_sif_sass_symbol_definition_range(
     state: &dyn LspQueryReadView,
     target: &ExternalSifSassSymbolTarget,
 ) -> Option<ParserRangeV0> {
-    let (_, candidates) = style_hover_candidates_for_uri(state, target.canonical_url.as_str())?;
-    candidates
-        .into_iter()
-        .find(|candidate| {
-            let mut candidate_name = String::new();
-            let _ = omena_syntax::ident::render_authored(&candidate.name, &mut candidate_name);
-            is_sass_symbol_declaration_kind(candidate.kind)
-                && sass_symbol_kind_from_candidate_kind(candidate.kind) == Some(target.family)
-                && fold_sass_symbol_name(&candidate_name) == target.name
-        })
-        .map(|candidate| candidate.range)
+    let uri = target.canonical_url.as_str();
+    if let Some(document) = state.document(uri) {
+        return sass_binding_ranges(state, document).exported(target.family, &target.name);
+    }
+    let document = crate::style_symbol_provider::style_document_from_disk_for_uri(state, uri)?;
+    sass_binding_ranges(state, &document).exported(target.family, &target.name)
 }

@@ -2225,6 +2225,13 @@ impl OmenaStyleDependencySiteV0 {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SassBindingSite {
+    pub(crate) family: &'static str,
+    pub(crate) spelling: String,
+    pub(crate) origin: Option<ParserRangeV0>,
+}
+
 /// Source-backed Sass projection. Its keys and values live in one document
 /// revision. It has no authority over names in a different document.
 #[derive(Debug, PartialEq, Eq)]
@@ -2233,7 +2240,7 @@ pub struct OmenaSassBindingRangesV0 {
     pub(crate) dependencies: Vec<OmenaStyleDependencySiteV0>,
     pub(crate) forwards: Vec<omena_parser::ParsedSassModuleEdgeFact>,
     pub(crate) configured_sources: BTreeSet<String>,
-    pub(crate) origins: BTreeMap<ParserRangeV0, ParserRangeV0>,
+    pub(crate) sites: BTreeMap<ParserRangeV0, Option<SassBindingSite>>,
     pub(crate) module_origins: BTreeSet<ParserRangeV0>,
     pub(crate) parameters: BTreeSet<ParserRangeV0>,
     pub(crate) keyword_labels: BTreeSet<String>,
@@ -2351,8 +2358,15 @@ impl OmenaSassBindingRangesV0 {
         self.literals.get(&self.origin(occurrence)?)?.as_deref()
     }
 
+    /// Resolve the parsed Sass token before folding, including references
+    /// whose declaration lives in a different file. A display label does not
+    /// identify an occurrence. Conflicting sites have no spelling authority.
+    pub fn symbol_spelling(&self, occurrence: ParserRangeV0, family: &str) -> Option<&str> {
+        let site = self.sites.get(&occurrence)?.as_ref()?;
+        (site.family == family).then_some(site.spelling.as_str())
+    }
     pub fn origin(&self, occurrence: ParserRangeV0) -> Option<ParserRangeV0> {
-        self.origins.get(&occurrence).copied()
+        self.sites.get(&occurrence)?.as_ref()?.origin
     }
     pub fn is_deferred(&self, occurrence: ParserRangeV0) -> bool {
         self.deferred.contains(&occurrence)

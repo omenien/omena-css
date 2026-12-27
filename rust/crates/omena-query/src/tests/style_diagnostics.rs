@@ -6402,3 +6402,37 @@ fn nested_sass_visibility_survives_partial_index_without_erasing_sibling_diagnos
             .any(|d| d.code == "missingExtendTarget")
     );
 }
+
+#[test]
+fn resident_sass_sites_keep_spelling_separate_from_export_identity_and_document_revision()
+-> Result<(), &'static str> {
+    let engine = crate::OmenaWorkspaceEngineV0::default();
+    let path = "/workspace/App.module.scss";
+    let read = |name: &str| -> Result<_, &'static str> {
+        let source = format!("/*🚀*/ $ink_name: red; .a{{color:${name}}}");
+        let sites = engine.sass_binding_ranges(path, &source);
+        let hover =
+            crate::summarize_omena_query_style_hover_candidates(path, &source).ok_or("hover")?;
+        let token = hover
+            .candidates
+            .iter()
+            .find(|c| c.kind == "sassVariableReference")
+            .ok_or("reference")?;
+        assert_eq!(sites.symbol_spelling(token.range, "mixin"), None);
+        assert_eq!(sites.symbol_spelling(token.range, "variable"), Some(name));
+        Ok((sites, token.range))
+    };
+    let (first, original) = read("ink-name")?;
+    let (second, edited) = read("ink-lost")?;
+    assert_eq!(original, edited);
+    assert_eq!(
+        first.origin(original),
+        first.exported("variable", "ink_name")
+    );
+    assert!(first.origin(original).is_some());
+    assert!(second.origin(edited).is_none());
+    assert_eq!(first.symbol_spelling(edited, "variable"), Some("ink-name"));
+    assert_eq!(second.symbol_spelling(edited, "variable"), Some("ink-lost"));
+    assert_eq!(read("ink-name")?, (first, original));
+    Ok(())
+}

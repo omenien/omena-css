@@ -25,12 +25,19 @@ pub(crate) fn writable_target(
     let [(uri, decl)] = defs.as_slice() else {
         return false;
     };
-    state.document(uri).is_some_and(|owner| {
-        owner.origin == LspDocumentOrigin::Local
-            && sass_binding_ranges(state, owner)
-                .origin(decl.range)
-                .is_some()
-    }) && fold(&candidate.identity_name()) == fold(&decl.identity_name())
+    let (Some(owner), Some(kind)) = (state.document(uri), family(candidate.kind)) else {
+        return false;
+    };
+    if owner.origin != LspDocumentOrigin::Local || family(decl.kind) != Some(kind) {
+        return false;
+    }
+    let reference = sass_binding_ranges(state, doc);
+    let definition = sass_binding_ranges(state, owner);
+    definition.origin(decl.range).is_some()
+        && reference
+            .symbol_spelling(candidate.range, kind)
+            .zip(definition.symbol_spelling(decl.range, kind))
+            .is_some_and(|(use_name, decl_name)| fold(use_name) == fold(decl_name))
 }
 
 type Ordinal = (String, usize);
@@ -70,7 +77,7 @@ pub(super) fn checked_rename(
     new_name: &str,
 ) -> Option<Value> {
     let kind = family(selected.kind)?;
-    let old = fold(&selected.identity_name());
+    let old = fold(sass_binding_ranges(state, doc).symbol_spelling(selected.range, kind)?);
     let new = fold(new_name);
     let target = binding(state, doc, selected)?;
     if target.len() != 1 {
@@ -181,7 +188,7 @@ pub(super) fn checked_rename(
                 )
                 .is_some_and(|uri| {
                     uri == *owner_uri
-                        || super::sass_symbol_declarations_for_uri(state, &uri, kind, selected)
+                        || super::sass_symbol_declarations_for_uri(state, &uri, kind, &old)
                             .iter()
                             .any(|(path, _)| path == owner_uri)
                 })
@@ -190,6 +197,7 @@ pub(super) fn checked_rename(
             return None;
         }
         let edited = proposed.state.document(&original.uri)?;
+        let revised = sass_binding_ranges(&proposed, edited);
         let before = symbol_candidates(state, original);
         let after = symbol_candidates(&proposed, edited);
         let mut after = after
@@ -206,23 +214,23 @@ pub(super) fn checked_rename(
                 return None;
             }
             let changed = touched.is_some_and(|edits| edits.contains_key(&c.range));
-            let name = c.identity_name();
-            if next.identity_name() != if changed { new_name } else { &name } {
+            let current_kind = family(c.kind)?;
+            let name = scope.symbol_spelling(c.range, current_kind)?;
+            let next_name = revised.symbol_spelling(next.range, current_kind)?;
+            if next_name != if changed { new_name } else { name } {
                 return None;
             }
-            if family(c.kind) != Some(kind) {
+            if current_kind != kind {
                 continue;
             }
-            let folded = fold(&name);
+            let folded = fold(name);
             if changed {
                 observed += 1;
             }
             if !changed && folded != old && folded != new {
                 continue;
             }
-            if scope.is_deferred(c.range)
-                || sass_binding_ranges(&proposed, edited).is_deferred(next.range)
-            {
+            if scope.is_deferred(c.range) || revised.is_deferred(next.range) {
                 return None;
             }
             let start = binding(state, original, c)?;
@@ -235,7 +243,7 @@ pub(super) fn checked_rename(
             }
             // Reject capture by a same-scope declaration even without a read.
             if let Some(origin) = end.first()
-                && fold(&next.identity_name()) == new
+                && fold(next_name) == new
                 && let Some(other) = owners.insert(origin.clone(), folded.clone())
                 && other != folded
             {

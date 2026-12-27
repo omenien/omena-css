@@ -88,8 +88,11 @@ pub(crate) fn resolve_lsp_document_color(
         } else if local.is_deferred(candidate.range) {
             None
         } else {
-            let name = fold_sass_symbol_name(&candidate.identity_name());
-            lookups.resolve(state, document, candidate, name)
+            local
+                .symbol_spelling(candidate.range, "variable")
+                .and_then(|name| {
+                    lookups.resolve(state, document, candidate, fold_sass_symbol_name(name))
+                })
         };
         if let Some([red, green, blue, alpha]) = color {
             informations.push(json!({

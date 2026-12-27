@@ -361,14 +361,14 @@ pub(crate) fn sass_symbol_definitions_for_candidate(
         return vec![(document.uri.clone(), candidate.clone())];
     }
 
-    if !omena_query::sass_member_reference_allowed(
-        candidate.namespace.as_deref(),
-        &candidate.identity_name(),
-    ) {
+    let bindings = sass_binding_ranges(state, document);
+    let Some(name) = bindings.symbol_spelling(candidate.range, symbol_kind) else {
+        return Vec::new();
+    };
+    if !omena_query::sass_member_reference_allowed(candidate.namespace.as_deref(), name) {
         return Vec::new();
     }
     let mut definitions = if candidate.namespace.is_none() {
-        let bindings = sass_binding_ranges(state, document);
         if bindings.is_deferred(candidate.range) {
             return Vec::new();
         }
@@ -390,7 +390,7 @@ pub(crate) fn sass_symbol_definitions_for_candidate(
             state,
             target_uri.as_str(),
             symbol_kind,
-            candidate,
+            name,
         ));
     }
     definitions.sort_by_key(|(uri, target)| {
@@ -413,13 +413,13 @@ fn sass_symbol_declarations_for_uri(
     state: &dyn LspQueryReadView,
     target_uri: &str,
     symbol_kind: &'static str,
-    candidate: &LspStyleHoverCandidate,
+    name: &str,
 ) -> Vec<(String, LspStyleHoverCandidate)> {
     sass_symbol_declarations_for_uri_with_visited(
         state,
         target_uri,
         symbol_kind,
-        candidate,
+        name,
         &mut BTreeSet::new(),
     )
 }
@@ -428,7 +428,7 @@ fn sass_symbol_declarations_for_uri_with_visited(
     state: &dyn LspQueryReadView,
     target_uri: &str,
     symbol_kind: &'static str,
-    candidate: &LspStyleHoverCandidate,
+    name: &str,
     visited: &mut BTreeSet<String>,
 ) -> Vec<(String, LspStyleHoverCandidate)> {
     if let Some(target_document) = state.document(target_uri) {
@@ -436,14 +436,14 @@ fn sass_symbol_declarations_for_uri_with_visited(
             state,
             target_document,
             symbol_kind,
-            candidate,
+            name,
             visited,
         );
     }
     let Some(target_document) = style_document_from_disk_for_uri(state, target_uri) else {
         return Vec::new();
     };
-    sass_symbol_declarations_with_forwards(state, &target_document, symbol_kind, candidate, visited)
+    sass_symbol_declarations_with_forwards(state, &target_document, symbol_kind, name, visited)
 }
 
 pub(crate) fn style_document_from_disk_for_uri(
@@ -525,30 +525,25 @@ fn sass_symbol_declarations_with_forwards(
     state: &dyn LspQueryReadView,
     document: &LspTextDocumentState,
     symbol_kind: &'static str,
-    candidate: &LspStyleHoverCandidate,
+    name: &str,
     visited: &mut BTreeSet<String>,
 ) -> Vec<(String, LspStyleHoverCandidate)> {
     if !visited.insert(document.uri.clone()) {
         return Vec::new();
     }
     let bindings = sass_binding_ranges(state, document);
-    let name = candidate.identity_name();
-    let binding = bindings.exported(symbol_kind, &name);
+    let binding = bindings.exported(symbol_kind, name);
     let mut definitions =
         sass_symbol_declarations_in_document(state, document, symbol_kind, binding);
-    for (source, directive, original) in bindings.reexported_members(symbol_kind, &name) {
+    for (source, directive, original) in bindings.reexported_members(symbol_kind, name) {
         let Some(uri) = crate::resolve_lsp_sass_uri(state, document, source, directive) else {
             continue;
         };
-        let mut target_candidate = candidate.clone();
-        target_candidate.name = omena_syntax::ident::AuthoredPropertyTextV0::new(original);
-        target_candidate.property_key = None;
-        target_candidate.namespace = None;
         definitions.extend(sass_symbol_declarations_for_uri_with_visited(
             state,
             uri.as_str(),
             symbol_kind,
-            &target_candidate,
+            &original,
             visited,
         ));
     }

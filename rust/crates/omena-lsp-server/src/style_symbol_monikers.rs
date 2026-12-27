@@ -90,7 +90,7 @@ pub(super) fn style_sass_symbol_moniker_for_uri(
         let ranges = crate::sass_binding_ranges(state, doc);
         let origin = ranges.origin(candidate.range).unwrap_or(candidate.range);
         if sass_symbol_kind_from_candidate_kind(candidate.kind)
-            .and_then(|kind| ranges.exported(kind, &candidate.identity_name()))
+            .and_then(|kind| ranges.exported(kind, ranges.symbol_spelling(candidate.range, kind)?))
             == Some(origin)
         {
             return moniker;

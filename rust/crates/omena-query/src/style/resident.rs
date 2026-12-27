@@ -100,7 +100,7 @@ impl ResidentStyleV0 {
                         })
                         .cloned()
                         .collect(),
-                    origins: BTreeMap::new(),
+                    sites: BTreeMap::new(),
                     module_origins: BTreeSet::new(),
                     parameters: BTreeSet::new(),
                     keyword_labels: self.document.sass_bindings().keyword_labels().clone(),
@@ -140,11 +140,26 @@ impl ResidentStyleV0 {
                         result.deferred.insert(occurrence);
                     }
                     let declaration = bindings.declaration_for_read(order).unwrap_or(order);
-                    let Some(origin) = bindings.binding_origin(declaration) else {
-                        continue;
+                    let origin = bindings.binding_origin(declaration).map(range);
+                    let site = crate::types::SassBindingSite {
+                        family: symbol.symbol_kind,
+                        spelling: symbol.name.clone(),
+                        origin,
                     };
-                    let definition = range(origin);
-                    result.origins.insert(occurrence, definition);
+                    let admitted = result
+                        .sites
+                        .entry(occurrence)
+                        .and_modify(|previous| {
+                            if previous.as_ref() != Some(&site) {
+                                *previous = None;
+                            }
+                        })
+                        .or_insert(Some(site));
+                    if admitted.is_none() {
+                        result.deferred.insert(occurrence);
+                        continue;
+                    }
+                    let Some(definition) = origin else { continue };
                     if bindings.is_module_declaration(order) {
                         result.module_origins.insert(definition);
                     }
