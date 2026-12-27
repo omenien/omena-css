@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { strict as assert } from "node:assert";
+import { scopedOutputWriter } from "../packages/check-orchestrator/src/evidence/writer-runner.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -158,10 +160,14 @@ function verifyLocalInstall(platformPackage, tempRoot) {
     { cwd: consumerDir },
   );
 
+  const env = { ...process.env, NAPI_RS_ENFORCE_VERSION_CHECK: "1" };
+  delete env.NAPI_RS_NATIVE_LIBRARY_PATH;
+  delete env.NODE_PATH;
   const smoke = `
 const fs = require("node:fs");
 const resolved = require.resolve(${JSON.stringify(platformPackage.name)});
 const binding = require('@omena/napi');
+if(binding.nativePackageVersion() !== ${JSON.stringify(workspaceVersion)}) throw new Error("wrong binary version");
 if(!require.cache[resolved] || !resolved.startsWith(fs.realpathSync(process.cwd())+require('node:path').sep) ||
     !fs.readFileSync(resolved).equals(fs.readFileSync(${JSON.stringify(path.join(platformRoot, platformPackage.dir, platformPackage.nodeFile))}))) {
   throw new Error("installed loader did not consume the local platform package");
@@ -188,7 +194,48 @@ if (
   throw new Error('buildStyleSourcesWithContextJson returned unexpected output');
 }
 `;
-  run(process.execPath, ["-e", smoke], { cwd: consumerDir });
+  run(process.execPath, ["-e", smoke], { cwd: consumerDir, env });
+  // Only alter the throwaway install. Every sample is a fresh process so
+  // neither the JS cache nor the operating system can keep a handle alive.
+  const write = scopedOutputWriter(consumerDir);
+  const dir = path.join(consumerDir, "node_modules", platformPackage.name);
+  const manifest = path.join(dir, "package.json");
+  const binary = path.join(dir, platformPackage.nodeFile);
+  const bytes = readFileSync(manifest);
+  const reject = (reason, expected, options = env) => {
+    const result = spawnSync(process.execPath, ["-e", "require('@omena/napi')"], {
+      cwd: consumerDir,
+      encoding: "utf8",
+      env: options,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1, reason);
+    assert.match(result.stderr, expected, reason);
+    console.log("Installed native package rejected", reason);
+  };
+  // The binary stamp remains mandatory even with an explicit library path
+  // and correct installed metadata. Do not load a different candidate.
+  write("old.cjs", "module.exports={nativePackageVersion:()=> '0.0.0-stale'};");
+  reject("stale override", /native binary version mismatch/i, {
+    ...env,
+    NAPI_RS_NATIVE_LIBRARY_PATH: path.join(consumerDir, "old.cjs"),
+  });
+  write(manifest, JSON.stringify({ ...JSON.parse(bytes), version: "0.0.0-stale" }));
+  reject("stale sidecar manifest", /version mismatch/i, {
+    ...env,
+    NAPI_RS_ENFORCE_VERSION_CHECK: "0",
+  });
+  write(manifest, bytes);
+  rmSync(binary);
+  reject("missing sidecar", /Cannot find native binding/);
+  write(binary, "not a native library");
+  reject("damaged sidecar", /Cannot find native binding/);
+  write(
+    binary,
+    readFileSync(path.join(platformRoot, platformPackage.dir, platformPackage.nodeFile)),
+  );
+  run(process.execPath, ["-e", smoke], { cwd: consumerDir, env });
+  console.log("Restored native consumer", platformPackage.name, workspaceVersion);
 }
 
 function packPackage(packageDir, packDir) {
@@ -222,6 +269,7 @@ function parseRequiredPackageNames() {
 function run(command, args, options) {
   const child = spawnSync(command, args, {
     cwd: options?.cwd ?? repoRoot,
+    env: options?.env ?? process.env,
     encoding: options?.encoding ?? "utf8",
     shell: process.platform === "win32" && command === "npm",
     stdio: options?.encoding ? "pipe" : "inherit",

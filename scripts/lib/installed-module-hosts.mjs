@@ -1,7 +1,7 @@
 // Exercise the loader and declarations actually shipped by npm pack. This runs
 // after both packages have been built. No registry or workspace resolution.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -120,6 +120,30 @@ for (const host of [native,wasm] as const) {
       "probe.mjs",
       `import { verify } from ${JSON.stringify(import.meta.url)};import * as wasm from "@omena/wasm";import native from "@omena/napi";verify(native,wasm,import.meta.dirname);`,
     );
+    run(process.execPath, ["probe.mjs"]);
+    const wasmFile = path.join(path.dirname(wPath), "omena_wasm_bg.wasm");
+    const bytes = readFileSync(wasmFile);
+    const write = scopedOutputWriter(root);
+    for (const fault of ["missing", "corrupt"]) {
+      if (fault === "missing") rmSync(wasmFile);
+      else write(wasmFile, "invalid-wasm");
+      const result = spawnSync(
+        process.execPath,
+        ["--input-type=module", "-e", 'import "@omena/wasm";'],
+        {
+          cwd: root,
+          encoding: "utf8",
+        },
+      );
+      assert.ifError(result.error);
+      assert.equal(result.status, 1, fault);
+      assert.match(
+        result.stderr,
+        fault === "missing" ? /ERR_MODULE_NOT_FOUND|ENOENT/u : /CompileError|magic word/u,
+      );
+      console.log("Installed WASM rejected", fault);
+    }
+    write(wasmFile, bytes);
     run(process.execPath, ["probe.mjs"]);
     console.log(
       "Installed @omena/napi + @omena/wasm typed inputs, serialized compatibility, snapshot, target, CSS, map and literal keys ok",

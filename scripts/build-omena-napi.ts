@@ -3,12 +3,21 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { nativePackageVersion } from "./lib/native-package-version.mjs";
 import { nativeRustBuildEnv } from "./lib/native-rust-toolchain";
 import { pnpmCliCommand } from "./lib/pnpm-cli";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const packageDir = path.join(repoRoot, "rust/crates/omena-napi/pkg");
-const env = nativeRustBuildEnv();
+const version = nativePackageVersion(repoRoot);
+// napi-rs otherwise reads the unrelated editor extension package.json.
+const env = nativeRustBuildEnv({ npm_new_version: version });
+const loadCandidate = [
+  "-e",
+  "const addon = require(process.argv[1]); if (addon.nativePackageVersion() !== process.argv[2]) throw new Error('Stale native addon');",
+  packageDir,
+  version,
+];
 
 const prebuiltReuseRequested = process.env.OMENA_USE_PREBUILT_NAPI_ARTIFACT === "1";
 let hasPrebuiltPackage = false;
@@ -16,7 +25,7 @@ if (prebuiltReuseRequested && existsSync(path.join(packageDir, "index.js"))) {
   try {
     const prebuiltCheckEnv = { ...env };
     delete prebuiltCheckEnv.NAPI_RS_NATIVE_LIBRARY_PATH;
-    execFileSync(process.execPath, ["-e", "require(process.argv[1])", packageDir], {
+    execFileSync(process.execPath, loadCandidate, {
       cwd: repoRoot,
       env: prebuiltCheckEnv,
       stdio: "ignore",
@@ -73,7 +82,7 @@ if (hasPrebuiltPackage) {
 // A successful linker exit is insufficient if dyld rejects the generated Mach-O image.
 const loadVerificationEnv = { ...env };
 delete loadVerificationEnv.NAPI_RS_NATIVE_LIBRARY_PATH;
-execFileSync(process.execPath, ["-e", "require(process.argv[1])", packageDir], {
+execFileSync(process.execPath, loadCandidate, {
   cwd: repoRoot,
   env: loadVerificationEnv,
   stdio: "inherit",

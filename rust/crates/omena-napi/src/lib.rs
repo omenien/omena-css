@@ -364,6 +364,13 @@ pub struct OmenaNapiBundleExecutionScopeResultV0 {
     pub execution_scope: Option<OmenaNapiBundleExecutionScopeEvidenceV0>,
 }
 
+/// Compiled into the addon. The loader must not infer the loaded ABI
+/// from its own manifest or the optional package manifest alone.
+#[napi(js_name = "nativePackageVersion")]
+pub fn native_package_version() -> String {
+    env!("CARGO_PKG_VERSION").to_owned()
+}
+
 #[napi(js_name = "readBundlerSourceRequests")]
 pub fn read_bundler_source_requests(
     #[napi(ts_arg_type = "OmenaBundlerHostSourceRequestInputV0")] request: serde_json::Value,

@@ -18,6 +18,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import path from "node:path";
 import { scopedOutputWriter } from "../packages/check-orchestrator/src/evidence/writer-runner.ts";
 
+import { nativePackageVersion } from "./lib/native-package-version.mjs";
+
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const pkgDir = path.join(repoRoot, "rust", "crates", "omena-napi", "pkg");
 const pkgJsonPath = path.join(pkgDir, "package.json");
@@ -82,7 +84,7 @@ if (!existsSync(loaderPath)) {
   throw new Error(`Missing ${loaderPath}; run \`napi build --platform ...\` first`);
 }
 
-const workspaceVersion = readWorkspaceVersion();
+const workspaceVersion = nativePackageVersion(repoRoot);
 rewriteLoader(workspaceVersion);
 installModuleContract();
 writeMainPackageJson(workspaceVersion);
@@ -95,42 +97,37 @@ console.log(
   ].join("\n"),
 );
 
-function readWorkspaceVersion() {
-  const workspaceCargoToml = readFileSync(path.join(repoRoot, "rust", "Cargo.toml"), "utf8");
-  const versionMatch = workspaceCargoToml.match(
-    /\[workspace\.package\][\s\S]*?\bversion\s*=\s*"([^"]+)"/,
-  );
-  if (!versionMatch) {
-    throw new Error("Could not read [workspace.package].version from rust/Cargo.toml");
-  }
-  return versionMatch[1];
-}
-
+// Keep the napi-rs platform selection and static requires. Check the
+// manifest of the chosen sidecar before Node initializes it. A later
+// finalization after assembling the platform matrix must be idempotent.
 function rewriteLoader(expectedVersion) {
   const original = readFileSync(loaderPath, "utf8");
-  const next = original
-    .replaceAll("css-module-explainer-", "@omena/napi-")
-    .replaceAll(
-      /bindingPackageVersion !== '[^']+'/g,
-      `bindingPackageVersion !== '${expectedVersion}'`,
-    )
-    .replaceAll(/expected [^ ]+ but got/g, `expected ${expectedVersion} but got`);
-
-  if (next.includes("css-module-explainer")) {
+  const expected = expectedVersion.split("+")[0];
+  const checks = [
+    ...original.matchAll(/__napiStripBuildMetadata\(bindingPackageVersion\) !== '([^']+)'/gu),
+  ];
+  if (
+    !checks.length ||
+    checks.some((m) => m[1] !== expected) ||
+    original.includes("css-module-explainer")
+  ) {
     throw new Error(
-      `Refusing to finalize ${path.relative(repoRoot, loaderPath)}: stale css-module-explainer package name remains`,
+      "Generated napi-rs loader uses the wrong package identity. Rebuild @omena/napi.",
     );
   }
-
-  if (!next.includes("@omena/napi-linux-x64-gnu")) {
-    throw new Error(
-      `Refusing to finalize ${path.relative(repoRoot, loaderPath)}: @omena/napi fallback names were not generated`,
-    );
+  let next = original;
+  for (const { name } of PLATFORM_PACKAGES) {
+    const load = `const binding = require('${name}')`;
+    const check = `if (require('${name}/package.json').version !== require('./package.json').version) throw new Error('Native binding package version mismatch for ${name}')`;
+    const pos = next.indexOf(load);
+    if (pos < 0 || next.lastIndexOf(load) !== pos)
+      throw new Error("Unexpected native loader for " + name);
+    const indent = next.slice(next.lastIndexOf("\n", pos) + 1, pos);
+    if (indent.trim()) throw new Error("Unexpected native loader statement for " + name);
+    const guarded = check + "\n" + indent + load;
+    if (!next.includes(guarded)) next = next.replace(load, guarded);
   }
-
-  if (next !== original) {
-    writeFileSync(loaderPath, next, "utf8");
-  }
+  if (next !== original) writeFileSync(loaderPath, next, "utf8");
 }
 
 // Matrix assembly can run more than once. Always replace, never layer, the
@@ -142,6 +139,7 @@ function installModuleContract() {
   const loader = readFileSync(loaderPath, "utf8").split(marker)[0].trimEnd();
   const surface = readFileSync(types, "utf8").split(marker)[0].trimEnd();
   for (const name of [
+    "nativePackageVersion",
     "readBundlerSourceRequests",
     "buildTargetWithPasses",
     "planModule",

@@ -1,5 +1,10 @@
 // Appended to the generated loader. Keep serialized callers on the same
 // versioned operations. No component of the raw native addon reparses JSON.
+// A local addon, an explicit override and a platform package must all
+// agree with the loader. A manifest can outlive the file it described.
+if (module.exports.nativePackageVersion?.() !== require("./package.json").version) {
+  throw new Error("Omena native binary version mismatch");
+}
 function optionalModuleInput(text) {
   return text == null || text.trim() === "" ? undefined : JSON.parse(text);
 }

@@ -160,6 +160,50 @@ try {
     }
   }
 
+  // Verify the actual export map and files from the isolated install.
+  // The three host subpaths are type-only and consumed by the tsc gate below.
+  const mapper = "@omena/typescript-content-mapper";
+  const adapter = "@omena/css-build-adapter";
+  const installedRoot = realpathSync(path.join(consumerRoot, "node_modules"));
+  for (const spec of PACKAGES) {
+    const dir = realpathSync(path.dirname(consumerRequire.resolve(spec.name)));
+    assert.equal(dir, path.join(installedRoot, spec.name), spec.name);
+    const installed = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
+    assert.equal(installed.version, workspaceVersion);
+    for (const [key, branch] of Object.entries(installed.exports)) {
+      const name = key === "." ? spec.name : spec.name + key.slice(1);
+      const files = typeof branch === "string" ? { default: branch } : branch;
+      for (const [condition, target] of Object.entries(files)) {
+        assert.ok(["types", "default"].includes(condition), "unverified export condition " + name);
+        const file = path.resolve(dir, target);
+        assert.ok(file.startsWith(dir + path.sep) && realpathSync(file) === file, file);
+        assert.deepEqual(
+          readFileSync(file),
+          readFileSync(path.join(stageRoot, spec.dir, target)),
+          name,
+        );
+        if (condition === "default")
+          assert.equal(realpathSync(consumerRequire.resolve(name)), file, name);
+      }
+      if (!files.default)
+        assert.throws(() => consumerRequire.resolve(name), {
+          code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+        });
+    }
+    assert.throws(() => consumerRequire.resolve(spec.name + "/internal"), {
+      code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+    });
+  }
+  assert.equal(consumerRequire(mapper + "/package.json").version, workspaceVersion);
+  assert.equal(consumerRequire(mapper + "/index.cjs"), consumerRequire(mapper));
+  const bridge = consumerRequire(adapter + "/runtime-bridge");
+  assert.equal(typeof bridge.resolveOmenaNapiBinding, "function");
+  assert.throws(() => consumerRequire.resolve(adapter + "/runtime-bridge.cjs"), {
+    code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+  });
+  console.log(
+    "Installed plugin entry points, runtime bridge, mapper subpaths and private path refusals ok",
+  );
   const installedBinary = consumerRequire.resolve(native.name);
   assert.ok(
     installedBinary.startsWith(consumerRoot + path.sep) ||
