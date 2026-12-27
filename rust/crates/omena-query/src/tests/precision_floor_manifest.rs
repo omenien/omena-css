@@ -40,12 +40,15 @@ fn fixture(id: &str, observed: impl Into<String>) -> Value {
     json!({ "id": id, "observed": observed.into() })
 }
 
-fn challenged_context_observation() -> Result<String, String> {
-    let context_depth = std::env::var("OMENA_PRECISION_FLOOR_CONTEXT_DEPTH")
+fn challenge_depth() -> Result<usize, String> {
+    Ok(std::env::var("OMENA_PRECISION_FLOOR_CONTEXT_DEPTH")
         .ok()
         .map(|value| value.parse::<usize>().map_err(|error| error.to_string()))
         .transpose()?
-        .unwrap_or(2);
+        .unwrap_or(2))
+}
+
+fn challenged_context_observation(context_depth: usize) -> Result<String, String> {
     let report = summarize_omena_query_dynamic_classname_m_tier_diagnostics_with_context_depth(
         &dynamic_classname_input(context_depth),
     );
@@ -77,7 +80,7 @@ fn producer_arm(
 
 #[test]
 fn precision_floor_gate_rederives_challenged_context_observation() -> Result<(), String> {
-    let after = challenged_context_observation()?;
+    let after = challenged_context_observation(challenge_depth()?)?;
     println!(
         "OMENA_PRECISION_FLOOR_GATE_REDERIVATION={}",
         json!({
@@ -90,6 +93,12 @@ fn precision_floor_gate_rederives_challenged_context_observation() -> Result<(),
 
 #[test]
 fn precision_floor_executable_manifest_from_real_product_fixtures() -> Result<(), String> {
+    let manifest = product_manifest(challenge_depth()?)?;
+    println!("OMENA_PRECISION_FLOOR_EXECUTABLE_MANIFEST={manifest}");
+    Ok(())
+}
+
+fn product_manifest(depth: usize) -> Result<Value, String> {
     let [open_world, non_enumerated, missing_member, empty_input] =
         crate::style::precision_floor_closed_set_observations()?;
 
@@ -351,7 +360,11 @@ button({ intent: "ghost" });"#,
                 revision_runtime.revision(),
             ));
     let stale_effective = omena_query_core::fact_precision_from_precision_axes(&stale_axes);
-    let challenged_context_after = challenged_context_observation()?;
+    let challenged_context_after = match depth {
+        0 => wire(zero_cfa_precision.axes.context())?,
+        2 => wire(two_cfa_precision.axes.context())?,
+        _ => challenged_context_observation(depth)?,
+    };
 
     let observations = vec![
         observation(
@@ -468,13 +481,56 @@ button({ intent: "ghost" });"#,
         ),
     ];
 
-    let manifest = json!({
+    Ok(json!({
         "schemaVersion": "1",
         "test": "tests::precision_floor_manifest::precision_floor_executable_manifest_from_real_product_fixtures",
         "observations": observations,
         "producerGateArms": producer_gate_arms,
         "fixtures": fixtures,
-    });
-    println!("OMENA_PRECISION_FLOOR_EXECUTABLE_MANIFEST={manifest}");
+    }))
+}
+
+// The regular product shard exercises both depths in the same compiled binary.
+// The independent mutation runner still consumes the raw results above.
+#[test]
+fn product_precision_matches_the_disclosed_sweep_and_gate_arms() -> Result<(), String> {
+    let calibration: Value = serde_json::from_str(include_str!(
+        "../../../../omena-precision-calibration-report.json"
+    ))
+    .map_err(|e| e.to_string())?;
+    let authority: Value = serde_json::from_str(include_str!(
+        "../../../../omena-precision-floor-authority.json"
+    ))
+    .map_err(|e| e.to_string())?;
+    let sweep = calibration["differentialSweep"]["rows"]
+        .as_array()
+        .ok_or("missing precision sweep")?;
+    assert_eq!(sweep.len(), 12);
+    let zero = challenged_context_observation(0)?;
+    assert_ne!(zero, challenged_context_observation(2)?);
+    for depth in [2, 0] {
+        let manifest = product_manifest(depth)?;
+        assert_eq!(manifest["test"], authority["executableManifestTest"]);
+        assert_eq!(manifest["producerGateArms"], authority["producerGateArms"]);
+        let observed = manifest["observations"]
+            .as_array()
+            .ok_or("missing observations")?;
+        assert_eq!(observed.len(), sweep.len());
+        let mut matched = std::collections::BTreeSet::new();
+        for row in sweep {
+            let key = row["output"].as_str().ok_or("missing observation name")?;
+            assert!(matched.insert(key), "duplicate sweep entry {key}");
+            let result = observed
+                .iter()
+                .find(|actual| actual["output"] == key)
+                .ok_or_else(|| format!("missing observation {key}"))?;
+            let expected = if depth == 0 && key == "analysisPrecision.contextSensitivity" {
+                zero.as_str()
+            } else {
+                row["after"].as_str().ok_or("invalid sweep result")?
+            };
+            assert_eq!(result["after"], expected, "{key} at depth {depth}");
+        }
+    }
     Ok(())
 }

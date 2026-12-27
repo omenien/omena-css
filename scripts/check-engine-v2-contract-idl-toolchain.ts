@@ -90,6 +90,23 @@ void main().catch((error: unknown) => {
 });
 
 async function main(): Promise<void> {
+  const nested = {
+    type: "object",
+    properties: { exact: { type: "boolean" } },
+    required: ["exact"],
+    unevaluatedProperties: { not: {} },
+  } as const;
+  const proof = await renderSchema("Nested.json", {
+    type: "object",
+    properties: {
+      nested,
+      list: { type: "array", items: nested },
+      typedMap: { type: "object", additionalProperties: { type: "string" } },
+    },
+  } as Parameters<typeof renderSchema>[1]);
+  assert.equal(proof.match(/exact: boolean;/gu)?.length, 2);
+  assert.deepEqual(proof.match(/\[k: string\]: [^;]+;/gu), ["[k: string]: string;"]);
+  assert.deepEqual(nested.unevaluatedProperties, { not: {} });
   const engineInputTypes = await renderSchema("EngineInputV2.json");
   const engineOutputTypes = await renderSchema("EngineOutputV2.json");
   const codeActionTypes = await renderSchema("OmenaQueryCodeActionPlanV0.json");

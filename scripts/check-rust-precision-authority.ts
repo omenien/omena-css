@@ -78,6 +78,7 @@ interface MutationChange {
 }
 
 interface MutationProbe {
+  readonly expectedFailure?: string;
   readonly id: string;
   readonly sourcePath?: string;
   readonly from?: string;
@@ -93,6 +94,12 @@ interface GatedExclusion {
 }
 
 interface PrecisionAuthority {
+  readonly producerGateArms: readonly {
+    id: string;
+    axis: string;
+    gateOpen: boolean;
+    requiredFloor: string;
+  }[];
   readonly precisionEmissionPoints: readonly PrecisionPoint[];
   readonly mutationProbes: readonly MutationProbe[];
   readonly bindingProbes?: readonly MutationProbe[];
@@ -1652,6 +1659,105 @@ assert.ok(
   derivedContainers.length >= instrumentAuthority.precision.birthFloors.deserializationContainers,
   "census floor unmet deserializationContainers",
 );
+
+// The retired S0 witness is intentionally immutable. Check the live disclosure,
+// production axes and mutation targets here, on the very files this gate scans.
+function verifyCalibration() {
+  const read = (relative: string) => {
+    const file = path.resolve(repoRoot, relative);
+    assert.ok(declaredRustPaths.has(file), "undeclared precision input " + relative);
+    return readFileSync(file, "utf8");
+  };
+  const { differentialSweep: sweep } = JSON.parse(
+    read("rust/omena-precision-calibration-report.json"),
+  ) as {
+    differentialSweep: {
+      baselinePin: string;
+      method: string;
+      baselineObservations: readonly { output: string; before: string }[];
+      rows: readonly {
+        output: string;
+        before: string;
+        after: string;
+        disposition: string;
+        loweringAxes: string[];
+        semverIntentId: string | null;
+      }[];
+    };
+  };
+  assert.equal(sweep.baselinePin, "db5a53366e8ab695457d23dad6535450bcf84cd1");
+  assert.equal(
+    sweep.method,
+    "pinnedBaselineObservationTranscriptionPlusExecutableProductFixtureManifest",
+  );
+  const { intents } = JSON.parse(read("rust/omena-rust-semver-intent.json")) as {
+    intents: readonly { crate: string; expectedRuntimeValueChanges?: readonly { id: string }[] }[];
+  };
+  const changes = new Set(
+    intents.flatMap((intent) =>
+      (intent.expectedRuntimeValueChanges ?? []).map((change) => intent.crate + ":" + change.id),
+    ),
+  );
+  const axes = [
+    "context",
+    "flow",
+    "providerCompleteness",
+    "revision",
+    "valueDomain",
+    "worldAssumption",
+  ];
+  const before = new Map(sweep.baselineObservations.map((row) => [row.output, row.before]));
+  assert.equal(before.size, 12);
+  assert.equal(before.size, sweep.baselineObservations.length);
+  for (const row of sweep.rows) {
+    assert.equal(typeof row.before, "string");
+    assert.equal(before.get(row.output), row.before, "precision baseline drift " + row.output);
+    before.delete(row.output);
+    if (row.before !== row.after) {
+      assert.equal(row.disposition, "disclosed", row.output);
+      assert.ok(
+        row.loweringAxes.length && row.loweringAxes.every((axis) => axes.includes(axis)),
+        "missing lowering axis " + row.output,
+      );
+      assert.ok(
+        row.semverIntentId && changes.has(row.semverIntentId),
+        "missing semver disclosure " + row.output,
+      );
+    } else {
+      assert.equal(row.disposition, "reverted", row.output);
+      assert.equal(row.semverIntentId, null, row.output);
+      assert.deepEqual(row.loweringAxes, [], row.output);
+    }
+  }
+  assert.equal(before.size, 0, "missing sweep row");
+  const arms = precisionAuthority.producerGateArms;
+  assert.equal(new Set(arms.map((arm) => arm.id)).size, 6);
+  assert.deepEqual(arms.map((arm) => arm.axis).toSorted(), axes);
+  for (const arm of arms) {
+    assert.equal(arm.gateOpen, false, arm.id);
+    assert.equal(arm.requiredFloor, "conservative", arm.id);
+  }
+  const probes = precisionAuthority.mutationProbes;
+  assert.ok(probes.length >= 12);
+  assert.equal(new Set(probes.map((probe) => probe.id)).size, probes.length);
+  for (const probe of probes) {
+    assert.ok(
+      probe.command.length && probe.expectedFailure?.length,
+      "unbound mutation " + probe.id,
+    );
+    const edits = probe.changes ?? [probe];
+    assert.ok(edits.length);
+    for (const { sourcePath, from, to } of edits) {
+      assert.ok(sourcePath && from && typeof to === "string" && from !== to);
+      assert.equal(
+        read(sourcePath).split(from).length,
+        2,
+        "expected a unique mutation target " + probe.id,
+      );
+    }
+  }
+}
+verifyCalibration();
 
 process.stdout.write(
   `${JSON.stringify(
