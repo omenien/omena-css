@@ -3,7 +3,9 @@
 use omena_parser::{
     ParseError, ParseResult, ParseTreeNodeV0, ParserByteSpanV0, ParserPositionV0, ParserRangeV0,
 };
-use omena_syntax::{StyleDialect, SyntaxElementRef, SyntaxKind, SyntaxNode, SyntaxToken};
+use omena_syntax::{
+    OmenaLineIndexV0, StyleDialect, SyntaxElementRef, SyntaxKind, SyntaxNode, SyntaxToken,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NamedChildAccessor {
@@ -274,7 +276,9 @@ impl ParsedTypedCst {
     }
 
     pub fn to_data(&self) -> ParseTreeNodeV0 {
-        node_to_data(&self.root, self.source_text(), self.errors(), true)
+        let source = self.source_text();
+        let index = OmenaLineIndexV0::new(source);
+        node_to_data(&self.root, source, &index, self.errors(), true)
     }
 }
 
@@ -648,18 +652,19 @@ fn first_token_matching(node: &SyntaxNode, kinds: &[SyntaxKind]) -> Option<Synta
 fn node_to_data(
     node: &SyntaxNode,
     source_text: &str,
+    index: &OmenaLineIndexV0,
     errors: &[ParseError],
     is_root: bool,
 ) -> ParseTreeNodeV0 {
     let byte_span = node_byte_span(node);
     let children = node
         .children_with_tokens()
-        .map(|element| element_to_data(element, source_text, errors))
+        .map(|element| element_to_data(element, source_text, index, errors))
         .collect();
     ParseTreeNodeV0 {
         kind: syntax_kind_name(node.kind()).to_string(),
         byte_span,
-        range: parser_range_from_byte_range(source_text, byte_span),
+        range: parser_range_from_byte_range(source_text, index, byte_span),
         text: None,
         bogus: node.kind().is_bogus().then_some(true),
         error: error_for_range(errors, byte_span, is_root),
@@ -670,13 +675,14 @@ fn node_to_data(
 fn element_to_data(
     element: SyntaxElementRef<'_>,
     source_text: &str,
+    index: &OmenaLineIndexV0,
     errors: &[ParseError],
 ) -> ParseTreeNodeV0 {
     if let Some(node) = element.into_node() {
-        return node_to_data(node, source_text, errors, false);
+        return node_to_data(node, source_text, index, errors, false);
     }
     if let Some(token) = element.into_token() {
-        return token_to_data(token, source_text, errors);
+        return token_to_data(token, source_text, index, errors);
     }
     ParseTreeNodeV0 {
         kind: "Unknown".to_string(),
@@ -689,12 +695,17 @@ fn element_to_data(
     }
 }
 
-fn token_to_data(token: &SyntaxToken, source_text: &str, errors: &[ParseError]) -> ParseTreeNodeV0 {
+fn token_to_data(
+    token: &SyntaxToken,
+    source_text: &str,
+    index: &OmenaLineIndexV0,
+    errors: &[ParseError],
+) -> ParseTreeNodeV0 {
     let byte_span = token_byte_span(token);
     ParseTreeNodeV0 {
         kind: syntax_kind_name(token.kind()).to_string(),
         byte_span,
-        range: parser_range_from_byte_range(source_text, byte_span),
+        range: parser_range_from_byte_range(source_text, index, byte_span),
         text: Some(token_text(token, source_text, byte_span)),
         bogus: token.kind().is_bogus().then_some(true),
         error: error_for_range(errors, byte_span, false),
@@ -781,29 +792,19 @@ fn error_byte_span(error: &ParseError) -> ParserByteSpanV0 {
     }
 }
 
-fn parser_range_from_byte_range(source_text: &str, byte_span: ParserByteSpanV0) -> ParserRangeV0 {
+fn parser_range_from_byte_range(
+    source: &str,
+    index: &OmenaLineIndexV0,
+    span: ParserByteSpanV0,
+) -> ParserRangeV0 {
+    let position = |byte| {
+        let (line, character) = index.position_for_byte_offset(source, byte);
+        ParserPositionV0 { line, character }
+    };
     ParserRangeV0 {
-        start: position_for_offset(source_text, byte_span.start),
-        end: position_for_offset(source_text, byte_span.end),
+        start: position(span.start),
+        end: position(span.end),
     }
-}
-
-fn position_for_offset(source_text: &str, byte_offset: usize) -> ParserPositionV0 {
-    let clamped = byte_offset.min(source_text.len());
-    let mut line = 0;
-    let mut character = 0;
-    for (index, character_value) in source_text.char_indices() {
-        if index >= clamped {
-            break;
-        }
-        if character_value == '\n' {
-            line += 1;
-            character = 0;
-        } else {
-            character += 1;
-        }
-    }
-    ParserPositionV0 { line, character }
 }
 
 #[cfg(test)]
@@ -1255,6 +1256,47 @@ mod tests {
             if let Some(value) = value {
                 assert_eq!(value.kind(), SyntaxKind::Value);
             }
+        }
+    }
+
+    #[test]
+    fn tree_coordinates_count_utf16_units_and_keep_the_original_utf8_spans() {
+        fn verify(node: &ParseTreeNodeV0, source: &str) {
+            for (offset, position) in [
+                (node.byte_span.start, node.range.start),
+                (node.byte_span.end, node.range.end),
+            ] {
+                let prefix = &source[..offset];
+                let mut lines = prefix.rsplit('\n');
+                let column = lines.next().unwrap_or_default().encode_utf16().count();
+                assert_eq!(
+                    (position.line, position.character),
+                    (lines.count(), column),
+                    "{} at {offset}",
+                    node.kind
+                );
+            }
+            if let Some(text) = node.text.as_ref() {
+                assert_eq!(
+                    source.get(node.byte_span.start..node.byte_span.end),
+                    Some(text.as_str())
+                );
+            }
+            for child in &node.children {
+                verify(child, source);
+            }
+        }
+        for dialect in [
+            StyleDialect::Css,
+            StyleDialect::Scss,
+            StyleDialect::Less,
+            StyleDialect::Sass,
+        ] {
+            let source = "/*🌐*/.한글 {color:red}\r\n/*🟢*/.broken {color: (];";
+            let data = parse_style_document_typed_v0(source, dialect);
+            verify(&data, source);
+            assert!(data.error.is_some());
+            assert!(data_contains_bogus(&data));
         }
     }
 
