@@ -1,13 +1,16 @@
 # Tide progress check
 
-Run from the repository root with Java 17 and the [TLC 1.8.0 jar](https://github.com/tlaplus/tlaplus/releases/tag/v1.8.0). The checker pins its SHA-256, uses a private temporary directory per run, and never downloads an executable.
+Run from the repository root with `JAVA_HOME` pointing to JDK 17. The upstream release URL can change bytes. The builder verifies the source archive for [the exact TLC revision](https://github.com/tlaplus/tlaplus/tree/26dcc43cbc0e548681f88be15b128929cda2c706), Ant and the final jar before handing it to the offline checker. Use `--cache DIR` to reuse verified downloads in an existing directory.
 
 ```sh
-export TLA2TOOLS_JAR=/absolute/path/to/tla2tools.jar
+export TLA2TOOLS_JAR="$(mktemp -d)/tla2tools.jar"
+python3 tools/tide/build_tlc.py "$TLA2TOOLS_JAR"
 OMENA_TIDE_EVIDENCE=/tmp/omena-tide-proof pnpm check:rust-omena-tide-model
 cargo test --locked --manifest-path rust/Cargo.toml -p omena-lsp-server --lib tide_r7
 python3 tools/tide/mutate.py /tmp/omena-tide-mutants
 ```
+
+The original release jar remains usable by its exact digest. The rebuilt jar has the same 2,101 code and resource entries. Its archive metadata and manifest are deterministic, preserve the upstream version and omit the ambient class path. Keep the two pinned artifacts distinct in measurement receipts. Never replace the digest solely because a download changed.
 
 Use a fresh evidence directory. The source check copies tracked inputs plus non-ignored development files to a temporary directory, runs Cargo offline and reuses the checkout target directory. Each edit has a named regression test. An absent test, compilation error, crash outside its assertion site or timeout fails the check. The two missing-fairness runs model the environment and have no Rust mutation. After changing the model, inspect the projected events before regenerating with `node scripts/check-rust-omena-tide-model.mjs --write-replay`. Regenerate on a change to a gate, footprint, queue, publication order, target threshold or cancellation. Keep the original Rust kernel and executor gates.
 

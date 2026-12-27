@@ -10,12 +10,16 @@ import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const dir = fileURLToPath(new URL("../tools/tide/", import.meta.url));
-const jarDigest = readFileSync(join(dir, "tla2tools.sha256"), "utf8").trim();
-assert.match(jarDigest, /^[a-f0-9]{64}$/u);
+const pins = ["tla2tools.sha256", "tla2tools-rebuilt.sha256"].map((file) => {
+  const digest = readFileSync(join(dir, file), "utf8").trim();
+  assert.match(digest, /^[a-f0-9]{64}$/u);
+  return digest;
+});
 const sha = (x) => createHash("sha256").update(x).digest("hex");
 const jar = process.env.TLA2TOOLS_JAR;
-assert.ok(jar, "Set TLA2TOOLS_JAR to the v1.8.0 tla2tools.jar");
-assert.equal(sha(readFileSync(jar)), jarDigest, "TLC artifact does not match the pin");
+assert.ok(jar, "Set TLA2TOOLS_JAR to the artifact built by tools/tide/build_tlc.py");
+const jarDigest = sha(readFileSync(jar));
+assert.ok(pins.includes(jarDigest), "TLC artifact does not match the pin");
 const java = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, "bin", "java") : "java";
 const source = (file) => readFileSync(join(dir, file), "utf8");
 const tla = source("Tide.tla"),
