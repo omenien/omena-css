@@ -57,7 +57,13 @@ interface CargoMetadata {
   };
 }
 
+interface PrecisionLiteral {
+  readonly axis: string;
+  readonly expression: string;
+}
+
 interface PrecisionPoint {
+  readonly literals: readonly PrecisionLiteral[];
   readonly id: string;
   readonly sourcePath: string;
   readonly function: string;
@@ -1284,6 +1290,42 @@ function receiverPrecisionAttribution(
   return "unresolved";
 }
 
+const precisionAxes = [
+  "value_domain",
+  "flow",
+  "context",
+  "provider_completeness",
+  "world_assumption",
+  "revision",
+] as const;
+
+// Use exactly the calls attributed by the active family and cfg resolver.
+// Record the literals at the top level of each axis, never text in a comment,
+// test, fallback arm or a different function with the same short name.
+function literalAxes(body: string, open: number, member: string): PrecisionLiteral[] {
+  const close = matchingRustDelimiter(body, open, "(", ")");
+  const args = splitTopLevelRows(body.slice(open + 1, close));
+  const axes =
+    member === "from_axes"
+      ? precisionAxes
+      : member === "source_diagnostic_precision"
+        ? precisionAxes.slice(0, 3)
+        : [member.slice("with_".length)];
+  assert.equal(
+    args.length,
+    member === "source_diagnostic_precision" ? 5 : axes.length,
+    "production precision emission point census argument count for " + member,
+  );
+  return axes.flatMap((axis, index) => {
+    const expression = args[index]!.text.replace(/\s+/gu, "");
+    return /^(?:[a-z_][a-zA-Z0-9_]*::)*(?:ValueDomainPrecisionV1|FlowPrecisionV1|ContextPrecisionV1|ProviderCompletenessV1|WorldAssumptionV1|RevisionIdentityV1)::[A-Z][A-Za-z0-9_]*$/u.test(
+      expression,
+    )
+      ? [{ axis, expression }]
+      : [];
+  });
+}
+
 interface DerivedPrecisionPoint extends PrecisionPoint {
   readonly crate: string;
   readonly item: string;
@@ -1384,6 +1426,7 @@ function deriveFamilyCalls(
       // unknown() is the constant floor, not an axis-bearing construction site.
       let previousEnd = -1;
       let emissionOrdinal = 0;
+      let literals: PrecisionLiteral[] = [];
       for (const call of uniqueFound.toSorted((left, right) => left.offset - right.offset)) {
         if (call.member === "unknown" || call.member === "from_axes_for_tests") continue;
         const referenceEnd =
@@ -1399,7 +1442,9 @@ function deriveFamilyCalls(
           body[call.offset] === ".";
         if (!chained) {
           emissionOrdinal += 1;
+          literals = [];
           emissionPoints.push({
+            literals,
             id: `analysisPrecisionConstructor:${entry.file}:${fn.shortName}:${emissionOrdinal}`,
             sourcePath: entry.file,
             function: fn.shortName,
@@ -1407,6 +1452,7 @@ function deriveFamilyCalls(
             item,
           });
         }
+        literals.push(...literalAxes(body, open, call.member));
         previousEnd = matchingRustDelimiter(body, open, "(", ")") + 1;
       }
       const ordinals = new Map<string, number>();
@@ -1453,6 +1499,7 @@ function deriveDiagnosticEmissionPoints(sources: readonly RustSource[]): Derived
         );
         ordinal += 1;
         rows.push({
+          literals: literalAxes(tail, tail.indexOf("("), "source_diagnostic_precision"),
           id: `sourceDiagnosticArgumentSite:${entry.file}:${fn.shortName}:${ordinal}`,
           sourcePath: entry.file,
           function: fn.shortName,
@@ -1545,6 +1592,23 @@ assert.deepEqual(
   "sealed-family call-site census drift",
 );
 
+for (const point of derivedPoints) {
+  const registered = registeredPoints.get(point.id)!;
+  assert.ok(
+    registered.disposition?.kind === "probeBinding" && registered.disposition.bindingId,
+    "missing precision probe " + point.id,
+  );
+  assert.equal(
+    registered.reason,
+    "boundTo:" + registered.disposition.bindingId,
+    point.id + " literal reason must be machine-bound",
+  );
+  assert.deepEqual(
+    point.literals,
+    registered.literals,
+    "production precision emission point census changed " + point.id,
+  );
+}
 const exerciseInventory = precisionExerciseInventory(repoRoot, precisionAuthority);
 for (const pair of exerciseInventory.pairs) {
   const point = precisionAuthority.precisionEmissionPoints.find(({ id }) => id === pair.pointId)!;

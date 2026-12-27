@@ -46,6 +46,10 @@ def compare(receipt, head, lanes, seen):
         require(key and key not in seen and command["maxRssBytes"] > 0 and
                 command["cpuSeconds"] >= 0, "duplicate or unmeasured command")
         seen.add(key)
+    precision = receipt["authorityValidation"]["precision"]["command"]
+    for stream in ("stdout", "stderr"):
+        require(hashlib.sha256(precision[stream].encode()).hexdigest() == precision[stream + "Sha256"],
+                "precision preflight output mismatch")
     return hashlib.sha256(json.dumps(semantic(receipt), sort_keys=True).encode()).hexdigest()
 
 
@@ -109,6 +113,19 @@ def main():
     seen = set()
     with tempfile.TemporaryDirectory(prefix="census-pair-") as private:
         root = Path(private)
+        # The first invocation of the precision checker otherwise also fetches
+        # transitive metadata. Keep the registry warm for *all* schedules.
+        # No compilation or Cargo target reuse is permitted in this step.
+        start = time.monotonic()
+        metadata = subprocess.run(
+            ["cargo", "metadata", "--locked", "--all-features", "--format-version", "1",
+             "--manifest-path", "rust/Cargo.toml"],
+            env=dict(os.environ, CARGO_TARGET_DIR=str(root / "target")),
+            check=True, stdout=subprocess.PIPE,
+        )
+        result["metadata"] = dict(wall=time.monotonic() - start,
+                                  sha256=hashlib.sha256(metadata.stdout).hexdigest())
+        del metadata
         for lanes in (1, 2):
             for state in ("cold", "warm"):
                 entry = dict(state=state, lanes=lanes)

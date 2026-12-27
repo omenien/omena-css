@@ -192,7 +192,7 @@ interface AuthorityValidationReceipt {
   readonly precision: {
     readonly familyCallSiteCount: number;
     readonly deserializationContainerCount: number;
-    readonly command: CommandEvidence;
+    readonly command: CommandEvidence & Pick<CommandReceipt, "stdout" | "stderr">;
   };
 }
 
@@ -1034,7 +1034,11 @@ async function validateCurrentAuthority(authority: Authority): Promise<Authority
     precision: {
       familyCallSiteCount: precision.familyCallSiteCount,
       deserializationContainerCount: precision.deserializationContainerCount,
-      command: commandEvidence(precisionCommand),
+      command: {
+        ...commandEvidence(precisionCommand),
+        stdout: precisionCommand.stdout,
+        stderr: precisionCommand.stderr,
+      },
     },
   };
 }

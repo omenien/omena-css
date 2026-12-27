@@ -432,7 +432,13 @@
       "sourcePath": "rust/crates/omena-query/src/style/transform.rs",
       "from": ".reduce(FactPrecision::bounded_by)\n        .unwrap_or(FactPrecision::Unknown);\n    if !closed_set_enumeration_candidate",
       "to": ".reduce(FactPrecision::bounded_by)\n        .unwrap_or(FactPrecision::Conservative);\n    if !closed_set_enumeration_candidate",
-      "command": ["pnpm", "exec", "tsx", "scripts/check-rust-precision-floor.ts"],
+      "command": [
+        "node",
+        "--import",
+        "tsx",
+        "scripts/check-rust-precision-floor-mutation.ts",
+        "--verify-manifest"
+      ],
       "expectedFailure": "closedSetFiniteReachability.emptyInputPrecision"
     },
     {
@@ -440,7 +446,7 @@
       "sourcePath": "rust/crates/omena-query-core/src/lib.rs",
       "from": "AnalysisPrecisionV1::from_axes(\n                ValueDomainPrecisionV1::ClassValueFlow,\n                FlowPrecisionV1::from_dataflow_mode(complete_dataflow),",
       "to": "AnalysisPrecisionV1::from_axes(\n                ValueDomainPrecisionV1::ClassValueFlow,\n                FlowPrecisionV1::IncrementalDataflow,",
-      "command": ["pnpm", "exec", "tsx", "scripts/check-rust-precision-floor.ts"],
+      "command": ["node", "--import", "tsx", "scripts/check-rust-precision-authority.ts"],
       "expectedFailure": "production precision emission point census"
     },
     {
@@ -448,7 +454,13 @@
       "sourcePath": "rust/crates/omena-query-core/src/lib.rs",
       "from": "ProviderCompletenessV1::from_unresolved_count(\n                    input.expression_index().unresolved_count(),\n                ),",
       "to": "ProviderCompletenessV1::from_unresolved_count(0),",
-      "command": ["pnpm", "exec", "tsx", "scripts/check-rust-precision-floor.ts"],
+      "command": [
+        "node",
+        "--import",
+        "tsx",
+        "scripts/check-rust-precision-floor-mutation.ts",
+        "--verify-manifest"
+      ],
       "expectedFailure": "provider.missingTypeFacts"
     },
     {
@@ -456,7 +468,13 @@
       "sourcePath": "rust/crates/omena-query-core/src/lib.rs",
       "from": "WorldAssumptionV1::from_closed_world(input.sources.iter().all(|source| {\n                    source.document.class_expressions.iter().all(|expression| {\n                        input\n                            .styles\n                            .iter()\n                            .any(|style| style.file_path == expression.scss_module_path)\n                    })\n                })),",
       "to": "WorldAssumptionV1::from_closed_world(true),",
-      "command": ["pnpm", "exec", "tsx", "scripts/check-rust-precision-floor.ts"],
+      "command": [
+        "node",
+        "--import",
+        "tsx",
+        "scripts/check-rust-precision-floor-mutation.ts",
+        "--verify-manifest"
+      ],
       "expectedFailure": "world.missingStyles"
     },
     {
@@ -518,7 +536,7 @@
       "sourcePath": "rust/crates/omena-query/src/style/source_refs.rs",
       "from": "FlowPrecisionV1::SourceSyntaxIndex,\n            ContextPrecisionV1::PerSourceReference,",
       "to": "FlowPrecisionV1::SourceSyntaxIndex,\n            ContextPrecisionV1::ContextInsensitive,",
-      "command": ["pnpm", "exec", "tsx", "scripts/check-rust-precision-floor.ts"],
+      "command": ["node", "--import", "tsx", "scripts/check-rust-precision-authority.ts"],
       "expectedFailure": "production precision emission point census"
     },
     {
@@ -526,15 +544,15 @@
       "sourcePath": "rust/crates/omena-evidence-graph/src/analysis_precision.rs",
       "from": "            RevisionIdentityV1::Unknown,\n        )\n    }\n\n    pub const fn from_axes(",
       "to": "            RevisionIdentityV1::Unknown,\n        )\n    }\n\n    pub const fn fully_favorable_probe() -> Self {\n        Self {\n            value_domain: ValueDomainPrecisionV1::ExactClassValue,\n            flow: FlowPrecisionV1::RepresentationBound,\n            context: ContextPrecisionV1::ValueLocal,\n            provider_completeness: ProviderCompletenessV1::Complete,\n            world_assumption: WorldAssumptionV1::Closed,\n            revision: RevisionIdentityV1::Current,\n        }\n    }\n\n    pub const fn from_axes(",
-      "command": ["pnpm", "exec", "tsx", "scripts/check-rust-precision-floor.ts"],
-      "expectedFailure": "AnalysisPrecisionV1 Self constructor census"
+      "command": ["node", "--import", "tsx", "scripts/check-rust-precision-authority.ts"],
+      "expectedFailure": "unregistered sealed-family member omena-evidence-graph::"
     },
     {
       "id": "literal-reason-machine-binding",
       "sourcePath": "rust/omena-precision-floor-authority.json",
       "from": "\"reason\": \"boundTo:provider-without-target-keeps-unresolved-axes\"",
       "to": "\"reason\": \"q\"",
-      "command": ["pnpm", "exec", "tsx", "scripts/check-rust-precision-floor.ts"],
+      "command": ["node", "--import", "tsx", "scripts/check-rust-precision-authority.ts"],
       "expectedFailure": "literal reason must be machine-bound"
     },
     {
@@ -551,7 +569,7 @@
           "to": "\"expression\": \"ValueDomainPrecisionV1::ExactClassValue\"\n        },\n        {\n          \"axis\": \"context\",\n          \"expression\": \"ContextPrecisionV1::PerExpressionGraph\"\n        }\n      ],\n      \"disposition\": {\n        \"kind\": \"probeBinding\",\n        \"bindingId\": \"incremental-flow-keeps-expression-context\"\n      },\n      \"reason\": \"fabricated favorable literal\""
         }
       ],
-      "command": ["pnpm", "exec", "tsx", "scripts/check-rust-precision-floor.ts"],
+      "command": ["node", "--import", "tsx", "scripts/check-rust-precision-authority.ts"],
       "expectedFailure": "literal reason must be machine-bound"
     },
     {
@@ -559,7 +577,13 @@
       "sourcePath": "rust/crates/omena-query/src/tests/precision_floor_manifest.rs",
       "from": "fn observation(output: &str, after: impl Into<String>) -> Value {\n    json!({ \"output\": output, \"after\": after.into() })\n}",
       "to": "fn observation(output: &str, after: impl Into<String>) -> Value {\n    let _derived = after.into();\n    let after = match output {\n        \"closedSetFiniteReachability.openWorldPrecision\" => \"heuristic\",\n        \"closedSetFiniteReachability.nonEnumeratedPrecision\" => \"heuristic\",\n        \"closedSetFiniteReachability.missingMemberPrecision\" => \"heuristic\",\n        \"cssModulesUnusedExportFlow.safeGhost.precision\" => \"conservative\",\n        \"globalClassFallthrough.precision\" => \"heuristic\",\n        \"missing-module.precision\" => \"unknown\",\n        \"missingResolvedClassDomain.precision\" => \"unknown\",\n        \"sourcePrecisionReference.precision\" => \"unknown\",\n        \"cascadeAtPosition.precision\" => \"exact\",\n        \"closedSetFiniteReachability.emptyInputPrecision\" => \"unknown\",\n        \"cascadeAtPosition.unresolved.precision\" => \"unknown\",\n        \"analysisPrecision.contextSensitivity\" => \"k-cfa\",\n        _ => panic!(\"unregistered literal manifest output: {output}\"),\n    };\n    json!({ \"output\": output, \"after\": after })\n}",
-      "command": ["pnpm", "exec", "tsx", "scripts/check-rust-precision-floor.ts"],
+      "command": [
+        "node",
+        "--import",
+        "tsx",
+        "scripts/check-rust-precision-floor-mutation.ts",
+        "--verify-manifest"
+      ],
       "expectedFailure": "challenged executable manifest observation"
     }
   ],
