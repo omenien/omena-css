@@ -5,7 +5,7 @@
     "fileCount": 93,
     "patternSha256": "3d142b359e06a0b85d1d9713cda4a6405e573a53f1eafb8d95f01ca3d4ddcf0d"
   },
-  "resolverSha256": "054d439070159f7b95b725f49d283e8963b35f88109c5f1b6a8afa276616b4fa",
+  "resolverSha256": "d16a8957eb3a77f4c4f8124abdcf651b90b3faa19158ceb17072f5b4f0764883",
   "predicateAuthority": {
     "modulePath": "packages/check-orchestrator/src/evidence/predicates/index.ts",
     "sha256": "f668e12d600b8ce6669543a284d07c50e02037d65c308b71a18e409389717489"
