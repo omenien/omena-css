@@ -302,7 +302,7 @@
     {
       "workflow": "sccache-divergence.yml",
       "job": "divergence",
-      "semanticDigest": "86f0850ec342a051cfee99a8729407caf0b2bf185a1ac453bca5af6de7b2981c"
+      "semanticDigest": "f193c42b7d1737f3f70ef78506b2353321ed68662a0b74377dfaf9697286835e"
     },
     {
       "workflow": "security-audit.yml",
