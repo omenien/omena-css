@@ -2,7 +2,7 @@
   "schemaVersion": "0",
   "product": "release.non-publishing-workflow-jobs",
   "expectedEnvironmentProtection": true,
-  "entryCount": 63,
+  "entryCount": 64,
   "entries": [
     {
       "workflow": "_build-native-binaries.yml",
@@ -42,7 +42,12 @@
     {
       "workflow": "census-instrument.yml",
       "job": "census-instrument",
-      "semanticDigest": "9f4ec1e51bbb9f061498a5a51033aaf438a416f9829974681f5e23553f7534aa"
+      "semanticDigest": "08aaec150240b626bad29682b499472f80370114e16e9c51f1c3e070499690e8"
+    },
+    {
+      "workflow": "census-instrument.yml",
+      "job": "report-census-instrument",
+      "semanticDigest": "64a3362bfaa58c4b72bc18f9133e554e2770b0cc70e440190d0b978295544f81"
     },
     {
       "workflow": "ci-probe.yml",
