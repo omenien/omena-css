@@ -1,4 +1,4 @@
-//! The final projection for all rename providers. A navigation hit alone
+//! The final projection for rename providers and diagnostic insertions. A navigation hit alone
 //! never authorizes a write. Check all documents before returning any edits.
 use std::collections::{BTreeMap, btree_map::Entry};
 
@@ -36,10 +36,26 @@ pub(super) fn current_disk_or_overlay(state: &LspShellState, doc: &LspTextDocume
 }
 
 pub(super) fn project(state: &LspShellState, edits: Vec<OmenaQueryWorkspaceTextEditV0>) -> Value {
-    checked(state, edits).unwrap_or(Value::Null)
+    checked(state, edits, false).unwrap_or(Value::Null)
 }
 
-fn checked(state: &LspShellState, edits: Vec<OmenaQueryWorkspaceTextEditV0>) -> Option<Value> {
+/// A code action may insert at exactly one checked position. Rename must
+/// still replace a nonempty span, including when it has only one edit.
+pub(super) fn project_insertion(
+    state: &LspShellState,
+    edit: OmenaQueryWorkspaceTextEditV0,
+) -> Option<Value> {
+    if edit.new_text.is_empty() {
+        return None;
+    }
+    checked(state, vec![edit], true)
+}
+
+fn checked(
+    state: &LspShellState,
+    edits: Vec<OmenaQueryWorkspaceTextEditV0>,
+    insertion: bool,
+) -> Option<Value> {
     if edits.is_empty() {
         return None;
     }
@@ -75,7 +91,7 @@ fn checked(state: &LspShellState, edits: Vec<OmenaQueryWorkspaceTextEditV0>) -> 
         for (range, new_text) in group {
             let start = offset(range.start)?;
             let end = offset(range.end)?;
-            if start < last || start >= end || doc.text.get(start..end).is_none() {
+            if start < last || (start == end) != insertion || doc.text.get(start..end).is_none() {
                 return None;
             }
             last = end;

@@ -52,6 +52,7 @@ impl omena_query::OmenaQuerySourceSelectorReferenceCandidateV0
 impl omena_query::OmenaQuerySourceSelectorReferenceCandidateV0
 impl omena_query::OmenaQueryStyleDiagnosticV0
 impl omena_query::OmenaQueryStyleDiagnosticsForFileV0
+impl omena_query::OmenaQueryStyleDiagnosticsRequestV0<'_>
 impl omena_query::OmenaQueryStyleMemoHostV0
 impl omena_query::OmenaQueryStyleResolutionInputsV0
 impl omena_query::OmenaQueryStyleWorkspaceTransactionV0
@@ -107,6 +108,7 @@ pub enum omena_query::OmenaQueryExplainSymbolKindV0
 pub enum omena_query::OmenaQueryExternalModuleModeV0
 pub enum omena_query::OmenaQueryExternalSifImportOriginV0
 pub enum omena_query::OmenaQueryExternalSifTrustSourceV1
+pub enum omena_query::OmenaQueryStyleRepairV0
 pub enum omena_query::OmenaSdkBuildVerificationProfileV0
 pub enum omena_query::OmenaSdkBuildVerificationReasonV0
 pub enum omena_query::OmenaSdkResponsePartitionV0
@@ -167,6 +169,7 @@ pub fn omena_query::OmenaQuerySourceSelectorReferenceCandidateV0::selector_occur
 pub fn omena_query::OmenaQueryStyleDiagnosticV0::linear_provenance(&self) -> omena_abstract_value::types::LinearProvenanceV0<omena_abstract_value::semiring::NaturalCountProvenanceSemiringV0>
 pub fn omena_query::OmenaQueryStyleDiagnosticV0::polynomial_provenance(&self) -> omena_abstract_value::types::PolynomialProvenanceV0
 pub fn omena_query::OmenaQueryStyleDiagnosticsForFileV0::retain_observed_diagnostics(&mut self, &str, &str, &[omena_query::OmenaQueryStyleHoverCandidateV0], bool, bool)
+pub fn omena_query::OmenaQueryStyleDiagnosticsRequestV0<'_>::diagnostic_repairs(&self) -> alloc::vec::Vec<(omena_query::OmenaQueryStyleDiagnosticV0, omena_query::OmenaQueryStyleRepairV0)>
 pub fn omena_query::OmenaQueryStyleDocumentSummaryV0::eq(&self, &Self) -> bool
 pub fn omena_query::OmenaQueryStyleHoverCandidateV0::cmp(&self, &Self) -> core::cmp::Ordering
 pub fn omena_query::OmenaQueryStyleHoverCandidateV0::eq(&self, &Self) -> bool
@@ -1262,6 +1265,12 @@ pub omena_query::OmenaQueryStyleHoverRenderPartsV0::snippet: alloc::string::Stri
 pub omena_query::OmenaQueryStyleHoverRenderPartsV0::value: core::option::Option<alloc::string::String>
 pub omena_query::OmenaQueryStylePackageManifestV0::package_json_path: alloc::string::String
 pub omena_query::OmenaQueryStylePackageManifestV0::package_json_source: alloc::string::String
+pub omena_query::OmenaQueryStyleRepairV0::CreateModule
+pub omena_query::OmenaQueryStyleRepairV0::CreateModule::candidates: alloc::vec::Vec<alloc::string::String>
+pub omena_query::OmenaQueryStyleRepairV0::CreateModule::specifier: alloc::string::String
+pub omena_query::OmenaQueryStyleRepairV0::Insert
+pub omena_query::OmenaQueryStyleRepairV0::Insert::edit: omena_query::OmenaQueryWorkspaceTextEditV0
+pub omena_query::OmenaQueryStyleRepairV0::Insert::label: alloc::string::String
 pub omena_query::OmenaQueryStyleResolutionInputsV0::bundler_path_mappings: alloc::vec::Vec<omena_resolver::types::OmenaResolverBundlerPathAliasMappingV0>
 pub omena_query::OmenaQueryStyleResolutionInputsV0::disk_style_path_identities: alloc::vec::Vec<omena_query::OmenaQueryStyleModuleDiskCandidateIdentityV0>
 pub omena_query::OmenaQueryStyleResolutionInputsV0::external_sif_cache_fingerprint: core::option::Option<alloc::string::String>

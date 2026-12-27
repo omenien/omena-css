@@ -97,6 +97,7 @@ pub fn summarize_omena_query_css_modules_resolution_style_diagnostics(
         package_manifests,
         &resolution_inputs,
         Some(&resolver_identity_index),
+        None,
     )
 }
 
@@ -111,6 +112,7 @@ pub(super) fn summarize_omena_query_css_modules_resolution_style_diagnostics_fro
     package_manifests: &[OmenaQueryStylePackageManifestV0],
     resolution_inputs: &OmenaQueryStyleResolutionInputsV0,
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
+    mut repairs: Option<&mut super::repairs::Sites>,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
     let dialect = omena_parser_dialect_for_style_path(target_style_path);
     let target_facts = collect_omena_query_omena_parser_style_facts_raw(target_source, dialect);
@@ -148,18 +150,17 @@ pub(super) fn summarize_omena_query_css_modules_resolution_style_diagnostics_fro
             let Some(source) = edge.import_source.as_deref() else {
                 continue;
             };
-            let Some(resolved_style_path) =
-                resolve_style_module_source_with_path_mappings_and_identity_index(
-                    target_style_path,
-                    source,
-                    &available_style_paths,
-                    package_manifests,
-                    resolution_inputs.bundler_path_mappings.as_slice(),
-                    resolution_inputs.tsconfig_path_mappings.as_slice(),
-                    resolution_inputs.disk_style_path_identities.as_slice(),
-                    resolver_identity_index,
-                )
-            else {
+            let resolution = style_module_resolution(
+                target_style_path,
+                source,
+                &available_style_paths,
+                package_manifests,
+                resolution_inputs.bundler_path_mappings.as_slice(),
+                resolution_inputs.tsconfig_path_mappings.as_slice(),
+                resolution_inputs.disk_style_path_identities.as_slice(),
+                resolver_identity_index,
+            );
+            let Some(resolved_style_path) = resolution.resolved_style_path else {
                 diagnostics.push(OmenaQueryStyleDiagnosticV0 {
                     code: "missingComposedModule",
                     severity: "warning",
@@ -176,6 +177,9 @@ pub(super) fn summarize_omena_query_css_modules_resolution_style_diagnostics_fro
                     polynomial_provenance: None,
                     cross_file_scc: None,
                 });
+                if let Some(sites) = &mut repairs {
+                    sites.module(diagnostics.last(), source, resolution.candidates);
+                }
                 continue;
             };
             resolved_style_path
@@ -223,6 +227,9 @@ pub(super) fn summarize_omena_query_css_modules_resolution_style_diagnostics_fro
                 polynomial_provenance: None,
                 cross_file_scc: None,
             });
+            if let Some(sites) = &mut repairs {
+                sites.selector(diagnostics.last(), &target_style, &target_name);
+            }
         }
     }
 
@@ -238,18 +245,17 @@ pub(super) fn summarize_omena_query_css_modules_resolution_style_diagnostics_fro
                 end: end as usize,
             },
         );
-        let Some(resolved_style_path) =
-            resolve_style_module_source_with_path_mappings_and_identity_index(
-                target_style_path,
-                &edge.import_source,
-                &available_style_paths,
-                package_manifests,
-                resolution_inputs.bundler_path_mappings.as_slice(),
-                resolution_inputs.tsconfig_path_mappings.as_slice(),
-                resolution_inputs.disk_style_path_identities.as_slice(),
-                resolver_identity_index,
-            )
-        else {
+        let resolution = style_module_resolution(
+            target_style_path,
+            &edge.import_source,
+            &available_style_paths,
+            package_manifests,
+            resolution_inputs.bundler_path_mappings.as_slice(),
+            resolution_inputs.tsconfig_path_mappings.as_slice(),
+            resolution_inputs.disk_style_path_identities.as_slice(),
+            resolver_identity_index,
+        );
+        let Some(resolved_style_path) = resolution.resolved_style_path else {
             if reported_missing_value_modules.insert(edge.import_source.clone()) {
                 diagnostics.push(OmenaQueryStyleDiagnosticV0 {
                     code: "missingValueModule",
@@ -270,6 +276,13 @@ pub(super) fn summarize_omena_query_css_modules_resolution_style_diagnostics_fro
                     polynomial_provenance: None,
                     cross_file_scc: None,
                 });
+                if let Some(sites) = &mut repairs {
+                    sites.module(
+                        diagnostics.last(),
+                        &edge.import_source,
+                        resolution.candidates,
+                    );
+                }
             }
             continue;
         };
@@ -312,6 +325,9 @@ pub(super) fn summarize_omena_query_css_modules_resolution_style_diagnostics_fro
             polynomial_provenance: None,
             cross_file_scc: None,
         });
+        if let Some(sites) = &mut repairs {
+            sites.value(diagnostics.last(), &resolved_style_path, &edge.remote_name);
+        }
     }
 
     diagnostics

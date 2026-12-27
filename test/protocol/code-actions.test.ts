@@ -131,7 +131,11 @@ describe("code-action protocol", () => {
         filePath.endsWith("Button.module.scss") ? COMPOSING_SCSS : null,
       typeResolver: undefined,
     });
-    await client.initialize();
+    await client.initialize({
+      capabilities: {
+        workspace: { workspaceEdit: { documentChanges: true, resourceOperations: ["create"] } },
+      },
+    });
     client.initialized();
     client.didOpen({
       textDocument: {
@@ -152,16 +156,29 @@ describe("code-action protocol", () => {
       codeActionParams(BUTTON_SCSS_URI, [missingModule!], missingModule!.range),
     );
     expect(actions).not.toBeNull();
+    const create = actions?.find((item) => item.title === "Create Base.module.scss");
+    expect(create).toMatchObject({
+      kind: CodeActionKind.QuickFix,
+      edit: {
+        documentChanges: [
+          {
+            kind: "create",
+            uri: "file:///fake/workspace/src/Base.module.scss",
+            options: { overwrite: false, ignoreIfExists: false },
+          },
+        ],
+      },
+    });
     const action = (
       actions as Array<{
         title: string;
         kind: string;
-        edit?: { changes?: Record<string, Array<{ newText: string }>> };
+        edit?: { documentChanges?: Array<{ edits?: Array<{ newText: string }> }> };
       }>
     ).find((candidate) => candidate.title === "Suppress this diagnostic on the next line");
     expect(action).toBeDefined();
     expect(action!.kind).toBe(CodeActionKind.QuickFix);
-    expect(action!.edit?.changes?.[BUTTON_SCSS_URI]?.[0]?.newText).toContain(
+    expect(action!.edit?.documentChanges?.[0]?.edits?.[0]?.newText).toContain(
       "omena-ignore-next-line",
     );
   });
@@ -209,6 +226,14 @@ describe("code-action protocol", () => {
       codeActionParams(BUTTON_SCSS_URI, [missingSelector!], missingSelector!.range),
     );
     expect(actions).not.toBeNull();
+    expect(actions?.find((item) => item.title.startsWith("Add '"))).toMatchObject({
+      kind: CodeActionKind.QuickFix,
+      edit: {
+        changes: {
+          ["file:///fake/workspace/src/Base.module.scss"]: [{ newText: "\n\n.base {\n}\n" }],
+        },
+      },
+    });
     const action = (
       actions as Array<{
         title: string;
@@ -269,6 +294,14 @@ describe("code-action protocol", () => {
       codeActionParams(BUTTON_SCSS_URI, [missingValue!], missingValue!.range),
     );
     expect(actions).not.toBeNull();
+    expect(actions?.find((item) => item.title.startsWith("Add '"))).toMatchObject({
+      kind: CodeActionKind.QuickFix,
+      edit: {
+        changes: {
+          ["file:///fake/workspace/src/tokens.module.scss"]: [{ newText: "\n@value secondary: ;" }],
+        },
+      },
+    });
     const action = (
       actions as Array<{
         title: string;
@@ -313,6 +346,10 @@ describe("code-action protocol", () => {
       codeActionParams(BUTTON_SCSS_URI, [missingKeyframes!], missingKeyframes!.range),
     );
     expect(actions).not.toBeNull();
+    expect(actions?.find((item) => item.title.startsWith("Add '"))).toMatchObject({
+      kind: CodeActionKind.QuickFix,
+      edit: { changes: { [BUTTON_SCSS_URI]: [{ newText: "@keyframes fade {\n}\n\n" }] } },
+    });
     const action = (
       actions as Array<{
         title: string;
@@ -356,6 +393,10 @@ describe("code-action protocol", () => {
       codeActionParams(BUTTON_SCSS_URI, [missingVariable!], missingVariable!.range),
     );
     expect(actions).not.toBeNull();
+    expect(actions?.find((item) => item.title.startsWith("Add '"))).toMatchObject({
+      kind: CodeActionKind.QuickFix,
+      edit: { changes: { [BUTTON_SCSS_URI]: [{ newText: "$missing: ;\n\n" }] } },
+    });
     const action = (
       actions as Array<{
         title: string;
@@ -366,5 +407,40 @@ describe("code-action protocol", () => {
     expect(action!.edit?.changes?.[BUTTON_SCSS_URI]?.[0]?.newText).toContain(
       "omena-ignore-next-line",
     );
+  });
+
+  it("refuses file creation without support and refuses obsolete or forged diagnostics", async () => {
+    const text = '.item { composes: x from "./Missing.module.css"; }';
+    client = createInProcessServer();
+    await client.initialize({
+      capabilities: { workspace: { workspaceEdit: { documentChanges: true } } },
+    });
+    client.initialized();
+    client.didOpen({
+      textDocument: { uri: BUTTON_SCSS_URI, languageId: "scss", version: 1, text },
+    });
+    const [diagnostic] = await client.waitForDiagnostics(BUTTON_SCSS_URI);
+    expect(diagnostic?.code).toBe("missingComposedModule");
+    const params = codeActionParams(BUTTON_SCSS_URI, [diagnostic!]);
+    const actions = await client.codeAction(params);
+    expect(actions?.length).toBeGreaterThan(0);
+    expect(actions?.some((item) => item.title.startsWith("Create "))).toBe(false);
+    const forged = {
+      ...diagnostic!,
+      data: {
+        createSelector: {
+          uri: BUTTON_TSX_URI,
+          newText: "arbitrary",
+          selectorName: "forged",
+          range: ZERO_RANGE,
+        },
+      },
+    };
+    expect(await client.codeAction(codeActionParams(BUTTON_SCSS_URI, [forged]))).toBeNull();
+    client.didChange({
+      textDocument: { uri: BUTTON_SCSS_URI, version: 2 },
+      contentChanges: [{ text: ".item {}" }],
+    });
+    expect(await client.codeAction(params)).toBeNull();
   });
 });

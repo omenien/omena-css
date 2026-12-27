@@ -791,7 +791,7 @@ pub use style::{
     OmenaQueryCssModulesInterfaceBundleV0, OmenaQueryCssModulesInterfaceSummaryViewV0,
     OmenaQueryDynamicClassnameMTierInputV0, OmenaQueryExternalModuleModeV0,
     OmenaQueryModuleInterfaceChangeProjectionV0, OmenaQueryStyleCascadeNarrowingSubstrateV0,
-    OmenaQueryStyleDiagnosticsRequestV0, OmenaQueryTargetCheckV0,
+    OmenaQueryStyleDiagnosticsRequestV0, OmenaQueryStyleRepairV0, OmenaQueryTargetCheckV0,
     OmenaQueryTargetConsumerBuildInputsV0, OmenaWorkspaceMonikerInput,
     attach_omena_query_consumer_build_bundle_summary,
     attach_omena_query_consumer_build_source_map_v3_with_sources,

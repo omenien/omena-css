@@ -151,10 +151,13 @@ pub fn summarize_omena_query_missing_keyframes_diagnostics(
     style_uri: &str,
     source: &str,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
-    keyframes(&FileFacts::new(style_uri, source))
+    keyframes(&FileFacts::new(style_uri, source), None)
 }
 
-pub(super) fn keyframes(input: &FileFacts<'_>) -> Vec<OmenaQueryStyleDiagnosticV0> {
+pub(super) fn keyframes(
+    input: &FileFacts<'_>,
+    mut repairs: Option<&mut super::repairs::Sites>,
+) -> Vec<OmenaQueryStyleDiagnosticV0> {
     use omena_parser::KeyframeDefinitionV0 as Definition;
     let source = input.resident.document.text();
     input
@@ -191,7 +194,7 @@ pub(super) fn keyframes(input: &FileFacts<'_>) -> Vec<OmenaQueryStyleDiagnosticV
                         )
                     }
                 };
-            Some(OmenaQueryStyleDiagnosticV0 {
+            let diagnostic = OmenaQueryStyleDiagnosticV0 {
                 code,
                 severity,
                 message,
@@ -213,7 +216,13 @@ pub(super) fn keyframes(input: &FileFacts<'_>) -> Vec<OmenaQueryStyleDiagnosticV
                 cascade_confidence: None,
                 polynomial_provenance: None,
                 cross_file_scc: None,
-            })
+            };
+            if code == "missingKeyframes"
+                && let Some(sites) = &mut repairs
+            {
+                sites.keyframes(&diagnostic, input.uri, &a.name);
+            }
+            Some(diagnostic)
         })
         .collect()
 }

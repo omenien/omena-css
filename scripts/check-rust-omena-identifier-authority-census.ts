@@ -2194,6 +2194,12 @@ function flowReviewKey(input: typeof census.propertyIdentity.authoredEscapeClosu
 }
 const reviewedFlowTransitions: readonly { from: string; to: string; reason: string }[] = [
   {
+    from: "sha256:86c4bbbf1c9d0533a5b06d2fe3c8c1481fdee4cb4c9239d2776126ee860c89e6",
+    to: "sha256:1c12d44a32aadc7729cee36e67560aacb29387717309cc07f7a994f7c1b53761",
+    reason:
+      "The optional repair collector borrows a typed Sites map at thirteen modeled sites. Five Vec.last reads pair freshly emitted diagnostics with resolver or parser facts. One BTreeMap.get reads the current document by its resolved URI. Authored property spelling goes only to the displayed label. No new identity call, binding, dispatch or unresolved flow.",
+  },
+  {
     from: "sha256:18cd553cbfbbcd3249bff89da19eb1c9e4acff5afb4a6a92f7a7f242aba9ac3d",
     to: "sha256:86c4bbbf1c9d0533a5b06d2fe3c8c1481fdee4cb4c9239d2776126ee860c89e6",
     reason:

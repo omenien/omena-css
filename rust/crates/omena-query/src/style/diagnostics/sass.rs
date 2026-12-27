@@ -395,6 +395,7 @@ fn summarize_omena_query_missing_sass_symbol_diagnostics_for_workspace_with_sifs
         tsconfig_path_mappings,
         &style_fact_entries,
         &resolution,
+        None,
     )
 }
 
@@ -408,6 +409,7 @@ pub(super) fn summarize_omena_query_missing_sass_symbol_diagnostics_for_workspac
     tsconfig_path_mappings: &[OmenaResolverTsconfigPathMappingV0],
     style_fact_entries: &[OmenaQueryStyleFactEntry],
     resolution: &OmenaQuerySassModuleCrossFileResolutionV0,
+    mut repairs: Option<&mut super::repairs::Sites>,
 ) -> Vec<OmenaQueryStyleDiagnosticV0> {
     let Some(target) = style_sources
         .iter()
@@ -512,6 +514,16 @@ pub(super) fn summarize_omena_query_missing_sass_symbol_diagnostics_for_workspac
             polynomial_provenance: None,
             cross_file_scc: None,
         });
+        if symbol.namespace.is_none()
+            && let Some(sites) = &mut repairs
+        {
+            sites.symbol(
+                diagnostics.last(),
+                target_style_path,
+                symbol.symbol_kind,
+                &symbol.name,
+            );
+        }
     }
 
     diagnostics

@@ -1114,6 +1114,7 @@ impl OmenaQueryCommittedWaveSubstrateV0 {
         resolver_identity_index,
         self.source_corpus_complete,
         Some(&self.shared_passes),
+        None,
     )
     }
 }
@@ -1218,6 +1219,7 @@ fn resolve_committed_target_diagnostics_for_corpus(
         resolver_identity_index,
         source_corpus_complete,
         precomputed_unused_selector,
+        None,
     )
 }
 

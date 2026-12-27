@@ -11,6 +11,8 @@ mod cross_file_scc;
 mod css_modules;
 mod external_sif;
 mod render;
+mod repairs;
+pub use repairs::OmenaQueryStyleRepairV0;
 mod replica_ensemble;
 mod sass;
 mod sass_builtins;
@@ -247,7 +249,13 @@ pub fn summarize_omena_query_style_diagnostics_for_file_with_deep_analysis(
 ) -> OmenaQueryStyleDiagnosticsForFileV0 {
     let input = single_file::FileFacts::new(style_uri, source);
     let local = super::module_values::DiagnosticValues::for_file(&input.resident);
-    diagnostics_with_values(&input, candidates, deep_analysis, local.get(style_uri))
+    diagnostics_with_values(
+        &input,
+        candidates,
+        deep_analysis,
+        local.get(style_uri),
+        None,
+    )
 }
 
 fn diagnostics_with_values(
@@ -255,6 +263,7 @@ fn diagnostics_with_values(
     candidates: &[OmenaQueryStyleHoverCandidateV0],
     deep_analysis: bool,
     values: Option<&super::module_values::DeclarationBindings>,
+    repairs: Option<&mut repairs::Sites>,
 ) -> OmenaQueryStyleDiagnosticsForFileV0 {
     let style_uri = input.uri;
     let source = input.resident.document.text();
@@ -266,7 +275,7 @@ fn diagnostics_with_values(
         candidates,
         values,
     ));
-    diagnostics.extend(single_file::keyframes(input));
+    diagnostics.extend(single_file::keyframes(input, repairs));
     diagnostics.extend(sass::import_hints(input));
     diagnostics.extend(sass::symbols(input));
     diagnostics.extend(sass::extend_targets(input));
@@ -477,6 +486,15 @@ pub struct OmenaQueryStyleDiagnosticsRequestV0<'a> {
 pub fn summarize_omena_query_style_diagnostics(
     request: &OmenaQueryStyleDiagnosticsRequestV0<'_>,
 ) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
+    summarize_with_repairs(request, None)
+}
+
+// An opt-in side result, populated by the same rule that reports the
+// diagnostic. Normal diagnostic waves retain neither edits nor document text.
+fn summarize_with_repairs(
+    request: &OmenaQueryStyleDiagnosticsRequestV0<'_>,
+    mut repairs: Option<&mut repairs::Sites>,
+) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
     // Build one target-independent substrate, then run per-target diagnostics
     // over it. The memoized path reuses the same workspace-keyed substrate
     // contract, while direct callers preserve identical construction.
@@ -500,6 +518,9 @@ pub fn summarize_omena_query_style_diagnostics(
         &available_style_paths,
         &resolver_identity_index,
     );
+    if let Some(sites) = &mut repairs {
+        sites.attach_documents(&substrate.style_fact_entries);
+    }
     summarize_omena_query_style_diagnostics_for_workspace_file_with_external_mode_and_sifs_and_resolution_inputs_and_suppression_mode_with_substrate_and_shared(
         request.target_style_path,
         request.style_sources,
@@ -514,6 +535,7 @@ pub fn summarize_omena_query_style_diagnostics(
         Some(&resolver_identity_index),
         request.source_corpus_complete,
         None::<&substrate::OmenaQueryWorkspaceSharedPassProductsV0>,
+        repairs,
     )
 }
 
@@ -597,6 +619,7 @@ pub(in crate::style) fn summarize_omena_query_style_diagnostics_for_workspace_fi
         resolver_identity_index,
         false,
         None::<&substrate::OmenaQueryWorkspaceSharedPassProductsV0>,
+        None,
     )
 }
 
@@ -621,6 +644,7 @@ pub(in crate::style) fn summarize_omena_query_style_diagnostics_for_workspace_fi
     resolver_identity_index: Option<&OmenaResolverStyleModuleConfirmationIdentityIndexV0>,
     source_corpus_complete: bool,
     shared_passes: Option<&impl OmenaQueryWorkspaceSharedDiagnosticsV0>,
+    mut repairs: Option<&mut repairs::Sites>,
 ) -> Option<OmenaQueryStyleDiagnosticsForFileV0> {
     let target = style_sources
         .iter()
@@ -632,6 +656,7 @@ pub(in crate::style) fn summarize_omena_query_style_diagnostics_for_workspace_fi
         candidates.candidates.as_slice(),
         false,
         substrate.values.get(target_style_path),
+        repairs.as_deref_mut(),
     );
     summary
         .diagnostics
@@ -663,6 +688,7 @@ pub(in crate::style) fn summarize_omena_query_style_diagnostics_for_workspace_fi
             resolution_inputs.tsconfig_path_mappings.as_slice(),
             &substrate.style_fact_entries,
             &substrate.sass_resolution_with_external_sifs,
+            repairs.as_deref_mut(),
         ),
     );
     summary.diagnostics.extend(
@@ -673,6 +699,7 @@ pub(in crate::style) fn summarize_omena_query_style_diagnostics_for_workspace_fi
             package_manifests,
             resolution_inputs,
             resolver_identity_index,
+            repairs,
         ),
     );
     summary.diagnostics.extend(

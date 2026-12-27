@@ -22,6 +22,13 @@ pub(crate) fn initialize_workspace_folders(state: &mut LspShellState, params: Op
         .and_then(|value| value.pointer("/capabilities/workspace/workspaceEdit/documentChanges"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    state.client_supports_create_file = state.client_supports_document_changes
+        && params
+            .and_then(|value| {
+                value.pointer("/capabilities/workspace/workspaceEdit/resourceOperations")
+            })
+            .and_then(Value::as_array)
+            .is_some_and(|operations| operations.iter().any(|op| op == "create"));
     state.client_supports_work_done_progress = params
         .and_then(|value| value.pointer("/capabilities/window/workDoneProgress"))
         .and_then(Value::as_bool)

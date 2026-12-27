@@ -52,12 +52,12 @@
       }
     },
     "currentSurfaceAccounting": {
-      "defaultRootNameCount": 653,
-      "allFeaturesRootNameCount": 738,
+      "defaultRootNameCount": 654,
+      "allFeaturesRootNameCount": 739,
       "allFeaturesOnlyRootNameCount": 85,
-      "defaultRootNameLossFromPickup": 216,
-      "allFeaturesRootNameLossFromPickup": 192,
-      "postPickupPublicAdditionCount": 86,
+      "defaultRootNameLossFromPickup": 215,
+      "allFeaturesRootNameLossFromPickup": 191,
+      "postPickupPublicAdditionCount": 87,
       "postPickupPublicAdditionNames": [
         "AnalysisPrecisionV1",
         "ContextPrecisionV1",
@@ -89,6 +89,7 @@
         "OmenaQuerySourceModuleRequestsV0",
         "OmenaQuerySourceReadSetV0",
         "OmenaQueryStyleDiagnosticsRequestV0",
+        "OmenaQueryStyleRepairV0",
         "OmenaQueryTargetCheckV0",
         "OmenaSassBindingRangesV0",
         "OmenaSdkSourceDiagnosticsRequestV0",
@@ -151,8 +152,8 @@
       "defaultOnlyNarrowingCount": 44,
       "retiredRefreshSurfaceCount": 3,
       "restoredCompatibilityPromiseCount": 3,
-      "defaultLossResidueCount": -59,
-      "defaultLossResidueEquation": "44 - 20 + 3 - 86 = -59",
+      "defaultLossResidueCount": -60,
+      "defaultLossResidueEquation": "44 - 20 + 3 - 87 = -60",
       "compiledVisibilityNamesAbsentFromPickupDefault": [
         "OmenaQueryCommittedStyleSemanticGraphV0",
         "OmenaQueryCommittedWaveSubstrateV0",

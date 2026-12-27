@@ -8,8 +8,8 @@ use crate::{
     resolution_inputs_for_workspace_uri,
 };
 use omena_query::{
-    OmenaQueryCodeActionV0, ParserPositionV0,
-    summarize_omena_query_style_refactor_code_actions_with_resolution_inputs,
+    OmenaQueryCodeActionV0, OmenaQueryStyleRepairV0, OmenaQueryWorkspaceTextEditV0,
+    ParserPositionV0, summarize_omena_query_style_refactor_code_actions_with_resolution_inputs,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -22,85 +22,14 @@ pub(crate) fn resolve_lsp_code_actions(state: &LspShellState, params: Option<&Va
         .map(Vec::as_slice)
         .unwrap_or(&[]);
 
-    let mut actions: Vec<Value> = diagnostics
-        .iter()
-        .enumerate()
-        .filter_map(|(index, diagnostic)| {
-            let payload = diagnostic
-                .pointer("/data/createCustomProperty")
-                .and_then(Value::as_object)?;
-            let uri = payload.get("uri").and_then(Value::as_str)?;
-            let range = payload.get("range")?;
-            let new_text = payload.get("newText").and_then(Value::as_str)?;
-            let property_name = payload.get("propertyName").and_then(Value::as_str)?;
-            let mut changes = serde_json::Map::new();
-            changes.insert(
-                uri.to_string(),
-                json!([
-                    {
-                        "range": range,
-                        "newText": new_text,
-                    },
-                ]),
-            );
-
-            Some(json!({
-                "title": format!("Add '{}' to {}", property_name, file_label_from_uri(uri)),
-                "kind": "quickfix",
-                "diagnostics": [diagnostic],
-                "edit": {
-                    "changes": Value::Object(changes),
-                },
-                "data": {
-                    "source": "omenaQueryStyleDiagnosticsForFile",
-                    "diagnosticIndex": index,
-                },
-            }))
-        })
-        .chain(diagnostics.iter().enumerate().filter_map(|(index, diagnostic)| {
-            let payload = diagnostic
-                .pointer("/data/createSelector")
-                .and_then(Value::as_object)?;
-            let uri = payload.get("uri").and_then(Value::as_str)?;
-            let range = payload.get("range")?;
-            let new_text = payload.get("newText").and_then(Value::as_str)?;
-            let selector_name = payload.get("selectorName").and_then(Value::as_str)?;
-            let mut changes = serde_json::Map::new();
-            changes.insert(
-                uri.to_string(),
-                json!([
-                    {
-                        "range": range,
-                        "newText": new_text,
-                    },
-                ]),
-            );
-
-            Some(json!({
-                "title": format!("Add '.{}' to {}", selector_name, file_label_from_uri(uri)),
-                "kind": "quickfix",
-                "diagnostics": [diagnostic],
-                "edit": {
-                    "changes": Value::Object(changes),
-                },
-                "data": {
-                    "source": "omenaQuerySourceSyntaxIndex",
-                    "diagnosticIndex": index,
-                },
-            }))
-        }))
-        .collect();
-
-    actions.extend(resolve_lsp_suppression_code_actions(
-        state,
-        params,
-        diagnostics,
-    ));
-
-    if diagnostics.is_empty() {
-        actions.extend(resolve_lsp_refactor_code_actions(state, params));
+    if !crate::workspace_edit::matches_request_version(state, params) {
+        return Value::Null;
     }
-
+    let actions = if diagnostics.is_empty() {
+        resolve_lsp_refactor_code_actions(state, params)
+    } else {
+        diagnostic_actions(state, &document_uri_from_params(params), diagnostics)
+    };
     if actions.is_empty() {
         Value::Null
     } else {
@@ -108,117 +37,276 @@ pub(crate) fn resolve_lsp_code_actions(state: &LspShellState, params: Option<&Va
     }
 }
 
-fn resolve_lsp_suppression_code_actions(
-    state: &LspShellState,
-    params: Option<&Value>,
-    diagnostics: &[Value],
-) -> Vec<Value> {
-    let document_uri = document_uri_from_params(params);
-    let Some(document) = state.document(document_uri.as_str()) else {
+fn diagnostic_actions(state: &LspShellState, uri: &str, supplied: &[Value]) -> Vec<Value> {
+    use crate::workspace_edit::current_disk_or_overlay;
+    let Some(document) = state.document(uri) else {
         return Vec::new();
     };
-    if !is_style_document_uri(document.uri.as_str()) {
+    if document.origin != crate::LspDocumentOrigin::Local
+        || !current_disk_or_overlay(state, document)
+    {
         return Vec::new();
     }
-
+    // Context can come from another server or an older request. Never
+    // interpolate client strings or take an edit target from this payload.
+    let live = crate::resolve_document_diagnostics_for_uri(state, uri);
+    let Some(live) = live.as_array() else {
+        return Vec::new();
+    };
+    let style = is_style_document_uri(uri);
+    let proposals = std::cell::OnceCell::new();
     let mut actions = Vec::new();
-    for (index, diagnostic) in diagnostics.iter().enumerate() {
-        let Some(code) = diagnostic.get("code").and_then(Value::as_str) else {
+    let mut suppressions = Vec::new();
+    for (index, requested) in supplied.iter().enumerate() {
+        let mut matches = live.iter().filter(|item| same_diagnostic(requested, item));
+        let Some(now) = matches.next() else { continue };
+        if matches.next().is_some() {
             continue;
+        }
+        let (repair, owner) = if style {
+            suppressions.extend(suppression_actions(state, document, now, index));
+            if !matches!(
+                now["code"].as_str(),
+                Some(
+                    "missingCustomProperty"
+                        | "missingComposedModule"
+                        | "missingValueModule"
+                        | "missingComposedSelector"
+                        | "missingImportedValue"
+                        | "missingSassSymbol"
+                        | "missingKeyframes"
+                )
+            ) {
+                continue;
+            }
+            let sites = proposals.get_or_init(|| style_repairs(state, uri));
+            let Some(range) = lsp_range_from_value(&now["range"]) else {
+                continue;
+            };
+            let Some((_, repair)) = sites.iter().find(|(d, _)| {
+                now["code"] == d.code && now["message"] == d.message && d.range == range
+            }) else {
+                continue;
+            };
+            (repair.clone(), "omenaQueryStyleDiagnosticsForFile")
+        } else {
+            let Some(repair) = source_repair(now) else {
+                continue;
+            };
+            (repair, "omenaQuerySourceSyntaxIndex")
         };
-        let Some(line) = diagnostic
-            .pointer("/range/start/line")
-            .and_then(Value::as_u64)
-            .and_then(|line| usize::try_from(line).ok())
-        else {
-            continue;
-        };
-        let character = diagnostic
-            .pointer("/range/start/character")
-            .and_then(Value::as_u64)
-            .and_then(|character| usize::try_from(character).ok())
-            .unwrap_or(0);
-
-        let indent = source_line_indent(document.text.as_str(), line);
-        let insert_range = json!({
-            "start": {
-                "line": line,
-                "character": 0,
-            },
-            "end": {
-                "line": line,
-                "character": 0,
-            },
-        });
-        let mut changes = serde_json::Map::new();
-        changes.insert(
-            document.uri.clone(),
-            json!([
-                {
-                    "range": insert_range,
-                    "newText": format!(
-                        "{indent}/* omena-ignore-next-line {code} [reason: 'TODO'] */\n"
-                    ),
-                },
-            ]),
-        );
-
-        actions.push(json!({
-            "title": "Suppress this diagnostic on the next line",
-            "kind": "quickfix",
-            "diagnostics": [diagnostic],
-            "edit": {
-                "changes": Value::Object(changes),
-            },
-            "data": {
-                "source": "omenaLspDiagnosticSuppressionCodeAction",
-                "diagnosticIndex": index,
-                "code": code,
-            },
-        }));
-
-        if let Some(block_line) =
-            enclosing_style_block_open_line(document.text.as_str(), line, character)
-        {
-            let block_indent = source_line_indent(document.text.as_str(), block_line);
-            let block_insert_range = json!({
-                "start": {
-                    "line": block_line,
-                    "character": 0,
-                },
-                "end": {
-                    "line": block_line,
-                    "character": 0,
-                },
-            });
-            let mut block_changes = serde_json::Map::new();
-            block_changes.insert(
-                document.uri.clone(),
-                json!([
-                    {
-                        "range": block_insert_range,
-                        "newText": format!(
-                            "{block_indent}/* omena-ignore {code} [reason: 'TODO'] */\n"
-                        ),
-                    },
-                ]),
-            );
-
+        if let Some((title, edit)) = checked_repair(state, document, repair) {
             actions.push(json!({
-                "title": "Suppress diagnostics in this block",
-                "kind": "quickfix",
-                "diagnostics": [diagnostic],
-                "edit": {
-                    "changes": Value::Object(block_changes),
-                },
-                "data": {
-                    "source": "omenaLspDiagnosticSuppressionCodeAction",
-                    "diagnosticIndex": index,
-                    "code": code,
-                    "scope": "block",
-                },
+                "title":title,"kind":"quickfix","diagnostics":[requested],"edit":edit,
+                "data":{"source":owner,"diagnosticIndex":index}
             }));
         }
+    }
+    actions.extend(suppressions);
+    actions
+}
+
+fn same_diagnostic(requested: &Value, live: &Value) -> bool {
+    ["range", "code", "message", "source"]
+        .iter()
+        .all(|key| requested[*key] == live[*key])
+        && requested
+            .get("severity")
+            .is_none_or(|s| *s == live["severity"])
+        && requested.get("data").is_none_or(|data| {
+            data.is_null()
+                || data.as_object().is_some_and(|obj| {
+                    obj.iter().all(|(key, value)| {
+                        // Only the snapshot and edit-bearing fields are preconditions.
+                        // Timing and scheduling evidence belongs to the publish wave.
+                        let bound = key.starts_with("create")
+                            || matches!(
+                                key.as_str(),
+                                "snapshotId" | "documentVersion" | "provenance" | "querySeverity"
+                            );
+                        !bound || live["data"].get(key) == Some(value)
+                    })
+                })
+        })
+}
+
+fn style_repairs(
+    state: &LspShellState,
+    uri: &str,
+) -> Vec<(
+    omena_query::OmenaQueryStyleDiagnosticV0,
+    OmenaQueryStyleRepairV0,
+)> {
+    let coverage = crate::workspace_index::IndexCoverage::from_view(state);
+    if coverage.style_failed {
+        return Vec::new();
+    }
+    let Some(i) =
+        crate::style_diagnostics::owned_style_diagnostics_render_inputs_for_uri(state, uri)
+    else {
+        return Vec::new();
+    };
+    omena_query::OmenaQueryStyleDiagnosticsRequestV0 {
+        target_style_path: &i.document_uri,
+        style_sources: &i.style_sources,
+        source_documents: &i.source_documents,
+        package_manifests: &i.package_manifests,
+        classname_transform: None,
+        external_mode: omena_query::OmenaQueryExternalModuleModeV0::Auto,
+        external_sifs: &i.external_sifs,
+        resolution_inputs: &i.resolution_inputs,
+        suppression_mode: omena_query::OmenaQueryDiagnosticSuppressionModeV0::Apply,
+        source_corpus_complete: !coverage.any() && !i.source_documents.is_empty(),
+    }
+    .diagnostic_repairs()
+}
+
+fn source_repair(live: &Value) -> Option<OmenaQueryStyleRepairV0> {
+    if !matches!(
+        live["code"].as_str(),
+        Some("missingStaticClass" | "missingSelector")
+    ) {
+        return None;
+    }
+    let payload = live.pointer("/data/createSelector")?;
+    let name = payload["selectorName"].as_str()?;
+    if !omena_query::is_sass_member_identifier(name, false) {
+        return None;
+    }
+    Some(OmenaQueryStyleRepairV0::Insert {
+        label: format!(".{name}"),
+        edit: OmenaQueryWorkspaceTextEditV0 {
+            uri: payload["uri"].as_str()?.into(),
+            range: lsp_range_from_value(&payload["range"])?,
+            new_text: payload["newText"].as_str()?.into(),
+        },
+    })
+}
+
+fn checked_repair(
+    state: &LspShellState,
+    document: &crate::LspTextDocumentState,
+    repair: OmenaQueryStyleRepairV0,
+) -> Option<(String, Value)> {
+    match repair {
+        OmenaQueryStyleRepairV0::Insert { label, edit } => {
+            let target = state.document(&edit.uri)?;
+            if !is_style_document_uri(&target.uri)
+                || target.uri.ends_with(".sass")
+                || target.workspace_folder_uri != document.workspace_folder_uri
+            {
+                return None;
+            }
+            let title = format!("Add '{label}' to {}", file_label_from_uri(&edit.uri));
+            Some((
+                title,
+                crate::workspace_edit::project_insertion(state, edit)?,
+            ))
+        }
+        OmenaQueryStyleRepairV0::CreateModule {
+            specifier,
+            candidates,
+        } => {
+            let uri = creatable_module(state, document, &specifier, &candidates)?;
+            Some((
+                format!("Create {}", file_label_from_uri(&uri)),
+                json!({
+                    "documentChanges":[{"kind":"create","uri":uri,
+                        "options":{"overwrite":false,"ignoreIfExists":false}}]
+                }),
+            ))
+        }
+    }
+}
+
+// File creation has no document version. Restrict it to a literal child
+// path in an existing workspace directory and require failure on a race.
+fn creatable_module(
+    state: &LspShellState,
+    document: &crate::LspTextDocumentState,
+    specifier: &str,
+    candidates: &[String],
+) -> Option<String> {
+    use crate::protocol::{file_uri_to_path, path_to_file_uri};
+    let relative = specifier.strip_prefix("./")?;
+    if !state.client_supports_create_file
+        || !state.client_supports_document_changes
+        || relative
+            .split('/')
+            .any(|c| c.is_empty() || c == "." || c == ".." || c == "node_modules")
+        || relative.contains(['\\', '?', '#', '%', ':'])
+        || relative.chars().any(char::is_control)
+        || ![".module.css", ".module.scss", ".module.less"]
+            .iter()
+            .any(|ext| relative.ends_with(ext))
+    {
+        return None;
+    }
+    let root = file_uri_to_path(document.workspace_folder_uri.as_deref()?)?
+        .canonicalize()
+        .ok()?;
+    let path = file_uri_to_path(&document.uri)?.parent()?.join(relative);
+    let parent = path.parent()?;
+    let physical = parent.canonicalize().ok()?;
+    if !physical.starts_with(&root)
+        || !physical.is_dir()
+        || physical != parent
+        || !matches!(path.symlink_metadata(), Err(e) if e.kind()==std::io::ErrorKind::NotFound)
+    {
+        return None;
+    }
+    let uri = path_to_file_uri(&path);
+    if !candidates.iter().any(|candidate| {
+        candidate == &uri || file_uri_to_path(candidate).is_some_and(|p| p == path)
+    }) {
+        return None;
+    }
+    state.document(&uri).is_none().then_some(uri)
+}
+
+fn suppression_actions(
+    state: &LspShellState,
+    document: &crate::LspTextDocumentState,
+    diagnostic: &Value,
+    index: usize,
+) -> Vec<Value> {
+    let mut actions = Vec::new();
+    let Some(code) = diagnostic["code"].as_str() else {
+        return actions;
+    };
+    let Some(range) = lsp_range_from_value(&diagnostic["range"]) else {
+        return actions;
+    };
+    let line = range.start.line;
+    let mut add = |line: usize, directive: &str, title: &str| {
+        let indent = source_line_indent(&document.text, line);
+        let pos = ParserPositionV0 { line, character: 0 };
+        let edit = OmenaQueryWorkspaceTextEditV0 {
+            uri: document.uri.clone(),
+            range: omena_query::ParserRangeV0 {
+                start: pos,
+                end: pos,
+            },
+            new_text: format!("{indent}/* {directive} {code} [reason: 'TODO'] */\n"),
+        };
+        if let Some(edit) = crate::workspace_edit::project_insertion(state, edit) {
+            let mut data = json!({"source":"omenaLspDiagnosticSuppressionCodeAction","diagnosticIndex":index,"code":code});
+            if directive == "omena-ignore" {
+                data["scope"] = json!("block");
+            }
+            actions.push(json!({
+                "title":title,"kind":"quickfix","diagnostics":[diagnostic],"edit":edit,"data":data
+            }));
+        }
+    };
+    add(
+        line,
+        "omena-ignore-next-line",
+        "Suppress this diagnostic on the next line",
+    );
+    if let Some(open) = enclosing_style_block_open_line(&document.text, line, range.start.character)
+    {
+        add(open, "omena-ignore", "Suppress diagnostics in this block");
     }
     actions
 }
