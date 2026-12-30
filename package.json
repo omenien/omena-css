@@ -502,7 +502,7 @@
     "@omena/eslint-plugin": "workspace:*",
     "@omena/stylelint-plugin": "workspace:*",
     "@types/node": "^26.6.12",
-    "@types/vscode": "~1.125.0",
+    "@types/vscode": "~1.150.0",
     "@types/vscode-current": "npm:@types/vscode@1.150.0",
     "@typespec/compiler": "1.19.0",
     "@typespec/json-schema": "1.19.0",
